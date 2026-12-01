@@ -1,0 +1,275 @@
+package uiapp
+
+import (
+	"context"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
+	"jjgo/internal/review"
+)
+
+// MergeDialogState holds state for creating a multi-parent merge revision (jj new <target> <source>).
+type MergeDialogState struct {
+	Open        bool
+	ProjectID   string
+	TargetRev   string
+	SourceRev   string
+	Description string
+}
+
+// MergeGuardDialogState warns the user when unreviewed/pending/stale non-self changes are about to be integrated.
+type MergeGuardDialogState struct {
+	Open       bool
+	ProjectID  string
+	Result     review.MergeCheckResult
+	OnContinue func()
+}
+
+func (a *App) openMergeDialog(p *ProjectUIState, targetRev, sourceRev string) {
+	if p == nil {
+		return
+	}
+	a.bmSwitchOpen = false
+	if strings.TrimSpace(targetRev) == "" {
+		targetRev = "@"
+		for _, bm := range p.localBookmarks() {
+			if bm.Name == "main" {
+				targetRev = "main"
+				break
+			}
+		}
+	}
+	if strings.TrimSpace(sourceRev) == "" && p.SelectedCommitID != "" {
+		sourceRev = p.SelectedCommitID
+	}
+	a.mergeDlg = MergeDialogState{
+		Open:      true,
+		ProjectID: p.ID,
+		TargetRev: targetRev,
+		SourceRev: sourceRev,
+	}
+}
+
+func (a *App) renderMergeDialog(c *ui.Context) {
+	t := c.Theme()
+	title := a.tr.T("dialog.merge.title")
+	components.Dialog(c.Key("merge-dialog"), &a.mergeDlg.Open, components.DialogOptions{
+		Label: title,
+	}, func(panel ui.Element) {
+		panel.Width(540)
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.GitMerge()).Size(16, 16).TextColor(t.Accent)
+			components.Text(c, title).Bold().FontSize(15)
+		})
+
+		p := a.projects[a.mergeDlg.ProjectID]
+		if p == nil {
+			p = a.activeProject()
+		}
+
+		components.Text(c, a.tr.T("dialog.merge.target")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column(c).Key("merge-target-wrap").FillWidth().Children(func() {
+			components.TextBox(c, &a.mergeDlg.TargetRev, components.TextBoxOptions{}).FillWidth()
+		})
+		if p != nil && len(p.localBookmarks()) > 0 {
+			ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+				for i, bm := range p.localBookmarks() {
+					if i >= 5 {
+						break
+					}
+					name := bm.Name
+					if components.Button(c.Key("merge-tgt-"+name), name, components.ButtonOutline).
+						Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
+						a.mergeDlg.TargetRev = name
+					}
+				}
+			})
+		}
+
+		components.Text(c, a.tr.T("dialog.merge.source")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column(c).Key("merge-source-wrap").FillWidth().Children(func() {
+			components.TextBox(c, &a.mergeDlg.SourceRev, components.TextBoxOptions{}).FillWidth().AutoFocus()
+		})
+		if p != nil && len(p.localBookmarks()) > 0 {
+			ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+				for i, bm := range p.localBookmarks() {
+					if i >= 5 {
+						break
+					}
+					name := bm.Name
+					if components.Button(c.Key("merge-src-"+name), name, components.ButtonOutline).
+						Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
+						a.mergeDlg.SourceRev = name
+					}
+				}
+			})
+		}
+
+		components.Text(c, a.tr.T("dialog.merge.desc")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column(c).Key("merge-desc-wrap").FillWidth().Children(func() {
+			components.TextBox(c, &a.mergeDlg.Description, components.TextBoxOptions{}).
+				Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
+		})
+
+		cmdPreview := jj.FormatCommandPreview(jj.MergeArgs(a.mergeDlg.TargetRev, a.mergeDlg.SourceRev)...)
+		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+		})
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
+			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+				a.mergeDlg.Open = false
+			}
+			valid := strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != ""
+			if components.Button(c.Key("merge-confirm-btn"), a.tr.T("dialog.merge.confirm"), components.ButtonPrimary).
+				Disabled(!valid).Clicked() {
+				target := strings.TrimSpace(a.mergeDlg.TargetRev)
+				source := strings.TrimSpace(a.mergeDlg.SourceRev)
+				desc := a.mergeDlg.Description
+				a.mergeDlg.Open = false
+				if p != nil {
+					a.runMergeWithGuard(p, target, source, desc)
+				}
+			}
+		})
+	})
+}
+
+func (a *App) runMergeWithGuard(p *ProjectUIState, targetRev, sourceRev, description string) {
+	if p == nil || p.Project == nil {
+		return
+	}
+	proceed := func() {
+		a.execMerge(p, targetRev, sourceRev, description)
+	}
+	if !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil || p.OpID == "" {
+		proceed()
+		return
+	}
+
+	client := p.Project.Client
+	opID := p.OpID
+	store := p.ReviewStore
+	aliases := append([]string(nil), a.cfg.SelfEmailAliases...)
+	p.Loading = true
+	p.BusyMsg = a.tr.T("status.loading")
+
+	a.goBG(func() {
+		res, err := review.CheckMerge(context.Background(), client, opID, targetRev, sourceRev, store, aliases)
+		a.postUI(func() {
+			p.Loading = false
+			p.BusyMsg = ""
+			if err != nil {
+				p.StatusErr = err.Error()
+				return
+			}
+			if !res.HasBlocking() {
+				proceed()
+				return
+			}
+			a.guardDlg = MergeGuardDialogState{
+				Open:       true,
+				ProjectID:  p.ID,
+				Result:     res,
+				OnContinue: proceed,
+			}
+		})
+	})
+}
+
+func (a *App) guardNonSelfRewrite(p *ProjectUIState, sourceCommitID string, onProceed func()) {
+	if p == nil || !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil {
+		onProceed()
+		return
+	}
+	rev := p.findRevisionByCommitID(sourceCommitID)
+	if rev == nil {
+		onProceed()
+		return
+	}
+	res := review.CheckRevisions([]jj.Revision{*rev}, p.ReviewStore, a.cfg.SelfEmailAliases)
+	if !res.HasBlocking() {
+		onProceed()
+		return
+	}
+	a.guardDlg = MergeGuardDialogState{
+		Open:       true,
+		ProjectID:  p.ID,
+		Result:     res,
+		OnContinue: onProceed,
+	}
+}
+
+func (a *App) renderMergeGuardDialog(c *ui.Context) {
+	t := c.Theme()
+	title := a.tr.T("dialog.guard.title")
+	components.Dialog(c.Key("merge-guard-dialog"), &a.guardDlg.Open, components.DialogOptions{
+		Label: title,
+	}, func(panel ui.Element) {
+		panel.Width(600)
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.ShieldAlert()).Size(18, 18).TextColor(t.Warning)
+			components.Text(c, title).Bold().FontSize(15)
+		})
+
+		res := a.guardDlg.Result
+		components.Text(c, a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
+			TextColor(t.TextMuted)
+
+		p := a.projects[a.guardDlg.ProjectID]
+		if p == nil {
+			p = a.activeProject()
+		}
+
+		ui.Scroll(c).FillWidth().MaxHeight(220).Padding(t.Space(1.5)).Gap(t.Space(1.5)).
+			Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			for _, iss := range res.Issues {
+				issue := iss
+				ui.Row(c.Key("guard-issue-"+issue.Revision.CommitID)).FillWidth().Padding(t.Space(1), t.Space(1.5)).
+					Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Background).Radius(t.Radius).Children(func() {
+					a.renderReviewBadge(c, "", issue.Effective)
+					components.Text(c, formatReviewIssueLine(issue)).Font(a.theme.MonoFont.Family).FontSize(12).
+						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					if components.Button(c.Key("guard-jump-"+issue.Revision.CommitID), a.tr.T("dialog.guard.jump"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+						a.guardDlg.Open = false
+						if p != nil {
+							a.jumpToCommit(p, issue.Revision.CommitID, "")
+						}
+					}
+				})
+			}
+		})
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Wrap().Children(func() {
+			if components.Button(c.Key("guard-cancel-btn"), a.tr.T("dialog.cancel"), components.ButtonSecondary).AutoFocus().Clicked() {
+				a.guardDlg.Open = false
+			}
+			if components.Button(c.Key("guard-ignore-btn"), a.tr.T("dialog.guard.ignore_continue"), components.ButtonOutline).
+				TextColor(t.Warning).Clicked() {
+				fn := a.guardDlg.OnContinue
+				a.guardDlg.Open = false
+				if fn != nil {
+					fn()
+				}
+			}
+			if components.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), components.ButtonPrimary).Clicked() {
+				fn := a.guardDlg.OnContinue
+				a.guardDlg.Open = false
+				if p != nil && p.ReviewStore != nil {
+					revs := make([]jj.Revision, 0, len(res.Issues))
+					for _, iss := range res.Issues {
+						revs = append(revs, iss.Revision)
+					}
+					_ = p.ReviewStore.BatchConfirm(revs, a.currentReviewerIdentity(p))
+				}
+				if fn != nil {
+					fn()
+				}
+			}
+		})
+	})
+}

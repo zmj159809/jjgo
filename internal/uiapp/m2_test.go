@@ -1,0 +1,331 @@
+package uiapp
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"jjgo/internal/i18n"
+	"jjgo/internal/jj"
+	"jjgo/internal/theme"
+)
+
+func createNamedTestRepo(t *testing.T, folderName, desc string) string {
+	t.Helper()
+	requireJJBinary(t)
+	baseDir, err := os.MkdirTemp("", "jjgo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(baseDir) })
+	dir := filepath.Join(baseDir, folderName)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
+		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
+	}
+	for _, kv := range [][2]string{
+		{"user.name", "M2 Tester"},
+		{"user.email", "m2@example.com"},
+	} {
+		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
+			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	client := jj.NewClient(dir, runner)
+	if err := client.Describe(ctx, "@", desc); err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	return dir
+}
+
+func TestMultiProjectTabsAndExternalWatcherRefresh(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dirAlpha := createNamedTestRepo(t, "alpha-repo", "alpha initial")
+	dirBeta := createNamedTestRepo(t, "beta-repo", "beta initial")
+
+	var mu sync.Mutex
+	triggers := make(map[string]func())
+	factory := func(_ context.Context, dir string, onChange func()) (func(), error) {
+		mu.Lock()
+		triggers[dir] = onChange
+		mu.Unlock()
+		return func() {}, nil
+	}
+
+	app, tt, q := newTestAppWithWatcher(t, i18n.LocaleEn, factory)
+
+	app.OpenDirectory(dirAlpha)
+	waitUntil(t, tt, q, "alpha loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && p.Name == "alpha-repo" && !p.Loading && len(p.Revisions) >= 2
+	})
+
+	app.OpenDirectory(dirBeta)
+	waitUntil(t, tt, q, "beta loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && p.Name == "beta-repo" && !p.Loading && len(p.Revisions) >= 2
+	})
+
+	if len(app.projectOrder) != 2 {
+		t.Fatalf("expected 2 open tabs, got %d", len(app.projectOrder))
+	}
+
+	// Switch beta to Working Copy, then click alpha-repo tab -> alpha stays on Log view.
+	if err := tt.Click("Working Copy"); err != nil {
+		t.Fatalf("click Working Copy: %v", err)
+	}
+	if err := tt.Click("alpha-repo"); err != nil {
+		t.Fatalf("click alpha-repo tab: %v", err)
+	}
+	alphaProj := app.activeProject()
+	if alphaProj.Name != "alpha-repo" || alphaProj.ActiveView != ViewLog {
+		t.Fatalf("expected alpha-repo in ViewLog, got name=%q view=%v", alphaProj.Name, alphaProj.ActiveView)
+	}
+
+	// Simulate external jj CLI change in alpha-repo and fire its watcher.
+	runner := jj.NewExecRunner("jj")
+	if err := jj.NewClient(dirAlpha, runner).Describe(context.Background(), "@", "alpha external update"); err != nil {
+		t.Fatalf("external describe: %v", err)
+	}
+	opHeadsAlpha, err := jj.ResolveOpHeadsDir(dirAlpha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	trig := triggers[opHeadsAlpha]
+	mu.Unlock()
+	if trig == nil {
+		t.Fatalf("missing watcher trigger for %q", opHeadsAlpha)
+	}
+	trig()
+	waitUntil(t, tt, q, "alpha refreshed from external watcher", func() bool {
+		return alphaProj.WorkingCopy != nil && alphaProj.WorkingCopy.Summary() == "alpha external update"
+	})
+
+	// Close alpha-repo tab -> beta-repo becomes active and remembers ViewWorkingCopy.
+	app.closeProject(alphaProj.ID)
+	tt.Frame()
+	if len(app.projectOrder) != 1 || app.activeProject().Name != "beta-repo" || app.activeProject().ActiveView != ViewWorkingCopy {
+		t.Fatalf("unexpected state after closing alpha: order=%v active=%v", app.projectOrder, app.activeProject())
+	}
+}
+
+func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dir := createNamedTestRepo(t, "bm-repo", "feat: target commit")
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.WorkingCopy != nil
+	})
+	p := app.activeProject()
+
+	// Open Bookmark Create dialog from Revision Detail ("Create Bookmark").
+	if err := tt.Click("Create Bookmark"); err != nil {
+		t.Fatalf("click Create Bookmark: %v", err)
+	}
+	if !app.bookmarkDlg.Open {
+		t.Fatal("expected bookmarkDlg open")
+	}
+	app.bookmarkDlg.Name = "feat/m2"
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("save bookmark: %v", err)
+	}
+	waitUntil(t, tt, q, "bookmark created", func() bool {
+		return !p.Loading && len(p.localBookmarks()) == 1 && p.localBookmarks()[0].Name == "feat/m2"
+	})
+
+	// Open Quick Bookmark Switcher popover, verify feat/m2 is listed, then close and switch.
+	if err := tt.Click("Bookmarks (1)"); err != nil {
+		t.Fatalf("open quick bookmark switcher: %v", err)
+	}
+	if !app.bmSwitchOpen || !tt.HasText("Quick Bookmark Switcher") {
+		t.Fatalf("expected bookmark switcher popover open, texts=%q", tt.Texts())
+	}
+	oldWC := p.WorkingCopy.CommitID
+	app.bmSwitchOpen = false
+	app.execBookmarkSwitch(p, p.localBookmarks()[0])
+	waitUntil(t, tt, q, "switched via jj new", func() bool {
+		return !p.Loading && p.WorkingCopy != nil && p.WorkingCopy.CommitID != oldWC
+	})
+
+	// Delete bookmark via unified Danger Confirm Dialog.
+	app.promptBookmarkDelete(p, p.localBookmarks()[0])
+	tt.Frame()
+	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj bookmark delete feat/m2") {
+		t.Fatalf("expected danger confirm for bookmark delete, dlg=%+v", app.confirmDlg)
+	}
+	if err := tt.Click("Confirm"); err != nil {
+		t.Fatalf("confirm bookmark delete: %v", err)
+	}
+	waitUntil(t, tt, q, "bookmark deleted", func() bool {
+		return !p.Loading && len(p.localBookmarks()) == 0
+	})
+}
+
+func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dir := createNamedTestRepo(t, "hist-repo", "feat: two files")
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.WorkingCopy != nil && len(p.WCFiles) == 2
+	})
+	p := app.activeProject()
+
+	// Switch to Working Copy and select all files, then uncheck b.txt before opening Split dialog.
+	if err := tt.Click("Working Copy"); err != nil {
+		t.Fatalf("click Working Copy: %v", err)
+	}
+	if err := tt.Click("Select All"); err != nil {
+		t.Fatalf("click Select All: %v", err)
+	}
+	*p.wcCheckPtr("b.txt") = false
+	tt.Frame()
+	if got := p.checkedWCPaths(); len(got) != 1 || got[0] != "a.txt" {
+		t.Fatalf("checkedWCPaths = %v, want [a.txt]", got)
+	}
+
+	// Open Split dialog -> a.txt prechecked -> confirm split.
+	if err := tt.Click("Split..."); err != nil {
+		t.Fatalf("click Split...: %v", err)
+	}
+	if !app.splitDlg.Open {
+		t.Fatal("expected split dialog open")
+	}
+	app.splitDlg.Message = "feat: only a"
+	tt.Frame()
+	if err := tt.Click("Split"); err != nil {
+		t.Fatalf("confirm Split: %v", err)
+	}
+	waitUntil(t, tt, q, "split completed", func() bool {
+		return !p.Loading && len(p.WCFiles) == 1 && p.WCFiles[0].Path == "b.txt"
+	})
+
+	// Open Operations view -> verify op log & op show loaded -> trigger Restore confirm dialog.
+	if err := tt.Click("Operations"); err != nil {
+		t.Fatalf("click Operations: %v", err)
+	}
+	waitUntil(t, tt, q, "operations and op show loaded", func() bool {
+		return !p.OpShowLoading && len(p.Operations) >= 3 && strings.TrimSpace(p.OpShowText) != ""
+	})
+	if !tt.HasText("Operations Timeline (jj op log)") {
+		t.Fatalf("expected Operations header, texts=%q", tt.Texts())
+	}
+
+	// Select an older operation (index 1, non-current) and restore it via Danger Confirm Dialog.
+	p.OpSelectedRow = 1
+	p.SelectedOpID = p.Operations[1].ID
+	aTargetOp := p.Operations[1].ID
+	aLoadOp := p.OpID
+	app.loadOpShow(p, aLoadOp, aTargetOp)
+	waitUntil(t, tt, q, "older op show loaded", func() bool {
+		return !p.OpShowLoading && p.SelectedOpID == aTargetOp
+	})
+	if err := tt.Click("Restore to Operation (jj op restore)"); err != nil {
+		t.Fatalf("click Restore to Operation: %v", err)
+	}
+	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj op restore "+aTargetOp) {
+		t.Fatalf("expected danger confirm for op restore, dlg=%+v", app.confirmDlg)
+	}
+	if err := tt.Click("Confirm"); err != nil {
+		t.Fatalf("confirm op restore: %v", err)
+	}
+	waitUntil(t, tt, q, "op restore completed", func() bool {
+		return !p.Loading && len(p.WCFiles) == 2
+	})
+
+	// Open Settings dialog and switch theme live to Nord + save.
+	app.openSettingsDialog()
+	tt.Frame()
+	if !tt.HasText("Settings") {
+		t.Fatalf("expected Settings dialog, texts=%q", tt.Texts())
+	}
+	app.settingsDlg.ThemeID = theme.ThemeNord
+	app.settingsDlg.LogLimitText = "150"
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("save Settings: %v", err)
+	}
+	if app.cfg.ThemeID != theme.ThemeNord || app.cfg.LogLimit != 150 {
+		t.Fatalf("settings not applied: theme=%q limit=%d", app.cfg.ThemeID, app.cfg.LogLimit)
+	}
+}
+
+func TestPushDialogDryRunAndDeletedDangerConfirm(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dir := createNamedTestRepo(t, "push-repo", "feat: pushable")
+	bareDir := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v", res.Err)
+	}
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@"}}); res.Err != nil {
+		t.Fatalf("bookmark create: %v", res.Err)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && len(p.Remotes) == 1
+	})
+
+	if err := tt.Click("Push"); err != nil {
+		t.Fatalf("click Push: %v", err)
+	}
+	waitUntil(t, tt, q, "push dry-run completed", func() bool {
+		return app.pushDlg.Open && !app.pushDlg.DryRunLoading
+	})
+
+	// Switch scope to --all so dry-run shows main bookmark.
+	app.pushDlg.Scope = "all"
+	app.runPushDryRun(app.activeProject())
+	waitUntil(t, tt, q, "push dry-run all completed", func() bool {
+		return !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "main")
+	})
+
+	// Switch scope to --deleted and verify clicking Push Now opens Danger Confirm Dialog.
+	app.pushDlg.Scope = "deleted"
+	tt.Frame()
+	if err := tt.Click("Push Now"); err != nil {
+		t.Fatalf("click Push Now: %v", err)
+	}
+	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "--deleted") {
+		t.Fatalf("expected danger confirm for deleted push, dlg=%+v", app.confirmDlg)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("cancel danger confirm: %v", err)
+	}
+}

@@ -1,0 +1,500 @@
+package jj
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+const logJSONLTemplate = `"{\"change_id\":" ++ json(change_id) ++ ` +
+	`",\"change_id_short\":" ++ json(change_id.shortest().prefix()) ++ ` +
+	`",\"change_offset\":" ++ json(change_offset) ++ ` +
+	`",\"commit_id\":" ++ json(commit_id) ++ ` +
+	`",\"commit_id_short\":" ++ json(commit_id.shortest().prefix()) ++ ` +
+	`",\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ` +
+	`",\"description\":" ++ json(description) ++ ` +
+	`",\"author_name\":" ++ json(author.name()) ++ ` +
+	`",\"author_email\":" ++ json(author.email()) ++ ` +
+	`",\"author_time\":" ++ json(author.timestamp().format("%Y-%m-%d %H:%M:%S %z")) ++ ` +
+	`",\"mine\":" ++ json(mine) ++ ` +
+	`",\"current_working_copy\":" ++ json(current_working_copy) ++ ` +
+	`",\"working_copies\":" ++ json(working_copies) ++ ` +
+	`",\"empty\":" ++ json(empty) ++ ` +
+	`",\"conflict\":" ++ json(conflict) ++ ` +
+	`",\"immutable\":" ++ json(immutable) ++ ` +
+	`",\"divergent\":" ++ json(divergent) ++ ` +
+	`",\"root\":" ++ json(root) ++ ` +
+	`",\"local_bookmarks\":" ++ json(local_bookmarks) ++ ` +
+	`",\"remote_bookmarks\":" ++ json(remote_bookmarks) ++ ` +
+	`",\"tags\":" ++ json(tags) ++ "}\n"`
+
+var (
+	statChangesRe = regexp.MustCompile(`^(.+?)\s+\|\s+(\d+)\s*([+-]*)$`)
+	statBinaryRe  = regexp.MustCompile(`^(.+?)\s+\|\s+\(binary\)`)
+)
+
+// Client wraps jj 0.47+ CLI operations for one repository root.
+type Client struct {
+	RepoPath string
+	Runner   Runner
+}
+
+// NewClient constructs a Client bound to repoPath.
+func NewClient(repoPath string, runner Runner) *Client {
+	return &Client{
+		RepoPath: filepath.Clean(repoPath),
+		Runner:   runner,
+	}
+}
+
+// DetectRepo inspects dir (and ancestors) to distinguish JJ, plain Git, or non-repository folders.
+func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, string, error) {
+	clean := filepath.Clean(dir)
+	info, err := os.Stat(clean)
+	if err != nil {
+		return RepoKindNone, "", err
+	}
+	if !info.IsDir() {
+		clean = filepath.Dir(clean)
+	}
+
+	res := runner.Run(ctx, RunRequest{
+		Dir:        clean,
+		UseDirOnly: true,
+		Args:       []string{"root", "--ignore-working-copy"},
+	})
+	if res.Err == nil {
+		root := strings.TrimSpace(res.Stdout)
+		if root != "" {
+			return RepoKindJJ, filepath.Clean(root), nil
+		}
+	}
+
+	// Walk upwards looking for .jj (in case jj root failed due to broken repo) or .git.
+	cur := clean
+	for {
+		if _, err := os.Stat(filepath.Join(cur, ".jj")); err == nil {
+			return RepoKindJJ, cur, nil
+		}
+		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
+			return RepoKindGit, cur, nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return RepoKindNone, "", nil
+}
+
+// GitInitColocate initializes Jujutsu in an existing Git repository using --colocate.
+func GitInitColocate(ctx context.Context, runner Runner, dir string) error {
+	clean := filepath.Clean(dir)
+	res := runner.Run(ctx, RunRequest{
+		Dir:        clean,
+		UseDirOnly: true,
+		Args:       []string{"git", "init", "--colocate"},
+	})
+	return resultError("jj git init --colocate", res)
+}
+
+// CurrentOpID fetches the latest operation ID. When snapshot is true, working copy is snapshotted once.
+func (c *Client) CurrentOpID(ctx context.Context, snapshot bool) (string, error) {
+	args := []string{"op", "log", "--no-graph", "-n", "1", "-T", `id ++ "\n"`}
+	if !snapshot {
+		args = append(args, "--ignore-working-copy")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: args,
+	})
+	if err := resultError("jj op log", res); err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		id := strings.TrimSpace(line)
+		if id != "" {
+			return id, nil
+		}
+	}
+	return "", errors.New("jj op log returned empty operation id")
+}
+
+// Log reads revisions atomically at opID using revset and limit.
+func (c *Client) Log(ctx context.Context, opID, revset string, limit int) ([]Revision, error) {
+	if strings.TrimSpace(opID) == "" {
+		return nil, errors.New("opID is required for atomic Log read")
+	}
+	args := []string{"log", "--at-op=" + opID, "--no-graph"}
+	if limit > 0 {
+		args = append(args, "-n", strconv.Itoa(limit))
+	}
+	if strings.TrimSpace(revset) != "" {
+		args = append(args, "-r", revset)
+	}
+	args = append(args, "-T", logJSONLTemplate)
+
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: args,
+	})
+	if err := resultError("jj log", res); err != nil {
+		return nil, err
+	}
+
+	var revs []Revision
+	scanner := bufio.NewScanner(strings.NewReader(res.Stdout))
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var rev Revision
+		if err := json.Unmarshal([]byte(line), &rev); err != nil {
+			return nil, fmt.Errorf("parse jj log JSONL line: %w", err)
+		}
+		revs = append(revs, rev)
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("scan jj log output: %w", err)
+	}
+	return revs, nil
+}
+
+// RevisionFiles loads the changed files summary and line stats for commitID at opID.
+func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]ChangedFile, error) {
+	if strings.TrimSpace(opID) == "" {
+		return nil, errors.New("opID is required")
+	}
+	if strings.TrimSpace(commitID) == "" {
+		return nil, errors.New("commitID is required")
+	}
+
+	sumRes := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
+	})
+	if err := resultError("jj diff --summary", sumRes); err != nil {
+		return nil, err
+	}
+
+	files := parseDiffSummary(sumRes.Stdout)
+	if len(files) == 0 {
+		return files, nil
+	}
+
+	statRes := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--stat"},
+	})
+	if statRes.Err == nil {
+		mergeDiffStat(files, statRes.Stdout)
+	}
+	return files, nil
+}
+
+// DiffSingleFileGit loads the git-format diff for a single path at commitID & opID with byte limit protection.
+func (c *Client) DiffSingleFileGit(ctx context.Context, opID, commitID, filePath string, maxBytes int64) (DiffResult, error) {
+	if strings.TrimSpace(opID) == "" {
+		return DiffResult{}, errors.New("opID is required")
+	}
+	if strings.TrimSpace(commitID) == "" {
+		return DiffResult{}, errors.New("commitID is required")
+	}
+	normPath := normalizeRepoPath(filePath)
+	if normPath == "" {
+		return DiffResult{}, errors.New("filePath is required")
+	}
+
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--git", "--", normPath},
+	})
+	if err := resultError("jj diff --git", res); err != nil {
+		return DiffResult{}, err
+	}
+
+	out := DiffResult{
+		Path:      normPath,
+		SizeBytes: len(res.Stdout),
+	}
+	if isBinaryGitPatch(res.Stdout) {
+		out.Binary = true
+		out.Patch = res.Stdout
+		return out, nil
+	}
+	if maxBytes > 0 && int64(len(res.Stdout)) > maxBytes {
+		out.Truncated = true
+		return out, nil
+	}
+	out.Patch = res.Stdout
+	return out, nil
+}
+
+// Describe updates the description of commitID.
+func (c *Client) Describe(ctx context.Context, commitID, message string) error {
+	if strings.TrimSpace(commitID) == "" {
+		return errors.New("commitID is required")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"describe", "-r", commitID, "-m", message},
+	})
+	return resultError("jj describe", res)
+}
+
+// Commit commits the current working copy with message and starts a new change.
+func (c *Client) Commit(ctx context.Context, message string) error {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"commit", "-m", message},
+	})
+	return resultError("jj commit", res)
+}
+
+// New creates a new empty change on top of parentCommitIDs (or @ if empty).
+func (c *Client) New(ctx context.Context, parentCommitIDs ...string) error {
+	args := []string{"new"}
+	for _, id := range parentCommitIDs {
+		if strings.TrimSpace(id) != "" {
+			args = append(args, id)
+		}
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: args,
+	})
+	return resultError("jj new", res)
+}
+
+// Edit sets the working copy to commitID.
+func (c *Client) Edit(ctx context.Context, commitID string) error {
+	if strings.TrimSpace(commitID) == "" {
+		return errors.New("commitID is required")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"edit", commitID},
+	})
+	return resultError("jj edit", res)
+}
+
+// Restore discards changes made in commitID (for specific paths, or all paths if empty).
+func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) error {
+	if strings.TrimSpace(commitID) == "" {
+		return errors.New("commitID is required")
+	}
+	args := RestoreArgs(commitID, paths...)
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: args,
+	})
+	return resultError("jj restore", res)
+}
+
+// RestoreArgs returns the CLI args for Restore so dialogs can show an exact command preview.
+func RestoreArgs(commitID string, paths ...string) []string {
+	args := []string{"restore", "--changes-in", commitID}
+	var clean []string
+	for _, p := range paths {
+		if norm := normalizeRepoPath(p); norm != "" {
+			clean = append(clean, norm)
+		}
+	}
+	if len(clean) > 0 {
+		args = append(args, "--")
+		args = append(args, clean...)
+	}
+	return args
+}
+
+// Abandon abandons commitID.
+func (c *Client) Abandon(ctx context.Context, commitID string) error {
+	if strings.TrimSpace(commitID) == "" {
+		return errors.New("commitID is required")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: AbandonArgs(commitID),
+	})
+	return resultError("jj abandon", res)
+}
+
+// AbandonArgs returns the CLI args for Abandon so dialogs can show an exact command preview.
+func AbandonArgs(commitID string) []string {
+	return []string{"abandon", commitID}
+}
+
+// Undo undoes the last repository operation.
+func (c *Client) Undo(ctx context.Context) error {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"undo"},
+	})
+	return resultError("jj undo", res)
+}
+
+// Redo redoes the last undone operation.
+func (c *Client) Redo(ctx context.Context) error {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"redo"},
+	})
+	return resultError("jj redo", res)
+}
+
+func resultError(op string, res RunResult) error {
+	if res.Err == nil {
+		return nil
+	}
+	msg := strings.TrimSpace(res.Stderr)
+	if msg == "" {
+		msg = strings.TrimSpace(res.Stdout)
+	}
+	if msg != "" {
+		return fmt.Errorf("%s: %s", op, msg)
+	}
+	return fmt.Errorf("%s: %w", op, res.Err)
+}
+
+func normalizeRepoPath(p string) string {
+	p = strings.TrimSpace(p)
+	p = strings.ReplaceAll(p, `\`, `/`)
+	p = strings.TrimPrefix(p, "./")
+	return p
+}
+
+func parseDiffSummary(out string) []ChangedFile {
+	var files []ChangedFile
+	for _, raw := range strings.Split(out, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if len(line) < 3 || line[1] != ' ' {
+			continue
+		}
+		code := FileStatus(line[:1])
+		rest := strings.TrimSpace(line[2:])
+		if rest == "" {
+			continue
+		}
+		cf := ChangedFile{Status: code}
+		switch code {
+		case FileAdded, FileModified, FileDeleted:
+			cf.Path = normalizeRepoPath(rest)
+		case FileRenamed, FileCopied:
+			oldP, newP := parseRenamePair(rest)
+			cf.OldPath = normalizeRepoPath(oldP)
+			cf.Path = normalizeRepoPath(newP)
+		default:
+			cf.Status = FileUnknown
+			cf.Path = normalizeRepoPath(rest)
+		}
+		if cf.Path != "" {
+			files = append(files, cf)
+		}
+	}
+	return files
+}
+
+func parseRenamePair(s string) (string, string) {
+	// Handles "dir/{old.go => new.go}" and "old.go => new.go"
+	if lBrace := strings.IndexByte(s, '{'); lBrace >= 0 {
+		if rBrace := strings.IndexByte(s[lBrace:], '}'); rBrace >= 0 {
+			rBrace += lBrace
+			prefix := s[:lBrace]
+			suffix := s[rBrace+1:]
+			inner := s[lBrace+1 : rBrace]
+			if arrow := strings.Index(inner, " => "); arrow >= 0 {
+				return prefix + inner[:arrow] + suffix, prefix + inner[arrow+4:] + suffix
+			}
+		}
+	}
+	if arrow := strings.Index(s, " => "); arrow >= 0 {
+		return strings.TrimSpace(s[:arrow]), strings.TrimSpace(s[arrow+4:])
+	}
+	return "", s
+}
+
+func mergeDiffStat(files []ChangedFile, statOut string) {
+	indexByPath := make(map[string]int, len(files)*2)
+	for i, f := range files {
+		indexByPath[f.Path] = i
+		if f.OldPath != "" {
+			indexByPath[fmt.Sprintf("{%s => %s}", f.OldPath, f.Path)] = i
+			indexByPath[fmt.Sprintf("%s => %s", f.OldPath, f.Path)] = i
+		}
+	}
+	for _, raw := range strings.Split(statOut, "\n") {
+		line := strings.TrimSpace(strings.TrimSuffix(raw, "\r"))
+		if line == "" {
+			continue
+		}
+		if m := statBinaryRe.FindStringSubmatch(line); len(m) == 2 {
+			path := normalizeRepoPath(m[1])
+			if idx, ok := matchStatPath(indexByPath, files, path); ok {
+				files[idx].Binary = true
+			}
+			continue
+		}
+		if m := statChangesRe.FindStringSubmatch(line); len(m) == 4 {
+			path := normalizeRepoPath(m[1])
+			idx, ok := matchStatPath(indexByPath, files, path)
+			if !ok {
+				continue
+			}
+			plus := strings.Count(m[3], "+")
+			minus := strings.Count(m[3], "-")
+			total, _ := strconv.Atoi(m[2])
+			if plus+minus > 0 {
+				if plus+minus == total {
+					files[idx].Added = plus
+					files[idx].Deleted = minus
+				} else if total > 0 {
+					// Proportional estimate when jj scales the +/- histogram bar.
+					files[idx].Added = (total*plus + (plus+minus)/2) / (plus + minus)
+					files[idx].Deleted = total - files[idx].Added
+				}
+			}
+		}
+	}
+}
+
+func matchStatPath(index map[string]int, files []ChangedFile, statPath string) (int, bool) {
+	if idx, ok := index[statPath]; ok {
+		return idx, true
+	}
+	_, newP := parseRenamePair(statPath)
+	newP = normalizeRepoPath(newP)
+	if idx, ok := index[newP]; ok {
+		return idx, true
+	}
+	for i, f := range files {
+		if strings.HasSuffix(statPath, "/"+f.Path) || f.Path == statPath {
+			return i, true
+		}
+	}
+	return -1, false
+}
+
+func isBinaryGitPatch(patch string) bool {
+	if strings.Contains(patch, "\nGIT binary patch\n") || strings.HasPrefix(patch, "GIT binary patch\n") {
+		return true
+	}
+	for _, line := range strings.Split(patch, "\n") {
+		if strings.HasPrefix(line, "Binary files ") && strings.HasSuffix(strings.TrimSpace(line), " differ") {
+			return true
+		}
+		if strings.HasPrefix(line, "@@ ") {
+			return false
+		}
+	}
+	return false
+}

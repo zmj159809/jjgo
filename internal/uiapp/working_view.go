@@ -1,0 +1,130 @@
+package uiapp
+
+import (
+	"github.com/egoist/mygo/ui"
+	"github.com/oneo-me/onevra/source/components"
+)
+
+func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	if p.WorkingCopy == nil {
+		ui.Column(c).Key("working-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.T("wc.no_wc")).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	wc := *p.WorkingCopy
+	checked := p.checkedWCPaths()
+
+	ui.SplitPercent(c.Key("wc-main-split"), &p.WCSplitRatio, func() {
+		ui.Column(c).Key("wc-left-pane").Fill().Gap(t.Space(2)).Children(func() {
+			// Header + description editor card
+			ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(2)).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+				ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+					components.Text(c, a.tr.T("wc.heading")).Bold().FontSize(15)
+					components.Badge(c.Key("wc-change-badge"), wc.DisplayChangeID(), components.BadgeOptions{
+						Tone: components.BadgeAccent,
+					})
+					if wc.Conflict {
+						components.Badge(c.Key("wc-conflict-badge"), a.tr.T("badge.conflict"), components.BadgeOptions{
+							Tone: components.BadgeDanger,
+						})
+					}
+				})
+
+				components.Text(c, a.tr.T("wc.desc_label")).FontSize(12).TextColor(t.TextMuted)
+				ui.Column(c).Key("wc-desc-wrap").FillWidth().Children(func() {
+					inp := components.TextBox(c, &p.WCDescText, components.TextBoxOptions{Multiline: true}).
+						Placeholder(a.tr.T("wc.desc_placeholder")).
+						Lines(4, 6).
+						FillWidth()
+					if inp.Changed() {
+						p.WCDescDirty = true
+					}
+				})
+
+				ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
+					if components.Button(c.Key("wc-save-desc"), a.tr.T("wc.action.describe"), components.ButtonSecondary).
+						Disabled(p.Loading).Clicked() {
+						a.execDescribe(p, wc.CommitID, p.WCDescText)
+					}
+					if components.Button(c.Key("wc-commit"), a.tr.T("wc.action.commit"), components.ButtonPrimary).
+						Disabled(p.Loading).Clicked() {
+						a.execCommit(p, p.WCDescText)
+					}
+					if components.Button(c.Key("wc-new"), a.tr.T("wc.action.new"), components.ButtonOutline).
+						Disabled(p.Loading).Clicked() {
+						a.execNew(p, wc.CommitID)
+					}
+					if components.Button(c.Key("wc-squash"), a.tr.T("action.squash"), components.ButtonOutline).
+						Disabled(p.Loading || len(p.WCFiles) == 0).Clicked() {
+						a.openSquashDialog(p, wc, checked)
+					}
+					if components.Button(c.Key("wc-split"), a.tr.T("action.split"), components.ButtonOutline).
+						Disabled(p.Loading || len(p.WCFiles) == 0).Clicked() {
+						a.openSplitDialog(p, wc, checked)
+					}
+					if components.Button(c.Key("wc-absorb"), a.tr.T("action.absorb"), components.ButtonOutline).
+						Disabled(p.Loading || len(p.WCFiles) == 0).Clicked() {
+						a.execAbsorb(p, wc.CommitID, checked...)
+					}
+					if components.Button(c.Key("wc-abandon"), a.tr.T("wc.action.abandon"), components.ButtonOutline).
+						TextColor(t.Danger).Disabled(p.Loading || wc.Root).Clicked() {
+						a.promptAbandon(p, wc)
+					}
+				})
+			})
+
+			// Changed files card with selection checkboxes + Restore File / Restore All
+			ui.Column(c).Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+				ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
+					components.Text(c, a.tr.Tf("wc.files_header", len(p.WCFiles))).Bold().FontSize(12)
+					if len(checked) > 0 {
+						components.Badge(c.Key("wc-checked-badge"), a.tr.Tf("wc.checked_count", len(checked)), components.BadgeOptions{
+							Tone: components.BadgeAccent,
+						})
+					}
+					ui.Spacer(c)
+					if len(p.WCFiles) > 0 {
+						if components.Button(c.Key("wc-sel-all"), a.tr.T("wc.select_all"), components.ButtonGhost).
+							Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+							p.setAllWCChecked(true)
+						}
+						if len(checked) > 0 {
+							if components.Button(c.Key("wc-sel-none"), a.tr.T("wc.select_none"), components.ButtonGhost).
+								Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+								p.setAllWCChecked(false)
+							}
+						}
+					}
+					if components.Button(c.Key("wc-restore-file"), a.tr.T("wc.action.restore_file"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).
+						TextColor(t.Danger).
+						Disabled(p.Loading || p.WCSelectedFile == "").Clicked() {
+						a.promptRestore(p, wc, p.WCSelectedFile)
+					}
+					if components.Button(c.Key("wc-restore-all"), a.tr.T("wc.action.restore_all"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).
+						TextColor(t.Danger).
+						Disabled(p.Loading || len(p.WCFiles) == 0).Clicked() {
+						a.promptRestore(p, wc, "")
+					}
+				})
+				ui.Box(c).FillWidth().Height(1).Background(t.Border)
+				if len(p.WCFiles) == 0 {
+					ui.Column(c).Fill().Center().Children(func() {
+						components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
+					})
+				} else {
+					a.renderChangedFileTree(c, &p.WCFileTree, &p.WCFileSelectedRow, p.WCFileTreeData, p.wcCheckPtr, func(path string) {
+						p.WCSelectedFile = path
+						a.loadRevisionPreview(p, wc.CommitID, path, false)
+					})
+				}
+			})
+		})
+	}, func() {
+		a.renderPreviewPane(c, p, p.parentCommitOf(wc.CommitID), wc.CommitID, p.WCSelectedFile, false)
+	}).SplitReset(38).Fill()
+}

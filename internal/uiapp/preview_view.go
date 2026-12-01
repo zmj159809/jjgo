@@ -1,0 +1,488 @@
+package uiapp
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
+	"jjgo/internal/preview"
+)
+
+// PreviewMode selects between raw diff, rendered preview, and before/after side-by-side preview.
+type PreviewMode uint8
+
+const (
+	PreviewDiff PreviewMode = iota
+	PreviewRender
+	PreviewSideBySide
+)
+
+// PreviewState owns the non-element state for rendering rich file previews alongside DiffView.
+type PreviewState struct {
+	Mode           PreviewMode
+	FilePath       string
+	Kind           preview.Kind
+	BeforeRev      string
+	AfterRev       string
+	Loading        bool
+	Err            string
+	Gen            uint64
+	SideSplitRatio float32
+
+	BeforeContent *jj.FileContentResult
+	AfterContent  *jj.FileContentResult
+	BeforeImage   ui.ImageSource
+	AfterImage    ui.ImageSource
+	BeforeBitmapW int
+	BeforeBitmapH int
+	AfterBitmapW  int
+	AfterBitmapH  int
+
+	BeforeText   string
+	AfterText    string
+	BeforeEditor editor.State
+	AfterEditor  editor.State
+	BeforeMD     markdown.Options
+	AfterMD      markdown.Options
+}
+
+func (ps *PreviewState) resetContent() {
+	ps.Loading = false
+	ps.Err = ""
+	ps.BeforeContent = nil
+	ps.AfterContent = nil
+	ps.BeforeImage = nil
+	ps.AfterImage = nil
+	ps.BeforeBitmapW = 0
+	ps.BeforeBitmapH = 0
+	ps.AfterBitmapW = 0
+	ps.AfterBitmapH = 0
+	ps.BeforeText = ""
+	ps.AfterText = ""
+}
+
+func (a *App) setPreviewMode(p *ProjectUIState, mode PreviewMode, beforeRev, afterRev, filePath string) {
+	if p == nil {
+		return
+	}
+	p.Preview.Mode = mode
+	if mode != PreviewDiff && filePath != "" && afterRev != "" {
+		needsLoad := p.Preview.FilePath != filePath ||
+			p.Preview.BeforeRev != beforeRev ||
+			p.Preview.AfterRev != afterRev ||
+			(p.Preview.AfterContent == nil && !p.Preview.Loading && p.Preview.Err == "")
+		if needsLoad {
+			a.loadPreviewContent(p, beforeRev, afterRev, filePath, false)
+		}
+	}
+}
+
+func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePath string, force bool) {
+	if p == nil || p.Project == nil || p.OpID == "" || afterRev == "" || filePath == "" {
+		return
+	}
+	p.Preview.Gen++
+	gen := p.Preview.Gen
+	p.Preview.FilePath = filePath
+	p.Preview.BeforeRev = beforeRev
+	p.Preview.AfterRev = afterRev
+	p.Preview.Kind = preview.DetectKind(filePath, nil)
+	p.Preview.Loading = true
+	p.Preview.Err = ""
+
+	maxBytes := a.cfg.MaxPreviewBytes
+	if force {
+		maxBytes = 0
+	}
+	client := p.Project.Client
+	opID := p.OpID
+
+	a.goBG(func() {
+		ctx := context.Background()
+		afterRes, afterErr := client.FileShowBytes(ctx, opID, afterRev, filePath, maxBytes)
+		var beforeRes jj.FileContentResult
+		var beforeErr error
+		if beforeRev != "" {
+			beforeRes, beforeErr = client.FileShowBytes(ctx, opID, beforeRev, filePath, maxBytes)
+		} else {
+			beforeRes = jj.FileContentResult{Path: filePath, Missing: true}
+		}
+
+		kind := preview.DetectKind(filePath, afterRes.Data)
+		if len(afterRes.Data) == 0 && len(beforeRes.Data) > 0 {
+			kind = preview.DetectKind(filePath, beforeRes.Data)
+		}
+
+		var (
+			beforeImg, afterImg ui.ImageSource
+			bw, bh, aw, ah      int
+			beforeTxt, afterTxt string
+			langName            string
+		)
+
+		switch kind {
+		case preview.KindImage:
+			if !afterRes.Missing && !afterRes.Truncated && len(afterRes.Data) > 0 {
+				if bmp, err := ui.DecodeBitmap(afterRes.Data); err == nil {
+					afterImg = bmp
+					aw, ah = bmp.Size()
+				}
+			}
+			if !beforeRes.Missing && !beforeRes.Truncated && len(beforeRes.Data) > 0 {
+				if bmp, err := ui.DecodeBitmap(beforeRes.Data); err == nil {
+					beforeImg = bmp
+					bw, bh = bmp.Size()
+				}
+			}
+		case preview.KindSVG:
+			if !afterRes.Missing && !afterRes.Truncated && len(afterRes.Data) > 0 {
+				if svgDoc, err := ui.ParseSVG(afterRes.Data); err == nil {
+					afterImg = svgDoc
+				}
+			}
+			if !beforeRes.Missing && !beforeRes.Truncated && len(beforeRes.Data) > 0 {
+				if svgDoc, err := ui.ParseSVG(beforeRes.Data); err == nil {
+					beforeImg = svgDoc
+				}
+			}
+		case preview.KindStructured:
+			if !afterRes.Missing && !afterRes.Truncated {
+				afterTxt, langName = preview.FormatStructured(filePath, afterRes.Data)
+			}
+			if !beforeRes.Missing && !beforeRes.Truncated {
+				beforeTxt, langName = preview.FormatStructured(filePath, beforeRes.Data)
+			}
+		case preview.KindMarkdown:
+			if !afterRes.Missing && !afterRes.Truncated {
+				afterTxt = strings.ReplaceAll(string(afterRes.Data), "\r\n", "\n")
+			}
+			if !beforeRes.Missing && !beforeRes.Truncated {
+				beforeTxt = strings.ReplaceAll(string(beforeRes.Data), "\r\n", "\n")
+			}
+		case preview.KindCode:
+			if !afterRes.Missing && !afterRes.Truncated {
+				afterTxt = strings.ReplaceAll(string(afterRes.Data), "\r\n", "\n")
+			}
+			if !beforeRes.Missing && !beforeRes.Truncated {
+				beforeTxt = strings.ReplaceAll(string(beforeRes.Data), "\r\n", "\n")
+			}
+		}
+
+		a.postUI(func() {
+			if gen != p.Preview.Gen {
+				return
+			}
+			p.Preview.Loading = false
+			if afterErr != nil {
+				p.Preview.Err = afterErr.Error()
+				return
+			}
+			if beforeErr != nil {
+				p.Preview.Err = beforeErr.Error()
+				return
+			}
+
+			p.Preview.Kind = kind
+			p.Preview.BeforeContent = &beforeRes
+			p.Preview.AfterContent = &afterRes
+			p.Preview.BeforeImage = beforeImg
+			p.Preview.AfterImage = afterImg
+			p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH = bw, bh
+			p.Preview.AfterBitmapW, p.Preview.AfterBitmapH = aw, ah
+			p.Preview.BeforeText = beforeTxt
+			p.Preview.AfterText = afterTxt
+
+			if kind == preview.KindStructured || kind == preview.KindCode {
+				lang := editor.LanguageFor(filePath)
+				if lang == nil && langName != "" {
+					lang = editor.LanguageNamed(langName)
+				}
+				p.Preview.AfterEditor.ReadOnly = true
+				p.Preview.AfterEditor.Buffer = editor.NewBuffer(afterTxt)
+				if lang != nil {
+					p.Preview.AfterEditor.Buffer.SetLanguage(lang)
+				}
+				p.Preview.BeforeEditor.ReadOnly = true
+				p.Preview.BeforeEditor.Buffer = editor.NewBuffer(beforeTxt)
+				if lang != nil {
+					p.Preview.BeforeEditor.Buffer.SetLanguage(lang)
+				}
+			}
+
+			if kind == preview.KindMarkdown {
+				p.Preview.BeforeMD = markdown.Options{
+					WrapCode:  true,
+					LoadImage: newRepoMarkdownImageLoader(client, opID, beforeRev, filePath, maxBytes),
+				}
+				p.Preview.AfterMD = markdown.Options{
+					WrapCode:  true,
+					LoadImage: newRepoMarkdownImageLoader(client, opID, afterRev, filePath, maxBytes),
+				}
+			}
+		})
+	})
+}
+
+func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string, maxBytes int64) func(string) (ui.ImageSource, error) {
+	if client == nil || opID == "" || rev == "" {
+		return nil
+	}
+	return func(rawURL string) (ui.ImageSource, error) {
+		assetPath, ok := preview.ResolveMarkdownAssetPath(mdFilePath, rawURL)
+		if !ok {
+			return nil, fmt.Errorf("unsupported markdown asset url %q", rawURL)
+		}
+		res, err := client.FileShowBytes(context.Background(), opID, rev, assetPath, maxBytes)
+		if err != nil {
+			return nil, err
+		}
+		if res.Missing || res.Truncated || len(res.Data) == 0 {
+			return nil, fmt.Errorf("asset %q unavailable", assetPath)
+		}
+		if strings.HasSuffix(strings.ToLower(assetPath), ".svg") {
+			return ui.ParseSVG(res.Data)
+		}
+		return ui.DecodeBitmap(res.Data)
+	}
+}
+
+func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	t := c.Theme()
+	ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		a.renderPreviewHeader(c, p, beforeRev, afterRev, selectedFile, isRange)
+		ui.Box(c).FillWidth().Height(1).Background(t.Border)
+		a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange)
+	})
+}
+
+func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	t := c.Theme()
+	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
+		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
+		title := a.tr.T("diff.select_file")
+		if selectedFile != "" {
+			title = selectedFile
+		}
+		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+
+		if selectedFile != "" {
+			// Mode switcher: Diff | Render Preview | Side-by-Side Preview
+			ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				modeBtn := func(key string, m PreviewMode, label string) {
+					variant := components.ButtonOutline
+					if p.Preview.Mode == m {
+						variant = components.ButtonSecondary
+					}
+					if components.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+						a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
+					}
+				}
+				modeBtn("pv-mode-diff", PreviewDiff, a.tr.T("preview.mode.diff"))
+				modeBtn("pv-mode-render", PreviewRender, a.tr.T("preview.mode.render"))
+				modeBtn("pv-mode-side", PreviewSideBySide, a.tr.T("preview.mode.side_by_side"))
+			})
+		}
+
+		if p.Preview.Mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
+			added, deleted := p.DiffState.Stats()
+			if added > 0 || deleted > 0 {
+				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+					if added > 0 {
+						components.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+					}
+					if deleted > 0 {
+						components.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+					}
+				})
+			}
+
+			hunks := p.DiffState.Hunks()
+			if len(hunks) > 0 {
+				components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf("diff.hunk_count", len(hunks)))
+				if components.Button(c, a.tr.T("diff.prev_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+					a.stepDiffHunk(p, -1)
+				}
+				if components.Button(c, a.tr.T("diff.next_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+					a.stepDiffHunk(p, 1)
+				}
+			}
+		}
+
+		if p.Preview.Mode == PreviewDiff {
+			ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				splitVar := components.ButtonOutline
+				unifiedVar := components.ButtonOutline
+				if p.DiffLayout == editor.DiffSplit {
+					splitVar = components.ButtonSecondary
+				} else {
+					unifiedVar = components.ButtonSecondary
+				}
+				if components.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+					a.setDiffLayout(p, editor.DiffSplit)
+				}
+				if components.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+					a.setDiffLayout(p, editor.DiffUnified)
+				}
+			})
+		}
+
+		if selectedFile != "" {
+			if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
+				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+				absPath := filepath.Join(p.Path, filepath.FromSlash(selectedFile))
+				_ = mygo.Shell.OpenPath(absPath)
+			}
+		}
+	})
+}
+
+func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	t := c.Theme()
+	if selectedFile == "" {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	if p.Preview.Mode == PreviewDiff {
+		a.renderDiffBody(c, p, beforeRev, afterRev, selectedFile, isRange)
+		return
+	}
+
+	if p.Preview.Loading {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T("preview.loading")).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.Preview.Err != "" {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, p.Preview.Err).TextColor(t.Danger)
+		})
+		return
+	}
+
+	if p.Preview.Mode == PreviewRender {
+		a.renderSingleFormatSide(c, p, false, selectedFile)
+		return
+	}
+
+	// Side-by-Side Preview (Before | After)
+	ui.SplitPercent(c.Key("pv-side-split"), &p.Preview.SideSplitRatio, func() {
+		ui.Column(c).Fill().Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Background(t.Background).Children(func() {
+				components.Text(c, a.tr.T("preview.before")).Bold().FontSize(12).TextColor(t.TextMuted)
+			})
+			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			a.renderSingleFormatSide(c, p, true, selectedFile)
+		})
+	}, func() {
+		ui.Column(c).Fill().Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Background(t.Background).Children(func() {
+				components.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(t.Accent)
+			})
+			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			a.renderSingleFormatSide(c, p, false, selectedFile)
+		})
+	}).SplitReset(50).Fill()
+}
+
+func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore bool, selectedFile string) {
+	t := c.Theme()
+	var content *jj.FileContentResult
+	var img ui.ImageSource
+	var imgW, imgH int
+	var mdText string
+	var mdOpts *markdown.Options
+	var edState *editor.State
+
+	if isBefore {
+		content = p.Preview.BeforeContent
+		img = p.Preview.BeforeImage
+		imgW, imgH = p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH
+		mdText = p.Preview.BeforeText
+		mdOpts = &p.Preview.BeforeMD
+		edState = &p.Preview.BeforeEditor
+	} else {
+		content = p.Preview.AfterContent
+		img = p.Preview.AfterImage
+		imgW, imgH = p.Preview.AfterBitmapW, p.Preview.AfterBitmapH
+		mdText = p.Preview.AfterText
+		mdOpts = &p.Preview.AfterMD
+		edState = &p.Preview.AfterEditor
+	}
+
+	if content == nil || content.Missing {
+		msgKey := "preview.missing_after"
+		if isBefore {
+			msgKey = "preview.missing_before"
+		}
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T(msgKey)).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	if content.Truncated {
+		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
+			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
+			components.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
+			if components.Button(c, a.tr.T("diff.force_load"), components.ButtonPrimary).Clicked() {
+				a.loadPreviewContent(p, p.Preview.BeforeRev, p.Preview.AfterRev, selectedFile, true)
+			}
+		})
+		return
+	}
+
+	switch p.Preview.Kind {
+	case preview.KindMarkdown:
+		ui.Scroll(c).Fill().Padding(t.Space(3)).Children(func() {
+			markdown.View(c, mdText, mdOpts).FillWidth()
+		})
+	case preview.KindImage:
+		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Text(c, a.tr.Tf("preview.image_dims", imgW, imgH, preview.FormatByteSize(content.SizeBytes))).
+				FontSize(12).TextColor(t.TextMuted)
+			if img != nil {
+				ui.Image(c, img).Fit(ui.Contain).Fill().MinHeight(120)
+			} else {
+				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+			}
+		})
+	case preview.KindSVG:
+		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(content.SizeBytes))).
+				FontSize(12).TextColor(t.TextMuted)
+			if img != nil {
+				ui.Image(c, img).Fit(ui.Contain).Fill().MinHeight(120)
+			} else {
+				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+			}
+		})
+	case preview.KindStructured:
+		edState.Theme = a.theme.Editor
+		edState.Font = a.theme.MonoFont
+		edState.ReadOnly = true
+		editor.View(c, edState).Fill()
+	case preview.KindBinary:
+		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
+			components.Badge(c, "BINARY", components.BadgeOptions{Tone: components.BadgeWarning})
+			components.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(content.SizeBytes))).TextColor(t.TextMuted)
+		})
+	default:
+		// Plain code file: show read-only highlighted source view if user selected Render/Side-by-Side
+		edState.Theme = a.theme.Editor
+		edState.Font = a.theme.MonoFont
+		edState.ReadOnly = true
+		editor.View(c, edState).Fill()
+	}
+}

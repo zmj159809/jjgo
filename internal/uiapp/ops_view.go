@@ -1,0 +1,158 @@
+package uiapp
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
+)
+
+func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	if len(p.Operations) == 0 {
+		ui.Column(c).Key("ops-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.T("ops.empty")).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	ui.SplitPercent(c.Key("ops-main-split"), &p.OpsSplitRatio, func() {
+		ui.Column(c).Key("ops-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Background).Children(func() {
+				components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(t.Accent)
+				components.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
+				ui.Spacer(c)
+				if components.Button(c.Key("ops-undo"), a.tr.T("toolbar.undo"), components.ButtonOutline).
+					Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
+					a.execUndo(p)
+				}
+				if components.Button(c.Key("ops-redo"), a.tr.T("toolbar.redo"), components.ButtonOutline).
+					Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
+					a.execRedo(p)
+				}
+			})
+			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+
+			p.OpList.RowHeight = 28
+			p.OpList.Selected = &p.OpSelectedRow
+			p.OpList.Key = func(row int) any {
+				return p.Operations[row].ID
+			}
+			cols := []ui.TableColumn{
+				{ID: "id", Title: a.tr.T("ops.col.id"), Width: 108, MinWidth: 92},
+				{ID: "desc", Title: a.tr.T("ops.col.desc")},
+				{ID: "user", Title: a.tr.T("ops.col.user"), Width: 120, MinWidth: 80},
+				{ID: "time", Title: a.tr.T("ops.col.time"), Width: 130, MinWidth: 90},
+			}
+			tbl := ui.Table(c, &p.OpList, cols, len(p.Operations), func(row, col int) {
+				op := p.Operations[row]
+				switch col {
+				case 0:
+					clr := t.TextMuted
+					if op.Current {
+						clr = a.theme.WorkingCopy
+					}
+					el := components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
+					if op.Current {
+						el.Bold()
+					}
+				case 1:
+					a.renderOpDescCell(c, op)
+				case 2:
+					components.Text(c, op.User).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				case 3:
+					components.Text(c, shortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				}
+			}).Fill()
+
+			if tbl.Changed() && p.OpSelectedRow >= 0 && p.OpSelectedRow < len(p.Operations) {
+				op := p.Operations[p.OpSelectedRow]
+				p.SelectedOpID = op.ID
+				a.loadOpShow(p, p.OpID, op.ID)
+			}
+		})
+	}, func() {
+		a.renderOpDetailPane(c, p)
+	}).SplitReset(48).Fill()
+}
+
+func (a *App) renderOpDescCell(c *ui.Context, op jj.Operation) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Clip().Children(func() {
+		if op.Current {
+			components.Badge(c, a.tr.T("ops.badge.current"), components.BadgeOptions{Tone: components.BadgeAccent})
+		}
+		if op.Snapshot {
+			components.Badge(c, a.tr.T("ops.badge.snapshot"), components.BadgeOptions{Tone: components.BadgeNeutral})
+		}
+		if op.Root {
+			components.Badge(c, a.tr.T("ops.badge.root"), components.BadgeOptions{Tone: components.BadgeNeutral})
+		}
+		desc := strings.TrimSpace(op.Description)
+		if desc == "" {
+			desc = "-"
+		}
+		el := components.Text(c, desc).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if op.Current {
+			el.Bold()
+		}
+	})
+}
+
+func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	op := p.selectedOperation()
+	if op == nil {
+		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.T("ops.select_op")).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	ui.Column(c).Key("ops-right-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
+			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+				components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).Bold()
+				if op.Current {
+					components.Badge(c, a.tr.T("ops.badge.current"), components.BadgeOptions{Tone: components.BadgeAccent})
+				}
+				if op.WorkspaceName != "" {
+					components.Badge(c, op.WorkspaceName)
+				}
+				ui.Spacer(c)
+				if components.Button(c.Key("ops-restore-btn"), a.tr.T("ops.restore_btn"), components.ButtonOutline).
+					TextColor(t.Danger).
+					Disabled(p.Loading || op.Current).Clicked() {
+					a.promptOpRestore(p, *op)
+				}
+			})
+			components.Text(c, op.Description).Bold()
+			meta := fmt.Sprintf("%s  •  %s (%s)", op.User, op.Time, op.Duration)
+			components.Text(c, meta).FontSize(12).TextColor(t.TextMuted)
+		})
+		ui.Box(c).FillWidth().Height(1).Background(t.Border)
+
+		if p.OpShowLoading {
+			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+				components.Text(c, a.tr.T("ops.loading_detail")).TextColor(t.TextMuted)
+			})
+			return
+		}
+		if p.OpShowErr != "" {
+			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+				components.Text(c, p.OpShowErr).TextColor(t.Danger)
+			})
+			return
+		}
+		ui.Scroll(c).Fill().Padding(t.Space(2.5)).Background(a.theme.ConsoleBg).Children(func() {
+			txt := strings.TrimSpace(p.OpShowText)
+			if txt == "" {
+				txt = op.ID
+			}
+			components.Text(c, txt).Font(a.theme.MonoFont.Family)
+		})
+	})
+}
