@@ -28,7 +28,8 @@ type ProjectUIState struct {
 	Path    string
 	Project *workspace.Project
 
-	ReviewStore *review.Store
+	ReviewStore   *review.Store
+	GitRefBackend *review.GitRefBackend
 
 	OpID        string
 	Revisions   []jj.Revision

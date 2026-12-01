@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"jjgo/internal/i18n"
@@ -351,5 +353,81 @@ func TestMergeGuardInterceptionAndFlows(t *testing.T) {
 	})
 	if rec, ok := p.ReviewStore.Get(aliceRevs[0].ChangeID); !ok || rec.Status != review.StatusConfirmed {
 		t.Fatalf("expected Alice change Confirmed after BatchConfirm, got rec=%+v ok=%v", rec, ok)
+	}
+}
+
+func TestReviewGitRefSyncAndPush(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dir := createNamedTestRepo(t, "gitref-repo", "feat: local work")
+	bareDir, err := os.MkdirTemp("", "jjgo-bare-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(bareDir) })
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v", res.Err)
+	}
+	if res := runner.Run(ctx, jj.RunRequest{
+		Dir:  dir,
+		Args: []string{"new", "--no-edit", "-m", "feat: alice change", "--config", `user.name="Alice"`, "--config", `user.email="alice@example.com"`, "root()"},
+	}); res.Err != nil {
+		t.Fatalf("create alice change: %v (%s)", res.Err, res.Stderr)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.cfg.ReviewGitRefEnabled = true
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo and GitRefBackend initialized", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.GitRefBackend != nil && len(p.Revisions) >= 2
+	})
+	p := app.activeProject()
+
+	var aliceRev jj.Revision
+	for _, r := range p.Revisions {
+		if r.AuthorEmail == "alice@example.com" {
+			aliceRev = r
+			break
+		}
+	}
+	if aliceRev.CommitID == "" {
+		t.Fatalf("alice revision not found in %+v", p.Revisions)
+	}
+
+	if err := p.ReviewStore.SetStatus(aliceRev, review.StatusConfirmed, "me@example.com"); err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+	waitUntil(t, tt, q, "refs/jjgo/review written", func() bool {
+		recs, err := p.GitRefBackend.LoadAll(ctx)
+		return err == nil && len(recs) == 1 && recs[0].ChangeID == aliceRev.ChangeID
+	})
+
+	// Open Push dialog, check SyncReviews, and push to bare remote.
+	if err := tt.Click("Push"); err != nil {
+		t.Fatalf("click Push: %v", err)
+	}
+	waitUntil(t, tt, q, "push dialog ready", func() bool {
+		return app.pushDlg.Open && !app.pushDlg.DryRunLoading
+	})
+	app.pushDlg.SyncReviews = true
+	tt.Frame()
+	if err := tt.Click("Push Now"); err != nil {
+		t.Fatalf("click Push Now: %v", err)
+	}
+	waitUntil(t, tt, q, "push + review ref completed", func() bool {
+		return !p.Loading
+	})
+
+	out, err := exec.Command("git", "--git-dir", bareDir, "rev-parse", "--verify", review.ReviewRef).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		t.Fatalf("expected %s on bare remote, err=%v out=%q", review.ReviewRef, err, string(out))
 	}
 }

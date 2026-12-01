@@ -140,6 +140,12 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						p.ReviewFilter = rf.id
 					}
 				}
+				if a.cfg.ReviewGitRefEnabled && p.GitRefBackend != nil {
+					if components.Button(c.Key("rev-sync-btn"), a.tr.T("review.sync_button"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
+						a.execSyncReviews(p)
+					}
+				}
 			})
 
 			// Compare Base pinned or 2-row multi-selection action banner

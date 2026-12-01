@@ -584,6 +584,25 @@ func (c *Client) OpRestore(ctx context.Context, targetOpID string) error {
 	return resultError("jj op restore", res)
 }
 
+// GitRoot resolves the backing Git repository directory via `jj git root`.
+func (c *Client) GitRoot(ctx context.Context) (string, error) {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"git", "root", "--ignore-working-copy"},
+	})
+	if err := resultError("jj git root", res); err != nil {
+		return "", err
+	}
+	root := strings.TrimSpace(res.Stdout)
+	if root == "" {
+		return "", errors.New("jj git root returned empty path")
+	}
+	if !filepath.IsAbs(root) {
+		root = filepath.Join(c.RepoPath, root)
+	}
+	return filepath.Clean(root), nil
+}
+
 func parseJSONLines[T any](out, label string) ([]T, error) {
 	var items []T
 	scanner := bufio.NewScanner(strings.NewReader(out))

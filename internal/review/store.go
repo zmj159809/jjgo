@@ -27,6 +27,42 @@ type Store struct {
 	path     string
 	repoPath string
 	records  map[string]Record
+	onChange func([]Record)
+}
+
+// SetOnChange registers a callback invoked after local review mutations persist.
+func (s *Store) SetOnChange(fn func([]Record)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+// MergeRecords merges incoming review records into Store using latest UpdatedAt precedence.
+func (s *Store) MergeRecords(incoming []Record) (bool, error) {
+	if s == nil || len(incoming) == 0 {
+		return false, nil
+	}
+	s.mu.Lock()
+	changed := false
+	for _, rec := range incoming {
+		if rec.ChangeID == "" {
+			continue
+		}
+		existing, ok := s.records[rec.ChangeID]
+		if !ok || rec.UpdatedAt.After(existing.UpdatedAt) {
+			s.records[rec.ChangeID] = cloneRecord(rec)
+			changed = true
+		}
+	}
+	var err error
+	if changed {
+		err = s.saveLocked()
+	}
+	s.mu.Unlock()
+	return changed, err
 }
 
 // StorePath computes the deterministic JSON store path for repoPath inside reviewsDir.
@@ -102,7 +138,12 @@ func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error
 	rec.UpdatedAt = time.Now().UTC()
 	s.records[rev.ChangeID] = rec
 	err := s.saveLocked()
+	cb := s.onChange
+	saved := cloneRecord(rec)
 	s.mu.Unlock()
+	if err == nil && cb != nil {
+		cb([]Record{saved})
+	}
 	return err
 }
 
@@ -124,7 +165,12 @@ func (s *Store) SetNote(rev jj.Revision, note string) error {
 	rec.UpdatedAt = time.Now().UTC()
 	s.records[rev.ChangeID] = rec
 	err := s.saveLocked()
+	cb := s.onChange
+	saved := cloneRecord(rec)
 	s.mu.Unlock()
+	if err == nil && cb != nil {
+		cb([]Record{saved})
+	}
 	return err
 }
 
@@ -153,7 +199,12 @@ func (s *Store) SetFileReviewed(rev jj.Revision, filePath string, reviewed bool)
 	rec.UpdatedAt = time.Now().UTC()
 	s.records[rev.ChangeID] = rec
 	err := s.saveLocked()
+	cb := s.onChange
+	saved := cloneRecord(rec)
 	s.mu.Unlock()
+	if err == nil && cb != nil {
+		cb([]Record{saved})
+	}
 	return err
 }
 
@@ -164,6 +215,7 @@ func (s *Store) BatchConfirm(revs []jj.Revision, reviewer string) error {
 	}
 	now := time.Now().UTC()
 	s.mu.Lock()
+	updated := make([]Record, 0, len(revs))
 	for _, rev := range revs {
 		if rev.ChangeID == "" {
 			continue
@@ -175,9 +227,14 @@ func (s *Store) BatchConfirm(revs []jj.Revision, reviewer string) error {
 		rec.Reviewer = reviewer
 		rec.UpdatedAt = now
 		s.records[rev.ChangeID] = rec
+		updated = append(updated, cloneRecord(rec))
 	}
 	err := s.saveLocked()
+	cb := s.onChange
 	s.mu.Unlock()
+	if err == nil && cb != nil && len(updated) > 0 {
+		cb(updated)
+	}
 	return err
 }
 

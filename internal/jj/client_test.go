@@ -74,6 +74,58 @@ func TestDetectRepoAndGitColocate(t *testing.T) {
 	}
 }
 
+func TestDetectRepoNestedGitInsideJJ(t *testing.T) {
+	requireJJ(t)
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	outerDir, err := os.MkdirTemp("", "jjgo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(outerDir) })
+
+	runner := NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, RunRequest{Dir: outerDir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
+		t.Fatalf("jj git init outer: %v (%s)", res.Err, res.Stderr)
+	}
+
+	nestedGit := filepath.Join(outerDir, "git-only")
+	if err := os.MkdirAll(nestedGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitCmd := exec.Command("git", "init", nestedGit)
+	if out, err := gitCmd.CombinedOutput(); err != nil {
+		t.Skipf("git init unavailable: %v (%s)", err, string(out))
+	}
+	nestedSub := filepath.Join(nestedGit, "sub", "dir")
+	if err := os.MkdirAll(nestedSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{nestedGit, nestedSub} {
+		kind, root, err := DetectRepo(ctx, runner, target)
+		if err != nil || kind != RepoKindGit || !sameDirectory(root, nestedGit) {
+			t.Fatalf("DetectRepo(%q) = (kind=%v, root=%q, err=%v), want RepoKindGit at %q", target, kind, root, err, nestedGit)
+		}
+	}
+
+	kind, root, err := DetectRepo(ctx, runner, outerDir)
+	if err != nil || kind != RepoKindJJ || !sameDirectory(root, outerDir) {
+		t.Fatalf("DetectRepo(%q) = (kind=%v, root=%q, err=%v), want RepoKindJJ at %q", outerDir, kind, root, err, outerDir)
+	}
+
+	if err := GitInitColocate(ctx, runner, nestedGit); err != nil {
+		t.Fatalf("GitInitColocate: %v", err)
+	}
+	for _, target := range []string{nestedGit, nestedSub} {
+		kind, root, err := DetectRepo(ctx, runner, target)
+		if err != nil || kind != RepoKindJJ || !sameDirectory(root, nestedGit) {
+			t.Fatalf("DetectRepo(%q) after colocate = (kind=%v, root=%q, err=%v), want RepoKindJJ at %q", target, kind, root, err, nestedGit)
+		}
+	}
+}
+
 func TestClientCoreWorkflowWithRealJJ(t *testing.T) {
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()

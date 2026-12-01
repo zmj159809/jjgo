@@ -58,8 +58,10 @@ type Config struct {
 	DefaultCloneDir    string         `json:"default_clone_dir,omitempty"`
 	BookmarkSwitchMode string         `json:"bookmark_switch_mode"`
 	LogLimit           int            `json:"log_limit"`
-	ReviewGuardEnabled bool           `json:"review_guard_enabled"`
-	SelfEmailAliases   []string       `json:"self_email_aliases,omitempty"`
+	ReviewGuardEnabled  bool           `json:"review_guard_enabled"`
+	ReviewGitRefEnabled bool           `json:"review_git_ref_enabled,omitempty"`
+	ReviewGitRefAutoPush bool          `json:"review_git_ref_auto_push,omitempty"`
+	SelfEmailAliases    []string       `json:"self_email_aliases,omitempty"`
 	MaxPreviewBytes    int64          `json:"max_preview_bytes"`
 	RemoteTimeoutSec   int            `json:"remote_timeout_sec"`
 	EncryptedGitHubPAT string         `json:"encrypted_github_pat,omitempty"`

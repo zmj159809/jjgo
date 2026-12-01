@@ -57,6 +57,9 @@ func NewClient(repoPath string, runner Runner) *Client {
 // DetectRepo inspects dir (and ancestors) to distinguish JJ, plain Git, or non-repository folders.
 func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, string, error) {
 	clean := filepath.Clean(dir)
+	if abs, err := filepath.Abs(clean); err == nil {
+		clean = abs
+	}
 	info, err := os.Stat(clean)
 	if err != nil {
 		return RepoKindNone, "", err
@@ -65,22 +68,24 @@ func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, strin
 		clean = filepath.Dir(clean)
 	}
 
-	res := runner.Run(ctx, RunRequest{
-		Dir:        clean,
-		UseDirOnly: true,
-		Args:       []string{"root", "--ignore-working-copy"},
-	})
-	if res.Err == nil {
-		root := strings.TrimSpace(res.Stdout)
-		if root != "" {
-			return RepoKindJJ, filepath.Clean(root), nil
-		}
-	}
-
-	// Walk upwards looking for .jj (in case jj root failed due to broken repo) or .git.
+	// Walk upwards looking for the nearest .jj or .git boundary so an inner plain Git repo
+	// is never shadowed by an outer enclosing Jujutsu repository.
 	cur := clean
 	for {
-		if _, err := os.Stat(filepath.Join(cur, ".jj")); err == nil {
+		if jjInfo, err := os.Stat(filepath.Join(cur, ".jj")); err == nil && jjInfo.IsDir() {
+			if runner != nil {
+				res := runner.Run(ctx, RunRequest{
+					Dir:        cur,
+					UseDirOnly: true,
+					Args:       []string{"root", "--ignore-working-copy"},
+				})
+				if res.Err == nil {
+					root := filepath.Clean(strings.TrimSpace(res.Stdout))
+					if root != "" && sameDirectory(cur, root) {
+						return RepoKindJJ, root, nil
+					}
+				}
+			}
 			return RepoKindJJ, cur, nil
 		}
 		if _, err := os.Stat(filepath.Join(cur, ".git")); err == nil {
@@ -93,6 +98,18 @@ func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, strin
 		cur = parent
 	}
 	return RepoKindNone, "", nil
+}
+
+func sameDirectory(a, b string) bool {
+	infoA, errA := os.Stat(a)
+	if errA != nil {
+		return false
+	}
+	infoB, errB := os.Stat(b)
+	if errB != nil {
+		return false
+	}
+	return os.SameFile(infoA, infoB)
 }
 
 // GitInitColocate initializes Jujutsu in an existing Git repository using --colocate.

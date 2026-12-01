@@ -367,6 +367,7 @@ func (a *App) OpenDirectory(dir string) {
 			case jj.RepoKindJJ:
 				a.activateRepo(root)
 			case jj.RepoKindGit:
+				a.bmSwitchOpen = false
 				a.colocateDlg = ColocateDialogState{
 					Open: true,
 					Dir:  root,
@@ -414,12 +415,104 @@ func (a *App) activateRepo(root string) {
 	}
 
 	p := newProjectUIState(proj, store, diffLayout, activeView, entry.RevsetPreset)
+	if store != nil {
+		store.SetOnChange(func(recs []review.Record) {
+			if !a.cfg.ReviewGitRefEnabled || p.GitRefBackend == nil || len(recs) == 0 {
+				return
+			}
+			backend := p.GitRefBackend
+			a.goBG(func() {
+				if err := backend.UpsertRecords(context.Background(), recs); err != nil {
+					a.postUI(func() {
+						p.StatusErr = err.Error()
+					})
+				}
+			})
+		})
+	}
 	if !slices.Contains(a.projectOrder, p.ID) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
 	a.projects[p.ID] = p
 	a.activeProjectID = p.ID
+	a.initGitRefBackend(p)
 	a.RefreshProject(p, true)
+}
+
+func (a *App) initGitRefBackend(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.Project.Client == nil {
+		return
+	}
+	client := p.Project.Client
+	timeout := time.Duration(a.cfg.RemoteTimeoutSec) * time.Second
+	a.goBG(func() {
+		gitDir, err := client.GitRoot(context.Background())
+		if err != nil || gitDir == "" {
+			return
+		}
+		backend := review.NewGitRefBackend(gitDir, timeout)
+		var loaded []review.Record
+		if a.cfg.ReviewGitRefEnabled {
+			loaded, _ = backend.LoadAll(context.Background())
+		}
+		a.postUI(func() {
+			p.GitRefBackend = backend
+			if len(loaded) > 0 && p.ReviewStore != nil {
+				_, _ = p.ReviewStore.MergeRecords(loaded)
+			}
+		})
+	})
+}
+
+func (a *App) loadLocalGitRefReviews(p *ProjectUIState) {
+	if p == nil || !a.cfg.ReviewGitRefEnabled || p.ReviewStore == nil {
+		return
+	}
+	if p.GitRefBackend == nil {
+		a.initGitRefBackend(p)
+		return
+	}
+	backend := p.GitRefBackend
+	a.goBG(func() {
+		recs, err := backend.LoadAll(context.Background())
+		if err != nil || len(recs) == 0 {
+			return
+		}
+		a.postUI(func() {
+			_, _ = p.ReviewStore.MergeRecords(recs)
+		})
+	})
+}
+
+func (a *App) execSyncReviews(p *ProjectUIState) {
+	if p == nil || p.GitRefBackend == nil || p.Loading {
+		return
+	}
+	remote := "origin"
+	if len(p.Remotes) > 0 && strings.TrimSpace(p.Remotes[0].Name) != "" {
+		remote = p.Remotes[0].Name
+	}
+	p.Loading = true
+	p.BusyMsg = a.tr.T("status.loading")
+	p.StatusErr = ""
+	p.ToastMsg = ""
+	backend := p.GitRefBackend
+
+	a.goBG(func() {
+		recs, err := backend.SyncRemote(context.Background(), remote)
+		if err == nil && p.ReviewStore != nil && len(recs) > 0 {
+			_, err = p.ReviewStore.MergeRecords(recs)
+		}
+		a.postUI(func() {
+			p.Loading = false
+			p.BusyMsg = ""
+			if err != nil {
+				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
+				return
+			}
+			p.ToastMsg = a.tr.T("toast.review_synced")
+		})
+	})
 }
 
 func (a *App) switchProject(id string) {
@@ -839,11 +932,18 @@ func (a *App) execFetch(p *ProjectUIState, remote string, allRemotes bool) {
 	})
 }
 
-func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions) {
+func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bool) {
 	opts.DryRun = false
 	a.runWriteOp(p, "toast.pushed", func(ctx context.Context, client *jj.Client) error {
-		_, err := client.GitPush(ctx, opts)
-		return err
+		if _, err := client.GitPush(ctx, opts); err != nil {
+			return err
+		}
+		if syncReviews && p.GitRefBackend != nil {
+			if err := p.GitRefBackend.PushRemote(ctx, opts.Remote); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
@@ -926,7 +1026,7 @@ func (a *App) execGitInitColocate(dir string) {
 			a.globalLoading = false
 			a.globalBusyMsg = ""
 			if err != nil {
-				a.globalErr = err.Error()
+				a.setError(err.Error())
 				return
 			}
 			a.globalToast = a.tr.T("toast.colocated")

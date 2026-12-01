@@ -329,6 +329,11 @@ var zhHansMessages = map[string]string{
 	"dialog.guard.confirm_all":          "全部标为已确认并继续",
 	"dialog.guard.ignore_continue":      "忽略提醒并继续",
 	"dialog.settings.review_guard":      "启用合并前非本人修改评审拦截",
+	"dialog.settings.review_git_ref":    "使用隐藏 Git 引用 (refs/jjgo/review) 随仓库保存与同步评审",
 	"dialog.settings.self_aliases":      "本人额外邮箱别名（逗号分隔，防误判他人）",
 	"dialog.settings.self_aliases_placeholder": "例如：work@company.com, personal@example.com",
+	"dialog.push.sync_reviews":          "同时推送评审记录 (refs/jjgo/review)",
+	"review.sync_button":                "同步评审",
+	"toast.review_synced":               "已完成评审记录同步。",
+	"err.review_sync_failed":            "评审同步失败：%v",
 }

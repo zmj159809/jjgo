@@ -306,3 +306,84 @@ func TestDangerConfirmDialogCancelAndConfirm(t *testing.T) {
 		return !p.Loading && len(p.WCFiles) == 0
 	})
 }
+
+func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
+	requireJJBinary(t)
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	outerDir, err := os.MkdirTemp("", "jjgo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(outerDir) })
+
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: outerDir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
+		t.Fatalf("jj git init outer: %v (%s)", res.Err, res.Stderr)
+	}
+
+	nestedGit := filepath.Join(outerDir, "git-only")
+	if err := os.MkdirAll(nestedGit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", nestedGit).CombinedOutput(); err != nil {
+		t.Skipf("git init unavailable: %v (%s)", err, string(out))
+	}
+	if err := os.WriteFile(filepath.Join(nestedGit, "README.md"), []byte("git only\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "-C", nestedGit, "add", "README.md").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v (%s)", err, string(out))
+	}
+	if out, err := exec.Command("git", "-C", nestedGit, "-c", "user.name=Git Tester", "-c", "user.email=git@example.com", "commit", "-m", "init").CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v (%s)", err, string(out))
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(nestedGit)
+	waitUntil(t, tt, q, "colocate dialog opened", func() bool {
+		return app.colocateDlg.Open
+	})
+
+	if len(app.projectOrder) != 0 {
+		t.Fatalf("expected no project opened before colocate confirmation, got %v", app.projectOrder)
+	}
+	wantInfo, err := os.Stat(nestedGit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotInfo, err := os.Stat(app.colocateDlg.Dir)
+	if err != nil {
+		t.Fatalf("stat colocateDlg.Dir %q: %v", app.colocateDlg.Dir, err)
+	}
+	if !os.SameFile(wantInfo, gotInfo) {
+		t.Fatalf("colocateDlg.Dir = %q, want %q", app.colocateDlg.Dir, nestedGit)
+	}
+	if !tt.HasText("Initialize Jujutsu in Git Repository") {
+		t.Fatalf("expected colocate dialog title in UI, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Initialize & Open"); err != nil {
+		t.Fatalf("click Initialize & Open: %v", err)
+	}
+	waitUntil(t, tt, q, "nested git repo initialized and opened", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && !app.globalLoading
+	})
+
+	if len(app.projectOrder) != 1 {
+		t.Fatalf("expected 1 open project after colocate init, got %v", app.projectOrder)
+	}
+	p := app.activeProject()
+	projInfo, err := os.Stat(p.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(wantInfo, projInfo) {
+		t.Fatalf("opened project path = %q, want %q (not outer %q)", p.Path, nestedGit, outerDir)
+	}
+	if jjInfo, err := os.Stat(filepath.Join(nestedGit, ".jj")); err != nil || !jjInfo.IsDir() {
+		t.Fatalf("expected .jj directory created inside %q, err=%v", nestedGit, err)
+	}
+}

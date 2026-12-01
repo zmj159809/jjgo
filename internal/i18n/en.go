@@ -329,6 +329,11 @@ var enMessages = map[string]string{
 	"dialog.guard.confirm_all":          "Confirm All & Continue",
 	"dialog.guard.ignore_continue":      "Ignore & Continue",
 	"dialog.settings.review_guard":      "Guard merges against unreviewed non-self changes",
+	"dialog.settings.review_git_ref":    "Store & sync reviews in hidden Git ref (refs/jjgo/review)",
 	"dialog.settings.self_aliases":      "Additional Self Email Aliases (comma-separated)",
 	"dialog.settings.self_aliases_placeholder": "e.g. work@company.com, personal@example.com",
+	"dialog.push.sync_reviews":          "Also push review records (refs/jjgo/review)",
+	"review.sync_button":                "Sync Reviews",
+	"toast.review_synced":               "Synced reviews with remote.",
+	"err.review_sync_failed":            "Review sync failed: %v",
 }
