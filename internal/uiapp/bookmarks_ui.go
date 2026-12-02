@@ -244,8 +244,8 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 	}
 }
 
-func (a *App) attachBookmarkContextMenu(c *ui.Context, target ui.Element, p *ProjectUIState, bm jj.Bookmark) {
-	components.ContextMenu(c, target, func(m *components.Menu) {
+func (a *App) attachBookmarkContextMenu(_ *ui.Context, target ui.Element, p *ProjectUIState, bm jj.Bookmark) {
+	target.ContextMenu(func(m *ui.Menu) {
 		if m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || !bm.Present).Chosen() {
 			a.execNew(p, bm.FullName())
 		}

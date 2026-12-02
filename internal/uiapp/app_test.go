@@ -387,3 +387,63 @@ func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
 		t.Fatalf("expected .jj directory created inside %q, err=%v", nestedGit, err)
 	}
 }
+
+func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
+	dir := createRealTestRepo(t)
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@-"}}); res.Err != nil {
+		t.Fatalf("bookmark create: %v (%s)", res.Err, res.Stderr)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && len(p.Revisions) >= 3 && len(p.localBookmarks()) == 1
+	})
+	p := app.activeProject()
+
+	// 1. Right-clicking empty space below the last log row must NOT open any menu.
+	rootRect, ok := tt.Find("(root)")
+	if !ok {
+		t.Fatalf("expected (root) row in log, texts=%q", tt.Texts())
+	}
+	tt.RightClickAt(rootRect.X+10, rootRect.Y+rootRect.H+80)
+	if m := tt.Menu(); m != nil {
+		t.Fatalf("expected no context menu in empty table space, got %q", m)
+	}
+
+	// 2. Right-clicking a non-selected revision row selects it and opens the revision menu.
+	rowRect, ok := tt.Find("feat: initial file")
+	if !ok {
+		t.Fatalf("expected feat: initial file row, texts=%q", tt.Texts())
+	}
+	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
+	if m := tt.Menu(); len(m) == 0 || m[0] != "New Here" {
+		t.Fatalf("expected revision context menu, got %q", m)
+	}
+	if p.SelectedRow != 1 {
+		t.Fatalf("expected right-clicked row 1 selected, got %d", p.SelectedRow)
+	}
+
+	// 3. Close menu before checking bookmark context menu.
+	tt.CloseMenu()
+	if m := tt.Menu(); m != nil {
+		t.Fatalf("expected context menu closed, got %q", m)
+	}
+
+	// 4. Right-clicking a bookmark row opens the bookmark menu.
+	bmRect, ok := tt.Find("main")
+	if !ok {
+		t.Fatalf("expected bookmark 'main' in sidebar, texts=%q", tt.Texts())
+	}
+	tt.RightClickAt(bmRect.X+4, bmRect.Y+bmRect.H/2)
+	if m := tt.Menu(); len(m) == 0 || m[0] != "New Change Here (jj new)" {
+		t.Fatalf("expected bookmark context menu, got %q", m)
+	}
+	tt.CloseMenu()
+	if m := tt.Menu(); m != nil {
+		t.Fatalf("expected bookmark context menu closed, got %q", m)
+	}
+}

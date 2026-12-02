@@ -169,6 +169,64 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 		p.LogList.Key = func(row int) any {
 			return visRevs[row].CommitID
 		}
+		p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
+			if row < 0 || row >= len(visRevs) {
+				return
+			}
+			r := visRevs[row]
+			if p.SelectedCommitID != r.CommitID {
+				a.onSelectLogRevision(p, row, r)
+			}
+			if m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).Chosen() {
+				a.execNew(p, r.CommitID)
+			}
+			if m.Item(a.tr.T("detail.action.edit")).Disabled(p.Loading || r.Immutable || r.CurrentWorkingCopy).Chosen() {
+				a.execEdit(p, r.CommitID)
+			}
+			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
+				a.openDescribeDialog(p, r)
+			}
+			m.Separator()
+			if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
+				a.openCompare(p, r.Parents[0], r.CommitID)
+			}
+			if m.Item(a.tr.T("compare.set_base")).Chosen() {
+				p.CompareBaseCommitID = r.CommitID
+				p.CompareBaseLabel = r.DisplayChangeID()
+			}
+			if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
+				if m.Item(a.tr.T("compare.with_base")).Chosen() {
+					a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
+				}
+			}
+			m.Separator()
+			if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+				a.openSquashDialog(p, r, nil)
+			}
+			if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+				a.openSplitDialog(p, r, nil)
+			}
+			if m.Item(a.tr.T("action.rebase")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+				a.openRebaseDialog(p, r)
+			}
+			if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
+				a.execDuplicate(p, r.CommitID)
+			}
+			if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+				a.execAbsorb(p, r.CommitID)
+			}
+			m.Separator()
+			if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
+				a.openBookmarkCreateDialog(p, r.CommitID)
+			}
+			if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
+				a.execBookmarkAdvance(p, nil, r.CommitID)
+			}
+			m.Separator()
+			if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+				a.promptAbandon(p, r)
+			}
+		}
 		graphW := graphColumnWidth(visGraph)
 		cols := []ui.TableColumn{
 			{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 52, MaxWidth: 180},
@@ -217,61 +275,6 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 
 		if tbl.Changed() && p.SelectedRow >= 0 && p.SelectedRow < len(visRevs) {
 			a.onSelectLogRevision(p, p.SelectedRow, visRevs[p.SelectedRow])
-		}
-
-		if selRev := p.selectedRevision(); selRev != nil {
-			r := *selRev
-			components.ContextMenu(c, tbl, func(m *components.Menu) {
-				if m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).Chosen() {
-					a.execNew(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("detail.action.edit")).Disabled(p.Loading || r.Immutable || r.CurrentWorkingCopy).Chosen() {
-					a.execEdit(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
-					a.openDescribeDialog(p, r)
-				}
-				m.Separator()
-				if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
-					a.openCompare(p, r.Parents[0], r.CommitID)
-				}
-				if m.Item(a.tr.T("compare.set_base")).Chosen() {
-					p.CompareBaseCommitID = r.CommitID
-					p.CompareBaseLabel = r.DisplayChangeID()
-				}
-				if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
-					if m.Item(a.tr.T("compare.with_base")).Chosen() {
-						a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
-					}
-				}
-				m.Separator()
-				if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.openSquashDialog(p, r, nil)
-				}
-				if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.openSplitDialog(p, r, nil)
-				}
-				if m.Item(a.tr.T("action.rebase")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.openRebaseDialog(p, r)
-				}
-				if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
-					a.execDuplicate(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.execAbsorb(p, r.CommitID)
-				}
-				m.Separator()
-				if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
-					a.openBookmarkCreateDialog(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
-					a.execBookmarkAdvance(p, nil, r.CommitID)
-				}
-				m.Separator()
-				if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.promptAbandon(p, r)
-				}
-			})
 		}
 	})
 }
