@@ -24,7 +24,8 @@ const (
 	maxRecentProjects      = 20
 )
 
-// PortablePaths holds all application storage paths rooted next to the executable.
+// PortablePaths holds application storage paths rooted next to the executable.
+// ReviewsDir names the legacy JSON storage location for migration only.
 type PortablePaths struct {
 	BaseDir    string
 	DataDir    string
@@ -54,14 +55,14 @@ type Config struct {
 	ActiveProjectID    string         `json:"active_project_id,omitempty"`
 	ThemeID            string         `json:"theme_id"`
 	Locale             string         `json:"locale,omitempty"`
+	UIFontFamily       string         `json:"ui_font_family,omitempty"`
+	MonoFontFamily     string         `json:"mono_font_family,omitempty"`
 	JJBinary           string         `json:"jj_binary"`
 	DefaultCloneDir    string         `json:"default_clone_dir,omitempty"`
 	BookmarkSwitchMode string         `json:"bookmark_switch_mode"`
 	LogLimit           int            `json:"log_limit"`
-	ReviewGuardEnabled  bool           `json:"review_guard_enabled"`
-	ReviewGitRefEnabled bool           `json:"review_git_ref_enabled,omitempty"`
-	ReviewGitRefAutoPush bool          `json:"review_git_ref_auto_push,omitempty"`
-	SelfEmailAliases    []string       `json:"self_email_aliases,omitempty"`
+	ReviewGuardEnabled bool           `json:"review_guard_enabled"`
+	SelfEmailAliases   []string       `json:"self_email_aliases,omitempty"`
 	MaxPreviewBytes    int64          `json:"max_preview_bytes"`
 	RemoteTimeoutSec   int            `json:"remote_timeout_sec"`
 	EncryptedGitHubPAT string         `json:"encrypted_github_pat,omitempty"`
@@ -101,13 +102,13 @@ func ResolvePortablePaths() (PortablePaths, error) {
 	}, nil
 }
 
-// EnsurePortablePaths resolves portable paths and ensures DataDir, CacheDir, LogsDir, and ReviewsDir exist.
+// EnsurePortablePaths resolves portable paths and ensures DataDir, CacheDir, and LogsDir exist.
 func EnsurePortablePaths() (PortablePaths, error) {
 	paths, err := ResolvePortablePaths()
 	if err != nil {
 		return PortablePaths{}, err
 	}
-	for _, dir := range []string{paths.DataDir, paths.CacheDir, paths.LogsDir, paths.ReviewsDir} {
+	for _, dir := range []string{paths.DataDir, paths.CacheDir, paths.LogsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return PortablePaths{}, fmt.Errorf("create portable dir %q: %w", dir, err)
 		}

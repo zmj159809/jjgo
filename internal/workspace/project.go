@@ -3,6 +3,8 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 
 	"jjgo/internal/config"
@@ -22,6 +24,8 @@ type Snapshot struct {
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
+	// SyncWarning means this snapshot was read without synchronizing the working copy.
+	SyncWarning error
 }
 
 // Project owns the jj.Client, op_heads watcher, and atomic snapshot reader for one repository.
@@ -57,10 +61,25 @@ func (p *Project) LastOpID() string {
 // FetchSnapshot resolves the current op_id (optionally snapshotting @ once) and reads all views atomically.
 func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, opLimit int, snapshot bool) (Snapshot, error) {
 	opID, err := p.Client.CurrentOpID(ctx, snapshot)
-	if err != nil {
+	if err == nil {
+		return p.FetchSnapshotAtOp(ctx, opID, revset, logLimit, opLimit)
+	}
+	// A colocated repo can be readable even when jj cannot create the
+	// import/export lock needed for a working-copy snapshot.
+	if !snapshot || !strings.Contains(err.Error(), "Failed to take lock for Git import/export") {
 		return Snapshot{}, err
 	}
-	return p.FetchSnapshotAtOp(ctx, opID, revset, logLimit, opLimit)
+	warning := err
+	opID, err = p.Client.CurrentOpID(ctx, false)
+	if err == nil {
+		var snap Snapshot
+		snap, err = p.FetchSnapshotAtOp(ctx, opID, revset, logLimit, opLimit)
+		if err == nil {
+			snap.SyncWarning = warning
+			return snap, nil
+		}
+	}
+	return Snapshot{}, fmt.Errorf("%w; read-only snapshot failed: %w", warning, err)
 }
 
 // FetchSnapshotAtOp loads a full atomic snapshot at the exact opID without snapshotting or mutating op_heads.
@@ -73,17 +92,17 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}
 
 	var (
-		revs      []jj.Revision
-		bms       []jj.Bookmark
-		tags      []jj.Tag
-		remotes   []jj.Remote
-		ops       []jj.Operation
-		revsErr   error
-		bmsErr    error
-		tagsErr   error
-		remErr    error
-		opsErr    error
-		wg        sync.WaitGroup
+		revs    []jj.Revision
+		bms     []jj.Bookmark
+		tags    []jj.Tag
+		remotes []jj.Remote
+		ops     []jj.Operation
+		revsErr error
+		bmsErr  error
+		tagsErr error
+		remErr  error
+		opsErr  error
+		wg      sync.WaitGroup
 	)
 
 	wg.Add(5)

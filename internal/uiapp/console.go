@@ -52,6 +52,9 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			if p.Loading {
 				loading = true
 				busyMsg = p.BusyMsg
+			} else if p.ReviewBusy {
+				loading = true
+				busyMsg = a.tr.T("review.save_in_progress")
 			}
 			if p.StatusErr != "" {
 				statusErr = p.StatusErr
@@ -68,7 +71,11 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			}
 			components.Text(c, msg).SingleLine().TextColor(t.Accent)
 		} else if statusErr != "" {
-			components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420)
+			components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+		} else if p != nil && p.ReviewStoreErr != "" {
+			components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
+		} else if p != nil && p.SyncWarning != "" {
+			components.Text(c, a.tr.T("repo.sync_skipped")).SingleLine().TextColor(t.Warning).Tooltip(p.SyncWarning)
 		} else if toastMsg != "" {
 			components.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
 		} else {

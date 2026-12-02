@@ -1,19 +1,61 @@
 package main
 
 import (
+	"bytes"
 	"log"
 	"os"
-	"time"
+	"runtime"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/shells/plain"
+	"jjgo/internal/branding"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
-	"jjgo/internal/jj"
 	"jjgo/internal/uiapp"
 	"jjgo/internal/workspace"
 )
+
+func newMainWindow(app *uiapp.App) *mygo.Window {
+	const (
+		title               = "jjgo"
+		width, height       = 1280, 820
+		minWidth, minHeight = 960, 640
+		stateKey            = "main"
+	)
+	if runtime.GOOS == "windows" {
+		// Onevra plain replaces the Windows caption buttons. Use the native
+		// frame instead, so Windows owns the title, icon and system controls.
+		win := mygo.NewWindow(mygo.WindowOptions{
+			Title:         title,
+			Width:         width,
+			Height:        height,
+			MinWidth:      minWidth,
+			MinHeight:     minHeight,
+			StateKey:      stateKey,
+			TitleBarStyle: mygo.TitleBarDefault,
+			Content:       ui.View(app.View),
+		})
+		var icon bytes.Buffer
+		if err := branding.WritePNG(&icon, 256); err != nil {
+			log.Printf("render jjgo window icon: %v", err)
+		} else if err := win.SetIcon(icon.Bytes()); err != nil {
+			log.Printf("set jjgo window icon: %v", err)
+		}
+		return win
+	}
+	return plain.NewShell(plain.ShellOptions{
+		Title:     title,
+		Width:     width,
+		Height:    height,
+		MinWidth:  minWidth,
+		MinHeight: minHeight,
+		StateKey:  stateKey,
+		Theme:     app.ResolveFrameTheme,
+		Content:   app.ViewContent,
+	}).Window()
+}
 
 func main() {
 	var cfgPath string
@@ -37,35 +79,19 @@ func main() {
 		cfg = config.DefaultConfig()
 	}
 
-	resolvedLocale := i18n.ResolveLocale(cfg.Locale, mygo.App.PreferredLanguages())
-	tr := i18n.NewTranslator(resolvedLocale)
-	if cfg.Locale != "" {
-		mygo.App.SetLocale(cfg.Locale)
-	}
-
-	runner := jj.NewExecRunner(cfg.JJBinary)
-	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
-	app := uiapp.NewApp(uiapp.Options{
-		ConfigPath:     cfgPath,
-		Config:         cfg,
-		Translator:     tr,
-		Runner:         runner,
-		WatcherFactory: workspace.MyGoWatcherFactory(),
-		OnLocaleSync:   func(locale string) { mygo.App.SetLocale(locale) },
-	})
-
 	mygo.App.WhenReady(func() {
-		shell := plain.NewShell(plain.ShellOptions{
-			Title:     "jjgo",
-			Width:     1280,
-			Height:    820,
-			MinWidth:  960,
-			MinHeight: 640,
-			StateKey:  "main",
-			Theme:     app.ResolveFrameTheme,
-			Content:   app.ViewContent,
+		systemLocale := i18n.ResolveLocale("", mygo.App.PreferredLanguages())
+		if cfg.Locale != "" {
+			mygo.App.SetLocale(cfg.Locale)
+		}
+		app := uiapp.NewApp(uiapp.Options{
+			ConfigPath:     cfgPath,
+			Config:         cfg,
+			SystemLocale:   systemLocale,
+			WatcherFactory: workspace.MyGoWatcherFactory(),
+			OnLocaleSync:   func(locale string) { mygo.App.SetLocale(locale) },
 		})
-		win := shell.Window()
+		win := newMainWindow(app)
 		app.SetPostUI(func(fn func()) {
 			win.Update(fn)
 		})

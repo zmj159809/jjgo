@@ -210,18 +210,22 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 	if err := tt.Click("Mark Pending"); err != nil {
 		t.Fatalf("click Mark Pending: %v", err)
 	}
+	waitUntil(t, tt, q, "pending saved", func() bool { return !p.ReviewBusy })
 	if err := tt.Click("Mark Confirmed"); err != nil {
 		t.Fatalf("click Mark Confirmed: %v", err)
 	}
+	waitUntil(t, tt, q, "confirmation saved", func() bool { return !p.ReviewBusy })
 	p.ReviewNoteText = "Looks good\nChecked edge cases"
 	p.ReviewNoteDirty = true
 	tt.Frame()
 	if err := tt.Click("Save Note"); err != nil {
 		t.Fatalf("click Save Note: %v", err)
 	}
-	if err := p.ReviewStore.SetFileReviewed(aliceRev, "api.go", "self@example.com", true); err != nil {
-		t.Fatal(err)
-	}
+	waitUntil(t, tt, q, "note saved", func() bool { return !p.ReviewBusy })
+	app.saveReview(p, func(store *review.Store) error {
+		return store.SetFileReviewed(aliceRev, "api.go", "self@example.com", true)
+	}, nil)
+	waitUntil(t, tt, q, "file reviewed", func() bool { return !p.ReviewBusy })
 	tt.Frame()
 	if !tt.HasText("Reviewed: 1 / 1") {
 		t.Fatalf("expected Reviewed: 1 / 1 badge, texts=%q", tt.Texts())
@@ -409,7 +413,6 @@ func TestReviewGitRefSyncAndPush(t *testing.T) {
 	}
 
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.cfg.ReviewGitRefEnabled = true
 	app.OpenDirectory(dir)
 	waitUntil(t, tt, q, "repo and GitRefBackend initialized", func() bool {
 		p := app.activeProject()
@@ -428,22 +431,78 @@ func TestReviewGitRefSyncAndPush(t *testing.T) {
 		t.Fatalf("alice revision not found in %+v", p.Revisions)
 	}
 
-	if err := p.ReviewStore.SetStatus(aliceRev, review.StatusConfirmed, "me@example.com"); err != nil {
-		t.Fatalf("SetStatus: %v", err)
+	// Simulate an old installation's JSON appearing before the first review push.
+	legacy, err := review.LoadStore(app.reviewsDir, dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	waitUntil(t, tt, q, "refs/jjgo/review written", func() bool {
+	if err := legacy.SetStatus(aliceRev, review.StatusPending, "me@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	legacyPath := review.StorePath(app.reviewsDir, dir)
+	if recs, err := p.GitRefBackend.LoadAll(ctx); err != nil || len(recs) != 0 {
+		t.Fatalf("expected no Git-ref records before migration, got %v, %v", recs, err)
+	}
+	tt.Frame()
+
+	// Block the local ref update. Sync must show a failure instead of treating
+	// the absent local and remote refs as a successful empty sync.
+	lock := filepath.Join(p.GitRefBackend.GitDir(), filepath.FromSlash(review.ReviewRef+".lock"))
+	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(lock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Push Review Records"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "review push failed", func() bool { return !p.ReviewBusy })
+	if !strings.Contains(p.StatusErr, "import review store") || p.ToastMsg != "" {
+		t.Fatalf("expected backfill error without success toast, got error=%q toast=%q", p.StatusErr, p.ToastMsg)
+	}
+	if _, err := os.Stat(legacyPath); err != nil {
+		t.Fatalf("legacy JSON lost on failed migration: %v", err)
+	}
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tt.Click("Push Review Records"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "review push backfilled", func() bool { return !p.ReviewBusy })
+	if p.StatusErr != "" || p.ToastMsg != app.tr.T("toast.review_synced") {
+		t.Fatalf("expected sync success, got error=%q toast=%q", p.StatusErr, p.ToastMsg)
+	}
+	for _, backend := range []*review.GitRefBackend{p.GitRefBackend, review.NewGitRefBackend(bareDir, 0)} {
+		recs, err := backend.LoadAll(ctx)
+		if err != nil || len(recs) != 1 || recs[0].ChangeID != aliceRev.ChangeID || recs[0].Status != review.StatusPending {
+			t.Fatalf("expected pending review backfilled to %s, got %v, %v", backend.GitDir(), recs, err)
+		}
+	}
+
+	if _, err := os.Stat(legacyPath + ".migrated"); err != nil {
+		t.Fatalf("legacy backup unavailable: %v", err)
+	}
+	app.saveReview(p, func(store *review.Store) error {
+		return store.SetStatus(aliceRev, review.StatusConfirmed, "me@example.com")
+	}, nil)
+	waitUntil(t, tt, q, "refs/jjgo/review updated", func() bool {
 		recs, err := p.GitRefBackend.LoadAll(ctx)
-		return err == nil && len(recs) == 1 && recs[0].ChangeID == aliceRev.ChangeID
+		return !p.ReviewBusy && err == nil && len(recs) == 1 && recs[0].ChangeID == aliceRev.ChangeID && recs[0].Status == review.StatusConfirmed
 	})
 
-	// Open Push dialog, check SyncReviews, and push to bare remote.
+	// Push to the bare remote with the default review option.
 	if err := tt.Click("Push"); err != nil {
 		t.Fatalf("click Push: %v", err)
 	}
 	waitUntil(t, tt, q, "push dialog ready", func() bool {
 		return app.pushDlg.Open && !app.pushDlg.DryRunLoading
 	})
-	app.pushDlg.SyncReviews = true
+	if !app.pushDlg.SyncReviews {
+		t.Fatal("review push not checked by default")
+	}
 	tt.Frame()
 	if err := tt.Click("Push Now"); err != nil {
 		t.Fatalf("click Push Now: %v", err)
@@ -452,8 +511,22 @@ func TestReviewGitRefSyncAndPush(t *testing.T) {
 		return !p.Loading
 	})
 
-	out, err := exec.Command("git", "--git-dir", bareDir, "rev-parse", "--verify", review.ReviewRef).CombinedOutput()
-	if err != nil || strings.TrimSpace(string(out)) == "" {
-		t.Fatalf("expected %s on bare remote, err=%v out=%q", review.ReviewRef, err, string(out))
+	recs, err := review.NewGitRefBackend(bareDir, 0).LoadAll(ctx)
+	if err != nil || len(recs) != 1 || recs[0].ChangeID != aliceRev.ChangeID || recs[0].Status != review.StatusConfirmed {
+		t.Fatalf("expected confirmed review on bare remote after push, got %v, %v", recs, err)
+	}
+
+	// A relocated exe has a different portable data directory. No copying is needed.
+	fresh, freshUI, freshQ := newTestApp(t, i18n.LocaleEn)
+	fresh.OpenDirectory(dir)
+	waitUntil(t, freshUI, freshQ, "repo reopens from new data directory", func() bool {
+		state := fresh.activeProject()
+		return state != nil && !state.Loading && state.GitRefBackend != nil
+	})
+	if rec, ok := fresh.activeProject().ReviewStore.Get(aliceRev.ChangeID); !ok || rec.Status != review.StatusConfirmed {
+		t.Fatalf("review missing after relocating app data: %+v, found=%v", rec, ok)
+	}
+	if _, err := os.Stat(fresh.reviewsDir); !os.IsNotExist(err) {
+		t.Fatalf("new app data should not contain review JSON: %v", err)
 	}
 }

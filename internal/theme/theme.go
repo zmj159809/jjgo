@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	onetheme "github.com/oneo-me/onevra/source/theme"
@@ -40,19 +42,19 @@ func Presets() []PresetInfo {
 
 // AppTheme bundles Onevra/MyGo UI tokens, editor theme, DAG lanes, and JJ status colors.
 type AppTheme struct {
-	ID             string
-	Dark           bool
-	UI             ui.Theme
-	Editor         *editor.Theme
-	MonoFont       ui.Font
-	GraphLanes     [8]ui.Color
-	WorkingCopy    ui.Color
-	Bookmark       ui.Color
-	RemoteBookmark ui.Color
-	Tag            ui.Color
-	Conflict       ui.Color
-	Divergent      ui.Color
-	Immutable      ui.Color
+	ID               string
+	Dark             bool
+	UI               ui.Theme
+	Editor           *editor.Theme
+	MonoFont         ui.Font
+	GraphLanes       [8]ui.Color
+	WorkingCopy      ui.Color
+	Bookmark         ui.Color
+	RemoteBookmark   ui.Color
+	Tag              ui.Color
+	Conflict         ui.Color
+	Divergent        ui.Color
+	Immutable        ui.Color
 	Added            ui.Color
 	Modified         ui.Color
 	Deleted          ui.Color
@@ -84,6 +86,37 @@ func Resolve(id string, systemDark bool) AppTheme {
 		}
 		return buildJetBrainsLight(ThemeSystem)
 	}
+}
+
+// WithFontFamilies prepends optional user font stacks to the preset fallbacks.
+// Empty overrides leave the preset intact.
+func (t AppTheme) WithFontFamilies(uiFamily, monoFamily string) AppTheme {
+	t.UI.Font = fontStack(uiFamily, t.UI.Font)
+	t.MonoFont.Family = fontStack(monoFamily, t.MonoFont.Family)
+	return t
+}
+
+func fontStack(requested, fallback string) string {
+	families := make([]string, 0, 4)
+	for _, stack := range []string{requested, fallback} {
+		for family := range strings.SplitSeq(stack, ",") {
+			family = strings.TrimSpace(family)
+			if family == "" {
+				continue
+			}
+			duplicate := false
+			for _, other := range families {
+				if strings.EqualFold(other, family) {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				families = append(families, family)
+			}
+		}
+	}
+	return strings.Join(families, ", ")
 }
 
 func buildJetBrainsDark(id string) AppTheme {
@@ -130,13 +163,13 @@ func buildJetBrainsDark(id string) AppTheme {
 			ui.Hex("#82AAFF"),
 			ui.Hex("#FFCB6B"),
 		},
-		WorkingCopy:    ui.Hex("#3574F0"),
-		Bookmark:       ui.Hex("#57965C"),
-		RemoteBookmark: ui.Hex("#45B8AC"),
-		Tag:            ui.Hex("#C778DD"),
-		Conflict:       ui.Hex("#E05555"),
-		Divergent:      ui.Hex("#E5A93C"),
-		Immutable:      ui.Hex("#7A808C"),
+		WorkingCopy:      ui.Hex("#3574F0"),
+		Bookmark:         ui.Hex("#57965C"),
+		RemoteBookmark:   ui.Hex("#45B8AC"),
+		Tag:              ui.Hex("#C778DD"),
+		Conflict:         ui.Hex("#E05555"),
+		Divergent:        ui.Hex("#E5A93C"),
+		Immutable:        ui.Hex("#7A808C"),
 		Added:            ui.Hex("#57965C"),
 		Modified:         ui.Hex("#4C9EFF"),
 		Deleted:          ui.Hex("#E05555"),
@@ -194,13 +227,13 @@ func buildJetBrainsLight(id string) AppTheme {
 			ui.Hex("#3B5BDB"),
 			ui.Hex("#9C6F19"),
 		},
-		WorkingCopy:    ui.Hex("#3574F0"),
-		Bookmark:       ui.Hex("#298A42"),
-		RemoteBookmark: ui.Hex("#0D8A7E"),
-		Tag:            ui.Hex("#8B3FC4"),
-		Conflict:       ui.Hex("#D63C3C"),
-		Divergent:      ui.Hex("#C27D0E"),
-		Immutable:      ui.Hex("#7A808C"),
+		WorkingCopy:      ui.Hex("#3574F0"),
+		Bookmark:         ui.Hex("#298A42"),
+		RemoteBookmark:   ui.Hex("#0D8A7E"),
+		Tag:              ui.Hex("#8B3FC4"),
+		Conflict:         ui.Hex("#D63C3C"),
+		Divergent:        ui.Hex("#C27D0E"),
+		Immutable:        ui.Hex("#7A808C"),
 		Added:            ui.Hex("#298A42"),
 		Modified:         ui.Hex("#2864D8"),
 		Deleted:          ui.Hex("#D63C3C"),
@@ -258,13 +291,13 @@ func buildCatppuccinMocha() AppTheme {
 			ui.Hex("#FAB387"),
 			ui.Hex("#74C7EC"),
 		},
-		WorkingCopy:    ui.Hex("#89B4FA"),
-		Bookmark:       ui.Hex("#A6E3A1"),
-		RemoteBookmark: ui.Hex("#94E2D5"),
-		Tag:            ui.Hex("#CBA6F7"),
-		Conflict:       ui.Hex("#F38BA8"),
-		Divergent:      ui.Hex("#F9E2AF"),
-		Immutable:      ui.Hex("#7F849C"),
+		WorkingCopy:      ui.Hex("#89B4FA"),
+		Bookmark:         ui.Hex("#A6E3A1"),
+		RemoteBookmark:   ui.Hex("#94E2D5"),
+		Tag:              ui.Hex("#CBA6F7"),
+		Conflict:         ui.Hex("#F38BA8"),
+		Divergent:        ui.Hex("#F9E2AF"),
+		Immutable:        ui.Hex("#7F849C"),
 		Added:            ui.Hex("#A6E3A1"),
 		Modified:         ui.Hex("#89B4FA"),
 		Deleted:          ui.Hex("#F38BA8"),
@@ -322,13 +355,13 @@ func buildTokyoNight() AppTheme {
 			ui.Hex("#2AC3DE"),
 			ui.Hex("#FF9E64"),
 		},
-		WorkingCopy:    ui.Hex("#7AA2F7"),
-		Bookmark:       ui.Hex("#9ECE6A"),
-		RemoteBookmark: ui.Hex("#73DACA"),
-		Tag:            ui.Hex("#BB9AF7"),
-		Conflict:       ui.Hex("#F7768E"),
-		Divergent:      ui.Hex("#E0AF68"),
-		Immutable:      ui.Hex("#565F89"),
+		WorkingCopy:      ui.Hex("#7AA2F7"),
+		Bookmark:         ui.Hex("#9ECE6A"),
+		RemoteBookmark:   ui.Hex("#73DACA"),
+		Tag:              ui.Hex("#BB9AF7"),
+		Conflict:         ui.Hex("#F7768E"),
+		Divergent:        ui.Hex("#E0AF68"),
+		Immutable:        ui.Hex("#565F89"),
 		Added:            ui.Hex("#9ECE6A"),
 		Modified:         ui.Hex("#7AA2F7"),
 		Deleted:          ui.Hex("#F7768E"),
@@ -386,13 +419,13 @@ func buildNord() AppTheme {
 			ui.Hex("#81A1C1"),
 			ui.Hex("#D08770"),
 		},
-		WorkingCopy:    ui.Hex("#88C0D0"),
-		Bookmark:       ui.Hex("#A3BE8C"),
-		RemoteBookmark: ui.Hex("#8FBCBB"),
-		Tag:            ui.Hex("#B48EAD"),
-		Conflict:       ui.Hex("#BF616A"),
-		Divergent:      ui.Hex("#EBCB8B"),
-		Immutable:      ui.Hex("#7B88A1"),
+		WorkingCopy:      ui.Hex("#88C0D0"),
+		Bookmark:         ui.Hex("#A3BE8C"),
+		RemoteBookmark:   ui.Hex("#8FBCBB"),
+		Tag:              ui.Hex("#B48EAD"),
+		Conflict:         ui.Hex("#BF616A"),
+		Divergent:        ui.Hex("#EBCB8B"),
+		Immutable:        ui.Hex("#7B88A1"),
 		Added:            ui.Hex("#A3BE8C"),
 		Modified:         ui.Hex("#88C0D0"),
 		Deleted:          ui.Hex("#BF616A"),

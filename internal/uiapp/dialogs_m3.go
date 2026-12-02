@@ -145,7 +145,7 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, targetRev, sourceRev, descrip
 	proceed := func() {
 		a.execMerge(p, targetRev, sourceRev, description)
 	}
-	if !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil || p.OpID == "" {
+	if !a.cfg.ReviewGuardEnabled || p.OpID == "" {
 		proceed()
 		return
 	}
@@ -184,7 +184,7 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, targetRev, sourceRev, descrip
 // unreviewed, pending, or stale. revset selects the affected revisions, e.g. "<target>::" for a
 // rebase (target plus its descendants) or "<from> | <into>" for a squash.
 func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed func()) {
-	if p == nil || p.Project == nil || !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil || p.OpID == "" {
+	if p == nil || p.Project == nil || !a.cfg.ReviewGuardEnabled || p.OpID == "" {
 		onProceed()
 		return
 	}
@@ -324,19 +324,18 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 					fn()
 				}
 			}
-			if components.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), components.ButtonPrimary).Clicked() {
+			if components.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), components.ButtonPrimary).
+				Disabled(p == nil || p.GitRefBackend == nil || p.ReviewBusy).Clicked() {
 				fn := a.guardDlg.OnContinue
 				a.guardDlg.Open = false
-				if p != nil && p.ReviewStore != nil {
-					revs := make([]jj.Revision, 0, len(res.Issues))
-					for _, iss := range res.Issues {
-						revs = append(revs, iss.Revision)
-					}
-					_ = p.ReviewStore.BatchConfirm(revs, a.currentReviewerIdentity(p))
+				revs := make([]jj.Revision, 0, len(res.Issues))
+				for _, iss := range res.Issues {
+					revs = append(revs, iss.Revision)
 				}
-				if fn != nil {
-					fn()
-				}
+				reviewer := a.currentReviewerIdentity(p)
+				a.saveReview(p, func(store *review.Store) error {
+					return store.BatchConfirm(revs, reviewer)
+				}, fn)
 			}
 		})
 	})

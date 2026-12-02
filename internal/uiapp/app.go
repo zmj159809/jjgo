@@ -30,6 +30,7 @@ type Options struct {
 	ReviewsDir     string
 	Config         config.Config
 	Translator     *i18n.Translator
+	SystemLocale   string // resolved platform locale for the Follow System preference
 	Runner         *jj.ExecRunner
 	WatcherFactory workspace.WatcherFactory
 	PostUI         func(func())
@@ -49,6 +50,7 @@ type App struct {
 	postUI        func(func())
 	openDirDialog func() (string, error)
 	onLocaleSync  func(locale string)
+	systemLocale  string
 
 	projects        map[string]*ProjectUIState
 	projectOrder    []string
@@ -91,9 +93,10 @@ func NewApp(opts Options) *App {
 	if cfg.ThemeID == "" {
 		cfg = config.DefaultConfig()
 	}
+	systemLocale := i18n.ResolveLocale("", []string{opts.SystemLocale})
 	tr := opts.Translator
 	if tr == nil {
-		tr = i18n.NewTranslator(cfg.Locale)
+		tr = i18n.NewTranslator(i18n.ResolveLocale(cfg.Locale, []string{systemLocale}))
 	}
 	runner := opts.Runner
 	if runner == nil {
@@ -124,12 +127,13 @@ func NewApp(opts Options) *App {
 		reviewsDir:         reviewsDir,
 		cfg:                cfg,
 		tr:                 tr,
-		theme:              theme.Resolve(cfg.ThemeID, true),
+		theme:              theme.Resolve(cfg.ThemeID, true).WithFontFamilies(cfg.UIFontFamily, cfg.MonoFontFamily),
 		runner:             runner,
 		wsMgr:              workspace.NewManager(opts.WatcherFactory),
 		postUI:             postUI,
 		openDirDialog:      openDlg,
 		onLocaleSync:       opts.OnLocaleSync,
+		systemLocale:       systemLocale,
 		projects:           make(map[string]*ProjectUIState),
 		consoleSelectedRow: -1,
 		consoleSplitRatio:  55,
@@ -174,7 +178,7 @@ func (a *App) goBG(fn func()) {
 // ResolveFrameTheme resolves the active theme against the current frame's system dark appearance.
 func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
 	systemDark := c.Theme().Dark
-	a.theme = theme.Resolve(a.cfg.ThemeID, systemDark)
+	a.theme = theme.Resolve(a.preferencesThemeID(), systemDark).WithFontFamilies(a.cfg.UIFontFamily, a.cfg.MonoFontFamily)
 	return &a.theme.UI
 }
 
@@ -191,10 +195,13 @@ func (a *App) ViewContent(c *ui.Context) {
 	a.installShortcuts(c)
 
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
+		a.renderAppHeader(c)
 		if len(a.projectOrder) > 0 {
 			a.renderProjectTabs(c)
 		}
-		a.renderToolbar(c)
+		if p := a.activeProject(); p != nil {
+			a.renderToolbar(c, p)
+		}
 
 		body := func() {
 			ui.Column(c).Fill().Padding(c.Theme().Space(1.5)).Children(func() {
@@ -204,6 +211,10 @@ func (a *App) ViewContent(c *ui.Context) {
 					return
 				}
 				ui.Column(c.Key("project-" + p.ID)).Fill().Children(func() {
+					if p.OpID == "" && (p.Loading || p.StatusErr != "") {
+						a.renderInitialProjectLoad(c, p)
+						return
+					}
 					switch p.ActiveView {
 					case ViewWorkingCopy:
 						a.renderWorkingCopyView(c, p)
@@ -233,6 +244,8 @@ func (a *App) ViewContent(c *ui.Context) {
 }
 
 func (a *App) installShortcuts(c *ui.Context) {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyComma, a.openSettingsDialog)
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyO, a.promptOpenDirectory)
 	p := a.activeProject()
 	if p == nil {
 		return
@@ -248,13 +261,8 @@ func (a *App) installShortcuts(c *ui.Context) {
 		}
 	})
 	c.OnShortcut(ui.Ctrl, ui.KeyD, func() {
-		if a, b, ok := p.selectedCompareRevisions(); ok {
-			p.LogSelection.Clear()
-			a2, b2 := a.CommitID, b.CommitID
-			_ = a2
-			_ = b2
-		}
 		if fromRev, toRev, ok := p.selectedCompareRevisions(); ok {
+			p.LogSelection.Clear()
 			a.openCompare(p, fromRev.CommitID, toRev.CommitID)
 		} else if p.CompareBaseCommitID != "" && p.SelectedCommitID != "" && p.CompareBaseCommitID != p.SelectedCommitID {
 			a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
@@ -398,13 +406,6 @@ func (a *App) activateRepo(root string) {
 		return
 	}
 
-	store, storeErr := review.LoadStore(a.reviewsDir, root)
-	if storeErr != nil {
-		// Keep review features available with an in-memory store, but surface the failure
-		// instead of silently disabling the review panel and merge guard.
-		store = review.EmptyStore(root)
-	}
-
 	diffLayout := editor.DiffSplit
 	if entry.DiffLayout == "unified" {
 		diffLayout = editor.DiffUnified
@@ -419,25 +420,7 @@ func (a *App) activateRepo(root string) {
 		activeView = ViewOperations
 	}
 
-	p := newProjectUIState(proj, store, diffLayout, activeView, entry.RevsetPreset)
-	if storeErr != nil {
-		p.ReviewStoreErr = storeErr.Error()
-	}
-	if store != nil {
-		store.SetOnChange(func(recs []review.Record) {
-			if !a.cfg.ReviewGitRefEnabled || p.GitRefBackend == nil || len(recs) == 0 {
-				return
-			}
-			backend := p.GitRefBackend
-			a.goBG(func() {
-				if err := backend.UpsertRecords(context.Background(), recs); err != nil {
-					a.postUI(func() {
-						p.StatusErr = err.Error()
-					})
-				}
-			})
-		})
-	}
+	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
 	if !slices.Contains(a.projectOrder, p.ID) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
@@ -445,88 +428,6 @@ func (a *App) activateRepo(root string) {
 	a.activeProjectID = p.ID
 	a.initGitRefBackend(p)
 	a.RefreshProject(p, true)
-}
-
-func (a *App) initGitRefBackend(p *ProjectUIState) {
-	if p == nil || p.Project == nil || p.Project.Client == nil {
-		return
-	}
-	client := p.Project.Client
-	timeout := time.Duration(a.cfg.RemoteTimeoutSec) * time.Second
-	a.goBG(func() {
-		gitDir, err := client.GitRoot(context.Background())
-		if err != nil || gitDir == "" {
-			return
-		}
-		backend := review.NewGitRefBackend(gitDir, timeout)
-		var loaded []review.Record
-		if a.cfg.ReviewGitRefEnabled {
-			loaded, _ = backend.LoadAll(context.Background())
-		}
-		a.postUI(func() {
-			p.GitRefBackend = backend
-			if len(loaded) > 0 && p.ReviewStore != nil {
-				_, _ = p.ReviewStore.MergeRecords(loaded)
-				p.invalidateReviewCheckboxes()
-			}
-		})
-	})
-}
-
-func (a *App) loadLocalGitRefReviews(p *ProjectUIState) {
-	if p == nil || !a.cfg.ReviewGitRefEnabled || p.ReviewStore == nil {
-		return
-	}
-	if p.GitRefBackend == nil {
-		a.initGitRefBackend(p)
-		return
-	}
-	backend := p.GitRefBackend
-	a.goBG(func() {
-		recs, err := backend.LoadAll(context.Background())
-		if err != nil || len(recs) == 0 {
-			return
-		}
-		a.postUI(func() {
-			_, _ = p.ReviewStore.MergeRecords(recs)
-			p.invalidateReviewCheckboxes()
-		})
-	})
-}
-
-func (a *App) execSyncReviews(p *ProjectUIState) {
-	if p == nil || p.GitRefBackend == nil || p.Loading {
-		return
-	}
-	remote := "origin"
-	if len(p.Remotes) > 0 && strings.TrimSpace(p.Remotes[0].Name) != "" {
-		remote = p.Remotes[0].Name
-	}
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
-	p.StatusErr = ""
-	p.ToastMsg = ""
-	backend := p.GitRefBackend
-
-	a.goBG(func() {
-		recs, err := backend.SyncRemote(context.Background(), remote)
-		merged := err == nil && p.ReviewStore != nil && len(recs) > 0
-		if merged {
-			_, err = p.ReviewStore.MergeRecords(recs)
-		}
-		a.postUI(func() {
-			p.Loading = false
-			p.BusyMsg = ""
-			if err != nil {
-				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
-				return
-			}
-			if merged {
-				p.invalidateReviewCheckboxes()
-			}
-			p.ToastMsg = a.tr.T("toast.review_synced")
-		})
-	})
 }
 
 func (a *App) switchProject(id string) {
@@ -582,13 +483,13 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.Loading = false
-			p.BusyMsg = ""
-			if err != nil {
-				p.StatusErr = err.Error()
-				return
+			if err == nil && snapshot {
+				p.SyncWarning = ""
+				if snap.SyncWarning != nil {
+					p.SyncWarning = snap.SyncWarning.Error()
+				}
 			}
-			p.applySnapshot(snap, a)
+			a.finishProjectRefresh(p, snap, err)
 		})
 	})
 }
@@ -610,13 +511,21 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 			if gen != p.RefreshGen {
 				return
 			}
-			if err != nil {
-				p.StatusErr = err.Error()
-				return
-			}
-			p.applySnapshot(snap, a)
+			a.finishProjectRefresh(p, snap, err)
 		})
 	})
+}
+
+// A watcher refresh may replace an in-flight snapshot. The current generation
+// owns both the snapshot and its loading/error state.
+func (a *App) finishProjectRefresh(p *ProjectUIState, snap workspace.Snapshot, err error) {
+	p.Loading = false
+	p.BusyMsg = ""
+	if err != nil {
+		p.StatusErr = err.Error()
+		return
+	}
+	p.applySnapshot(snap, a)
 }
 
 func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {
@@ -946,21 +855,6 @@ func (a *App) execFetch(p *ProjectUIState, remote string, allRemotes bool) {
 	})
 }
 
-func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bool) {
-	opts.DryRun = false
-	a.runWriteOp(p, "toast.pushed", func(ctx context.Context, client *jj.Client) error {
-		if _, err := client.GitPush(ctx, opts); err != nil {
-			return err
-		}
-		if syncReviews && p.GitRefBackend != nil {
-			if err := p.GitRefBackend.PushRemote(ctx, opts.Remote); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
 func (a *App) execSquash(p *ProjectUIState, opts jj.SquashOptions) {
 	p.WCDescDirty = false
 	a.runWriteOp(p, "toast.squashed", func(ctx context.Context, client *jj.Client) error {
@@ -1246,31 +1140,6 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.DiffLayout = val
 	})
-	a.saveConfigQuietly()
-}
-
-func (a *App) setTheme(id string) {
-	a.cfg.ThemeID = id
-	a.saveConfigQuietly()
-}
-
-func (a *App) cycleTheme() {
-	presets := theme.Presets()
-	for i, preset := range presets {
-		if preset.ID == a.cfg.ThemeID {
-			a.setTheme(presets[(i+1)%len(presets)].ID)
-			return
-		}
-	}
-	a.setTheme(theme.ThemeSystem)
-}
-
-func (a *App) setLocale(locale string) {
-	a.tr.SetLocale(locale)
-	a.cfg.Locale = a.tr.Locale()
-	if a.onLocaleSync != nil {
-		a.onLocaleSync(a.cfg.Locale)
-	}
 	a.saveConfigQuietly()
 }
 

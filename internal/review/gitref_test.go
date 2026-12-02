@@ -115,6 +115,142 @@ func TestGitRefBackendColocatedAndNonColocated(t *testing.T) {
 	}
 }
 
+func TestGitRefUpsertDoesNotOverwriteNewerReviewOrAdvanceUnchangedRef(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found in PATH")
+	}
+	ctx := context.Background()
+	dir := newShortTempDir(t)
+	if out, err := exec.Command("git", "init", "--bare", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v (%s)", err, out)
+	}
+	backend := NewGitRefBackend(dir, 0)
+	ref := func() string {
+		t.Helper()
+		out, err := exec.Command("git", "--git-dir", dir, "rev-parse", "--verify", ReviewRef).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	current := Record{ChangeID: "kmpqrstuvwxyz123", Reviewer: "alice@example.com", Status: StatusConfirmed, UpdatedAt: time.Now().UTC()}
+	if err := backend.UpsertRecords(ctx, []Record{current}); err != nil {
+		t.Fatal(err)
+	}
+	before := ref()
+	stale := current
+	stale.Status = StatusPending
+	stale.UpdatedAt = current.UpdatedAt.Add(-time.Second)
+	if err := backend.UpsertRecords(ctx, []Record{stale, current}); err != nil {
+		t.Fatal(err)
+	}
+	if after := ref(); after != before {
+		t.Fatalf("stale or repeated backfill advanced ref: %s -> %s", before, after)
+	}
+}
+
+func TestGitRefUpsertRejectsInvalidChangeIDWithoutPublishingBatch(t *testing.T) {
+	ctx := context.Background()
+	backend := newBareReviewBackend(t)
+	recs := []Record{{ChangeID: "valid"}, {ChangeID: "../invalid"}}
+	if err := backend.UpsertRecords(ctx, recs); err == nil || !strings.Contains(err.Error(), "invalid review change ID") {
+		t.Fatalf("UpsertRecords error = %v, want invalid change ID", err)
+	}
+	if got, err := backend.LoadAll(ctx); err != nil || len(got) != 0 {
+		t.Fatalf("rejected batch must not publish records: %+v, %v", got, err)
+	}
+}
+
+func newBareReviewBackend(t *testing.T) *GitRefBackend {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found in PATH")
+	}
+	dir := newShortTempDir(t)
+	if out, err := exec.Command("git", "init", "--bare", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v (%s)", err, out)
+	}
+	return NewGitRefBackend(dir, 0)
+}
+
+func TestGitRefSyncReturnsPersistedRecordsWhenPushFails(t *testing.T) {
+	ctx := context.Background()
+	local := newBareReviewBackend(t)
+	remote := newBareReviewBackend(t)
+	git := func(backend *GitRefBackend, args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", append([]string{"--git-dir", backend.GitDir()}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v (%s)", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git(local, "remote", "add", "origin", remote.GitDir())
+	git(local, "remote", "set-url", "--push", "origin", filepath.Join(newShortTempDir(t), "missing.git"))
+
+	older := Record{ChangeID: "same", Reviewer: "alice@example.com", Status: StatusPending, UpdatedAt: time.Now().UTC()}
+	newer := older
+	newer.Status = StatusConfirmed
+	newer.UpdatedAt = older.UpdatedAt.Add(time.Second)
+	otherReviewer := older
+	otherReviewer.Reviewer = "bob@example.com"
+	if err := local.UpsertRecords(ctx, []Record{older, otherReviewer}); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.UpsertRecords(ctx, []Record{newer}); err != nil {
+		t.Fatal(err)
+	}
+	before := git(remote, "rev-parse", ReviewRef)
+	if err := local.PushRemote(ctx, remote.GitDir()); err == nil {
+		t.Fatal("pushing divergent review history must not overwrite the remote")
+	}
+	if got := git(remote, "rev-parse", ReviewRef); got != before {
+		t.Fatalf("remote moved on rejected push: %s -> %s", before, got)
+	}
+
+	legacyRef := "refs/jjgo/review-sync-tmp"
+	localBefore := git(local, "rev-parse", ReviewRef)
+	git(local, "update-ref", legacyRef, localBefore)
+	fetchHeadPath := filepath.Join(local.GitDir(), "FETCH_HEAD")
+	const fetchHeadSentinel = "preserve FETCH_HEAD\n"
+	if err := os.WriteFile(fetchHeadPath, []byte(fetchHeadSentinel), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	recs, err := local.SyncRemote(ctx, "origin")
+	if err == nil || !strings.Contains(err.Error(), "git push origin") {
+		t.Fatalf("SyncRemote error = %v, want push failure", err)
+	}
+	assertMerged := func(recs []Record) {
+		t.Helper()
+		if len(recs) != 2 {
+			t.Fatalf("want both reviewers, got %+v", recs)
+		}
+		byReviewer := make(map[string]Record)
+		for _, rec := range recs {
+			byReviewer[rec.Reviewer] = rec
+		}
+		if alice := byReviewer[newer.Reviewer]; alice.Status != newer.Status || !alice.UpdatedAt.Equal(newer.UpdatedAt) {
+			t.Fatalf("want newer Alice record, got %+v", alice)
+		}
+		if bob := byReviewer[otherReviewer.Reviewer]; bob.Status != otherReviewer.Status {
+			t.Fatalf("want Bob's independent review, got %+v", bob)
+		}
+	}
+	assertMerged(recs)
+	loaded, err := local.LoadAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMerged(loaded)
+	if got := git(local, "for-each-ref", "--format=%(refname) %(objectname)", legacyRef+"*"); got != legacyRef+" "+localBefore {
+		t.Fatalf("sync touched the other ref or left a temporary ref: %q", got)
+	}
+	if got, err := os.ReadFile(fetchHeadPath); err != nil || string(got) != fetchHeadSentinel {
+		t.Fatalf("sync modified FETCH_HEAD: %q (%v)", got, err)
+	}
+}
+
 func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
 	requireJJAndGit(t)
 	ctx := context.Background()

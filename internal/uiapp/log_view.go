@@ -7,54 +7,56 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/branding"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 )
 
 func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(8)).Gap(t.Space(5)).Children(func() {
-		ui.Column(c).Width(540).MaxWidth(540).Padding(t.Space(6)).Gap(t.Space(4)).
-			Background(t.Surface).Border(1, t.Border).Radius(t.Radius*2).Children(func() {
-			ui.Row(c).Gap(t.Space(2.5)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.GitBranch()).Size(24, 24).TextColor(t.Accent)
-				ui.Column(c).Gap(t.Space(0.5)).Children(func() {
-					components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(18)
+	ui.Scroll(c.Key("welcome-view")).Fill().Children(func() {
+		ui.Column(c.Key("welcome-layout")).FillWidth().AlignItems(ui.Center).Padding(t.Space(14), t.Space(4)).Children(func() {
+			ui.Column(c.Key("welcome-card")).FillWidth().MaxWidth(584).Padding(t.Space(6)).Gap(t.Space(4)).
+				Background(t.Surface).Border(1, t.Border).Radius(t.Radius * 2).Children(func() {
+				ui.Image(c, branding.Mark()).Size(50, 50)
+				ui.Column(c).Gap(t.Space(1.25)).Children(func() {
+					components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(24)
 					components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted)
 				})
-			})
-
-			if components.Button(c, a.tr.T("welcome.open_btn"), components.ButtonPrimary).Clicked() {
-				a.promptOpenDirectory()
-			}
-
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-
-			components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
-			if len(a.cfg.Projects) == 0 {
-				components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
-			} else {
-				ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
-					for i, proj := range a.cfg.Projects {
-						if i >= 6 {
-							break
-						}
-						pr := proj
-						rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonSecondary).
-							FillWidth().Padding(t.Space(1.5), t.Space(2.5)).
-							Children(func() {
-								ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-									components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(t.Accent)
-									components.Text(c, pr.Name).Bold().SingleLine()
-									components.Text(c, pr.Path).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-								})
-							})
-						if rowBtn.Clicked() {
-							a.OpenDirectory(pr.Path)
-						}
-					}
+				ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+					components.Button(c.Key("welcome-open"), a.tr.T("welcome.open_btn"), components.ButtonPrimary).
+						KeyShortcuts(ui.Ctrl, ui.KeyO).OnClick(a.promptOpenDirectory)
+					components.Text(c, "Ctrl+O").Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.TextMuted)
 				})
-			}
+
+				ui.Box(c).FillWidth().Height(1).Background(t.Border)
+
+				components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
+				if len(a.cfg.Projects) == 0 {
+					components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
+				} else {
+					ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
+						for i, proj := range a.cfg.Projects {
+							if i >= 6 {
+								break
+							}
+							pr := proj
+							components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
+								Label(pr.Name+": "+pr.Path).FillWidth().Padding(t.Space(1.25), t.Space(1.5)).
+								Children(func() {
+									ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+										components.Icon(c, lucide.FolderGit2()).Size(17, 17).TextColor(t.Accent)
+										ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
+											components.Text(c, pr.Name).Bold().SingleLine().Ellipsis("…")
+											components.Text(c, pr.Path).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+										})
+										components.Icon(c, lucide.ChevronRight()).Size(14, 14).TextColor(t.TextMuted)
+									})
+								}).OnClick(func() { a.OpenDirectory(pr.Path) })
+						}
+					})
+				}
+			})
 		})
 	})
 }
@@ -140,11 +142,13 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						p.ReviewFilter = rf.id
 					}
 				}
-				if a.cfg.ReviewGitRefEnabled && p.GitRefBackend != nil {
-					if components.Button(c.Key("rev-sync-btn"), a.tr.T("review.sync_button"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
-						a.execSyncReviews(p)
+				if p.GitRefBackend != nil {
+					pushReviews := components.Button(c.Key("rev-sync-btn"), a.tr.T("review.sync_button"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0)
+					if len(p.Remotes) == 0 {
+						pushReviews.Tooltip(a.tr.T("review.push_no_remote"))
 					}
+					pushReviews.OnClick(func() { a.pushReviewRecords(p) })
 				}
 			})
 
@@ -467,10 +471,17 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 						return p.reviewFileCheckPtr(rev.ChangeID, path)
 					}
 					onCheckChanged = func(path string, checked bool) {
-						_ = p.ReviewStore.SetFileReviewed(rev, path, a.currentReviewerIdentity(p), checked)
+						if p.ReviewBusy || p.ReviewStore == nil {
+							p.invalidateReviewCheckboxes()
+							return
+						}
+						reviewer := a.currentReviewerIdentity(p)
+						a.saveReview(p, func(store *review.Store) error {
+							return store.SetFileReviewed(rev, path, reviewer, checked)
+						}, nil)
 					}
 				}
-				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, onCheckChanged, func(path string) {
+				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, func(path string) {
 					p.SelectedFile = path
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
 				})
@@ -487,7 +498,7 @@ func (a *App) renderChangedFileTree(
 	checkPtr func(path string) *bool,
 	onSelectFile func(string),
 ) {
-	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, nil, onSelectFile)
+	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, onSelectFile)
 }
 
 func (a *App) renderChangedFileTreeWithHook(
@@ -496,6 +507,7 @@ func (a *App) renderChangedFileTreeWithHook(
 	selRow *int,
 	tree fileTreeData,
 	checkPtr func(path string) *bool,
+	checksDisabled bool,
 	onCheckChanged func(path string, checked bool),
 	onSelectFile func(string),
 ) {
@@ -515,9 +527,9 @@ func (a *App) renderChangedFileTreeWithHook(
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			if checkPtr != nil {
 				ptr := checkPtr(item)
-				chk := components.Checkbox(c.Key("chk-"+item), ptr, "")
-				if onCheckChanged != nil && chk.Changed() {
-					onCheckChanged(item, *ptr)
+				chk := components.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
+				if onCheckChanged != nil {
+					chk.OnChange(func() { onCheckChanged(item, *ptr) })
 				}
 			}
 			components.Text(c, string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)

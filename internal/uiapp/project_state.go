@@ -28,9 +28,10 @@ type ProjectUIState struct {
 	Path    string
 	Project *workspace.Project
 
-	ReviewStore   *review.Store
+	ReviewStore    *review.Store
 	ReviewStoreErr string
-	GitRefBackend *review.GitRefBackend
+	GitRefBackend  *review.GitRefBackend
+	ReviewBusy     bool
 
 	OpID        string
 	Revisions   []jj.Revision
@@ -114,13 +115,14 @@ type ProjectUIState struct {
 	RemotesExpanded bool
 	TagsExpanded    bool
 
-	Loading    bool
-	BusyMsg    string
-	StatusErr  string
-	ToastMsg   string
-	RefreshGen uint64
-	DiffGen    uint64
-	OpShowGen  uint64
+	Loading     bool
+	BusyMsg     string
+	StatusErr   string
+	SyncWarning string
+	ToastMsg    string
+	RefreshGen  uint64
+	DiffGen     uint64
+	OpShowGen   uint64
 }
 
 func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout editor.DiffLayout, activeView ViewKind, revsetPreset string) *ProjectUIState {

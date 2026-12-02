@@ -120,6 +120,16 @@ func EmptyStore(repoPath string) *Store {
 	}
 }
 
+// Records returns a defensive snapshot of the store, including reviews outside the current log view.
+func (s *Store) Records() []Record {
+	if s == nil {
+		return nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return recordsFromMap(s.records)
+}
+
 // Get returns a defensive copy of the Record for changeID if present.
 func (s *Store) Get(changeID string) (Record, bool) {
 	if s == nil || changeID == "" {

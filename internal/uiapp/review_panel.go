@@ -12,11 +12,12 @@ import (
 )
 
 func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
-	if p.ReviewStore == nil || review.IsSelf(rev, a.cfg.SelfEmailAliases) {
+	if review.IsSelf(rev, a.cfg.SelfEmailAliases) {
 		return
 	}
 	t := c.Theme()
 	reviewer := a.currentReviewerIdentity(p)
+	canEdit := p.GitRefBackend != nil && !p.ReviewBusy
 	var recPtr *review.Record
 	if rec, ok := p.ReviewStore.Get(rev.ChangeID); ok {
 		recPtr = &rec
@@ -52,12 +53,10 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 				if eff == activeMatch {
 					variant = components.ButtonSecondary
 				}
-				if components.Button(c.Key(key), label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					if err := p.ReviewStore.SetStatus(rev, st, reviewer); err != nil {
-						p.StatusErr = err.Error()
-					} else {
-						p.ToastMsg = a.tr.T("toast.review_saved")
-					}
+				if components.Button(c.Key(key), label, variant).Padding(t.Space(0.5), t.Space(1.5)).Disabled(!canEdit).Clicked() {
+					a.saveReview(p, func(store *review.Store) error {
+						return store.SetStatus(rev, st, reviewer)
+					}, nil)
 				}
 			}
 			stateBtn("rev-btn-unreviewed", review.StatusUnreviewed, review.EffectiveUnreviewed, a.tr.T("review.action.unreviewed"))
@@ -99,13 +98,16 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 				}
 			})
 			if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
-				Padding(t.Space(1), t.Space(2)).Clicked() {
-				p.ReviewNoteDirty = false
-				if err := p.ReviewStore.SetNote(rev, p.ReviewNoteText, reviewer); err != nil {
-					p.StatusErr = err.Error()
-				} else {
-					p.ToastMsg = a.tr.T("toast.review_saved")
-				}
+				Padding(t.Space(1), t.Space(2)).Disabled(!canEdit).Clicked() {
+				note := p.ReviewNoteText
+				a.saveReview(p, func(store *review.Store) error {
+					return store.SetNote(rev, note, reviewer)
+				}, func() {
+					if p.ReviewNoteChangeID == rev.ChangeID && p.ReviewNoteText == note {
+						p.ReviewNoteDirty = false
+						p.syncReviewNoteFromStore(p.selectedRevision())
+					}
+				})
 			}
 		})
 	})

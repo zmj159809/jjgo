@@ -260,11 +260,11 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 		return !p.Loading && len(p.WCFiles) == 2
 	})
 
-	// Open Settings dialog and switch theme live to Nord + save.
+	// Open Preferences and save changes from the Appearance and Jujutsu categories.
 	app.openSettingsDialog()
 	tt.Frame()
-	if !tt.HasText("Settings") {
-		t.Fatalf("expected Settings dialog, texts=%q", tt.Texts())
+	if !tt.HasText("Preferences") {
+		t.Fatalf("expected Preferences dialog, texts=%q", tt.Texts())
 	}
 	app.settingsDlg.ThemeID = theme.ThemeNord
 	app.settingsDlg.LogLimitText = "150"

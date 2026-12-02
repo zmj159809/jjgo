@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -24,10 +25,10 @@ const (
 	// ReviewRef is the hidden Git ref storing review records without affecting branches or working trees.
 	ReviewRef = "refs/jjgo/review"
 
-	reviewRemoteTempRef = "refs/jjgo/review-sync-tmp"
-	zeroOID             = "0000000000000000000000000000000000000000"
-	defaultGitTimeout   = 30 * time.Second
-	defaultRemoteSync   = 120 * time.Second
+	reviewRemoteTempRefPrefix = "refs/jjgo/review-sync-tmp-"
+	zeroOID                   = "0000000000000000000000000000000000000000"
+	defaultGitTimeout         = 30 * time.Second
+	defaultRemoteSync         = 120 * time.Second
 
 	// maxReviewBlobBytes caps a single review record blob; maxReviewTotalBytes caps the
 	// aggregate of all blobs read from a ref so a malicious or accidentally huge ref cannot
@@ -91,12 +92,10 @@ func (b *GitRefBackend) UpsertRecords(ctx context.Context, records []Record) err
 	}
 	var valid []Record
 	for _, r := range records {
-		if isSafeID(r.ChangeID) {
-			valid = append(valid, cloneRecord(r))
+		if !isSafeID(r.ChangeID) {
+			return fmt.Errorf("invalid review change ID %q", r.ChangeID)
 		}
-	}
-	if len(valid) == 0 {
-		return nil
+		valid = append(valid, cloneRecord(r))
 	}
 
 	b.mu.Lock()
@@ -125,6 +124,7 @@ func (b *GitRefBackend) PushRemote(ctx context.Context, remote string) error {
 }
 
 // SyncRemote fetches remote refs/jjgo/review, merges records (latest UpdatedAt wins), and pushes back.
+// A push failure returns the records already available locally along with the error.
 func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record, error) {
 	if b == nil || b.gitDir == "" {
 		return nil, nil
@@ -137,12 +137,13 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	_ = b.deleteRefLocked(ctx, reviewRemoteTempRef)
+	// The mutex protects this backend, not other processes sharing the Git directory.
+	tempRef := reviewRemoteTempRefPrefix + strings.ToLower(rand.Text())
 	defer func() {
-		_ = b.deleteRefLocked(context.Background(), reviewRemoteTempRef)
+		_ = b.deleteRefLocked(context.Background(), tempRef)
 	}()
 
-	fetched, err := b.fetchRefLocked(ctx, remote)
+	fetched, err := b.fetchRefLocked(ctx, remote, tempRef)
 	if err != nil {
 		return nil, err
 	}
@@ -153,15 +154,14 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 	}
 
 	if !fetched {
+		var pushErr error
 		if localCommit != "" {
-			if err := b.pushRefLocked(ctx, remote); err != nil {
-				return nil, err
-			}
+			pushErr = b.pushRefLocked(ctx, remote)
 		}
-		return recordsFromMap(localRecs), nil
+		return recordsFromMap(localRecs), pushErr
 	}
 
-	remoteCommit, remoteEntries, remoteRecs, err := b.loadRefRecordsLocked(ctx, reviewRemoteTempRef)
+	remoteCommit, remoteEntries, remoteRecs, err := b.loadRefRecordsLocked(ctx, tempRef)
 	if err != nil {
 		return nil, err
 	}
@@ -193,9 +193,9 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 		if lEnt.sha == rEnt.sha {
 			continue
 		}
-		lr := localRecs[path]
-		rr := remoteRecs[path]
-		if rr.UpdatedAt.After(lr.UpdatedAt) {
+		lr, localValid := localRecs[path]
+		rr, remoteValid := remoteRecs[path]
+		if remoteValid && (!localValid || rr.UpdatedAt.After(lr.UpdatedAt)) {
 			mergedEntries[path] = rEnt
 			mergedRecs[path] = rr
 			changedLocal = true
@@ -223,22 +223,28 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 		}
 	}
 
-	if err := b.pushRefLocked(ctx, remote); err != nil {
-		return nil, err
-	}
-	return recordsFromMap(mergedRecs), nil
+	return recordsFromMap(mergedRecs), b.pushRefLocked(ctx, remote)
 }
 
 func (b *GitRefBackend) upsertLocked(ctx context.Context, records []Record, attempt int) error {
-	oldCommit, entries, _, err := b.loadRefRecordsLocked(ctx, ReviewRef)
+	oldCommit, entries, existing, err := b.loadRefRecordsLocked(ctx, ReviewRef)
 	if err != nil {
 		return err
 	}
 	if entries == nil {
 		entries = make(map[string]treeEntry)
 	}
+	if existing == nil {
+		existing = make(map[string]Record)
+	}
 
+	changed := false
 	for _, rec := range records {
+		relPath := reviewerKey(rec.Reviewer) + "/" + rec.ChangeID + ".json"
+		// A local snapshot can lag a Git ref updated by another sync or review edit.
+		if prev, ok := existing[relPath]; ok && !rec.UpdatedAt.After(prev.UpdatedAt) {
+			continue
+		}
 		data, err := json.MarshalIndent(rec, "", "  ")
 		if err != nil {
 			return fmt.Errorf("marshal review record: %w", err)
@@ -248,12 +254,16 @@ func (b *GitRefBackend) upsertLocked(ctx context.Context, records []Record, atte
 		if err != nil {
 			return err
 		}
-		relPath := reviewerKey(rec.Reviewer) + "/" + rec.ChangeID + ".json"
 		entries[relPath] = treeEntry{
 			mode: "100644",
 			typ:  "blob",
 			sha:  blobSHA,
 		}
+		existing[relPath] = rec
+		changed = true
+	}
+	if !changed {
+		return nil
 	}
 
 	rootTree, err := b.buildTreeLocked(ctx, entries)
@@ -527,9 +537,9 @@ func (b *GitRefBackend) deleteRefLocked(ctx context.Context, ref string) error {
 	return err
 }
 
-func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote string) (bool, error) {
-	spec := ReviewRef + ":" + reviewRemoteTempRef
-	_, stderr, _, err := b.runGit(ctx, true, nil, "fetch", "--no-tags", remote, spec)
+func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote, tempRef string) (bool, error) {
+	spec := ReviewRef + ":" + tempRef
+	_, stderr, _, err := b.runGit(ctx, true, nil, "fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--refmap=", "--", remote, spec)
 	if err == nil {
 		return true, nil
 	}
@@ -544,7 +554,7 @@ func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote string) (bool
 
 func (b *GitRefBackend) pushRefLocked(ctx context.Context, remote string) error {
 	spec := ReviewRef + ":" + ReviewRef
-	_, stderr, _, err := b.runGit(ctx, true, nil, "push", remote, spec)
+	_, stderr, _, err := b.runGit(ctx, true, nil, "push", "--no-follow-tags", "--no-mirror", "--", remote, spec)
 	if err != nil {
 		return fmt.Errorf("git push %s %s: %s (%w)", remote, ReviewRef, strings.TrimSpace(stderr), err)
 	}

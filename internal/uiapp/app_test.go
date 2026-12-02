@@ -131,49 +131,54 @@ func newTestAppWithWatcher(t *testing.T, locale string, factory workspace.Watche
 	return app, tt, q
 }
 
-func TestWelcomeThemeAndLocaleSwitch(t *testing.T) {
+func TestWelcomePreferencesThemeAndLocale(t *testing.T) {
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
-
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v (texts=%q)", label, err, tt.Texts())
+		}
+	}
 	if !tt.HasText("Open a Jujutsu Repository") {
 		t.Fatalf("expected English welcome heading, got %q", tt.Texts())
 	}
 
-	// Switch language from EN to zh-Hans.
-	if err := tt.Click("EN"); err != nil {
-		t.Fatalf("click language toggle: %v", err)
+	click("Preferences")
+	click("Follow System")
+	click("Nord")
+	if app.theme.ID != theme.ThemeNord || app.cfg.ThemeID != theme.ThemeSystem {
+		t.Fatalf("theme preview = %q, persisted = %q", app.theme.ID, app.cfg.ThemeID)
 	}
-	if app.tr.Locale() != i18n.LocaleZhHans || !tt.HasText("打开 Jujutsu 仓库") {
-		t.Fatalf("expected zh-Hans after toggle, locale=%q texts=%q", app.tr.Locale(), tt.Texts())
+	click("Cancel")
+	if app.settingsDlg.Open || app.theme.ID != theme.ThemeSystem {
+		t.Fatalf("cancel did not revert preview: open=%v, theme=%q", app.settingsDlg.Open, app.theme.ID)
 	}
 
-	// Switch back to EN.
-	if err := tt.Click("中文"); err != nil {
-		t.Fatalf("click language toggle back: %v", err)
+	tt.Key(ui.Ctrl, ui.KeyComma)
+	if !app.settingsDlg.Open {
+		t.Fatal("Ctrl+, did not open Preferences without a repository")
 	}
+	click("Follow System")
+	click("Tokyo Night")
+	click("English")
+	click("简体中文")
+	if app.tr.Locale() != i18n.LocaleEn {
+		t.Fatalf("locale changed before Save: %q", app.tr.Locale())
+	}
+	click("Save")
+	if app.cfg.ThemeID != theme.ThemeTokyoNight || app.tr.Locale() != i18n.LocaleZhHans || !tt.HasText("打开 Jujutsu 仓库") {
+		t.Fatalf("saved theme = %q, locale=%q, texts=%q", app.cfg.ThemeID, app.tr.Locale(), tt.Texts())
+	}
+
+	click("偏好设置")
+	if !tt.HasText("键盘快捷键") {
+		t.Fatalf("expected localized categories, got %q", tt.Texts())
+	}
+	click("简体中文")
+	click("English")
+	click("保存")
 	if app.tr.Locale() != i18n.LocaleEn || !tt.HasText("Open a Jujutsu Repository") {
-		t.Fatalf("expected en after toggle back, locale=%q", app.tr.Locale())
-	}
-
-	// Open theme menu and switch across Milestone 2 themes (Catppuccin Mocha, Tokyo Night, Nord).
-	for _, tc := range []struct {
-		curLabel string
-		pickText string
-		wantID   string
-	}{
-		{"Follow System", "Catppuccin Mocha", theme.ThemeCatppuccinMocha},
-		{"Catppuccin Mocha", "Tokyo Night", theme.ThemeTokyoNight},
-		{"Tokyo Night", "Nord", theme.ThemeNord},
-		{"Nord", "JetBrains Dark", theme.ThemeJetBrainsDark},
-	} {
-		if err := tt.Click(tc.curLabel); err != nil {
-			t.Fatalf("open theme menu (%s): %v", tc.curLabel, err)
-		}
-		if err := tt.Click(tc.pickText); err != nil {
-			t.Fatalf("pick theme (%s): %v", tc.pickText, err)
-		}
-		if app.cfg.ThemeID != tc.wantID || !tt.HasText(tc.pickText) {
-			t.Fatalf("theme = %q, want %q (texts=%q)", app.cfg.ThemeID, tc.wantID, tt.Texts())
-		}
+		t.Fatalf("expected English after switching back, locale=%q", app.tr.Locale())
 	}
 }
 
