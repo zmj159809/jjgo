@@ -467,7 +467,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 						return p.reviewFileCheckPtr(rev.ChangeID, path)
 					}
 					onCheckChanged = func(path string, checked bool) {
-						_ = p.ReviewStore.SetFileReviewed(rev, path, checked)
+						_ = p.ReviewStore.SetFileReviewed(rev, path, a.currentReviewerIdentity(p), checked)
 					}
 				}
 				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, onCheckChanged, func(path string) {

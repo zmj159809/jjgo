@@ -219,7 +219,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 	if err := tt.Click("Save Note"); err != nil {
 		t.Fatalf("click Save Note: %v", err)
 	}
-	if err := p.ReviewStore.SetFileReviewed(aliceRev, "api.go", true); err != nil {
+	if err := p.ReviewStore.SetFileReviewed(aliceRev, "api.go", "self@example.com", true); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -227,14 +227,40 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 		t.Fatalf("expected Reviewed: 1 / 1 badge, texts=%q", tt.Texts())
 	}
 
-	// Update Alice's commit description externally -> CommitID changes on same ChangeID -> Stale!
+	// Description-only update externally -> CommitID changes but content is unchanged, so the
+	// review must stay confirmed rather than becoming stale.
 	if err := client.Describe(ctx, aliceRev.CommitID, "feat: alice endpoint v2"); err != nil {
 		t.Fatalf("Describe alice: %v", err)
 	}
 	app.RefreshProject(p, false)
-	waitUntil(t, tt, q, "refreshed after alice update", func() bool {
+	waitUntil(t, tt, q, "refreshed after alice description update", func() bool {
 		r := p.selectedRevision()
 		return !p.Loading && r != nil && r.Summary() == "feat: alice endpoint v2" && r.CommitID != aliceRev.CommitID
+	})
+	if tt.HasText("Needs Re-review") {
+		t.Fatalf("description-only update must not make the review stale, texts=%q", tt.Texts())
+	}
+
+	// Actual content change -> Stale.
+	describedRev := p.selectedRevision()
+	if describedRev == nil {
+		t.Fatal("expected a selected revision after description update")
+	}
+	if err := client.Edit(ctx, describedRev.CommitID); err != nil {
+		t.Fatalf("Edit alice: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "api.go"), []byte("package api\nfunc V1() {}\nfunc V2() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Describe @ so the working-copy snapshot and the description happen in one revision;
+	// targeting the pre-edit commit ID here would diverge the change.
+	if err := client.Describe(ctx, "@", "feat: alice endpoint v3"); err != nil {
+		t.Fatalf("Describe alice content update: %v", err)
+	}
+	app.RefreshProject(p, false)
+	waitUntil(t, tt, q, "refreshed after alice content update", func() bool {
+		r := p.selectedRevision()
+		return !p.Loading && r != nil && r.Summary() == "feat: alice endpoint v3" && r.CommitID != describedRev.CommitID
 	})
 	if !tt.HasText("Needs Re-review") {
 		t.Fatalf("expected Needs Re-review (Stale) indicator, texts=%q", tt.Texts())
@@ -242,7 +268,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 
 	// Clicking Compare Reviewed ↔ Current opens Compare View with old vs new CommitID.
 	if err := tt.Click("Compare Reviewed ↔ Current"); err != nil {
-		t.Fatalf("click Compare Reviewed ↔ Current: %v", err)
+		t.Fatalf("click Compare Reviewed ↔ Current: %v, texts=%q", err, tt.Texts())
 	}
 	waitUntil(t, tt, q, "stale incremental compare loaded", func() bool {
 		return p.ActiveView == ViewCompare && !p.CompareLoading && p.CompareFromRev == aliceRev.CommitID

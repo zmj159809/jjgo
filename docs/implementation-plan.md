@@ -267,7 +267,8 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 
    type Record struct {
        ChangeID         string            `json:"change_id"`              // 主关联键（跨 rebase 稳定）
-       ReviewedCommitID string            `json:"reviewed_commit_id"`     // 评审时的 CommitID 快照
+       ReviewedCommitID string            `json:"reviewed_commit_id"`     // 评审时的 CommitID 快照（跳转/展示）
+       ContentFingerprint string          `json:"content_fingerprint,omitempty"` // 变更内容指纹（`jj diff` 哈希），Stale 判定优先使用
        Status           Status            `json:"status"`                 // unreviewed | confirmed | pending
        Note             string            `json:"note"`                   // 变更级多行备注
        ReviewedFiles    map[string]bool   `json:"reviewed_files,omitempty"` // 文件级“已阅”勾选状态
@@ -277,13 +278,13 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
    }
    ```
 3. **内容变更过期检测（Stale Detection）**：
-   - 若某条 `confirmed` 记录后续因他人改写/fetch 导致 `currentCommitID != record.ReviewedCommitID`，自动派生为 **需重审（Stale）** 状态，保留原备注并提供一键对比 `ReviewedCommitID ↔ currentCommitID` 精准查看增量改动。
+   - 优先比较 `ContentFingerprint`（`jj diff` 内容的哈希）：纯 rebase、仅修改描述等不改变内容变化的改写不再误报，只有实际内容变化才派生 **需重审（Stale）** 状态；旧记录该字段为空时回退比较 `ReviewedCommitID`。保留原备注并提供一键对比 `ReviewedCommitID ↔ currentCommitID` 精准查看增量改动。
 4. **隔离持久化与报告导出**：
    - 存储于 `%AppData%\jjgo\reviews\<sha256(normalizedRepoPath)[:16]>.json`（零仓库污染）。
    - `ExportMarkdown` 支持一键复制或导出当前仓库的 Markdown 评审清单（汇总 Change ID、作者、状态、已阅文件数、备注）供团队沟通。
 5. **合并前未评审拦截提醒（`MergeGuard`）**：
-   - 覆盖所有合入入口：专用 **Merge（`jj new <target> <source>`）**、多选提交创建多父变更、拖拽合并/变基/压缩、以及合入他人提交的 `rebase` / `squash --into` / 推进目标 Bookmark。
-   - 使用 Revset `(<source> ~ ::<target>) & ~mine()` 拉取候选集，再结合 `SelfEmailAliases` 二次过滤掉本人别名邮箱提交，筛出所有 **`未评审`**、**`待定`** 或 **`内容已更新 (Stale)`** 的他人提交。
+   - 覆盖入口：专用 **Merge（`jj new <target> <source>`）**、多选提交创建多父变更，以及合入他人提交的 `rebase`（`-r` / `-s` / `-b`）与 `squash --into` 对话框。DAG 拖拽改写与推进目标 Bookmark 尚未接入守卫。
+   - 使用 Revset `(::<source> ~ ::<target>) & ~mine()` 拉取候选集（`target..source`，覆盖 source 的整条未合入链而非仅尖端），再结合 `SelfEmailAliases` 二次过滤掉本人别名邮箱提交，筛出所有 **`未评审`**、**`待定`** 或 **`内容已更新 (Stale)`** 的他人提交；候选超过 500 条时提示已截断。
    - 存在待处理项时拦截合并并弹出 Onevra 提醒对话框：展示数量统计与待处理清单，支持 **点击直达评审（含文件已阅与备注）**、**批量标为已确认** 或 **显式忽略提醒继续合并**。
 
 ### 4.7 GitHub 仓库导入（`internal/github`）与多项目监听（`internal/workspace`）
@@ -403,8 +404,8 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
   - **常见文件格式原生预览（`internal/preview` + `preview_view.go`）**：统一提供 `[Diff 源码]` / `[渲染预览]` / `[并排预览对比]` 切换，支持 **Markdown**（Onevra GFM 渲染器 + 按 `rev` 读取相对路径图片）、**位图图片**（PNG/JPG/WebP/GIF/BMP）、**SVG 矢量图**、**JSON/TOML/YAML 格式化** 与 >2MB/二进制大文件保护。
   - **非本人修改三态评审与合并拦截（`internal/review`）**：
     - 基于 `mine()` + `SelfEmailAliases` 精准识别非本人修改；
-    - 三态切换（**未评审 / 已确认 / 待定**）、多行变更备注、文件级“已阅”勾选进度、`Change ID + Commit ID` 变更过期（Stale）自动重审提示、`%AppData%\jjgo\reviews\` 零仓库污染存储；
-    - **合并前提醒（`MergeGuard`）**：在专用 Merge（`jj new <target> <source>`）、多选合并及整合他人变更的 Rebase/Squash 前，通过 Revset `(<src> ~ ::<dst>) & ~mine()` 拦截并弹出待评审清单（支持直达评审、批量确认、显式忽略继续）。
+    - 三态切换（**未评审 / 已确认 / 待定**）、多行变更备注、文件级“已阅”勾选进度、基于内容指纹的变更过期（Stale）自动重审提示（纯 rebase/改描述不误报）、`%AppData%\jjgo\reviews\` 零仓库污染存储；
+    - **合并前提醒（`MergeGuard`）**：在专用 Merge（`jj new <target> <source>`）、多选合并及整合他人变更的 Rebase/Squash 前，通过 Revset `(::<src> ~ ::<dst>) & ~mine()` 拦截并弹出待评审清单（支持直达评审、批量确认、显式忽略继续）。
 - **阶段验收出口（DoD）**：实测任意两提交对比与 `.md`/图片双栏预览；使用不同邮箱构造他人提交，验证三态流转、备注持久化、修改后 Stale 过期识别及合并前强制提醒拦截全部通过单测与 UI 测试。
 
 ---

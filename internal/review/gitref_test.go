@@ -196,4 +196,63 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
 	if got, ok := storeA.Get("chg_shared"); !ok || got.Status != StatusConfirmed || got.Reviewer != "bob@example.com" {
 		t.Fatalf("expected chg_shared latest UpdatedAt (bob, confirmed), got %+v ok=%v", got, ok)
 	}
+
+	// Alice edits her local note after pulling Bob's newer record: the write must be
+	// attributed to Alice and must not overwrite Bob's file in the ref.
+	if err := storeA.SetNote(jj.Revision{ChangeID: "chg_shared", CommitID: "c3"}, "alice local note", "alice@example.com"); err != nil {
+		t.Fatalf("SetNote: %v", err)
+	}
+	aliceShared, ok := storeA.Get("chg_shared")
+	if !ok || aliceShared.Reviewer != "alice@example.com" || aliceShared.Note != "alice local note" {
+		t.Fatalf("local note edit not attributed to alice: %+v ok=%v", aliceShared, ok)
+	}
+	if err := backendA.UpsertRecords(ctx, []Record{aliceShared}); err != nil {
+		t.Fatalf("backendA UpsertRecords after note: %v", err)
+	}
+	all, err := backendA.LoadAll(ctx)
+	if err != nil {
+		t.Fatalf("LoadAll: %v", err)
+	}
+	var aliceStored, bobStored *Record
+	for i := range all {
+		if all[i].ChangeID != "chg_shared" {
+			continue
+		}
+		switch all[i].Reviewer {
+		case "alice@example.com":
+			aliceStored = &all[i]
+		case "bob@example.com":
+			bobStored = &all[i]
+		}
+	}
+	if aliceStored == nil || aliceStored.Note != "alice local note" {
+		t.Fatalf("alice record not updated in her own path: %+v", aliceStored)
+	}
+	if bobStored == nil || bobStored.Note != "" || bobStored.Status != StatusConfirmed {
+		t.Fatalf("bob record was overwritten by alice's local edit: %+v", bobStored)
+	}
+}
+
+func TestNonInteractiveGitEnvStripsAmbientGitConfig(t *testing.T) {
+	env := nonInteractiveGitEnv([]string{
+		"PATH=/usr/bin",
+		"GIT_CONFIG_GLOBAL=/tmp/global",
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_TRACE=1",
+		"GIT_TRACE_PERFORMANCE=1",
+		"GIT_CURL_VERBOSE=1",
+		"GIT_TERMINAL_PROMPT=1",
+		"GIT_SSH_COMMAND=ssh -v",
+	})
+	joined := strings.Join(env, "\n")
+	for _, stripped := range []string{"GIT_CONFIG_GLOBAL=", "GIT_CONFIG_NOSYSTEM=", "GIT_TRACE=", "GIT_TRACE_PERFORMANCE=", "GIT_CURL_VERBOSE="} {
+		if strings.Contains(joined, stripped) {
+			t.Fatalf("expected %q to be stripped, got env:\n%s", stripped, joined)
+		}
+	}
+	if !strings.Contains(joined, "PATH=/usr/bin") ||
+		!strings.Contains(joined, "GIT_SSH_COMMAND=ssh -v") ||
+		!strings.Contains(joined, "GIT_TERMINAL_PROMPT=0") {
+		t.Fatalf("expected PATH/SSH to be preserved and prompt disabled, got env:\n%s", joined)
+	}
 }

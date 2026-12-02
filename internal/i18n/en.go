@@ -336,4 +336,6 @@ var enMessages = map[string]string{
 	"review.sync_button":                "Sync Reviews",
 	"toast.review_synced":               "Synced reviews with remote.",
 	"err.review_sync_failed":            "Review sync failed: %v",
+	"review.store_error":                "Review data could not be loaded: %s",
+	"dialog.guard.truncated":            "The merge scope exceeds the check limit — additional unreviewed changes may exist.",
 }

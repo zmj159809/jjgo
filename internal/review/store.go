@@ -110,6 +110,16 @@ func LoadStore(reviewsDir, repoPath string) (*Store, error) {
 	return s, nil
 }
 
+// EmptyStore returns an in-memory Store with no persistence path, used when the on-disk store
+// cannot be loaded (e.g. corrupted JSON) so review features stay available without silently
+// overwriting the damaged file.
+func EmptyStore(repoPath string) *Store {
+	return &Store{
+		repoPath: filepath.Clean(repoPath),
+		records:  make(map[string]Record),
+	}
+}
+
 // Get returns a defensive copy of the Record for changeID if present.
 func (s *Store) Get(changeID string) (Record, bool) {
 	if s == nil || changeID == "" {
@@ -124,7 +134,7 @@ func (s *Store) Get(changeID string) (Record, bool) {
 	return cloneRecord(rec), true
 }
 
-// SetStatus updates the review status for rev, recording its current CommitID snapshot.
+// SetStatus updates the review status for rev, recording its current CommitID and content snapshots.
 func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error {
 	if s == nil || rev.ChangeID == "" {
 		return nil
@@ -133,6 +143,9 @@ func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error
 	rec := s.records[rev.ChangeID]
 	rec.ChangeID = rev.ChangeID
 	rec.ReviewedCommitID = rev.CommitID
+	if rev.ContentFingerprint != "" {
+		rec.ContentFingerprint = rev.ContentFingerprint
+	}
 	rec.Status = status
 	rec.Reviewer = reviewer
 	rec.UpdatedAt = time.Now().UTC()
@@ -147,8 +160,8 @@ func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error
 	return err
 }
 
-// SetNote updates the multi-line review note for rev.
-func (s *Store) SetNote(rev jj.Revision, note string) error {
+// SetNote updates the multi-line review note for rev and attributes it to reviewer.
+func (s *Store) SetNote(rev jj.Revision, note, reviewer string) error {
 	if s == nil || rev.ChangeID == "" {
 		return nil
 	}
@@ -158,10 +171,16 @@ func (s *Store) SetNote(rev jj.Revision, note string) error {
 	if rec.Status == "" {
 		rec.Status = StatusUnreviewed
 	}
+	// Only snapshot the revision when creating the record. Re-saving a note on an
+	// already-reviewed record must not silently clear a stale state.
 	if rec.ReviewedCommitID == "" {
 		rec.ReviewedCommitID = rev.CommitID
+		if rev.ContentFingerprint != "" {
+			rec.ContentFingerprint = rev.ContentFingerprint
+		}
 	}
 	rec.Note = note
+	rec.Reviewer = reviewer
 	rec.UpdatedAt = time.Now().UTC()
 	s.records[rev.ChangeID] = rec
 	err := s.saveLocked()
@@ -174,8 +193,8 @@ func (s *Store) SetNote(rev jj.Revision, note string) error {
 	return err
 }
 
-// SetFileReviewed toggles the per-file reviewed flag for filePath in rev.
-func (s *Store) SetFileReviewed(rev jj.Revision, filePath string, reviewed bool) error {
+// SetFileReviewed toggles the per-file reviewed flag for filePath in rev and attributes it to reviewer.
+func (s *Store) SetFileReviewed(rev jj.Revision, filePath, reviewer string, reviewed bool) error {
 	if s == nil || rev.ChangeID == "" || filePath == "" {
 		return nil
 	}
@@ -187,6 +206,9 @@ func (s *Store) SetFileReviewed(rev jj.Revision, filePath string, reviewed bool)
 	}
 	if rec.ReviewedCommitID == "" {
 		rec.ReviewedCommitID = rev.CommitID
+		if rev.ContentFingerprint != "" {
+			rec.ContentFingerprint = rev.ContentFingerprint
+		}
 	}
 	if rec.ReviewedFiles == nil {
 		rec.ReviewedFiles = make(map[string]bool)
@@ -196,6 +218,7 @@ func (s *Store) SetFileReviewed(rev jj.Revision, filePath string, reviewed bool)
 	} else {
 		delete(rec.ReviewedFiles, filePath)
 	}
+	rec.Reviewer = reviewer
 	rec.UpdatedAt = time.Now().UTC()
 	s.records[rev.ChangeID] = rec
 	err := s.saveLocked()
@@ -223,6 +246,9 @@ func (s *Store) BatchConfirm(revs []jj.Revision, reviewer string) error {
 		rec := s.records[rev.ChangeID]
 		rec.ChangeID = rev.ChangeID
 		rec.ReviewedCommitID = rev.CommitID
+		if rev.ContentFingerprint != "" {
+			rec.ContentFingerprint = rev.ContentFingerprint
+		}
 		rec.Status = StatusConfirmed
 		rec.Reviewer = reviewer
 		rec.UpdatedAt = now

@@ -101,13 +101,13 @@ type PushDialogState struct {
 
 // SettingsDialogState holds editable application preferences.
 type SettingsDialogState struct {
-	Open               bool
-	ThemeID            string
-	Locale             string
-	BookmarkMode       string
-	JJBinary           string
-	LogLimitText       string
-	RemoteTimeoutTxt   string
+	Open                bool
+	ThemeID             string
+	Locale              string
+	BookmarkMode        string
+	JJBinary            string
+	LogLimitText        string
+	RemoteTimeoutTxt    string
 	ReviewGuardEnabled  bool
 	ReviewGitRefEnabled bool
 	SelfEmailAliases    string
@@ -345,7 +345,7 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Clicked() {
 				a.squashDlg.Open = false
 				if p != nil {
-					a.guardNonSelfRewrite(p, opts.FromCommitID, func() {
+					a.guardNonSelfRewrite(p, squashAffectedRevset(p, opts.FromCommitID, opts.IntoCommitID), func() {
 						a.execSquash(p, opts)
 					})
 				}
@@ -614,7 +614,7 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 				Disabled(strings.TrimSpace(a.rebaseDlg.DestRev) == "").Clicked() {
 				a.rebaseDlg.Open = false
 				if p != nil {
-					a.guardNonSelfRewrite(p, opts.TargetCommitID, func() {
+					a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.TargetCommitID, opts.DestRev), func() {
 						a.execRebase(p, opts)
 					})
 				}
@@ -855,13 +855,13 @@ func (a *App) openSettingsDialog() {
 		loc = ""
 	}
 	a.settingsDlg = SettingsDialogState{
-		Open:               true,
-		ThemeID:            a.cfg.ThemeID,
-		Locale:             loc,
-		BookmarkMode:       a.cfg.BookmarkSwitchMode,
-		JJBinary:           a.cfg.JJBinary,
-		LogLimitText:       strconv.Itoa(a.cfg.LogLimit),
-		RemoteTimeoutTxt:   strconv.Itoa(a.cfg.RemoteTimeoutSec),
+		Open:                true,
+		ThemeID:             a.cfg.ThemeID,
+		Locale:              loc,
+		BookmarkMode:        a.cfg.BookmarkSwitchMode,
+		JJBinary:            a.cfg.JJBinary,
+		LogLimitText:        strconv.Itoa(a.cfg.LogLimit),
+		RemoteTimeoutTxt:    strconv.Itoa(a.cfg.RemoteTimeoutSec),
 		ReviewGuardEnabled:  a.cfg.ReviewGuardEnabled,
 		ReviewGitRefEnabled: a.cfg.ReviewGitRefEnabled,
 		SelfEmailAliases:    formatAliasesCSV(a.cfg.SelfEmailAliases),

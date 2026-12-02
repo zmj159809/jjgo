@@ -336,4 +336,6 @@ var zhHansMessages = map[string]string{
 	"review.sync_button":                "同步评审",
 	"toast.review_synced":               "已完成评审记录同步。",
 	"err.review_sync_failed":            "评审同步失败：%v",
+	"review.store_error":                "评审数据无法加载：%s",
+	"dialog.guard.truncated":            "合并范围超过检测上限，可能还存在更多未评审变更。",
 }

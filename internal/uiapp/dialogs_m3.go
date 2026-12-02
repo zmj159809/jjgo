@@ -180,26 +180,91 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, targetRev, sourceRev, descrip
 	})
 }
 
-func (a *App) guardNonSelfRewrite(p *ProjectUIState, sourceCommitID string, onProceed func()) {
-	if p == nil || !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil {
+// guardNonSelfRewrite warns when a rewrite (rebase/squash) would affect non-self revisions that are
+// unreviewed, pending, or stale. revset selects the affected revisions, e.g. "<target>::" for a
+// rebase (target plus its descendants) or "<from> | <into>" for a squash.
+func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed func()) {
+	if p == nil || p.Project == nil || !a.cfg.ReviewGuardEnabled || p.ReviewStore == nil || p.OpID == "" {
 		onProceed()
 		return
 	}
-	rev := p.findRevisionByCommitID(sourceCommitID)
-	if rev == nil {
+	revset = strings.TrimSpace(revset)
+	if revset == "" {
 		onProceed()
 		return
 	}
-	res := review.CheckRevisions([]jj.Revision{*rev}, p.ReviewStore, a.cfg.SelfEmailAliases)
-	if !res.HasBlocking() {
-		onProceed()
-		return
+
+	client := p.Project.Client
+	opID := p.OpID
+	store := p.ReviewStore
+	aliases := append([]string(nil), a.cfg.SelfEmailAliases...)
+
+	const checkLimit = 500
+	p.Loading = true
+	p.BusyMsg = a.tr.T("status.loading")
+	a.goBG(func() {
+		revs, err := client.Log(context.Background(), opID, revset, checkLimit+1)
+		a.postUI(func() {
+			p.Loading = false
+			p.BusyMsg = ""
+			if err != nil {
+				p.StatusErr = err.Error()
+				return
+			}
+			truncated := len(revs) > checkLimit
+			if truncated {
+				revs = revs[:checkLimit]
+			}
+			res := review.CheckRevisions(revs, store, aliases)
+			res.Truncated = truncated
+			if !res.HasBlocking() {
+				onProceed()
+				return
+			}
+			a.guardDlg = MergeGuardDialogState{
+				Open:       true,
+				ProjectID:  p.ID,
+				Result:     res,
+				OnContinue: onProceed,
+			}
+		})
+	})
+}
+
+// rebaseAffectedRevset returns the revset of revisions rewritten by a rebase.
+//   - -r/-s: the target commit and all of its descendants;
+//   - -b: the branch commits relative to the destination's ancestors (`target ~ ::dest`)
+//     and their descendants, which can include ancestors of the target.
+func rebaseAffectedRevset(mode, targetCommitID, destRev string) string {
+	target := strings.TrimSpace(targetCommitID)
+	if target == "" {
+		return ""
 	}
-	a.guardDlg = MergeGuardDialogState{
-		Open:       true,
-		ProjectID:  p.ID,
-		Result:     res,
-		OnContinue: onProceed,
+	if mode == "branch" {
+		if dest := strings.TrimSpace(destRev); dest != "" {
+			return "((" + target + ") ~ ::(" + dest + "))::"
+		}
+	}
+	return "(" + target + ")::"
+}
+
+// squashAffectedRevset returns the revset of revisions rewritten by a squash: the source plus the
+// destination (its parent when no explicit --into is given).
+func squashAffectedRevset(p *ProjectUIState, fromCommitID, intoCommitID string) string {
+	from := strings.TrimSpace(fromCommitID)
+	into := strings.TrimSpace(intoCommitID)
+	if into == "" && p != nil {
+		into = p.parentCommitOf(from)
+	}
+	switch {
+	case from != "" && into != "":
+		return "(" + from + " | " + into + ")"
+	case from != "":
+		return from
+	case into != "":
+		return into
+	default:
+		return ""
 	}
 }
 
@@ -218,6 +283,9 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 		res := a.guardDlg.Result
 		components.Text(c, a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
 			TextColor(t.TextMuted)
+		if res.Truncated {
+			components.Text(c, a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(t.Warning)
+		}
 
 		p := a.projects[a.guardDlg.ProjectID]
 		if p == nil {

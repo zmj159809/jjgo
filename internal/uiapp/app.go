@@ -398,7 +398,12 @@ func (a *App) activateRepo(root string) {
 		return
 	}
 
-	store, _ := review.LoadStore(a.reviewsDir, root)
+	store, storeErr := review.LoadStore(a.reviewsDir, root)
+	if storeErr != nil {
+		// Keep review features available with an in-memory store, but surface the failure
+		// instead of silently disabling the review panel and merge guard.
+		store = review.EmptyStore(root)
+	}
 
 	diffLayout := editor.DiffSplit
 	if entry.DiffLayout == "unified" {
@@ -415,6 +420,9 @@ func (a *App) activateRepo(root string) {
 	}
 
 	p := newProjectUIState(proj, store, diffLayout, activeView, entry.RevsetPreset)
+	if storeErr != nil {
+		p.ReviewStoreErr = storeErr.Error()
+	}
 	if store != nil {
 		store.SetOnChange(func(recs []review.Record) {
 			if !a.cfg.ReviewGitRefEnabled || p.GitRefBackend == nil || len(recs) == 0 {
@@ -459,6 +467,7 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 			p.GitRefBackend = backend
 			if len(loaded) > 0 && p.ReviewStore != nil {
 				_, _ = p.ReviewStore.MergeRecords(loaded)
+				p.invalidateReviewCheckboxes()
 			}
 		})
 	})
@@ -480,6 +489,7 @@ func (a *App) loadLocalGitRefReviews(p *ProjectUIState) {
 		}
 		a.postUI(func() {
 			_, _ = p.ReviewStore.MergeRecords(recs)
+			p.invalidateReviewCheckboxes()
 		})
 	})
 }
@@ -500,7 +510,8 @@ func (a *App) execSyncReviews(p *ProjectUIState) {
 
 	a.goBG(func() {
 		recs, err := backend.SyncRemote(context.Background(), remote)
-		if err == nil && p.ReviewStore != nil && len(recs) > 0 {
+		merged := err == nil && p.ReviewStore != nil && len(recs) > 0
+		if merged {
 			_, err = p.ReviewStore.MergeRecords(recs)
 		}
 		a.postUI(func() {
@@ -509,6 +520,9 @@ func (a *App) execSyncReviews(p *ProjectUIState) {
 			if err != nil {
 				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
 				return
+			}
+			if merged {
+				p.invalidateReviewCheckboxes()
 			}
 			p.ToastMsg = a.tr.T("toast.review_synced")
 		})

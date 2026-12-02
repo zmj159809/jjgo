@@ -28,6 +28,12 @@ const (
 	zeroOID             = "0000000000000000000000000000000000000000"
 	defaultGitTimeout   = 30 * time.Second
 	defaultRemoteSync   = 120 * time.Second
+
+	// maxReviewBlobBytes caps a single review record blob; maxReviewTotalBytes caps the
+	// aggregate of all blobs read from a ref so a malicious or accidentally huge ref cannot
+	// exhaust memory. Oversized blobs are skipped without failing the whole load.
+	maxReviewBlobBytes  = int64(1 << 20)   // 1 MiB
+	maxReviewTotalBytes = int64(100 << 20) // 100 MiB
 )
 
 type treeEntry struct {
@@ -288,7 +294,9 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 		return "", nil, nil, err
 	}
 
-	stdout, stderr, _, err := b.runGit(ctx, false, nil, "ls-tree", "-r", "-z", commitSHA)
+	// -l adds the object size, letting us reject oversized records before cat-file
+	// materialises them in memory.
+	stdout, stderr, _, err := b.runGit(ctx, false, nil, "ls-tree", "-r", "-l", "-z", commitSHA)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("git ls-tree %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
 	}
@@ -296,6 +304,7 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 	entries := make(map[string]treeEntry)
 	var shas []string
 	shaToPaths := make(map[string][]string)
+	var totalSize int64
 
 	for _, chunk := range strings.Split(stdout, "\x00") {
 		if chunk == "" {
@@ -307,17 +316,33 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 		}
 		meta := strings.Fields(chunk[:tabIdx])
 		path := chunk[tabIdx+1:]
-		if len(meta) != 3 || path == "" {
+		if len(meta) < 3 || path == "" {
 			continue
 		}
 		ent := treeEntry{mode: meta[0], typ: meta[1], sha: meta[2]}
 		entries[path] = ent
-		if ent.typ == "blob" && strings.HasSuffix(path, ".json") {
-			if _, seen := shaToPaths[ent.sha]; !seen {
-				shas = append(shas, ent.sha)
-			}
-			shaToPaths[ent.sha] = append(shaToPaths[ent.sha], path)
+		if ent.typ != "blob" || !strings.HasSuffix(path, ".json") {
+			continue
 		}
+		if _, seen := shaToPaths[ent.sha]; !seen {
+			size := int64(-1)
+			if len(meta) >= 4 {
+				if n, convErr := strconv.ParseInt(meta[3], 10, 64); convErr == nil {
+					size = n
+				}
+			}
+			if size >= 0 && ((maxReviewBlobBytes > 0 && size > maxReviewBlobBytes) ||
+				(maxReviewTotalBytes > 0 && totalSize+size > maxReviewTotalBytes)) {
+				// Oversized record: keep its tree entry but never load its contents.
+				shaToPaths[ent.sha] = append(shaToPaths[ent.sha], path)
+				continue
+			}
+			shas = append(shas, ent.sha)
+			if size > 0 {
+				totalSize += size
+			}
+		}
+		shaToPaths[ent.sha] = append(shaToPaths[ent.sha], path)
 	}
 
 	recs := make(map[string]Record, len(entries))
@@ -334,7 +359,7 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 	if err != nil {
 		return "", nil, nil, err
 	}
-	parsedBlobs, err := parseCatFileBatch(batchOut)
+	parsedBlobs, err := parseCatFileBatch(batchOut, maxReviewBlobBytes, maxReviewTotalBytes)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -350,9 +375,10 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 	return commitSHA, entries, recs, nil
 }
 
-func parseCatFileBatch(data []byte) (map[string][]byte, error) {
+func parseCatFileBatch(data []byte, maxBlobSize, maxTotalSize int64) (map[string][]byte, error) {
 	out := make(map[string][]byte)
 	r := bufio.NewReader(bytes.NewReader(data))
+	var total int64
 	for {
 		header, err := r.ReadString('\n')
 		if errors.Is(err, io.EOF) && header == "" {
@@ -373,6 +399,14 @@ func parseCatFileBatch(data []byte) (map[string][]byte, error) {
 		if convErr != nil || size < 0 {
 			return nil, fmt.Errorf("invalid git cat-file size in %q", header)
 		}
+		// Skip oversized blobs without buffering their payload into memory.
+		if (maxBlobSize > 0 && int64(size) > maxBlobSize) || (maxTotalSize > 0 && total+int64(size) > maxTotalSize) {
+			if _, discardErr := io.CopyN(io.Discard, r, int64(size)); discardErr != nil {
+				return nil, fmt.Errorf("discard oversized git cat-file body: %w", discardErr)
+			}
+			_, _ = r.ReadByte()
+			continue
+		}
 		buf := make([]byte, size)
 		if _, readErr := io.ReadFull(r, buf); readErr != nil {
 			return nil, fmt.Errorf("read git cat-file body: %w", readErr)
@@ -380,6 +414,7 @@ func parseCatFileBatch(data []byte) (map[string][]byte, error) {
 		// Consume trailing newline after object payload.
 		_, _ = r.ReadByte()
 		out[parts[0]] = buf
+		total += int64(size)
 	}
 	return out, nil
 }
@@ -596,6 +631,9 @@ func nonInteractiveGitEnv(base []string) []string {
 		case strings.HasPrefix(upper, "GIT_SSH_COMMAND="):
 			hasSSH = true
 			env = append(env, kv)
+		case isStripGitEnv(upper):
+			// Drop GIT_CONFIG_*, GIT_TRACE*, GIT_CURL_VERBOSE, and friends so ambient
+			// developer settings cannot change remote plumbing behaviour or leak output.
 		default:
 			env = append(env, kv)
 		}
@@ -607,6 +645,14 @@ func nonInteractiveGitEnv(base []string) []string {
 		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
 	return env
+}
+
+// isStripGitEnv reports whether an environment variable (already upper-cased, including '=')
+// should be removed before running remote Git plumbing.
+func isStripGitEnv(upper string) bool {
+	return strings.HasPrefix(upper, "GIT_CONFIG_") ||
+		strings.HasPrefix(upper, "GIT_TRACE") ||
+		strings.HasPrefix(upper, "GIT_CURL_VERBOSE")
 }
 
 func reviewerKey(reviewer string) string {

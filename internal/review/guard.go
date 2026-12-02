@@ -8,6 +8,10 @@ import (
 	"jjgo/internal/jj"
 )
 
+// mergeGuardLimit caps how many candidate revisions CheckMerge evaluates. One extra revision is
+// requested so truncation can be detected rather than silently dropping blocking items.
+const mergeGuardLimit = 500
+
 // CheckMerge queries non-self revisions introduced by merging sourceRev into targetRev
 // and returns any unreviewed, pending, or stale items.
 func CheckMerge(ctx context.Context, client *jj.Client, opID, targetRev, sourceRev string, store *Store, aliases []string) (MergeCheckResult, error) {
@@ -18,15 +22,24 @@ func CheckMerge(ctx context.Context, client *jj.Client, opID, targetRev, sourceR
 	}
 	var revset string
 	if targetRev != "" {
-		revset = fmt.Sprintf("((%s) ~ ::(%s)) & ~mine()", sourceRev, targetRev)
+		// `::x` is x and its ancestors, so `::source ~ ::target` is the commits source introduces
+		// relative to target (i.e. `target..source`). A bare `source ~ ::target` would only inspect
+		// the source tip and miss unreviewed ancestors on the incoming branch.
+		revset = fmt.Sprintf("(::%s ~ ::%s) & ~mine()", sourceRev, targetRev)
 	} else {
-		revset = fmt.Sprintf("(%s) & ~mine()", sourceRev)
+		revset = fmt.Sprintf("(::%s) & ~mine()", sourceRev)
 	}
-	revs, err := client.Log(ctx, opID, revset, 500)
+	revs, err := client.Log(ctx, opID, revset, mergeGuardLimit+1)
 	if err != nil {
 		return MergeCheckResult{}, err
 	}
-	return CheckRevisions(revs, store, aliases), nil
+	truncated := len(revs) > mergeGuardLimit
+	if truncated {
+		revs = revs[:mergeGuardLimit]
+	}
+	res := CheckRevisions(revs, store, aliases)
+	res.Truncated = truncated
+	return res, nil
 }
 
 // CheckRevisions evaluates candidate revisions against store and SelfEmailAliases.

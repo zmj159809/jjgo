@@ -29,6 +29,7 @@ type ProjectUIState struct {
 	Project *workspace.Project
 
 	ReviewStore   *review.Store
+	ReviewStoreErr string
 	GitRefBackend *review.GitRefBackend
 
 	OpID        string
@@ -302,6 +303,12 @@ func (p *ProjectUIState) reviewFileCheckPtr(changeID, filePath string) *bool {
 	}
 	p.reviewCheckPtrs[key] = &checked
 	return &checked
+}
+
+// invalidateReviewCheckboxes drops cached per-file review checkboxes so a later re-render
+// re-derives them from the store after a sync merges remote records.
+func (p *ProjectUIState) invalidateReviewCheckboxes() {
+	p.reviewCheckPtrs = make(map[string]*bool)
 }
 
 func (p *ProjectUIState) syncReviewNoteFromStore(rev *jj.Revision) {

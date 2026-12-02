@@ -16,6 +16,7 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 		return
 	}
 	t := c.Theme()
+	reviewer := a.currentReviewerIdentity(p)
 	var recPtr *review.Record
 	if rec, ok := p.ReviewStore.Get(rev.ChangeID); ok {
 		recPtr = &rec
@@ -25,6 +26,13 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 
 	ui.Column(c).Key("review-panel").FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
 		Background(t.Surface).Border(1, a.reviewBorderColor(eff, t)).Radius(t.Radius).Children(func() {
+		if p.ReviewStoreErr != "" {
+			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
+				Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+				components.Icon(c, lucide.TriangleAlert()).Size(13, 13).TextColor(t.Warning)
+				components.Text(c, a.tr.Tf("review.store_error", p.ReviewStoreErr)).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+			})
+		}
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
 			components.Icon(c, lucide.ShieldCheck()).Size(14, 14).TextColor(a.reviewStatusColor(eff))
 			components.Text(c, a.tr.T("review.title")).Bold().FontSize(12)
@@ -39,7 +47,6 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 			ui.Spacer(c)
 
 			// 3-state buttons: Unreviewed | Confirmed | Pending
-			reviewer := a.currentReviewerIdentity(p)
 			stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {
 				variant := components.ButtonOutline
 				if eff == activeMatch {
@@ -94,7 +101,7 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 			if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
 				Padding(t.Space(1), t.Space(2)).Clicked() {
 				p.ReviewNoteDirty = false
-				if err := p.ReviewStore.SetNote(rev, p.ReviewNoteText); err != nil {
+				if err := p.ReviewStore.SetNote(rev, p.ReviewNoteText, reviewer); err != nil {
 					p.StatusErr = err.Error()
 				} else {
 					p.ToastMsg = a.tr.T("toast.review_saved")
