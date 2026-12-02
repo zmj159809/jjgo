@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/jj"
-	"jjgo/internal/review"
 	"jjgo/internal/workspace"
 )
 
@@ -28,9 +27,6 @@ type ProjectUIState struct {
 	Path    string
 	Project *workspace.Project
 
-	ReviewStore   *review.Store
-	GitRefBackend *review.GitRefBackend
-
 	OpID        string
 	Revisions   []jj.Revision
 	GraphRows   []jj.GraphRow
@@ -43,7 +39,6 @@ type ProjectUIState struct {
 	ActiveView   ViewKind
 	RevsetQuery  string
 	RevsetPreset string
-	ReviewFilter string // "all", "others", "unreviewed", "pending", "confirmed", "stale"
 
 	LogList          ui.ListState
 	LogSelection     ui.Selection[string]
@@ -53,11 +48,6 @@ type ProjectUIState struct {
 
 	CompareBaseCommitID string
 	CompareBaseLabel    string
-
-	ReviewNoteText     string
-	ReviewNoteChangeID string
-	ReviewNoteDirty    bool
-	reviewCheckPtrs    map[string]*bool
 
 	Files           []jj.ChangedFile
 	FileTree        ui.OutlineState[string]
@@ -122,7 +112,7 @@ type ProjectUIState struct {
 	OpShowGen  uint64
 }
 
-func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout editor.DiffLayout, activeView ViewKind, revsetPreset string) *ProjectUIState {
+func newProjectUIState(proj *workspace.Project, diffLayout editor.DiffLayout, activeView ViewKind, revsetPreset string) *ProjectUIState {
 	if revsetPreset == "" {
 		revsetPreset = "default"
 	}
@@ -131,18 +121,15 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		Name:                   proj.Name,
 		Path:                   proj.Path,
 		Project:                proj,
-		ReviewStore:            store,
 		ActiveView:             activeView,
 		RevsetPreset:           revsetPreset,
 		RevsetQuery:            revsetForPreset(revsetPreset),
-		ReviewFilter:           "all",
 		SelectedRow:            -1,
 		FileSelectedRow:        -1,
 		WCFileSelectedRow:      -1,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
 		wcCheckPtrs:            make(map[string]*bool),
-		reviewCheckPtrs:        make(map[string]*bool),
 		DiffLayout:             diffLayout,
 		Preview:                PreviewState{SideSplitRatio: 50},
 		RefsSplitRatio:         20,
@@ -184,59 +171,8 @@ func (p *ProjectUIState) selectedRevision() *jj.Revision {
 	return nil
 }
 
-func (p *ProjectUIState) visibleLogRevisions(aliases []string) ([]jj.Revision, []jj.GraphRow) {
-	if p.ReviewFilter == "" || p.ReviewFilter == "all" {
-		return p.Revisions, p.GraphRows
-	}
-	var filtered []jj.Revision
-	for _, r := range p.Revisions {
-		isOther, eff := p.evaluateReview(r, aliases)
-		if !isOther {
-			continue
-		}
-		switch p.ReviewFilter {
-		case "others":
-			filtered = append(filtered, r)
-		case "unreviewed":
-			if eff == review.EffectiveUnreviewed {
-				filtered = append(filtered, r)
-			}
-		case "pending":
-			if eff == review.EffectivePending {
-				filtered = append(filtered, r)
-			}
-		case "confirmed":
-			if eff == review.EffectiveConfirmed {
-				filtered = append(filtered, r)
-			}
-		case "stale":
-			if eff == review.EffectiveStale {
-				filtered = append(filtered, r)
-			}
-		}
-	}
-	return filtered, jj.BuildGraph(filtered)
-}
-
-func (p *ProjectUIState) evaluateReview(rev jj.Revision, aliases []string) (bool, review.EffectiveStatus) {
-	var recPtr *review.Record
-	if p.ReviewStore != nil {
-		if rec, ok := p.ReviewStore.Get(rev.ChangeID); ok {
-			recPtr = &rec
-		}
-	}
-	return review.Evaluate(rev, recPtr, aliases)
-}
-
-func (p *ProjectUIState) unreviewedCount(aliases []string) int {
-	n := 0
-	for _, r := range p.Revisions {
-		isOther, eff := p.evaluateReview(r, aliases)
-		if isOther && eff != review.EffectiveConfirmed {
-			n++
-		}
-	}
-	return n
+func (p *ProjectUIState) visibleLogRevisions() ([]jj.Revision, []jj.GraphRow) {
+	return p.Revisions, p.GraphRows
 }
 
 func (p *ProjectUIState) selectedCompareRevisions() (*jj.Revision, *jj.Revision, bool) {
@@ -284,45 +220,6 @@ func (p *ProjectUIState) wcCheckPtr(path string) *bool {
 	v := false
 	p.wcCheckPtrs[path] = &v
 	return &v
-}
-
-func (p *ProjectUIState) reviewFileCheckPtr(changeID, filePath string) *bool {
-	if p.reviewCheckPtrs == nil {
-		p.reviewCheckPtrs = make(map[string]*bool)
-	}
-	key := changeID + "\x00" + filePath
-	if ptr, ok := p.reviewCheckPtrs[key]; ok {
-		return ptr
-	}
-	checked := false
-	if p.ReviewStore != nil {
-		if rec, ok := p.ReviewStore.Get(changeID); ok {
-			checked = rec.ReviewedFiles[filePath]
-		}
-	}
-	p.reviewCheckPtrs[key] = &checked
-	return &checked
-}
-
-func (p *ProjectUIState) syncReviewNoteFromStore(rev *jj.Revision) {
-	if rev == nil {
-		p.ReviewNoteChangeID = ""
-		p.ReviewNoteText = ""
-		p.ReviewNoteDirty = false
-		return
-	}
-	if p.ReviewNoteChangeID == rev.ChangeID && p.ReviewNoteDirty {
-		return
-	}
-	p.ReviewNoteChangeID = rev.ChangeID
-	p.ReviewNoteDirty = false
-	if p.ReviewStore != nil {
-		if rec, ok := p.ReviewStore.Get(rev.ChangeID); ok {
-			p.ReviewNoteText = rec.Note
-			return
-		}
-	}
-	p.ReviewNoteText = ""
 }
 
 func (p *ProjectUIState) syncWCCheckboxes(files []jj.ChangedFile) {
@@ -482,19 +379,17 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.WCDescText = strings.TrimRight(snap.WorkingCopy.Description, "\r\n")
 	}
 
-	visRevs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
+	visRevs, _ := p.visibleLogRevisions()
 	rowIdx := p.resolveSelectionRow(visRevs)
 	p.SelectedRow = rowIdx
 	if rowIdx >= 0 && rowIdx < len(visRevs) {
 		rev := visRevs[rowIdx]
 		p.SelectedCommitID = rev.CommitID
 		p.SelectedChangeID = rev.ChangeID
-		p.syncReviewNoteFromStore(&rev)
 		a.loadRevisionFiles(p, snap.OpID, rev.CommitID)
 	} else {
 		p.SelectedCommitID = ""
 		p.SelectedChangeID = ""
-		p.syncReviewNoteFromStore(nil)
 		p.Files = nil
 		p.FileTreeData = buildFileTree(nil)
 		p.SelectedFile = ""

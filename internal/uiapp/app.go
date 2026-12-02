@@ -17,7 +17,6 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
-	"jjgo/internal/review"
 	"jjgo/internal/theme"
 	"jjgo/internal/workspace"
 )
@@ -27,7 +26,6 @@ const defaultOpLogLimit = 100
 // Options configures a new App instance.
 type Options struct {
 	ConfigPath     string
-	ReviewsDir     string
 	Config         config.Config
 	Translator     *i18n.Translator
 	Runner         *jj.ExecRunner
@@ -40,7 +38,6 @@ type Options struct {
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
 type App struct {
 	cfgPath       string
-	reviewsDir    string
 	cfg           config.Config
 	tr            *i18n.Translator
 	theme         theme.AppTheme
@@ -82,7 +79,6 @@ type App struct {
 	pushDlg     PushDialogState
 	settingsDlg SettingsDialogState
 	mergeDlg    MergeDialogState
-	guardDlg    MergeGuardDialogState
 }
 
 // NewApp constructs an App with sensible layout defaults.
@@ -101,15 +97,6 @@ func NewApp(opts Options) *App {
 	}
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
 
-	reviewsDir := strings.TrimSpace(opts.ReviewsDir)
-	if reviewsDir == "" {
-		if opts.ConfigPath != "" {
-			reviewsDir = filepath.Join(filepath.Dir(opts.ConfigPath), "reviews")
-		} else if paths, err := config.ResolvePortablePaths(); err == nil {
-			reviewsDir = paths.ReviewsDir
-		}
-	}
-
 	postUI := opts.PostUI
 	if postUI == nil {
 		postUI = func(fn func()) { fn() }
@@ -121,7 +108,6 @@ func NewApp(opts Options) *App {
 
 	a := &App{
 		cfgPath:            opts.ConfigPath,
-		reviewsDir:         reviewsDir,
 		cfg:                cfg,
 		tr:                 tr,
 		theme:              theme.Resolve(cfg.ThemeID, true),
@@ -398,8 +384,6 @@ func (a *App) activateRepo(root string) {
 		return
 	}
 
-	store, _ := review.LoadStore(a.reviewsDir, root)
-
 	diffLayout := editor.DiffSplit
 	if entry.DiffLayout == "unified" {
 		diffLayout = editor.DiffUnified
@@ -414,105 +398,13 @@ func (a *App) activateRepo(root string) {
 		activeView = ViewOperations
 	}
 
-	p := newProjectUIState(proj, store, diffLayout, activeView, entry.RevsetPreset)
-	if store != nil {
-		store.SetOnChange(func(recs []review.Record) {
-			if !a.cfg.ReviewGitRefEnabled || p.GitRefBackend == nil || len(recs) == 0 {
-				return
-			}
-			backend := p.GitRefBackend
-			a.goBG(func() {
-				if err := backend.UpsertRecords(context.Background(), recs); err != nil {
-					a.postUI(func() {
-						p.StatusErr = err.Error()
-					})
-				}
-			})
-		})
-	}
+	p := newProjectUIState(proj, diffLayout, activeView, entry.RevsetPreset)
 	if !slices.Contains(a.projectOrder, p.ID) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
 	a.projects[p.ID] = p
 	a.activeProjectID = p.ID
-	a.initGitRefBackend(p)
 	a.RefreshProject(p, true)
-}
-
-func (a *App) initGitRefBackend(p *ProjectUIState) {
-	if p == nil || p.Project == nil || p.Project.Client == nil {
-		return
-	}
-	client := p.Project.Client
-	timeout := time.Duration(a.cfg.RemoteTimeoutSec) * time.Second
-	a.goBG(func() {
-		gitDir, err := client.GitRoot(context.Background())
-		if err != nil || gitDir == "" {
-			return
-		}
-		backend := review.NewGitRefBackend(gitDir, timeout)
-		var loaded []review.Record
-		if a.cfg.ReviewGitRefEnabled {
-			loaded, _ = backend.LoadAll(context.Background())
-		}
-		a.postUI(func() {
-			p.GitRefBackend = backend
-			if len(loaded) > 0 && p.ReviewStore != nil {
-				_, _ = p.ReviewStore.MergeRecords(loaded)
-			}
-		})
-	})
-}
-
-func (a *App) loadLocalGitRefReviews(p *ProjectUIState) {
-	if p == nil || !a.cfg.ReviewGitRefEnabled || p.ReviewStore == nil {
-		return
-	}
-	if p.GitRefBackend == nil {
-		a.initGitRefBackend(p)
-		return
-	}
-	backend := p.GitRefBackend
-	a.goBG(func() {
-		recs, err := backend.LoadAll(context.Background())
-		if err != nil || len(recs) == 0 {
-			return
-		}
-		a.postUI(func() {
-			_, _ = p.ReviewStore.MergeRecords(recs)
-		})
-	})
-}
-
-func (a *App) execSyncReviews(p *ProjectUIState) {
-	if p == nil || p.GitRefBackend == nil || p.Loading {
-		return
-	}
-	remote := "origin"
-	if len(p.Remotes) > 0 && strings.TrimSpace(p.Remotes[0].Name) != "" {
-		remote = p.Remotes[0].Name
-	}
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
-	p.StatusErr = ""
-	p.ToastMsg = ""
-	backend := p.GitRefBackend
-
-	a.goBG(func() {
-		recs, err := backend.SyncRemote(context.Background(), remote)
-		if err == nil && p.ReviewStore != nil && len(recs) > 0 {
-			_, err = p.ReviewStore.MergeRecords(recs)
-		}
-		a.postUI(func() {
-			p.Loading = false
-			p.BusyMsg = ""
-			if err != nil {
-				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
-				return
-			}
-			p.ToastMsg = a.tr.T("toast.review_synced")
-		})
-	})
 }
 
 func (a *App) switchProject(id string) {
@@ -613,7 +505,6 @@ func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {
 	p.DiffResult = nil
 	p.DiffErr = ""
 	p.Preview.resetContent()
-	p.syncReviewNoteFromStore(&rev)
 	a.loadRevisionFiles(p, p.OpID, rev.CommitID)
 }
 
@@ -932,18 +823,11 @@ func (a *App) execFetch(p *ProjectUIState, remote string, allRemotes bool) {
 	})
 }
 
-func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bool) {
+func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions) {
 	opts.DryRun = false
 	a.runWriteOp(p, "toast.pushed", func(ctx context.Context, client *jj.Client) error {
-		if _, err := client.GitPush(ctx, opts); err != nil {
-			return err
-		}
-		if syncReviews && p.GitRefBackend != nil {
-			if err := p.GitRefBackend.PushRemote(ctx, opts.Remote); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := client.GitPush(ctx, opts)
+		return err
 	})
 }
 
@@ -1041,7 +925,6 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 	}
 	if commitID != "" {
 		p.ActiveView = ViewLog
-		p.ReviewFilter = "all"
 		for i, r := range p.Revisions {
 			if r.CommitID == commitID {
 				a.onSelectLogRevision(p, i, r)
@@ -1286,16 +1169,6 @@ func (a *App) statusColor(st jj.FileStatus) ui.Color {
 	default:
 		return a.theme.Modified
 	}
-}
-
-func (a *App) currentReviewerIdentity(p *ProjectUIState) string {
-	if p != nil && p.WorkingCopy != nil && p.WorkingCopy.AuthorEmail != "" {
-		return p.WorkingCopy.AuthorEmail
-	}
-	if len(a.cfg.SelfEmailAliases) > 0 {
-		return a.cfg.SelfEmailAliases[0]
-	}
-	return "local-reviewer"
 }
 
 func defaultOpenDirDialog() (string, error) {

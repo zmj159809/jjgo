@@ -30,14 +30,6 @@ func (a *App) renderStatusBar(c *ui.Context) {
 					Tone: components.BadgeDanger,
 				})
 			}
-			if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
-				unrevBtn := components.Button(c.Key("status-unreviewed-btn"), a.tr.Tf("status.unreviewed", u), components.ButtonGhost).
-					Padding(t.Space(0.25), t.Space(1.5)).TextColor(a.theme.ReviewPending)
-				if unrevBtn.Clicked() {
-					p.ActiveView = ViewLog
-					p.ReviewFilter = "unreviewed"
-				}
-			}
 		} else {
 			components.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
 		}

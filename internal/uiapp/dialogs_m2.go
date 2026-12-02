@@ -92,7 +92,6 @@ type PushDialogState struct {
 	AllowEmptyDescription bool
 	AllowConflicts        bool
 	AllowPrivate          bool
-	SyncReviews           bool
 	DryRunLoading         bool
 	DryRunOut             string
 	DryRunErr             string
@@ -108,9 +107,6 @@ type SettingsDialogState struct {
 	JJBinary           string
 	LogLimitText       string
 	RemoteTimeoutTxt   string
-	ReviewGuardEnabled  bool
-	ReviewGitRefEnabled bool
-	SelfEmailAliases    string
 }
 
 func (a *App) openBookmarkCreateDialog(p *ProjectUIState, commitID string) {
@@ -345,9 +341,7 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Clicked() {
 				a.squashDlg.Open = false
 				if p != nil {
-					a.guardNonSelfRewrite(p, opts.FromCommitID, func() {
-						a.execSquash(p, opts)
-					})
+					a.execSquash(p, opts)
 				}
 			}
 		})
@@ -614,9 +608,7 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 				Disabled(strings.TrimSpace(a.rebaseDlg.DestRev) == "").Clicked() {
 				a.rebaseDlg.Open = false
 				if p != nil {
-					a.guardNonSelfRewrite(p, opts.TargetCommitID, func() {
-						a.execRebase(p, opts)
-					})
+					a.execRebase(p, opts)
 				}
 			}
 		})
@@ -642,12 +634,11 @@ func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
 	}
 
 	a.pushDlg = PushDialogState{
-		Open:        true,
-		ProjectID:   p.ID,
-		Remote:      remote,
-		Scope:       scope,
-		Bookmarks:   items,
-		SyncReviews: a.cfg.ReviewGitRefEnabled && a.cfg.ReviewGitRefAutoPush && p.GitRefBackend != nil,
+		Open:      true,
+		ProjectID: p.ID,
+		Remote:    remote,
+		Scope:     scope,
+		Bookmarks: items,
 	}
 	a.runPushDryRun(p)
 }
@@ -787,9 +778,6 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		components.Checkbox(c.Key("push-allow-empty"), &a.pushDlg.AllowEmptyDescription, a.tr.T("dialog.push.allow_empty_desc"))
 		components.Checkbox(c.Key("push-allow-conflicts"), &a.pushDlg.AllowConflicts, a.tr.T("dialog.push.allow_conflicts"))
 		components.Checkbox(c.Key("push-allow-private"), &a.pushDlg.AllowPrivate, a.tr.T("dialog.push.allow_private"))
-		if a.cfg.ReviewGitRefEnabled && p != nil && p.GitRefBackend != nil {
-			components.Checkbox(c.Key("push-sync-reviews"), &a.pushDlg.SyncReviews, a.tr.T("dialog.push.sync_reviews"))
-		}
 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			components.Text(c, a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
@@ -834,15 +822,13 @@ func (a *App) renderPushDialog(c *ui.Context) {
 						Affected:       execOpts.Bookmarks,
 						CommandPreview: cmdPreview,
 						OnConfirm: func() {
-							syncRev := a.pushDlg.SyncReviews
 							a.pushDlg.Open = false
-							a.execPush(p, execOpts, syncRev)
+							a.execPush(p, execOpts)
 						},
 					}
 				} else {
-					syncRev := a.pushDlg.SyncReviews
 					a.pushDlg.Open = false
-					a.execPush(p, execOpts, syncRev)
+					a.execPush(p, execOpts)
 				}
 			}
 		})
@@ -862,9 +848,6 @@ func (a *App) openSettingsDialog() {
 		JJBinary:           a.cfg.JJBinary,
 		LogLimitText:       strconv.Itoa(a.cfg.LogLimit),
 		RemoteTimeoutTxt:   strconv.Itoa(a.cfg.RemoteTimeoutSec),
-		ReviewGuardEnabled:  a.cfg.ReviewGuardEnabled,
-		ReviewGitRefEnabled: a.cfg.ReviewGitRefEnabled,
-		SelfEmailAliases:    formatAliasesCSV(a.cfg.SelfEmailAliases),
 	}
 }
 
@@ -951,14 +934,6 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 			})
 		})
 
-		components.Checkbox(c.Key("settings-review-guard"), &a.settingsDlg.ReviewGuardEnabled, a.tr.T("dialog.settings.review_guard"))
-		components.Checkbox(c.Key("settings-review-git-ref"), &a.settingsDlg.ReviewGitRefEnabled, a.tr.T("dialog.settings.review_git_ref"))
-		components.Text(c, a.tr.T("dialog.settings.self_aliases")).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Key("settings-aliases-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.settingsDlg.SelfEmailAliases, components.TextBoxOptions{}).
-				Placeholder(a.tr.T("dialog.settings.self_aliases_placeholder")).FillWidth()
-		})
-
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.settingsDlg.Open = false
@@ -989,11 +964,6 @@ func (a *App) applySettings() {
 	if sec, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.RemoteTimeoutTxt)); err == nil && sec > 0 {
 		a.cfg.RemoteTimeoutSec = sec
 	}
-	prevGitRef := a.cfg.ReviewGitRefEnabled
-	a.cfg.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
-	a.cfg.ReviewGitRefEnabled = a.settingsDlg.ReviewGitRefEnabled
-	a.cfg.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfEmailAliases)
-
 	if a.settingsDlg.Locale == "" {
 		a.cfg.Locale = ""
 		a.tr.SetLocale(i18n.ResolveLocale("", nil))
@@ -1004,9 +974,6 @@ func (a *App) applySettings() {
 	a.saveConfigQuietly()
 
 	if p := a.activeProject(); p != nil {
-		if !prevGitRef && a.cfg.ReviewGitRefEnabled {
-			a.loadLocalGitRefReviews(p)
-		}
 		p.ToastMsg = a.tr.T("toast.settings_saved")
 	} else {
 		a.globalToast = fmt.Sprintf("%s", a.tr.T("toast.settings_saved"))

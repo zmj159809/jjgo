@@ -8,7 +8,6 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
 	"jjgo/internal/jj"
-	"jjgo/internal/review"
 )
 
 func (a *App) renderWelcomeView(c *ui.Context) {
@@ -118,34 +117,6 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 					}
 				}
 
-				ui.Box(c).Width(1).Height(16).Background(t.Border)
-
-				reviewFilters := []struct {
-					id    string
-					label string
-				}{
-					{"all", a.tr.T("review.filter.all")},
-					{"others", a.tr.T("review.filter.others")},
-					{"unreviewed", a.tr.T("review.filter.unreviewed")},
-					{"pending", a.tr.T("review.filter.pending")},
-					{"confirmed", a.tr.T("review.filter.confirmed")},
-					{"stale", a.tr.T("review.filter.stale")},
-				}
-				for _, rf := range reviewFilters {
-					variant := components.ButtonGhost
-					if p.ReviewFilter == rf.id || (p.ReviewFilter == "" && rf.id == "all") {
-						variant = components.ButtonSecondary
-					}
-					if components.Button(c.Key("rev-filter-"+rf.id), rf.label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-						p.ReviewFilter = rf.id
-					}
-				}
-				if a.cfg.ReviewGitRefEnabled && p.GitRefBackend != nil {
-					if components.Button(c.Key("rev-sync-btn"), a.tr.T("review.sync_button"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
-						a.execSyncReviews(p)
-					}
-				}
 			})
 
 			// Compare Base pinned or 2-row multi-selection action banner
@@ -184,7 +155,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
-		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
+		visRevs, visGraph := p.visibleLogRevisions()
 		if len(visRevs) == 0 {
 			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
 				components.Text(c, a.tr.T("log.empty_revs")).TextColor(t.TextMuted)
@@ -329,9 +300,6 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 		if rev.Empty && !rev.Root {
 			components.Badge(c, a.tr.T("badge.empty"))
 		}
-		if isOther, eff := p.evaluateReview(rev, a.cfg.SelfEmailAliases); isOther {
-			a.renderReviewBadge(c, "", eff)
-		}
 
 		summary := rev.Summary()
 		if summary == "" {
@@ -369,7 +337,6 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 
 func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
 	t := c.Theme()
-	isOther := !review.IsSelf(rev, a.cfg.SelfEmailAliases)
 
 	ui.Column(c).Key("revision-detail-top").Fill().Gap(t.Space(1.5)).Children(func() {
 		// Metadata + actions card
@@ -445,10 +412,6 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 			components.Text(c, desc).MaxHeight(44)
 		})
 
-		if isOther {
-			a.renderReviewPanel(c, p, rev)
-		}
-
 		// Changed files Outline tree
 		ui.Column(c).Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
@@ -460,17 +423,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 				})
 			} else {
-				var checkPtr func(string) *bool
-				var onCheckChanged func(string, bool)
-				if isOther && p.ReviewStore != nil {
-					checkPtr = func(path string) *bool {
-						return p.reviewFileCheckPtr(rev.ChangeID, path)
-					}
-					onCheckChanged = func(path string, checked bool) {
-						_ = p.ReviewStore.SetFileReviewed(rev, path, checked)
-					}
-				}
-				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, onCheckChanged, func(path string) {
+				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, nil, nil, func(path string) {
 					p.SelectedFile = path
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
 				})
