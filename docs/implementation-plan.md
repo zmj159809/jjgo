@@ -22,26 +22,23 @@
 
 ### 1.2 核心能力清单
 1. **图形化 JJ 提交图、单变更演化、多工作区与操作日志**：
-   - GPU 渲染的虚拟化 DAG 提交图（支持多选对比、拖拽改写历史、`@`/多 Workspace/Bookmark/Tag/Conflict/Divergent/Immutable/评审状态徽章）。
+   - GPU 渲染的虚拟化 DAG 提交图（支持多选对比、拖拽改写历史、`@`/多 Workspace/Bookmark/Tag/Conflict/Divergent/Immutable 徽章）。
    - 单变更演化记录（`jj evolog`）与仓库级操作日志（`jj op log` / `jj op show` / `Undo` / `Redo` / 确认后 `jj op restore` 时间旅行）。
    - 同仓库多工作区支持（`jj workspace list / add / forget / update-stale`）。
 2. **任意两次记录对比（Compare Any Two Revisions）**：
    - 支持提交图 `Ctrl+Click` 多选任意 2 条记录直接对比、右键“设为对比基准”、任意 JJ Revset 选择器、Divergent 分叉双版本一键对比、以及同一变更的不同 `evolog` 快照对比。
-3. **常见文件格式原生预览与文件追溯**：
+3. **常见文件格式预览、文件树编辑与文件追溯**：
    - 在代码 Diff 视图之外，支持 **Markdown (`.md`)**（复用 Onevra 内置 GFM 渲染器）、**常见图片**（PNG/JPG/WebP/GIF/BMP）、**矢量图 (`.svg`)**、**结构化配置 (`.json`/`.toml`/`.yaml`)** 的单侧渲染预览与前后双栏对比预览。
-   - 支持单文件变更历史（`jj log <path>`）与逐行归属（`jj file annotate`）。
+   - 提供仓库文件树直接浏览并在应用内编辑工作区文本文件，保存后作为当前 JJ 工作副本变更；同时支持单文件变更历史（`jj log <path>`）与逐行归属（`jj file annotate`）。
 4. **可视化冲突解决与 Divergent 引导**：
-   - 冲突文件一键 `:ours` / `:theirs`、调用外部三方合并工具（`jj resolve`）、外部编辑器打开，以及冲突区块上/下跳转。
+   - 冲突文件一键 `:ours` / `:theirs`、调用外部三方合并工具、外部编辑器打开，以及冲突区块上/下跳转；提供应用内三视图手动合并页，支持逐冲突块选择接受左侧或右侧内容并编辑合并结果。
    - Divergent Change 自动识别偏移号，提供一键对比两分叉与保留/丢弃引导。
-5. **非本人修改评审标记与合并前提醒**：
-   - 自动识别非本人作者的修改（`mine()` + 用户自定义本人邮箱别名列表），提供 **未评审 / 已确认 / 待定** 三种状态、变更级/文件级多行备注、文件级“已阅”勾选进度与 Markdown 评审报告导出；记录 `Change ID + Commit ID` 快照以自动感知内容更新。
-   - 合并前自动检查待合入范围内的他人改动，若存在 **未评审 / 待定 / 内容已更新** 项，拦截并弹出详细提醒列表。
-6. **多项目同时管理与仓库健康诊断（JJ Doctor）**：
+5. **多项目同时管理与仓库健康诊断（JJ Doctor）**：
    - 顶部多项目标签栏、独立视图状态保持、基于 `--at-op` 原子快照与 `mygo.WatchFiles` 监听 `.jj/repo/op_heads` 自动刷新。
    - 启动/打开仓库自动检查 `user.name`/`user.email` 配置、普通 Git 仓库一键 `jj git init --colocate` 接入、Git Remote 管理与 `stale working copy` 一键修复。
-7. **危险操作确认**：统一警示确认对话框，默认聚焦取消按钮，列出受影响对象详情与完整 `jj` 命令预览。
-8. **多主题与中英文双语**：6 套预设主题（跟随系统、JetBrains Dark/Light、Catppuccin Mocha、Tokyo Night、Nord），中英文默认跟随系统语言并支持运行时热切换。
-9. **GitHub 仓库导入**：支持 URL/简写直接克隆与浏览个人 GitHub 仓库列表（优先复用本机 `gh` CLI 登录态，支持 DPAPI 加密 PAT 回退）。
+6. **危险操作确认**：统一警示确认对话框，默认聚焦取消按钮，列出受影响对象详情与完整 `jj` 命令预览。
+7. **多主题与中英文双语**：6 套预设主题（跟随系统、JetBrains Dark/Light、Catppuccin Mocha、Tokyo Night、Nord），中英文默认跟随系统语言并支持运行时热切换。
+8. **GitHub 仓库导入**：支持 URL/简写直接克隆与浏览个人 GitHub 仓库列表（优先复用本机 `gh` CLI 登录态，支持 DPAPI 加密 PAT 回退）。
 
 ### 1.3 已确认的关键决策
 | 决策项 | 已确认方案 |
@@ -51,8 +48,6 @@
 | 工作流理念 | 以 **Jujutsu 原生逻辑** 为主，借鉴 JetBrains 的高密度布局与快捷键习惯，不硬套 Git 暂存/分支语义 |
 | GitHub 导入方式 | **URL 直接克隆** + **GitHub 仓库列表浏览**（优先复用本机 `gh` 登录态，同时支持手动 PAT 回退） |
 | Bookmark 默认切换行为 | 主切换动作默认执行 `jj new <bookmark>`（安全、符合 JJ 习惯），右键菜单同时提供 `Edit (jj edit <bookmark>)` |
-| 评审与合并拦截 | 仅对非本人修改（`!mine && !inAliasEmails`）启用三态评审（未评审 / 已确认 / 待定）+ 备注 + 文件已阅进度；合并前存在未评审/待定/过期项强制弹窗提醒（支持直达评审、批量确认或显式忽略继续） |
-
 ---
 
 ## 2. 技术栈与 MyGo + Onevra 分工架构
@@ -69,9 +64,9 @@
 | :--- | :--- | :--- | :--- |
 | **窗口壳与设计体系** | **Onevra** | `source/shells/plain`、`source/theme` | 窗口壳体、顶栏承载、语义化 Token 与明暗外观协同 |
 | **标准交互与反馈控件** | **Onevra** | `source/components` | 按钮、Loading 按钮、输入/多行框、下拉选择、复选框、开关、徽章、进度条、Tabs、Collapsible、Toast、Tooltip |
-| **对话框与命令面板** | **Onevra** | `source/components`（`Dialog`、`AlertDialog`、Command Palette） | 合并前评审提醒、危险操作确认、Merge/Push/GitHub 导入/Rebase/Split/Workspace/JJ Doctor/Settings 弹窗、全局模糊命令面板 |
+| **对话框与命令面板** | **Onevra** | `source/components`（`Dialog`、`AlertDialog`、Command Palette） | 危险操作确认、Merge/Push/GitHub 导入/Rebase/Split/Workspace/JJ Doctor/Settings 弹窗、全局模糊命令面板 |
 | **Markdown 与代码预览** | **Onevra** | `source/components`（GFM Markdown 渲染器、语法高亮代码块） | `.md` 文档原生渲染预览与前后对比、`jj` 命令预览、`jj op show` 详情展示 |
-| **矢量图标体系** | **Onevra** | `source/icons/lucide` | 全套原生懒解析 Lucide 图标（分支、提交、合并、冲突、评审勾选/问号、对比、预览、工作区、诊断、GitHub 等） |
+| **矢量图标体系** | **Onevra** | `source/icons/lucide` | 全套原生懒解析 Lucide 图标（分支、提交、合并、冲突、对比、预览、工作区、诊断、GitHub 等） |
 | **高密度可拖拽分栏** | **MyGo `ui`** | `ui.Split`、`ui.SplitVertical`、`ui.SplitPercent` | JetBrains 风格三栏 / 上下可调分栏布局，持久化分栏比例 |
 | **万级虚拟化表格与树** | **MyGo `ui`** | `ui.Table`、`ui.Outline`、`ui.List`、`ui.PopoverMenu` | 高密度提交日志表（支持 `ui.Selection` 多选与拖拽改写）、目录树文件列表、主题化右键菜单（`ui.PopoverMenus`） |
 | **GPU 矢量 DAG 提交图** | **MyGo `ui`** | `elem.Draw` + `ui.Painter` (`Line`/`Fill`/`Stroke`/`StrokePolyline`) | 单元格内直接绘制 60fps 泳道线、节点圆环与贝塞尔合并曲线 |
@@ -90,20 +85,20 @@ flowchart TB
     subgraph UI["internal/uiapp (Onevra + MyGo 原生 UI 层)"]
         Shell["Onevra Plain Shell + 多项目 Tab Bar"]
         Toolbar["JJ 原生工具栏 + Bookmark/Workspace 快切 + Lucide 图标"]
-        LogView["Log 视图 (书签树 + 多选/拖拽 DAG 表 + Evolog + 评审条 + Divergent 引导)"]
+        LogView["Log 视图 (书签树 + 多选/拖拽 DAG 表 + Evolog + Divergent 引导)"]
         WorkingView["Working Copy 视图 (@ 变更 / 冲突解决 / Split / Squash / Absorb)"]
         CompareView["Compare 视图 (任意两次记录对比 + 方向交换 + 统计)"]
         PreviewPane["通用差异与预览面板 (DiffView / Annotate / 冲突跳转 / Markdown / 图片 / SVG)"]
         OpView["Operations 视图 (jj op log 时间线 + op show + op restore)"]
-        Dialogs["Onevra 弹窗 (合并前评审提醒 / 危险确认 / Merge / Push / GitHub / Doctor / Workspace / 命令面板)"]
+        Dialogs["Onevra 弹窗 (危险确认 / Merge / Push / GitHub / Doctor / Workspace / 命令面板)"]
         Console["底部状态栏 & 可折叠 JJ 命令控制台"]
     end
 
     subgraph Core["应用状态与领域服务层"]
         WSMgr["internal/workspace (多项目状态管理 & --at-op 原子快照 & WatchFiles)"]
-        Review["internal/review (非本人三态评审 + 文件已阅 + 备注 + Stale 校验 + MD 导出 + MergeGuard)"]
+        
         Preview["internal/preview (文件类型探测 + 冲突区块解析 + 二进制/大小保护 + 结构化格式化)"]
-        Theme["internal/theme (Onevra 6 套主题 + Diff 配色 + 8 色 DAG 泳道 + 评审色)"]
+        Theme["internal/theme (Onevra 6 套主题 + Diff 配色 + 8 色 DAG 泳道)"]
         I18n["internal/i18n (中英双语词条 + 系统语言探测)"]
         Config["internal/config (%AppData%/jjgo/config.json + Windows DPAPI)"]
     end
@@ -115,10 +110,10 @@ flowchart TB
 
     Shell --> Toolbar & LogView & WorkingView & CompareView & OpView & Dialogs & Console
     LogView & WorkingView & CompareView --> PreviewPane
-    UI --> WSMgr & Review & Preview & Theme & I18n & Config
+    UI --> WSMgr & Preview & Theme & I18n & Config
     WSMgr --> JJ
-    Review --> JJ
-    Dialogs --> JJ & GH & Review
+    
+    Dialogs --> JJ & GH
 ```
 
 ### 3.2 目标目录结构
@@ -131,7 +126,7 @@ d:\project\golang\src\jjgo\
 │   └── icon.png                        # 应用图标
 ├── internal\
 │   ├── config\
-│   │   ├── config.go                   # 应用配置结构（含 SelfEmailAliases 等）与原子持久化
+│   │   ├── config.go                   # 应用配置结构与原子持久化
 │   │   ├── dpapi_windows.go            # Windows DPAPI 敏感令牌加解密
 │   │   └── config_test.go
 │   ├── i18n\
@@ -140,7 +135,7 @@ d:\project\golang\src\jjgo\
 │   │   ├── en.go                       # 英文词条表
 │   │   └── i18n_test.go
 │   ├── theme\
-│   │   ├── theme.go                    # 6 套主题定义（Onevra Token + ui.Theme + editor.Theme + DAG 色板 + 评审状态色）
+│   │   ├── theme.go                    # 6 套主题定义（Onevra Token + ui.Theme + editor.Theme + DAG 色板）
 │   │   └── theme_test.go
 │   ├── jj\
 │   │   ├── runner.go                   # Runner 接口、非交互远端环境变量、超时与命令日志记录
@@ -150,12 +145,7 @@ d:\project\golang\src\jjgo\
 │   │   ├── client_test.go              # 基于 t.TempDir() 的真实 jj 集成测试
 │   │   ├── graph.go                    # 纯 Go DAG 泳道分配与边路由算法
 │   │   └── graph_test.go               # 分叉/合并/截断等拓扑单测
-│   ├── review\
-│   │   ├── types.go                    # Status (unreviewed/confirmed/pending)、Record (含 ReviewedFiles)、MergeCheckResult
-│   │   ├── store.go                    # %AppData%/jjgo/reviews/<repo-hash>.json 原子读写与 Stale 判定
-│   │   ├── guard.go                    # 合并前未评审检查器（Revset + SelfEmailAliases 过滤）
-│   │   ├── export.go                   # 评审进度 Markdown 报告导出
-│   │   └── review_test.go              # 状态流转、多邮箱判定、CommitID 变更过期、合并拦截、导出单测
+
 │   ├── preview\
 │   │   ├── detector.go                 # 文件格式识别（Markdown / Image / SVG / JSON / TOML / YAML / Code / Binary）
 │   │   ├── conflict.go                 # JJ 冲突区块（<<<<<<< Conflict / %%%%%%% / +++++++）位置解析
@@ -166,19 +156,18 @@ d:\project\golang\src\jjgo\
 │   │   └── client_test.go
 │   ├── workspace\
 │   │   ├── manager.go                  # 多项目注册、切换、持久化同步
-│   │   ├── project.go                  # 单项目 --at-op 原子刷新、refreshGen 防乱序、WatchFiles 监听、评审存储绑定
+│   │   ├── project.go                  # 单项目 --at-op 原子刷新、refreshGen 防乱序、WatchFiles 监听
 │   │   └── manager_test.go
 │   └── uiapp\
 │       ├── app.go                      # 根状态、Onevra Shell 组装、全局快捷键、欢迎页、命令面板
 │       ├── toolbar.go                  # 顶部多项目 Tab Bar、JJ 原生工具栏、Bookmark/Workspace 快切 Popover
-│       ├── log_view.go                 # Log 视图（书签树 + 多选/拖拽 DAG 表 + Evolog + Divergent 引导 + 评审条）
+│       ├── log_view.go                 # Log 视图（书签树 + 多选/拖拽 DAG 表 + Evolog + Divergent 引导）
 │       ├── graph_render.go             # GPU 提交图单元格绘制逻辑（ui.Painter）
 │       ├── working_view.go             # Working Copy (@) 原生工作副本视图（冲突解决 / Split / Squash / Absorb / Describe）
 │       ├── compare_view.go             # 任意两次记录对比视图（From/To 选择器、方向交换、变更树）
 │       ├── preview_view.go             # 通用 Diff / 冲突跳转 / Annotate / 文件历史 / Markdown / 图片 / SVG 预览组件
-│       ├── review_panel.go             # 非本人修改评审状态条、文件级已阅进度、备注面板与 Markdown 导出
 │       ├── ops_view.go                 # Operations 操作日志与时间旅行视图
-│       ├── dialogs.go                  # 合并前评审提醒、危险确认、Merge、Push 预览、GitHub 导入、Rebase、Split、Workspace、JJ Doctor、设置弹窗
+│       ├── dialogs.go                  # 危险确认、Merge、Push 预览、GitHub 导入、Rebase、Split、Workspace、JJ Doctor、设置弹窗
 │       ├── console.go                  # 底部状态栏与可折叠 JJ 命令日志抽屉
 │       └── app_test.go                 # 基于 ui.NewTester 的无头 UI 回归测试
 ├── go.mod
@@ -198,7 +187,7 @@ d:\project\golang\src\jjgo\
   - `Projects []ProjectEntry`（`ID`, `Name`, `Path`, `LastOpened`, `ActiveView`, `DiffLayout`, `PreviewMode`, `RevsetPreset`, `SplitRatios`）
   - `ActiveProjectID`、`ThemeID`（默认 `"system"`）、`Locale`（`""` / `"zh-Hans"` / `"en"`）
   - `JJBinary`（默认 `"jj"`）、`DefaultCloneDir`、`BookmarkSwitchMode`（默认 `"new"`，可选 `"edit"`）、`LogLimit`（默认 `200`）
-  - `ReviewGuardEnabled`（默认 `true`）、**`SelfEmailAliases []string`**（本人额外邮箱别名列表，防止跨公司/个人邮箱误判他人修改）、`MaxPreviewBytes`（默认 2MB）
+  - `MaxPreviewBytes`（默认 2MB）
   - `RemoteTimeoutSec`（默认 `120`，防止无黑框远端命令挂死）
   - `EncryptedGitHubPAT`（Windows DPAPI `CryptProtectData` 加密后的 Base64 密文）
 
@@ -207,7 +196,7 @@ d:\project\golang\src\jjgo\
 - 在 `main.go` 注入 `_ "github.com/egoist/mygo/locales/zh-Hans"`，使 MyGo 内置 DiffViewer、查找栏与右键编辑菜单同步中文化；支持运行时免重启切换。
 
 ### 4.3 多主题系统（`internal/theme`）
-基于 **Onevra 语义主题（`source/theme`）** 输出统一 `AppTheme`，同步适配 Onevra 控件、MyGo `ui.Theme`、`editor.Theme`、8 色 DAG 泳道与语义色板（含评审状态色：未评审=灰/橙、已确认=绿、待定=琥珀黄、内容过期=红橙提示，以及 Divergent/冲突警示色）：
+基于 **Onevra 语义主题（`source/theme`）** 输出统一 `AppTheme`，同步适配 Onevra 控件、MyGo `ui.Theme`、`editor.Theme`、8 色 DAG 泳道与语义色板（含 Divergent/冲突警示色）：
 
 | 主题 ID | 显示名称（中 / EN） | 模式 | 背景 / 表面 / 强调色 |
 | :--- | :--- | :--- | :--- |
@@ -252,43 +241,12 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 | **源代码与冲突文件** | 40+ 语言 | `editor.DiffView` / `editor.View` + `preview/conflict.go` | Side-by-Side/Unified、词级差异、Hunk 导航、**冲突区块上/下跳转**、**逐行 Annotate（点击 Change ID 跳转提交）** |
 | **二进制 / 超大文件** | 超过 `MaxPreviewBytes` (2MB) 或二进制 | 安全拦截防卡死：展示元信息卡片 + `mygo.Shell.OpenPath` 外部打开 / “强制加载” | 大小变化与状态对比 |
 
-### 4.6 非本人修改评审标记与合并前提醒（`internal/review`）
-1. **本人 / 非本人精准判定**：
-   - `IsSelf(rev, aliases) = rev.Mine || matchEmail(rev.AuthorEmail, aliases)`（同时结合 `jj` 原生 `mine()` 与配置中的本人邮箱别名列表，解决跨工作/个人邮箱误判）。
-   - 打开仓库时若 `JJ Doctor` 检测到未配置 `user.email`，立即在顶栏提示配置，避免误把所有提交判为非本人。
-2. **三态评审、文件级已阅进度与数据结构**：
-   ```go
-   type Status string
-   const (
-       StatusUnreviewed Status = "unreviewed" // 未评审（非本人修改默认）
-       StatusConfirmed  Status = "confirmed"  // 已确认
-       StatusPending    Status = "pending"    // 待定
-   )
 
-   type Record struct {
-       ChangeID         string            `json:"change_id"`              // 主关联键（跨 rebase 稳定）
-       ReviewedCommitID string            `json:"reviewed_commit_id"`     // 评审时的 CommitID 快照
-       Status           Status            `json:"status"`                 // unreviewed | confirmed | pending
-       Note             string            `json:"note"`                   // 变更级多行备注
-       ReviewedFiles    map[string]bool   `json:"reviewed_files,omitempty"` // 文件级“已阅”勾选状态
-       FileNotes        map[string]string `json:"file_notes,omitempty"`   // 可选：按文件路径附加备注
-       Reviewer         string            `json:"reviewer"`               // 评审人
-       UpdatedAt        time.Time         `json:"updated_at"`
-   }
-   ```
-3. **内容变更过期检测（Stale Detection）**：
-   - 若某条 `confirmed` 记录后续因他人改写/fetch 导致 `currentCommitID != record.ReviewedCommitID`，自动派生为 **需重审（Stale）** 状态，保留原备注并提供一键对比 `ReviewedCommitID ↔ currentCommitID` 精准查看增量改动。
-4. **隔离持久化与报告导出**：
-   - 存储于 `%AppData%\jjgo\reviews\<sha256(normalizedRepoPath)[:16]>.json`（零仓库污染）。
-   - `ExportMarkdown` 支持一键复制或导出当前仓库的 Markdown 评审清单（汇总 Change ID、作者、状态、已阅文件数、备注）供团队沟通。
-5. **合并前未评审拦截提醒（`MergeGuard`）**：
-   - 覆盖所有合入入口：专用 **Merge（`jj new <target> <source>`）**、多选提交创建多父变更、拖拽合并/变基/压缩、以及合入他人提交的 `rebase` / `squash --into` / 推进目标 Bookmark。
-   - 使用 Revset `(<source> ~ ::<target>) & ~mine()` 拉取候选集，再结合 `SelfEmailAliases` 二次过滤掉本人别名邮箱提交，筛出所有 **`未评审`**、**`待定`** 或 **`内容已更新 (Stale)`** 的他人提交。
-   - 存在待处理项时拦截合并并弹出 Onevra 提醒对话框：展示数量统计与待处理清单，支持 **点击直达评审（含文件已阅与备注）**、**批量标为已确认** 或 **显式忽略提醒继续合并**。
 
-### 4.7 GitHub 仓库导入（`internal/github`）与多项目监听（`internal/workspace`）
+
+### 4.6 GitHub 仓库导入（`internal/github`）与多项目监听（`internal/workspace`）
 - **GitHub 导入**：优先静默探测本机 `gh auth token` + `gh api user`，回退支持手动 PAT（DPAPI 加密）；支持 `GET /user/repos` 与 `/search/repositories`，以及 HTTPS/SSH/`owner/repo` 克隆（默认 `--colocate`，流式进度，克隆完成自动打开新项目标签）。
-- **多项目与监听**：每个 `ProjectState` 持有独立 `jj.Client`、独立 `review.Store`、当前原子 `opID`、递增 `refreshGen` 与 `mygo.WatchFiles` 监听 `.jj/repo/op_heads`（`HintsOnly: true, Debounce: 200ms`），通过 `win.Update(...)` 安全推送至主线程。
+- **多项目与监听**：每个 `ProjectState` 持有独立 `jj.Client`、当前原子 `opID`、递增 `refreshGen` 与 `mygo.WatchFiles` 监听 `.jj/repo/op_heads`（`HintsOnly: true, Debounce: 200ms`），通过 `win.Update(...)` 安全推送至主线程。
 
 ---
 
@@ -300,14 +258,14 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 +----------------------------------------------------------------------------------------------------------+
 | [Repo A *main] [Repo B] [+]     [Fetch] [New] [Merge] [Push] [Undo] [对比] [Doctor] [主题] [中/EN] [⚙]   |
 +----+------------------+-------------------------------------+--------------------------------------------+
-|    | ▾ Bookmarks      | [搜索/Revset ▾] [评审筛选 ▾] [对比] | Commit 详情 + [未评审|已确认|待定] [导出MD]|
-|日  |   ● main         | Graph | 摘要 / 徽章 / 评审 | 作者   | (若为 Divergent: [对比两分叉] [解决分叉])  |
+|    | ▾ Bookmarks      | [搜索/Revset ▾] [对比] | Commit 详情                         |
+|日  |   ● main         | Graph | 徽章 | 作者   | (若为 Divergent: [对比两分叉] [解决分叉])  |
 |志  |   ○ feat/ui      |  ○    | [@] feat: 预览引擎 | 本人   |--------------------------------------------|
-|    | ▾ Remote (origin)|  │    | [待定] fix: 接口   | alice  | [变更文件 (3/5已阅)] [演化 Evolog] [树/平] |
-|工  |   ↗ main@origin  |  ├─○  | [未评审] feat: API | bob    |   [✓][M] README.md               +18 -4    |
+|    | ▾ Remote (origin)|  │    | [演化 Evolog] [树/平] |
+|工  |   ↗ main@origin  |  ├─○  | [feat: API | bob    |   [✓][M] README.md               +18 -4    |
 |作  | ▾ Workspaces     |  │ │  | [冲突] merge work  | alice  |   [ ][!] conflict.go    [己方|对方|合并工具]|
-|副  |   ⚙ default@     |  ├─╯  | [已确认] refactor  | alice  |============================================|
-|本  |   ⚙ review@      |       | (支持拖拽行改写)   |        | [Diff | 渲染预览 | 并排预览 | Annotate]    |
+|副  |   ⚙ default@     |  ├─╯  | refactor  | alice  |============================================|
+|本  |   ⚙ topic@      |       | (支持拖拽行改写)   |        | [Diff | 渲染预览 | 并排预览 | Annotate]    |
 |    | ▾ Tags           |       |                    |        |   editor.DiffView / Onevra Markdown /      |
 |对  |   🏷 v0.1.0      |       |                    |        |   Image / SVG / 冲突跳转 / 逐行归属        |
 |比  |                  |       |                    |        |                                            |
@@ -315,15 +273,15 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 |操  |                  |       |                    |        |                                            |
 |作  |                  |       |                    |        |                                            |
 +----+------------------+-------------------------------------+--------------------------------------------+
-| 📁 D:\repo\demo | @ qxvkz... | 1 冲突 | 2 未评审 | [>_ JJ 控制台]              | WS: default@ | main ▾ |
+| 📁 D:\repo\demo | @ qxvkz... | 1 冲突 |  | [>_ JJ 控制台]              | WS: default@ | main ▾ |
 +----------------------------------------------------------------------------------------------------------+
 ```
 
 ### 5.2 四大核心视图（`Alt+1` ~ `Alt+4`）与关键交互
-1. **Log（提交图与评审视图，`Alt+1`）**：
+1. **Log 视图**：
    - 左栏：Bookmarks / Remote Bookmarks / **Workspaces** / Tags 树（支持切换、创建、重命名、跟踪、推进与危险确认删除）。
-   - 中栏：搜索框 + Revset 预设 + **评审筛选器** + 支持多选与 **拖拽改写（Drag & Drop Rebase / Squash / Compare / Merge）** 的虚拟化 GPU DAG 表格。选中 2 条记录时浮现“对比选中的 2 条记录”与“多父合并 (`jj new A B`)”快捷条；遇到 `stale working copy` 时顶栏浮现一键修复横幅。
-   - 右栏：元信息 + **评审条（未评审/已确认/待定 + 多行备注 + Markdown 导出）** + Divergent 引导条 + Tab（变更文件树含文件级“已阅”勾选与右键「文件历史 / Annotate / 冲突解决」 | `Evolog` 演化历史）+ 通用 Diff/预览/Annotate 面板。
+   - 中栏：搜索框 + Revset 预设 + 支持多选与 **拖拽改写（Drag & Drop Rebase / Squash / Compare / Merge）** 的虚拟化 GPU DAG 表格。选中 2 条记录时浮现“对比选中的 2 条记录”与“多父合并 (`jj new A B`)”快捷条；遇到 `stale working copy` 时顶栏浮现一键修复横幅。
+   - 右栏：元信息 + Divergent 引导条 + Tab（变更文件树与右键「文件历史 / Annotate / 冲突解决」 | `Evolog` 演化历史）+ 通用 Diff/预览/Annotate 面板。
 2. **Working Copy（`@` 工作副本视图，`Alt+2`）**：
    - 展示当前 `@` 变更与冲突文件（冲突文件行内直接提供 `采用己方 :ours`、`采用对方 :theirs`、`调用外部合并工具`、`在编辑器打开`）；勾选文件可执行 `Split` / `Squash` / `Restore`；配备 `Describe`、`Commit`、`New Empty Change`、`Absorb` 原生操作组与全高度 Diff/预览区。
 3. **Compare（任意记录对比视图，`Alt+3`）**：
@@ -338,7 +296,7 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 | `Ctrl+T` | 执行 `jj git fetch` |
 | `Ctrl+Shift+K` | 打开 Push 预览对话框 |
 | `Ctrl+N` | 基于当前选中变更开启新变更（`jj new`） |
-| `Ctrl+M` | 打开 Merge 合并对话框（自动触发未评审检查） |
+| `Ctrl+M` | 打开 Merge 合并对话框 |
 | `Ctrl+D` | 在 Log 中选中 2 条记录时直接进入 Compare 对比视图 |
 | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | 执行 `jj undo` / `jj redo` |
 | `Ctrl+Shift+A` 或 `Ctrl+P` | 打开 Onevra 全局模糊命令面板 |
@@ -359,9 +317,9 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 | 级别 | 定位 | 说明 |
 | :--- | :--- | :--- |
 | **P0（核心必备）** | 最小可用闭环（MVP） | 缺一不可的基础能力，跑通“打开仓库 → 看图看 Diff → JJ 日常修改 → 危险操作确认”完整闭环 |
-| **P1（主要功能）** | 日常主力 & 核心特色 | 支撑多项目协作、Bookmark 管理、操作时间旅行、任意对比、格式预览、非本人评审拦截与 GitHub 导入 |
+| **P1（主要功能）** | 日常主力 & 核心特色 | 支撑多项目协作、Bookmark 管理、操作时间旅行、任意对比、格式预览与 GitHub 导入 |
 | **P2（次要增强）** | 复杂场景排障 & 效率 | 冲突原地处理、Divergent 分叉引导、JJ Doctor 诊断、文件历史/Annotate、Evolog、多工作区 |
-| **P3（锦上添花）** | 极致交互打磨 | DAG 拖拽改写、评审报告导出、全局命令面板补全与发布级回归打磨 |
+| **P3（锦上添花）** | 极致交互打磨 | DAG 拖拽改写、全局命令面板补全与发布级回归打磨 |
 
 ---
 
@@ -395,17 +353,13 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 
 ---
 
-#### Milestone 3（P1 — 核心特色：任意记录对比、常见格式预览与非本人评审拦截）
+#### Milestone 3（P1 — 核心特色：任意记录对比与常见格式预览）
 > **目标**：落地本项目区别于普通 Git/JJ 客户端的三大核心差异化能力。
 
 - **主要功能（P1）**：
   - **任意两次记录对比（Compare 视图）**：Log 表格支持 `Ctrl+Click` 选中任意 2 条记录一键进入对比、右键“设为对比基准”、独立 Compare 视图自由挑选任意两 Revision/Bookmark/Tag/Revset 与 `[⇄ 交换方向]`。
   - **常见文件格式原生预览（`internal/preview` + `preview_view.go`）**：统一提供 `[Diff 源码]` / `[渲染预览]` / `[并排预览对比]` 切换，支持 **Markdown**（Onevra GFM 渲染器 + 按 `rev` 读取相对路径图片）、**位图图片**（PNG/JPG/WebP/GIF/BMP）、**SVG 矢量图**、**JSON/TOML/YAML 格式化** 与 >2MB/二进制大文件保护。
-  - **非本人修改三态评审与合并拦截（`internal/review`）**：
-    - 基于 `mine()` + `SelfEmailAliases` 精准识别非本人修改；
-    - 三态切换（**未评审 / 已确认 / 待定**）、多行变更备注、文件级“已阅”勾选进度、`Change ID + Commit ID` 变更过期（Stale）自动重审提示、`%AppData%\jjgo\reviews\` 零仓库污染存储；
-    - **合并前提醒（`MergeGuard`）**：在专用 Merge（`jj new <target> <source>`）、多选合并及整合他人变更的 Rebase/Squash 前，通过 Revset `(<src> ~ ::<dst>) & ~mine()` 拦截并弹出待评审清单（支持直达评审、批量确认、显式忽略继续）。
-- **阶段验收出口（DoD）**：实测任意两提交对比与 `.md`/图片双栏预览；使用不同邮箱构造他人提交，验证三态流转、备注持久化、修改后 Stale 过期识别及合并前强制提醒拦截全部通过单测与 UI 测试。
+- **阶段验收出口（DoD）**：实测任意两提交对比与 `.md`/图片双栏预览。
 
 ---
 
@@ -415,10 +369,12 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 - **主要功能（P1）**：
   - **GitHub 仓库导入（`internal/github`）**：URL / `owner/repo` 直接克隆 + 个人 GitHub 仓库列表浏览与搜索（优先自动探测本机 `gh` CLI 登录态，支持 Windows DPAPI 加密 PAT 回退），流式显示 `jj git clone --colocate` 进度并自动打开新项目标签。
 - **次要/排障功能（P2）**：
-  - **可视化冲突解决（`jj resolve`）**：冲突文件行内一键 `:ours` / `:theirs`、调用外部三方合并工具、外部编辑器打开、预览区 JJ 冲突区块上/下跳转。
+  - **可视化冲突解决（`jj resolve`）**：冲突文件行内一键 `:ours` / `:theirs`、调用外部三方合并工具、外部编辑器打开、预览区 JJ 冲突区块上/下跳转；增加应用内三视图手动合并页，冲突提交可直接跳转到该页。
+    - 三视图采用左侧变更、中央合并结果、右侧另一侧的布局；按冲突区块展示冲突内容，提供“接受左侧 / 接受右侧”操作，也允许直接编辑中央结果。
+    - 支持逐块选择与逐块完成状态，保留未解决块提示；保存/完成时写回工作副本冲突文件并重新读取 JJ 状态，只有所有冲突块处理完成且 JJ 确认冲突已解决后才标记解决。
   - **Divergent Change 引导**：展示 `/change_offset`、顶栏警示条一键跳转 Compare 对比两分叉版本、一键保留/丢弃另一分叉。
   - **JJ Doctor 仓库健康诊断与 Remote 管理**：检测 `user.name`/`user.email` 缺失（防止 `mine()` 失效）、可视化增删改查 Git Remote。
-- **阶段验收出口（DoD）**：实测通过 `gh` 与 PAT 导入克隆 GitHub 仓库；构造冲突与 Divergent 提交，验证全图形化处理闭环。
+- **阶段验收出口（DoD）**：实测通过 `gh` 与 PAT 导入克隆 GitHub 仓库；构造冲突与 Divergent 提交，验证从冲突提交跳转三视图、逐块接受左/右侧、手动编辑合并结果、保存并确认 JJ 冲突状态更新，以及 Divergent 全图形化处理闭环。
 
 ---
 
@@ -426,13 +382,14 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 > **目标**：补齐高级开发者高频效率工具与发布前全面测试验收（可按实际需求优先级灵活裁剪）。
 
 - **次要功能（P2）**：
-  - **单变更演化历史（`Evolog`）**：Log 右栏 `Evolog` Tab 浏览单条 Change 历次演化，支持任选两快照进入 Compare（并打通评审 Stale 过期后一键对比增量）。
+  - **项目文件树与应用内直接编辑**：提供可打开/折叠的仓库文件树，支持定位并打开工作区内文本文件，在应用内编辑、保存到磁盘并作为当前 JJ 工作副本变更显示；多文件采用标签页管理，未保存修改在切换/关闭时提示保存、丢弃或取消。对二进制、超大或不支持编辑的文件维持预览/只读打开，不覆盖原有安全限制。
+  - **单变更演化历史（`Evolog`）**：Log 右栏 `Evolog` Tab 浏览单条 Change 历次演化，支持任选两快照进入 Compare。
   - **单文件历史与逐行追溯**：右键文件查看 `jj log <path>` 与 `jj file annotate`（点击行归属 `Change ID` 跳转对应提交）。
   - **同仓库多工作区（`jj workspace`）**：提交图展示多 Workspace `@` 徽章、侧栏 Workspace 管理、`stale working copy` 一键 `jj workspace update-stale` 修复。
 - **锦上添花与验收打磨（P3）**：
-  - **高效交互增强**：Onevra 全局模糊命令面板（`Ctrl+Shift+A` / `Ctrl+P`）、完整快捷键体系、评审进度一键导出 Markdown 清单、DAG 提交图拖拽改写（Drag & Drop Rebase / Squash / Compare / Merge）。
+  - **高效交互增强**：Onevra 全局模糊命令面板（`Ctrl+Shift+A` / `Ctrl+P`）、完整快捷键体系、DAG 提交图拖拽改写（Drag & Drop Rebase / Squash / Compare / Merge）。
   - **发布级质量门禁**：补齐 `ui.NewTester` 关键路径无头 UI 回归测试，全量通过 `go test -race ./...`、`go tool mygo vet .` 与 `-tags mygo_nowebview` 生产构建验收。
-- **阶段验收出口（DoD）**：全部自动化测试与静态检查 100% 通过，完成第 7.2 节实机验收清单全部条目。
+- **阶段验收出口（DoD）**：文件树可浏览并打开多个文本文件、编辑保存后在 JJ 状态/差异中可见；未保存修改的保存/丢弃/取消流程正确，二进制与大文件保持安全只读行为；全部自动化测试与静态检查 100% 通过，完成第 7.2 节实机验收清单全部条目。
 
 ---
 
@@ -441,7 +398,7 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 ### 7.1 自动化检查命令
 ```powershell
 # 1. 核心模块单测 + 真实 jj 集成测试（含竞态检测）
-go test -v -race ./internal/config/... ./internal/i18n/... ./internal/theme/... ./internal/jj/... ./internal/review/... ./internal/preview/... ./internal/github/... ./internal/workspace/...
+go test -v -race ./internal/config/... ./internal/i18n/... ./internal/theme/... ./internal/jj/... ./internal/preview/... ./internal/github/... ./internal/workspace/...
 
 # 2. MyGo 无头 UI 回归测试
 go test -v ./internal/uiapp/... .
@@ -455,9 +412,10 @@ go build -tags mygo_nowebview -o build/jjgo.exe .
 
 ### 7.2 重点验收场景
 - **JJ 原生流与高级场景**：`Describe` / `Commit` / `New` / `Edit` / `Squash` / `Split` / `Absorb` / `Evolog` / `Op Restore`；人为制造冲突验证 `:ours`/`:theirs`/冲突区块跳转；制造 Divergent Change 验证偏移号展示与一键对比；多 Workspace 展示与 `update-stale` 修复。
+- **文件树直接编辑**：从仓库文件树打开多个文本文件并编辑保存，确认内容写入工作区且 JJ 状态与 Diff 自动反映变更；未保存修改切换/关闭时分别验证保存、丢弃、取消，二进制与超大文件保持只读且不会被覆盖。
+- **冲突三视图手动合并**：构造双方均修改同一文件的冲突提交，从提交/冲突文件入口跳转合并页；验证左/中/右三视图、逐冲突块接受左侧或右侧、直接编辑合并结果、未解决块提示、保存后 JJ 冲突状态更新及取消/返回时内容不丢失。
 - **任意对比与文件追溯**：`Ctrl+Click` 任意两条记录对比、手动输入 Revset 对比、方向互换、右键单文件历史与逐行 Annotate 跳转。
 - **常见格式预览**：`.md` 渲染与双栏前后预览对比（含相对路径图片按指定 `rev` 读取）、`.png`/`.svg`/`.json` 原生预览、>2MB 大文件保护不卡顿。
-- **非本人评审与合并拦截**：不同邮箱提交自动识别为未评审、本人邮箱别名不误判、文件已阅进度与多行备注持久化（零仓库污染）、内容变更后 `CommitID` 过期自动标为需重审、导出 Markdown 评审报告、合并前未评审强制拦截提醒。
 - **稳定性与防坑验证**：连续后台刷新零 `WatchFiles` 死循环、多项目流畅切换、6 套主题与中英文免重启热切换、GitHub `gh`/PAT 导入、远端认证失败快速超时不挂死、全程无黑色 CMD 窗口闪烁。
 
 ---
@@ -469,4 +427,4 @@ go build -tags mygo_nowebview -o build/jjgo.exe .
 3. **两阶段单文件 Diff（防大提交卡死）**：严禁对整条提交直接拉全量 `--git` patch；必须先拉文件列表，点击单文件后再按路径按需加载并设字节上限保护。
 4. **Windows 无黑框远端认证防挂死**：`HideWindow: true` 下远端命令必须设置 `GIT_TERMINAL_PROMPT=0` 与 SSH 非交互参数并配超时，遇到认证失败及时中断并提示使用 GCM / `gh` / `ssh-agent`。
 5. **Onevra 版本对齐与 MyGo 生命周期**：实施首步执行 `go get github.com/oneo-me/onevra/source@latest` 后须先核对其 `mygo` 版本及 `shells/plain`、`theme`、`components`、`icons/lucide` 签名；严禁在 struct/goroutine 中持有 `ui.Element` 或 `*ui.Context`，每次改动后运行 `go tool mygo vet .`。
-6. **Markdown 历史相对图片与 Immutable 防护**：预览历史版本 `.md` 的相对路径图片须通过 `jj file show -r <commitID>` 加载；对 `immutable` 提交禁用改写操作，但完整保留查看 Diff/预览、任意对比、Annotate 与非本人评审能力。
+6. **Markdown 历史相对图片与 Immutable 防护**：预览历史版本 `.md` 的相对路径图片须通过 `jj file show -r <commitID>` 加载；对 `immutable` 提交禁用改写操作，但完整保留查看 Diff/预览、任意对比与 Annotate 能力。

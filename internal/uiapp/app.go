@@ -488,6 +488,8 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 			if gen != p.RefreshGen {
 				return
 			}
+			p.Loading = false
+			p.BusyMsg = ""
 			if err != nil {
 				p.StatusErr = err.Error()
 				return

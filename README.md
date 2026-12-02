@@ -31,7 +31,7 @@
 
 - **Go**：`1.27+`（参见 [go.mod](go.mod)）
 - **Jujutsu (`jj`)**：`0.47+`（需在 `PATH` 中或在设置里指定路径）
-- **Git**：用于远端操作、纯 Git 仓库检测及可选的 `refs/jjgo/review` 同步
+- **Git**：用于远端操作及纯 Git 仓库检测
 
 ---
 
@@ -62,7 +62,7 @@ make test
 # 或：go test ./...
 
 # 分类测试
-make test-core   # config / i18n / theme / preview / review / workspace
+make test-core   # config / i18n / theme / preview / workspace
 make test-jj     # jj CLI 集成测试
 make test-ui     # 无头 UI 回归测试
 
@@ -89,7 +89,7 @@ make check
 
 ---
 
-## 数据与评审存储
+## 数据存储
 
 - **便携式本地数据**：配置、缓存与日志保存在可执行文件同级的 `data/` 目录下（使用 `go run` 时位于当前工作目录的 `data/`）：
   - `data/config.json`：应用偏好与已打开项目状态。
@@ -109,7 +109,6 @@ make check
 │   ├── i18n/               # 中/英文本地化词条
 │   ├── jj/                 # jj CLI 封装、命令日志与提交图构建
 │   ├── preview/            # 文件类型检测与结构化/图片预览
-│   ├── review/             # 本地评审存储、MergeGuard 与 refs/jjgo/review 后端
 │   ├── theme/              # 主题预设与颜色映射
 │   ├── uiapp/              # MyGo + Onevra 界面视图、对话框与交互逻辑
 │   └── workspace/          # 多项目状态管理与 op_heads 文件监听
