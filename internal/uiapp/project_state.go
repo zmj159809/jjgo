@@ -18,14 +18,20 @@ const (
 	ViewWorkingCopy
 	ViewCompare
 	ViewOperations
+	ViewFiles
+	ViewConflict
 )
 
 // ProjectUIState holds isolated per-repository UI, selection, diff, preview, review, and layout state.
 type ProjectUIState struct {
-	ID      string
-	Name    string
-	Path    string
-	Project *workspace.Project
+	ConflictUI                    conflictUIState
+	Divergent                     []jj.Revision
+	DivergentIndex, DivergentPeer int
+	DoctorUI                      doctorUIState
+	ID                            string
+	Name                          string
+	Path                          string
+	Project                       *workspace.Project
 
 	OpID        string
 	Revisions   []jj.Revision
@@ -63,6 +69,22 @@ type ProjectUIState struct {
 	WCDescText        string
 	WCDescDirty       bool
 	wcCheckPtrs       map[string]*bool
+
+	BrowserTree          ui.OutlineState[string]
+	BrowserTreeData      fileTreeData
+	BrowserSelectedRow   int
+	FileTreeLoading      bool
+	FileTreeErr          string
+	FileTreeGen          uint64
+	FileSplitRatio       float32
+	FileDocuments        map[string]*workspaceFileDocument
+	FileTabs             []string
+	FileActivePath       string
+	FileEditorErr        string
+	FilePromptOpen       bool
+	FilePromptTarget     string
+	FilePendingPath      string
+	FileCloseAfterPrompt bool
 
 	CompareFromInput       string
 	CompareToInput         string
@@ -127,6 +149,9 @@ func newProjectUIState(proj *workspace.Project, diffLayout editor.DiffLayout, ac
 		SelectedRow:            -1,
 		FileSelectedRow:        -1,
 		WCFileSelectedRow:      -1,
+		BrowserSelectedRow:     -1,
+		FileDocuments:          make(map[string]*workspaceFileDocument),
+		FileSplitRatio:         30,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
 		wcCheckPtrs:            make(map[string]*bool),
@@ -363,6 +388,7 @@ func (p *ProjectUIState) parentCommitOf(commitID string) string {
 
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.OpID = snap.OpID
+	p.Divergent = snap.Divergent
 	p.Revisions = snap.Revisions
 	p.GraphRows = snap.GraphRows
 	p.WorkingCopy = snap.WorkingCopy

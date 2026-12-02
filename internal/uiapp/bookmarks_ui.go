@@ -101,6 +101,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Column(c).Key("refs-sidebar").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
+			a.renderDoctor(c, p)
 			ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
 				components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
 					LeadingIcon: lucide.Search(),

@@ -14,7 +14,7 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(8)).Gap(t.Space(5)).Children(func() {
 		ui.Column(c).Width(540).MaxWidth(540).Padding(t.Space(6)).Gap(t.Space(4)).
-			Background(t.Surface).Border(1, t.Border).Radius(t.Radius*2).Children(func() {
+			Background(t.Surface).Border(1, t.Border).Radius(t.Radius * 2).Children(func() {
 			ui.Row(c).Gap(t.Space(2.5)).AlignItems(ui.Center).Children(func() {
 				components.Icon(c, lucide.GitBranch()).Size(24, 24).TextColor(t.Accent)
 				ui.Column(c).Gap(t.Space(0.5)).Children(func() {
@@ -351,7 +351,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					components.Badge(c, a.tr.T("badge.immutable"))
 				}
 				if rev.Conflict {
-					components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
+					components.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), components.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
 				}
 				ui.Spacer(c)
 

@@ -1,6 +1,19 @@
 package i18n
 
 var enMessages = map[string]string{
+	"toolbar.view.files": "Files",
+	"files.heading": "Workspace Files",
+	"files.refresh": "Refresh Tree",
+	"files.loading": "Loading files…",
+	"files.empty": "No files in this workspace.",
+	"files.save": "Save File",
+	"files.select": "Select a file to edit.",
+	"files.unsaved.title": "Unsaved changes",
+	"files.unsaved.message": "Save changes to %s before continuing?",
+	"files.unsaved.cancel": "Cancel",
+	"files.unsaved.discard": "Discard",
+	"files.unsaved.save": "Save",
+
 	"app.title":                         "jjgo",
 	"app.subtitle":                      "Native Jujutsu Desktop Client",
 	"toolbar.open_repo":                 "Open Repo",

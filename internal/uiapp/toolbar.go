@@ -93,6 +93,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 					components.Text(c, a.tr.T("toolbar.open_repo")).SingleLine()
 				})
 			})
+		a.renderGitHubImport(c)
 		if openBtn.Clicked() {
 			a.promptOpenDirectory()
 		}
@@ -103,6 +104,7 @@ func (a *App) renderToolbar(c *ui.Context) {
 				wcVar := components.ButtonGhost
 				cmpVar := components.ButtonGhost
 				opsVar := components.ButtonGhost
+				filesVar := components.ButtonGhost
 				switch p.ActiveView {
 				case ViewLog:
 					logVar = components.ButtonToolbar
@@ -112,6 +114,8 @@ func (a *App) renderToolbar(c *ui.Context) {
 					cmpVar = components.ButtonToolbar
 				case ViewOperations:
 					opsVar = components.ButtonToolbar
+				case ViewFiles:
+					filesVar = components.ButtonToolbar
 				}
 				if components.Button(c.Key("view-btn-log"), a.tr.T("toolbar.view.log"), logVar).Padding(t.Space(1), t.Space(2)).Clicked() {
 					a.setActiveView(p, ViewLog)
@@ -124,6 +128,9 @@ func (a *App) renderToolbar(c *ui.Context) {
 				}
 				if components.Button(c.Key("view-btn-ops"), a.tr.T("toolbar.view.ops"), opsVar).Padding(t.Space(1), t.Space(2)).Clicked() {
 					a.setActiveView(p, ViewOperations)
+				}
+				if components.Button(c.Key("view-btn-files"), a.tr.T("toolbar.view.files"), filesVar).Padding(t.Space(1), t.Space(2)).Clicked() {
+					a.setActiveView(p, ViewFiles)
 				}
 			})
 

@@ -1,6 +1,19 @@
 package i18n
 
 var zhHansMessages = map[string]string{
+	"toolbar.view.files": "文件",
+	"files.heading": "工作区文件",
+	"files.refresh": "刷新目录",
+	"files.loading": "正在加载文件…",
+	"files.empty": "工作区没有文件。",
+	"files.save": "保存文件",
+	"files.select": "选择要编辑的文件。",
+	"files.unsaved.title": "尚未保存的修改",
+	"files.unsaved.message": "是否先保存对 %s 的修改？",
+	"files.unsaved.cancel": "取消",
+	"files.unsaved.discard": "丢弃",
+	"files.unsaved.save": "保存",
+
 	"app.title":                         "jjgo",
 	"app.subtitle":                      "原生 Jujutsu 桌面客户端",
 	"toolbar.open_repo":                 "打开仓库",

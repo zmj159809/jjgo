@@ -200,6 +200,12 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 		entry.Err = err.Error()
 	}
 
+	if len(req.Args) >= 3 && req.Args[0] == "git" && req.Args[1] == "remote" && req.Args[2] == "list" {
+		// Existing remotes may contain credentials. Consumers still need the full
+		// result, but neither retained history nor onLogged may see this output.
+		entry.Stdout, entry.Stderr, entry.Err = "", "", ""
+	}
+
 	r.mu.Lock()
 	r.logs = append(r.logs, entry)
 	if len(r.logs) > maxLogHistory {

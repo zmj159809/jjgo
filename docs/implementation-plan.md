@@ -365,6 +365,8 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 
 #### Milestone 4（P1 / P2 — GitHub 仓库导入与实战排障能力）
 > **目标**：完善从零拉取远程项目到处理复杂协作异常（冲突、分叉、环境缺失）的全周期体验。
+>
+> **进度**：GitHub 导入、三栏冲突合并、分叉处理和 Doctor / Remote 管理已接入界面。本地自动化覆盖克隆与真实 JJ 仓库操作；真实 GitHub 账号的 `gh` / PAT 私库克隆及本机图形合并工具仍需按[桌面验收清单](milestone-4-acceptance.md)验证，尚未签收 DoD。
 
 - **主要功能（P1）**：
   - **GitHub 仓库导入（`internal/github`）**：URL / `owner/repo` 直接克隆 + 个人 GitHub 仓库列表浏览与搜索（优先自动探测本机 `gh` CLI 登录态，支持 Windows DPAPI 加密 PAT 回退），流式显示 `jj git clone --colocate` 进度并自动打开新项目标签。
@@ -383,6 +385,7 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 
 - **次要功能（P2）**：
   - **项目文件树与应用内直接编辑**：提供可打开/折叠的仓库文件树，支持定位并打开工作区内文本文件，在应用内编辑、保存到磁盘并作为当前 JJ 工作副本变更显示；多文件采用标签页管理，未保存修改在切换/关闭时提示保存、丢弃或取消。对二进制、超大或不支持编辑的文件维持预览/只读打开，不覆盖原有安全限制。
+    - 当前进度：工具栏「文件」（`Alt+5`）已支持目录树、多标签 UTF-8 编辑和保存；超过 1 MiB 或二进制文件仅显示只读提示。已有无头 UI 测试在真实 JJ 仓库中验证保存后的差异。
   - **单变更演化历史（`Evolog`）**：Log 右栏 `Evolog` Tab 浏览单条 Change 历次演化，支持任选两快照进入 Compare。
   - **单文件历史与逐行追溯**：右键文件查看 `jj log <path>` 与 `jj file annotate`（点击行归属 `Change ID` 跳转对应提交）。
   - **同仓库多工作区（`jj workspace`）**：提交图展示多 Workspace `@` 徽章、侧栏 Workspace 管理、`stale working copy` 一键 `jj workspace update-stale` 修复。

@@ -1,0 +1,93 @@
+package uiapp
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"jjgo/internal/i18n"
+)
+
+func TestWorkspaceFilePromptNavigation(t *testing.T) {
+	dir := t.TempDir()
+	put := func(path, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, path), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("first.txt", "initial\r\n")
+	put("next.txt", "next")
+	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	p := &ProjectUIState{Path: dir, FileSplitRatio: 30, BrowserSelectedRow: -1, FileTreeGen: 1}
+	a.requestWorkspaceFile(p, "first.txt")
+	doc := p.FileDocuments["first.txt"]
+	if doc == nil {
+		t.Fatalf("file failed to open: %s", p.FileEditorErr)
+	}
+	doc.Editor.Insert("draft")
+	a.requestWorkspaceFile(p, "next.txt")
+	a.resolveWorkspaceFilePrompt(p, "cancel")
+	if p.FileActivePath != "first.txt" || !doc.Editor.Buffer.Modified() || len(p.FileTabs) != 1 {
+		t.Fatal("cancel lost original document or opened the requested tab")
+	}
+	a.requestWorkspaceFile(p, "next.txt")
+	a.resolveWorkspaceFilePrompt(p, "save")
+	if p.FileActivePath != "next.txt" || p.FileDocuments["next.txt"] == nil || len(p.FileTabs) != 2 {
+		t.Fatalf("didn't open requested file after save: %+v %s", p.FileTabs, p.FileEditorErr)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "first.txt")); err != nil || string(b) != "draftinitial\r\n" || string(b) != doc.Original {
+		t.Fatalf("saved content and baseline should retain CRLF: %q %q %v", b, doc.Original, err)
+	}
+	a.requestWorkspaceFile(p, "first.txt")
+	doc.Editor.Insert("more")
+	tt := ui.NewTester(func(c *ui.Context) { a.renderWorkspaceFilesView(c, p) }, 1280, 820)
+	if err := tt.Click("next.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if !p.FilePromptOpen || p.FileActivePath != "first.txt" {
+		t.Fatal("tab button bypassed dirty prompt")
+	}
+	put("first.txt", "external\n")
+	a.resolveWorkspaceFilePrompt(p, "save")
+	if !p.FilePromptOpen || p.FileEditorErr == "" || !doc.Editor.Buffer.Modified() {
+		t.Fatal("stale save did not retain prompt and changes")
+	}
+	a.resolveWorkspaceFilePrompt(p, "discard")
+	if p.FileActivePath != "next.txt" || doc.Original != "external\n" || doc.Editor.Buffer.Modified() {
+		t.Fatal("discard did not reload baseline and continue")
+	}
+	a.requestWorkspaceFile(p, "first.txt")
+	doc.Editor.Insert("change")
+	a.closeWorkspaceFileTab(p, "first.txt")
+	a.resolveWorkspaceFilePrompt(p, "save")
+	if p.FileActivePath != "next.txt" || len(p.FileTabs) != 1 {
+		t.Fatalf("save-and-close failed: %s", p.FileEditorErr)
+	}
+}
+
+func TestWorkspaceTreeErrorWaitsForRetry(t *testing.T) {
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	p := &ProjectUIState{Path: filepath.Join(t.TempDir(), "missing")}
+	a.loadWorkspaceFileTree(p, false)
+	a.WaitIdle()
+	q.drain(tt)
+	if p.FileTreeErr == "" {
+		t.Fatal("expected a filesystem error")
+	}
+	gen := p.FileTreeGen
+	a.loadWorkspaceFileTree(p, false)
+	if p.FileTreeGen != gen {
+		t.Fatal("redraw retried failed load")
+	}
+	if err := os.Mkdir(p.Path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	a.loadWorkspaceFileTree(p, true)
+	a.WaitIdle()
+	q.drain(tt)
+	if p.FileTreeErr != "" || p.FileTreeGen != gen+1 {
+		t.Fatalf("explicit retry failed: %s", p.FileTreeErr)
+	}
+}

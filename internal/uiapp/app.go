@@ -37,6 +37,7 @@ type Options struct {
 
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
 type App struct {
+	importUI      githubImportState
 	cfgPath       string
 	cfg           config.Config
 	tr            *i18n.Translator
@@ -132,6 +133,7 @@ func NewApp(opts Options) *App {
 
 // Close releases all background repository watchers.
 func (a *App) Close() {
+	a.cancelGitHubImport()
 	if a.wsMgr != nil {
 		a.wsMgr.CloseAll()
 	}
@@ -190,13 +192,20 @@ func (a *App) ViewContent(c *ui.Context) {
 					return
 				}
 				ui.Column(c.Key("project-" + p.ID)).Fill().Children(func() {
+					if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
+						a.renderDivergentBanner(c, p)
+					}
 					switch p.ActiveView {
+					case ViewConflict:
+						a.renderConflictView(c, p)
 					case ViewWorkingCopy:
 						a.renderWorkingCopyView(c, p)
 					case ViewCompare:
 						a.renderCompareView(c, p)
 					case ViewOperations:
 						a.renderOperationsView(c, p)
+					case ViewFiles:
+						a.renderWorkspaceFilesView(c, p)
 					default:
 						a.renderLogView(c, p)
 					}
@@ -227,6 +236,7 @@ func (a *App) installShortcuts(c *ui.Context) {
 	c.OnShortcut(ui.Alt, ui.Key2, func() { a.setActiveView(p, ViewWorkingCopy) })
 	c.OnShortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
 	c.OnShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
+	c.OnShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
 	c.OnShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
 	c.OnShortcut(ui.Ctrl, ui.KeyM, func() {
 		if !p.Loading {
@@ -396,6 +406,8 @@ func (a *App) activateRepo(root string) {
 		activeView = ViewCompare
 	case "ops":
 		activeView = ViewOperations
+	case "files":
+		activeView = ViewFiles
 	}
 
 	p := newProjectUIState(proj, diffLayout, activeView, entry.RevsetPreset)
@@ -403,6 +415,7 @@ func (a *App) activateRepo(root string) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
 	a.projects[p.ID] = p
+	a.checkDoctor(p)
 	a.activeProjectID = p.ID
 	a.RefreshProject(p, true)
 }
@@ -419,8 +432,29 @@ func (a *App) switchProject(id string) {
 }
 
 func (a *App) closeProject(id string) {
-	if _, ok := a.projects[id]; !ok {
+	p := a.projects[id]
+	if p == nil {
 		return
+	}
+	// A merge draft belongs to this workspace: don't silently lose it or detach
+	// a running merge from its repository tab.
+	if p.ConflictUI.busy || p.ConflictUI.doc.dirty() {
+		a.switchProject(id)
+		p.ActiveView = ViewConflict
+		if !p.ConflictUI.busy {
+			p.ConflictUI.err = a.tr.T("conflict.draft")
+		}
+		return
+	}
+	// Keep the repository open while an editor buffer still needs a decision.
+	for _, path := range p.FileTabs {
+		if doc := p.FileDocuments[path]; doc != nil && doc.Editor.Buffer != nil && doc.Editor.Buffer.Modified() {
+			a.switchProject(id)
+			a.setActiveView(p, ViewFiles)
+			p.FileActivePath = path
+			a.closeWorkspaceFileTab(p, path)
+			return
+		}
 	}
 	nextID := a.wsMgr.Close(id)
 	delete(a.projects, id)
@@ -1057,6 +1091,8 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	}
 	p.ActiveView = v
 	switch v {
+	case ViewFiles:
+		a.loadWorkspaceFileTree(p, false)
 	case ViewWorkingCopy:
 		if p.WorkingCopy != nil {
 			a.ensureWorkingCopyDiffSelected(p, p.WorkingCopy.CommitID)
@@ -1097,6 +1133,8 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 		viewName = "compare"
 	case ViewOperations:
 		viewName = "ops"
+	case ViewFiles:
+		viewName = "files"
 	}
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.ActiveView = viewName

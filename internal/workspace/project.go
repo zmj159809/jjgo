@@ -13,6 +13,7 @@ const defaultOpLogLimit = 100
 
 // Snapshot represents a consistent, single-operation repository state read via --at-op.
 type Snapshot struct {
+	Divergent   []jj.Revision
 	OpID        string
 	Revisions   []jj.Revision
 	GraphRows   []jj.GraphRow
@@ -73,20 +74,26 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}
 
 	var (
-		revs      []jj.Revision
-		bms       []jj.Bookmark
-		tags      []jj.Tag
-		remotes   []jj.Remote
-		ops       []jj.Operation
-		revsErr   error
-		bmsErr    error
-		tagsErr   error
-		remErr    error
-		opsErr    error
-		wg        sync.WaitGroup
+		revs    []jj.Revision
+		bms     []jj.Bookmark
+		tags    []jj.Tag
+		remotes []jj.Remote
+		ops     []jj.Operation
+		revsErr error
+		bmsErr  error
+		tagsErr error
+		remErr  error
+		opsErr  error
+		wg      sync.WaitGroup
 	)
 
-	wg.Add(5)
+	var divergent []jj.Revision
+	wg.Add(6)
+	go func() {
+		defer wg.Done()
+		// Independent of the log revset: a sibling may be filtered out.
+		divergent, _ = p.Client.Log(ctx, opID, "divergent()", 0)
+	}()
 	go func() {
 		defer wg.Done()
 		revs, revsErr = p.Client.Log(ctx, opID, revset, logLimit)
@@ -153,6 +160,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 
 	return Snapshot{
 		OpID:        opID,
+		Divergent:   divergent,
 		Revisions:   revs,
 		GraphRows:   jj.BuildGraph(revs),
 		WorkingCopy: wc,
