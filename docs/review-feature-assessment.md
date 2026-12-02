@@ -115,6 +115,8 @@ jj 的 CommitID 包含父提交、描述、作者等信息，因此：
 
 ## 修复记录
 
+修复提交：`478783a3cff16682bf2a4bc38524ebc2fb80f4e4`（`fix(review): 修复合并守卫漏检、Stale 误报与同步归属`），已合入 `dev` 书签。
+
 - 合并守卫：修正 revset、补充多提交/尖端本人测试、候选上限截断提示、rebase/squash 受影响集合、异步查询期间显示 Loading。
 - Stale 语义：jj 日志模板新增 `content_fingerprint`，记录与 UI 判定改为内容优先；仅改描述或内容等价的 rebase 保持已确认。
 - 评审人归属：所有本地写路径统一带上当前评审人；同步拉取的远端记录不触发回写。

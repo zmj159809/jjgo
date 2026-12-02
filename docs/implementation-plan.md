@@ -155,7 +155,7 @@ d:\project\golang\src\jjgo\
 │   │   ├── store.go                    # %AppData%/jjgo/reviews/<repo-hash>.json 原子读写与 Stale 判定
 │   │   ├── guard.go                    # 合并前未评审检查器（Revset + SelfEmailAliases 过滤）
 │   │   ├── export.go                   # 评审进度 Markdown 报告导出
-│   │   └── review_test.go              # 状态流转、多邮箱判定、CommitID 变更过期、合并拦截、导出单测
+│   │   └── review_test.go              # 状态流转、多邮箱判定、内容指纹过期、多提交合并拦截、导出单测
 │   ├── preview\
 │   │   ├── detector.go                 # 文件格式识别（Markdown / Image / SVG / JSON / TOML / YAML / Code / Binary）
 │   │   ├── conflict.go                 # JJ 冲突区块（<<<<<<< Conflict / %%%%%%% / +++++++）位置解析
