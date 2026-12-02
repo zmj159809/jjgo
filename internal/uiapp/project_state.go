@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -42,9 +43,12 @@ type ProjectUIState struct {
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
 
-	ActiveView   ViewKind
-	RevsetQuery  string
-	RevsetPreset string
+	ActiveView                    ViewKind
+	RevsetQuery                   string // applied JJ expression; never the unsubmitted draft
+	LogSearchText                 string
+	LogSearchRegex, LogSearchCase bool
+	RevsetPreset                  string
+	TrackedGraphBookmarks         map[string]string // bookmark full name → exact JJ revset term
 
 	LogList          ui.ListState
 	LogSelection     ui.Selection[string]
@@ -146,6 +150,7 @@ func newProjectUIState(proj *workspace.Project, diffLayout editor.DiffLayout, ac
 		ActiveView:             activeView,
 		RevsetPreset:           revsetPreset,
 		RevsetQuery:            revsetForPreset(revsetPreset),
+		LogSearchText:          revsetForPreset(revsetPreset),
 		SelectedRow:            -1,
 		FileSelectedRow:        -1,
 		WCFileSelectedRow:      -1,
@@ -167,6 +172,20 @@ func newProjectUIState(proj *workspace.Project, diffLayout editor.DiffLayout, ac
 		RemotesExpanded:        true,
 		TagsExpanded:           true,
 	}
+}
+
+// graphQuery temporarily replaces the ordinary log search while bookmarks are selected.
+func (p *ProjectUIState) graphQuery(normalLimit int) (string, int) {
+	if len(p.TrackedGraphBookmarks) == 0 {
+		return p.RevsetQuery, normalLimit
+	}
+	terms := make([]string, 0, len(p.TrackedGraphBookmarks))
+	for _, term := range p.TrackedGraphBookmarks {
+		terms = append(terms, term)
+	}
+	slices.Sort(terms)
+	// Do not cap ancestor routes at the ordinary log limit; include the root.
+	return "ancestors(" + strings.Join(terms, " | ") + ")", 0
 }
 
 func revsetForPreset(preset string) string {
@@ -352,6 +371,20 @@ func (p *ProjectUIState) findRevisionByCommitID(commitID string) *jj.Revision {
 		}
 	}
 	return nil
+}
+
+// changeTarget prefers the stable change identity for ordinary operations.
+// Do not collapse divergent versions; exactly() also rejects new divergence
+// between the last refresh and execution instead of targeting multiple commits.
+func (p *ProjectUIState) changeTarget(commitID string) string {
+	rev := p.findRevisionByCommitID(commitID)
+	if rev == nil && p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID {
+		rev = p.WorkingCopy
+	}
+	if rev == nil || rev.Divergent || rev.Root || rev.ChangeID == "" {
+		return commitID
+	}
+	return "exactly(change_id(" + rev.ChangeID + "), 1)"
 }
 
 func (p *ProjectUIState) revisionLabel(commitID string) string {

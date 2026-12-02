@@ -12,6 +12,9 @@ import (
 
 func TestGitHubImportRememberAndForgetFakePAT(t *testing.T) {
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	if err := tt.Click("Add Repository"); err != nil {
+		t.Fatal(err)
+	}
 	if err := tt.Click("Import GitHub"); err != nil {
 		t.Fatal(err)
 	}

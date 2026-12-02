@@ -133,47 +133,28 @@ func newTestAppWithWatcher(t *testing.T, locale string, factory workspace.Watche
 
 func TestWelcomeThemeAndLocaleSwitch(t *testing.T) {
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
-
 	if !tt.HasText("Open a Jujutsu Repository") {
 		t.Fatalf("expected English welcome heading, got %q", tt.Texts())
 	}
-
-	// Switch language from EN to zh-Hans.
-	if err := tt.Click("EN"); err != nil {
-		t.Fatalf("click language toggle: %v", err)
-	}
-	if app.tr.Locale() != i18n.LocaleZhHans || !tt.HasText("打开 Jujutsu 仓库") {
-		t.Fatalf("expected zh-Hans after toggle, locale=%q texts=%q", app.tr.Locale(), tt.Texts())
-	}
-
-	// Switch back to EN.
-	if err := tt.Click("中文"); err != nil {
-		t.Fatalf("click language toggle back: %v", err)
-	}
-	if app.tr.Locale() != i18n.LocaleEn || !tt.HasText("Open a Jujutsu Repository") {
-		t.Fatalf("expected en after toggle back, locale=%q", app.tr.Locale())
-	}
-
-	// Open theme menu and switch across Milestone 2 themes (Catppuccin Mocha, Tokyo Night, Nord).
-	for _, tc := range []struct {
-		curLabel string
-		pickText string
-		wantID   string
-	}{
-		{"Follow System", "Catppuccin Mocha", theme.ThemeCatppuccinMocha},
-		{"Catppuccin Mocha", "Tokyo Night", theme.ThemeTokyoNight},
-		{"Tokyo Night", "Nord", theme.ThemeNord},
-		{"Nord", "JetBrains Dark", theme.ThemeJetBrainsDark},
-	} {
-		if err := tt.Click(tc.curLabel); err != nil {
-			t.Fatalf("open theme menu (%s): %v", tc.curLabel, err)
+	for _, label := range []string{"EN", "Follow System"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("unexpected toolbar control %q", label)
 		}
-		if err := tt.Click(tc.pickText); err != nil {
-			t.Fatalf("pick theme (%s): %v", tc.pickText, err)
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v", label, err)
 		}
-		if app.cfg.ThemeID != tc.wantID || !tt.HasText(tc.pickText) {
-			t.Fatalf("theme = %q, want %q (texts=%q)", app.cfg.ThemeID, tc.wantID, tt.Texts())
-		}
+	}
+	click("Settings")
+	click("Follow System")
+	click("Catppuccin Mocha")
+	click("EN")
+	click("中文")
+	click("Save")
+	if app.cfg.ThemeID != theme.ThemeCatppuccinMocha || app.tr.Locale() != i18n.LocaleZhHans || !tt.HasText("打开 Jujutsu 仓库") {
+		t.Fatalf("settings did not apply: theme=%q locale=%q texts=%q", app.cfg.ThemeID, app.tr.Locale(), tt.Texts())
 	}
 }
 
@@ -433,13 +414,30 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 		t.Fatalf("expected context menu closed, got %q", m)
 	}
 
+	// Rebase uses the clicked node as destination, even for immutable history.
+	for _, key := range []string{"node.rebase"} {
+		tt.RightClickAt(rootRect.X+10, rootRect.Y+rootRect.H/2)
+		if err := tt.ChooseMenuItem(app.tr.T(key)); err != nil {
+			t.Fatal(err)
+		}
+		if !app.confirmDlg.Open {
+			t.Fatalf("%s did not request confirmation", key)
+		}
+		if err := tt.Click("Cancel"); err != nil {
+			t.Fatal(err)
+		}
+		if app.confirmDlg.Open {
+			t.Fatal("cancel did not dismiss confirmation")
+		}
+	}
+
 	// 4. Right-clicking a bookmark row opens the bookmark menu.
 	bmRect, ok := tt.Find("main")
 	if !ok {
 		t.Fatalf("expected bookmark 'main' in sidebar, texts=%q", tt.Texts())
 	}
 	tt.RightClickAt(bmRect.X+4, bmRect.Y+bmRect.H/2)
-	if m := tt.Menu(); len(m) == 0 || m[0] != "New Change Here (jj new)" {
+	if m := tt.Menu(); len(m) == 0 || m[0] != "Switch to Bookmark" {
 		t.Fatalf("expected bookmark context menu, got %q", m)
 	}
 	tt.CloseMenu()

@@ -22,7 +22,6 @@ func (a *App) openMergeDialog(p *ProjectUIState, targetRev, sourceRev string) {
 	if p == nil {
 		return
 	}
-	a.bmSwitchOpen = false
 	if strings.TrimSpace(targetRev) == "" {
 		targetRev = "@"
 		for _, bm := range p.localBookmarks() {

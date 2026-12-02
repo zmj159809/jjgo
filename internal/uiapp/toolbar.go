@@ -6,8 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
-	"jjgo/internal/i18n"
-	"jjgo/internal/theme"
 )
 
 func (a *App) renderProjectTabs(c *ui.Context) {
@@ -73,223 +71,81 @@ func (a *App) renderProjectTabs(c *ui.Context) {
 			Children(func() {
 				components.Icon(c, lucide.Plus()).Size(14, 14).TextColor(t.TextMuted)
 			})
-		if addBtn.Clicked() {
-			a.promptOpenDirectory()
-		}
+		components.MenuButton(c, addBtn, func(m *components.Menu) {
+			if m.Item(a.tr.T("toolbar.open_local")).Chosen() {
+				a.promptOpenDirectory()
+			}
+			if m.Item(a.tr.T("gh.launch")).Chosen() {
+				a.importUI.open = true
+			}
+		})
 	})
 }
 
 func (a *App) renderToolbar(c *ui.Context) {
 	t := c.Theme()
 	p := a.activeProject()
-
-	ui.Row(c).Key("main-toolbar").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).
-		AlignItems(ui.Center).Wrap().Background(t.Surface).Border(1, t.Border).Children(func() {
-		openBtn := components.Button(c.Key("btn-open-repo"), "", components.ButtonSecondary).
-			Padding(t.Space(1), t.Space(2)).
-			Children(func() {
-				ui.Row(c).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.FolderOpen()).Size(14, 14)
-					components.Text(c, a.tr.T("toolbar.open_repo")).SingleLine()
-				})
-			})
-		a.renderGitHubImport(c)
-		if openBtn.Clicked() {
-			a.promptOpenDirectory()
-		}
-
-		if p != nil {
-			ui.Row(c.Key("view-switcher")).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				logVar := components.ButtonGhost
-				wcVar := components.ButtonGhost
-				cmpVar := components.ButtonGhost
-				opsVar := components.ButtonGhost
-				filesVar := components.ButtonGhost
-				switch p.ActiveView {
-				case ViewLog:
-					logVar = components.ButtonToolbar
-				case ViewWorkingCopy:
-					wcVar = components.ButtonToolbar
-				case ViewCompare:
-					cmpVar = components.ButtonToolbar
-				case ViewOperations:
-					opsVar = components.ButtonToolbar
-				case ViewFiles:
-					filesVar = components.ButtonToolbar
-				}
-				if components.Button(c.Key("view-btn-log"), a.tr.T("toolbar.view.log"), logVar).Padding(t.Space(1), t.Space(2)).Clicked() {
-					a.setActiveView(p, ViewLog)
-				}
-				if components.Button(c.Key("view-btn-wc"), a.tr.T("toolbar.view.working"), wcVar).Padding(t.Space(1), t.Space(2)).Clicked() {
-					a.setActiveView(p, ViewWorkingCopy)
-				}
-				if components.Button(c.Key("view-btn-cmp"), a.tr.T("toolbar.view.compare"), cmpVar).Padding(t.Space(1), t.Space(2)).Clicked() {
-					a.setActiveView(p, ViewCompare)
-				}
-				if components.Button(c.Key("view-btn-ops"), a.tr.T("toolbar.view.ops"), opsVar).Padding(t.Space(1), t.Space(2)).Clicked() {
-					a.setActiveView(p, ViewOperations)
-				}
-				if components.Button(c.Key("view-btn-files"), a.tr.T("toolbar.view.files"), filesVar).Padding(t.Space(1), t.Space(2)).Clicked() {
-					a.setActiveView(p, ViewFiles)
-				}
-			})
-
-			ui.Box(c).Width(1).Height(20).Background(t.Border)
-
-			fetchBtn := components.Button(c.Key("btn-fetch"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.CloudDownload()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.fetch")).SingleLine()
-					})
-				})
-			if fetchBtn.Clicked() {
-				a.execFetch(p, "", true)
+	width, _ := c.Size()
+	// Leave matching slots on wide windows so navigation is centered on the
+	// whole toolbar, not just in the space to the right of the action group.
+	compact := width < 800
+	settings := func() {
+		a.toolbarIcon(c, "settings", lucide.Settings(), false, a.openSettingsDialog)
+	}
+	ui.Column(c.Key("main-toolbar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).
+		Background(t.Surface).Border(1, t.Border).Children(func() {
+		ui.Row(c.Key("toolbar-main-row")).FillWidth().AlignItems(ui.Center).Children(func() {
+			if p == nil {
+				ui.Spacer(c)
+				settings()
+				return
 			}
-
-			newBtn := components.Button(c.Key("btn-new"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Plus()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.new")).SingleLine()
-					})
-				})
-			if newBtn.Clicked() {
-				a.execNew(p, p.SelectedCommitID)
+			ui.Row(c.Key("toolbar-left")).Basis(0).Grow(1).Children(func() { a.renderToolbarActions(c, p) })
+			if !compact {
+				a.renderToolbarViews(c, p)
 			}
-
-			mergeBtn := components.Button(c.Key("btn-merge"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.GitMerge()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.merge")).SingleLine()
-					})
-				})
-			if mergeBtn.Clicked() {
-				a.openMergeDialog(p, "", "")
-			}
-
-			pushBtn := components.Button(c.Key("btn-push"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.CloudUpload()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.push")).SingleLine()
-					})
-				})
-			if pushBtn.Clicked() {
-				a.openPushDialog(p, "")
-			}
-
-			undoBtn := components.Button(c.Key("btn-undo"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Undo2()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.undo")).SingleLine()
-					})
-				})
-			if undoBtn.Clicked() {
-				a.execUndo(p)
-			}
-
-			redoBtn := components.Button(c.Key("btn-redo"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Redo2()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.redo")).SingleLine()
-					})
-				})
-			if redoBtn.Clicked() {
-				a.execRedo(p)
-			}
-
-			refreshBtn := components.Button(c.Key("btn-refresh"), "", components.ButtonOutline).
-				Padding(t.Space(1), t.Space(2)).
-				Disabled(p.Loading).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.RefreshCw()).Size(14, 14)
-						components.Text(c, a.tr.T("toolbar.refresh")).SingleLine()
-					})
-				})
-			if refreshBtn.Clicked() {
-				a.RefreshProject(p, true)
-			}
-		}
-
-		ui.Spacer(c)
-
-		if p != nil {
-			a.renderBookmarkSwitcherButton(c, p, "toolbar")
-		}
-
-		// Theme menu selector supporting all 6 presets.
-		themeIcon := lucide.Palette()
-		switch a.cfg.ThemeID {
-		case theme.ThemeSystem:
-			themeIcon = lucide.Monitor()
-		case theme.ThemeJetBrainsDark:
-			themeIcon = lucide.Moon()
-		case theme.ThemeJetBrainsLight:
-			themeIcon = lucide.Sun()
-		}
-		themeLabel := a.tr.T("theme." + a.cfg.ThemeID)
-		themeBtn := components.Button(c.Key("btn-theme"), "", components.ButtonGhost).
-			Padding(t.Space(1), t.Space(2)).
-			Children(func() {
-				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, themeIcon).Size(14, 14)
-					components.Text(c, themeLabel).SingleLine()
-					components.Icon(c, lucide.ChevronDown()).Size(12, 12).TextColor(t.TextMuted)
-				})
-			})
-		components.MenuButton(c, themeBtn, func(m *components.Menu) {
-			for _, preset := range theme.Presets() {
-				checked := preset.ID == a.cfg.ThemeID
-				if m.Item(a.tr.T(preset.LabelKey)).Checked(checked).Chosen() {
-					a.setTheme(preset.ID)
-				}
-			}
+			ui.Row(c.Key("toolbar-right")).Basis(0).Grow(1).Justify(ui.End).Children(settings)
 		})
+		if p != nil && compact {
+			ui.Row(c.Key("toolbar-compact-nav")).FillWidth().Center().Children(func() { a.renderToolbarViews(c, p) })
+		}
+	})
+}
 
-		// Language toggle button (zh-Hans <-> en)
-		langTarget := i18n.LocaleZhHans
-		langText := a.tr.T("lang.en")
-		if a.tr.Locale() == i18n.LocaleZhHans {
-			langTarget = i18n.LocaleEn
-			langText = a.tr.T("lang.zh-Hans")
-		}
-		langBtn := components.Button(c.Key("btn-lang"), "", components.ButtonGhost).
-			Padding(t.Space(1), t.Space(2)).
-			Children(func() {
-				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.Languages()).Size(14, 14)
-					components.Text(c, langText).SingleLine()
-				})
-			})
-		if langBtn.Clicked() {
-			a.setLocale(langTarget)
-		}
+func (a *App) toolbarIcon(c *ui.Context, name string, icon *ui.SVG, disabled bool, action func()) {
+	label := a.tr.T("toolbar." + name)
+	components.Button(c.Key("btn-"+name), "", components.ButtonGhost).
+		Size(30, 30).Padding(0).Center().Radius(15).Disabled(disabled).Label(label).Tooltip(label).
+		Children(func() { components.Icon(c, icon).Size(16, 16) }).OnClick(action)
+}
 
-		settingsBtn := components.Button(c.Key("btn-settings"), "", components.ButtonGhost).
-			Padding(t.Space(1), t.Space(2)).
-			Label(a.tr.T("toolbar.settings")).
-			Children(func() {
-				components.Icon(c, lucide.Settings()).Size(14, 14)
-			})
-		if settingsBtn.Clicked() {
-			a.openSettingsDialog()
+func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	ui.Row(c.Key("toolbar-actions")).Padding(t.Space(0.5), t.Space(1)).Gap(t.Space(0.5)).AlignItems(ui.Center).
+		Background(t.Background).Border(1, t.Border).Radius(22).Shrink(0).Children(func() {
+		a.toolbarIcon(c, "new", lucide.Plus(), p.Loading, func() { a.execNew(p, p.SelectedCommitID) })
+		a.toolbarIcon(c, "fetch", lucide.CircleArrowDown(), p.Loading, func() { a.execFetch(p, "", true) })
+		a.toolbarIcon(c, "push", lucide.CircleArrowUp(), p.Loading, func() { a.openPushDialog(p, "") })
+		a.toolbarIcon(c, "undo", lucide.Undo2(), p.Loading, func() { a.execUndo(p) })
+		a.toolbarIcon(c, "redo", lucide.Redo2(), p.Loading, func() { a.execRedo(p) })
+		a.toolbarIcon(c, "refresh", lucide.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
+	})
+}
+
+func (a *App) renderToolbarViews(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	ui.Row(c.Key("view-switcher")).Gap(t.Space(1)).AlignItems(ui.Center).Shrink(0).Children(func() {
+		viewButton := func(key, label string, view ViewKind) {
+			variant := components.ButtonGhost
+			if p.ActiveView == view {
+				variant = components.ButtonToolbar
+			}
+			components.Button(c.Key("view-btn-"+key), a.tr.T("toolbar.view."+label), variant).
+				Padding(t.Space(1), t.Space(2)).OnClick(func() { a.setActiveView(p, view) })
 		}
+		viewButton("log", "log", ViewLog)
+		viewButton("wc", "working", ViewWorkingCopy)
+		viewButton("cmp", "compare", ViewCompare)
+		viewButton("ops", "ops", ViewOperations)
 	})
 }

@@ -174,11 +174,10 @@ func (a *App) saveGitHubPAT(forget bool) {
 	})
 }
 
-// renderGitHubImport is shared by the welcome and project toolbar. No credential lookup or network traffic occurs until Browse/Search or Clone is requested.
-func (a *App) renderGitHubImport(c *ui.Context) {
+// renderGitHubImportDialog does not access credentials or the network until Browse or Clone is requested.
+func (a *App) renderGitHubImportDialog(c *ui.Context) {
 	s := &a.importUI
 	t := a.tr.T
-	components.Button(c.Key("github-import-launch"), t("gh.launch"), components.ButtonSecondary).OnClick(func() { s.open = true })
 	components.Dialog(c.Key("github-import-dialog"), &s.open, components.DialogOptions{Label: t("gh.launch"), DisableEscapeClose: true, DisableBackdropClose: true}, func(_ ui.Element) {
 		components.Text(c, t("gh.launch")).Bold()
 		button := func(key, label string, disabled bool, action func()) {

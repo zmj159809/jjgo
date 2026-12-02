@@ -81,6 +81,9 @@ func TestCompareAndRenderedPreviews(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "icon.svg"), []byte(`<svg width="24" height="24"><rect width="20" height="20"/></svg>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "plain.txt"), []byte("ordinary diff\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := client.Describe(ctx, "@", "feat: v2 assets"); err != nil {
 		t.Fatalf("Describe v2: %v", err)
 	}
@@ -109,8 +112,33 @@ func TestCompareAndRenderedPreviews(t *testing.T) {
 
 	app.openCompare(p, v1ID, v2ID)
 	waitUntil(t, tt, q, "compare files loaded", func() bool {
-		return p.ActiveView == ViewCompare && !p.CompareLoading && len(p.CompareFiles) == 3
+		return p.ActiveView == ViewCompare && !p.CompareLoading && len(p.CompareFiles) == 4
 	})
+
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("Render Preview"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "Markdown rendered", func() bool { return !p.Preview.Loading && p.Preview.AfterContent != nil })
+	if err := tt.Click("plain.txt"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "plain text diff", func() bool {
+		return !p.DiffLoading && p.CompareSelectedFile == "plain.txt" && p.DiffResult != nil && p.DiffResult.Path == "plain.txt"
+	})
+	if p.Preview.Mode != PreviewDiff || p.Preview.AfterContent != nil {
+		t.Fatalf("plain text retained previous preview: mode=%v path=%q", p.Preview.Mode, p.Preview.FilePath)
+	}
+	for _, label := range []string{"Render Preview", "Side-by-Side Preview"} {
+		if _, ok := tt.Find(label); ok {
+			t.Fatalf("unexpected %q for plain text", label)
+		}
+	}
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
 
 	// Switch to Side-by-Side Preview and inspect Markdown, JSON, and SVG.
 	if err := tt.Click("Side-by-Side Preview"); err != nil {

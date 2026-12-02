@@ -90,13 +90,7 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 
 func (a *App) loadCompareFile(p *ProjectUIState, fromRev, toRev, filePath string, force bool) {
 	a.loadRangeSingleFileDiff(p, fromRev, toRev, filePath, force)
-	if p.Preview.Mode != PreviewDiff {
-		a.loadPreviewContent(p, fromRev, toRev, filePath, force)
-	} else {
-		p.Preview.BeforeRev = fromRev
-		p.Preview.AfterRev = toRev
-		p.Preview.FilePath = filePath
-	}
+	a.updatePreviewTarget(p, fromRev, toRev, filePath, force)
 }
 
 func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {

@@ -41,7 +41,14 @@ func TestGitHubImportWelcomeBrowseThenOpen(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	click("Import GitHub")
+	openImport := func() {
+		click("Add Repository")
+		if !tt.HasText("Open Local Repository…") {
+			t.Fatal("local repository entry missing from + menu")
+		}
+		click("Import GitHub")
+	}
+	openImport()
 	click("Browse / Search")
 	waitUntil(t, tt, q, "browse results", func() bool { return !a.importUI.busy && tt.HasText("octo/private · private") })
 	click("octo/private · private")
@@ -55,7 +62,7 @@ func TestGitHubImportWelcomeBrowseThenOpen(t *testing.T) {
 	a.importUI.backend = fixtureGitHub{dir, false}
 	click("Clone and open")
 	waitUntil(t, tt, q, "open JJ checkout", func() bool { return a.activeProject() != nil && !a.importUI.open })
-	click("Import GitHub")
+	openImport()
 	if !tt.HasText("Browse / Search") {
 		t.Fatal("import unavailable in active project")
 	}

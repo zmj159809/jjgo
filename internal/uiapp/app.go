@@ -67,9 +67,6 @@ type App struct {
 
 	bgWG sync.WaitGroup
 
-	bmSwitchOpen   bool
-	bmSwitchSearch string
-
 	confirmDlg  ConfirmDialogState
 	describeDlg DescribeDialogState
 	colocateDlg ColocateDialogState
@@ -179,9 +176,7 @@ func (a *App) ViewContent(c *ui.Context) {
 	a.installShortcuts(c)
 
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-		if len(a.projectOrder) > 0 {
-			a.renderProjectTabs(c)
-		}
+		a.renderProjectTabs(c)
 		a.renderToolbar(c)
 
 		body := func() {
@@ -225,6 +220,7 @@ func (a *App) ViewContent(c *ui.Context) {
 	})
 
 	a.renderDialogs(c)
+	a.renderGitHubImportDialog(c)
 }
 
 func (a *App) installShortcuts(c *ui.Context) {
@@ -239,8 +235,8 @@ func (a *App) installShortcuts(c *ui.Context) {
 	c.OnShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
 	c.OnShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
 	c.OnShortcut(ui.Ctrl, ui.KeyM, func() {
-		if !p.Loading {
-			a.openMergeDialog(p, "", "")
+		if first, second, ok := p.selectedCompareRevisions(); ok && p.ActiveView == ViewLog && !p.Loading {
+			a.openMergeDialog(p, first.CommitID, second.CommitID)
 		}
 	})
 	c.OnShortcut(ui.Ctrl, ui.KeyD, func() {
@@ -363,7 +359,6 @@ func (a *App) OpenDirectory(dir string) {
 			case jj.RepoKindJJ:
 				a.activateRepo(root)
 			case jj.RepoKindGit:
-				a.bmSwitchOpen = false
 				a.colocateDlg = ColocateDialogState{
 					Open: true,
 					Dir:  root,
@@ -426,7 +421,6 @@ func (a *App) switchProject(id string) {
 	}
 	a.activeProjectID = id
 	a.wsMgr.SetActive(id)
-	a.bmSwitchOpen = false
 	a.cfg.ActiveProjectID = id
 	a.saveConfigQuietly()
 }
@@ -462,7 +456,6 @@ func (a *App) closeProject(id string) {
 		a.projectOrder = append(a.projectOrder[:idx], a.projectOrder[idx+1:]...)
 	}
 	a.activeProjectID = nextID
-	a.bmSwitchOpen = false
 	a.cfg.RemoveOpenProject(id)
 	a.saveConfigQuietly()
 }
@@ -481,8 +474,7 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	}
 	p.RefreshGen++
 	gen := p.RefreshGen
-	revset := p.RevsetQuery
-	limit := a.cfg.LogLimit
+	revset, limit := p.graphQuery(a.cfg.LogLimit)
 
 	p.Loading = true
 	p.BusyMsg = a.tr.T("status.loading")
@@ -511,8 +503,7 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	}
 	p.RefreshGen++
 	gen := p.RefreshGen
-	revset := p.RevsetQuery
-	limit := a.cfg.LogLimit
+	revset, limit := p.graphQuery(a.cfg.LogLimit)
 
 	p.StatusErr = ""
 
@@ -627,14 +618,7 @@ func (a *App) selectOutlinePath(state *ui.OutlineState[string], sel *int, target
 
 func (a *App) loadRevisionPreview(p *ProjectUIState, commitID, filePath string, force bool) {
 	a.loadSingleFileDiff(p, commitID, filePath, force)
-	beforeRev := p.parentCommitOf(commitID)
-	if p.Preview.Mode != PreviewDiff {
-		a.loadPreviewContent(p, beforeRev, commitID, filePath, force)
-	} else {
-		p.Preview.BeforeRev = beforeRev
-		p.Preview.AfterRev = commitID
-		p.Preview.FilePath = filePath
-	}
+	a.updatePreviewTarget(p, p.parentCommitOf(commitID), commitID, filePath, force)
 }
 
 func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, force bool) {
@@ -799,8 +783,9 @@ func (a *App) execDescribe(p *ProjectUIState, commitID, msg string) {
 		return
 	}
 	p.WCDescDirty = false
+	revision := p.changeTarget(commitID)
 	a.runWriteOp(p, "toast.described", func(ctx context.Context, client *jj.Client) error {
-		return client.Describe(ctx, commitID, msg)
+		return client.Describe(ctx, revision, msg)
 	})
 }
 
@@ -813,6 +798,7 @@ func (a *App) execCommit(p *ProjectUIState, msg string) {
 
 func (a *App) execNew(p *ProjectUIState, target string) {
 	p.WCDescDirty = false
+	target = p.changeTarget(target)
 	a.runWriteOp(p, "toast.new_created", func(ctx context.Context, client *jj.Client) error {
 		if target == "" {
 			return client.New(ctx)
@@ -833,8 +819,9 @@ func (a *App) execEdit(p *ProjectUIState, commitID string) {
 		return
 	}
 	p.WCDescDirty = false
+	revision := p.changeTarget(commitID)
 	a.runWriteOp(p, "toast.edited", func(ctx context.Context, client *jj.Client) error {
-		return client.Edit(ctx, commitID)
+		return client.Edit(ctx, revision)
 	})
 }
 
@@ -892,8 +879,9 @@ func (a *App) execDuplicate(p *ProjectUIState, commitID string) {
 	if commitID == "" {
 		return
 	}
+	revision := p.changeTarget(commitID)
 	a.runWriteOp(p, "toast.duplicated", func(ctx context.Context, client *jj.Client) error {
-		return client.Duplicate(ctx, commitID, "", "")
+		return client.Duplicate(ctx, revision, "", "")
 	})
 }
 
@@ -971,14 +959,15 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 	if revsetFallback != "" {
 		p.ActiveView = ViewLog
 		p.RevsetPreset = ""
+		p.TrackedGraphBookmarks = nil
 		p.RevsetQuery = revsetFallback
+		p.LogSearchText, p.LogSearchRegex = revsetFallback, false
 		p.SelectedCommitID = commitID
 		a.RefreshProject(p, false)
 	}
 }
 
 func (a *App) openDescribeDialog(p *ProjectUIState, rev jj.Revision) {
-	a.bmSwitchOpen = false
 	a.describeDlg = DescribeDialogState{
 		Open:      true,
 		ProjectID: p.ID,
@@ -989,7 +978,6 @@ func (a *App) openDescribeDialog(p *ProjectUIState, rev jj.Revision) {
 }
 
 func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
-	a.bmSwitchOpen = false
 	summary := rev.Summary()
 	if summary == "" {
 		summary = a.tr.T("log.no_description")
@@ -1011,7 +999,6 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 }
 
 func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string) {
-	a.bmSwitchOpen = false
 	title := a.tr.T("dialog.danger.restore_all_title")
 	msg := a.tr.T("dialog.danger.restore_all_msg")
 	affected := []string{fmt.Sprintf("%s (%s)", rev.DisplayChangeID(), rev.ShortCommitID())}
@@ -1037,7 +1024,6 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 }
 
 func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
-	a.bmSwitchOpen = false
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
 		Title:          a.tr.T("dialog.danger.bookmark_delete_title"),
@@ -1053,7 +1039,6 @@ func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
 }
 
 func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
-	a.bmSwitchOpen = false
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
 		Title:          a.tr.T("dialog.danger.bookmark_forget_title"),
@@ -1068,18 +1053,44 @@ func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
 	}
 }
 
-func (a *App) promptOpRestore(p *ProjectUIState, op jj.Operation) {
-	a.bmSwitchOpen = false
+func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
+	if p == nil || p.Project == nil || p.Loading || p.OpID == "" || op.ID == "" || (revert && op.Root) || (!revert && op.Current) {
+		return
+	}
+	if p.WCDescDirty || hasNodeActionDraft(p) {
+		p.StatusErr = a.tr.T("ops.dirty")
+		return
+	}
+	title, message, toast := "dialog.danger.op_restore_title", "dialog.danger.op_restore_msg", "toast.op_restored"
+	args, apply := jj.OpRestoreArgs(op.ID), (*jj.Client).OpRestore
+	if revert {
+		title, message, toast = "ops.revert_title", "ops.revert_msg", "ops.reverted"
+		args, apply = jj.OpRevertArgs(op.ID), (*jj.Client).OpRevert
+	}
+	expected := p.OpID
+	stale := a.tr.T("ops.stale")
 	a.confirmDlg = ConfirmDialogState{
-		Open:           true,
-		Title:          a.tr.T("dialog.danger.op_restore_title"),
-		Message:        a.tr.T("dialog.danger.op_restore_msg"),
+		Open: true, Title: a.tr.T(title), Message: a.tr.T(message),
 		Affected:       []string{fmt.Sprintf("%s — %s", op.ShortID(), op.Description)},
-		CommandPreview: jj.FormatCommandPreview(jj.OpRestoreArgs(op.ID)...),
+		CommandPreview: jj.FormatCommandPreview(args...),
 		OnConfirm: func() {
-			p.WCDescDirty = false
-			a.runWriteOp(p, "toast.op_restored", func(ctx context.Context, client *jj.Client) error {
-				return client.OpRestore(ctx, op.ID)
+			if a.activeProject() != p || p.OpID != expected || p.Loading {
+				a.setError(stale)
+				return
+			}
+			if p.WCDescDirty || hasNodeActionDraft(p) {
+				p.StatusErr = a.tr.T("ops.dirty")
+				return
+			}
+			a.runWriteOp(p, toast, func(ctx context.Context, client *jj.Client) error {
+				current, err := client.CurrentOpID(ctx, true)
+				if err != nil {
+					return err
+				}
+				if current != expected {
+					return fmt.Errorf("%s", stale)
+				}
+				return apply(client, ctx, op.ID)
 			})
 		},
 	}
@@ -1114,10 +1125,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 				}
 			}
 		} else if p.CompareSelectedFile != "" {
-			a.loadRangeSingleFileDiff(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
-			if p.Preview.Mode != PreviewDiff {
-				a.loadPreviewContent(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
-			}
+			a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
 		}
 	case ViewOperations:
 		if p.SelectedOpID != "" && p.OpShowText == "" && !p.OpShowLoading {

@@ -139,6 +139,122 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ(t *testing.T) {
 	}
 }
 
+func TestOpRevertConsole(t *testing.T) {
+	_, runner, client := initTestJJRepo(t)
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner.ClearLogs()
+	calls := 0
+	runner.SetOnCommand(func(CommandLogEntry) { calls++ })
+	base, err := client.CurrentOpID(ctx, true)
+	must(err)
+	revs, err := client.Log(ctx, base, "@", 1)
+	must(err)
+	if len(revs) != 1 {
+		t.Fatalf("expected full revision result, got %v", revs)
+	}
+	must(client.BookmarkCreate(ctx, "first", revs[0].CommitID))
+	target, err := client.CurrentOpID(ctx, false)
+	must(err)
+	must(client.BookmarkCreate(ctx, "later", revs[0].CommitID))
+	must(client.OpRevert(ctx, target))
+	head, err := client.CurrentOpID(ctx, false)
+	must(err)
+	bookmarks, err := client.Bookmarks(ctx, head)
+	must(err)
+	localCount := 0
+	for _, bookmark := range bookmarks {
+		if bookmark.Remote == "" {
+			localCount++
+			if bookmark.Name != "later" {
+				t.Fatalf("unexpected local bookmark after revert: %v", bookmarks)
+			}
+		}
+	}
+	if localCount != 1 || head == target {
+		t.Fatalf("revert did not preserve later bookmark: %v", bookmarks)
+	}
+	logs := runner.Logs()
+	want := []string{"jj bookmark create first -r " + revs[0].CommitID[:12], "jj bookmark create later -r " + revs[0].CommitID[:12], "jj op revert " + target[:12]}
+	if calls != 3 || len(logs) != len(want) {
+		t.Fatalf("query was logged or mutation missing: %v (callbacks: %d)", logs, calls)
+	}
+	for i, entry := range logs {
+		if entry.Command != want[i] || entry.ExitCode != 0 {
+			t.Errorf("log %d = %q (exit %d), want %q", i, entry.Command, entry.ExitCode, want[i])
+		}
+	}
+}
+
+func TestConsoleChangePrefix(t *testing.T) {
+	dir, runner, _ := initTestJJRepo(t)
+	ctx := context.Background()
+	runner.ClearLogs()
+	res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"new"}})
+	if res.Err != nil {
+		t.Fatalf("jj new: %v (%s)", res.Err, res.Stderr)
+	}
+	// Compare against the same shortest-prefix template used by the log view.
+	lookup := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", "@", "-T",
+		`change_id.short(8) ++ " " ++ change_id.shortest().prefix() ++ " " ++ commit_id.short(8)`}})
+	fields := strings.Fields(lookup.Stdout)
+	if lookup.Err != nil || len(fields) != 3 {
+		t.Fatalf("read JJ prefix: %+v", lookup)
+	}
+	original, shortest, commit := fields[0], fields[1], fields[2]
+	if !strings.Contains(res.Stderr, original+" "+commit) {
+		t.Fatalf("raw result did not keep original summary: %q", res.Stderr)
+	}
+	logs := runner.Logs()
+	if len(logs) != 1 || !strings.Contains(logs[0].Stderr, " "+shortest+" "+commit) {
+		t.Fatalf("console did not show JJ prefix %q or logged a lookup: %+v", shortest, logs)
+	}
+}
+
+func TestConsoleExactCommitTarget(t *testing.T) {
+	dir, runner, client := initTestJJRepo(t)
+	ctx := t.Context()
+	res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"log", "--no-graph", "-r", "@", "-T", `commit_id ++ " " ++ change_id.shortest().prefix()`}})
+	fields := strings.Fields(res.Stdout)
+	if res.Err != nil || len(fields) != 2 || len(fields[0]) < 12 {
+		t.Fatalf("lookup: %v (%s)", res.Err, res.Stdout)
+	}
+	commitID, change := fields[0], fields[1]
+	runner.ClearLogs()
+	if err := client.Describe(ctx, commitID, "rewritten by test"); err != nil {
+		t.Fatal(err)
+	}
+	entries := runner.Logs()
+	if len(entries) != 1 || entries[0].TargetChanges != change+" ("+commitID[:12]+")" {
+		t.Fatalf("expected one annotated mutation, got %+v", entries)
+	}
+	res = runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"log", "--no-graph", "-r", "@", "-T", `description`}})
+	if res.Err != nil || strings.TrimSpace(res.Stdout) != "rewritten by test" {
+		t.Fatalf("exact revision was not updated: %v (%s)", res.Err, res.Stdout)
+	}
+}
+
+func TestConsoleFormatting(t *testing.T) {
+	changeID := strings.Repeat("kz", 16)
+	line := "Working copy : " + changeID + " https://secret@example.invalid/repo"
+	if got := truncateCaptured(line); got != "Working copy : "+changeID+" [redacted URL]" {
+		t.Fatalf("console should keep unresolved change IDs and redact URLs: %q", got)
+	}
+	if got := shortenConsoleChangeIDs(changeID, map[string]string{changeID: "kzk"}, false); got != "kzk" {
+		t.Fatalf("console did not use the resolved prefix: %q", got)
+	}
+	for _, args := range [][]string{{"op", "show"}, {"file", "show"}, {"diff"}, {"resolve", "--list"}, {"git", "push", "--dry-run"}, {"git", "remote", "list"}} {
+		if logOperation(args) {
+			t.Errorf("recorded query: %v", args)
+		}
+	}
+}
+
 func TestHistoryRewritingWithRealJJ(t *testing.T) {
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()

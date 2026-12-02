@@ -2,7 +2,6 @@ package jj
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -46,8 +45,7 @@ func TestDoctorRemoteCredentialsNeverLogged(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].URL != raw {
 		t.Fatal("remote list did not return unmodified result", err)
 	}
-	entries := r.Logs()
-	if len(entries) != 1 || !strings.Contains(entries[0].Command, "--at-op=") || entries[0] != observed || strings.Contains(fmt.Sprint(entries), token) {
-		t.Fatal("unsafe or incomplete remote list history")
+	if len(r.Logs()) != 0 || observed != (CommandLogEntry{}) {
+		t.Fatal("remote list query reached the console or its callback")
 	}
 }

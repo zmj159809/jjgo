@@ -138,7 +138,11 @@ func (a *App) renderConsoleList(c *ui.Context) {
 			}
 			components.Text(c, fmt.Sprintf("%d", entry.ExitCode)).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
 		case 2:
-			components.Text(c, entry.Command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			command := entry.Command
+			if entry.TargetChanges != "" {
+				command = "[Change ID: " + entry.TargetChanges + "] " + command
+			}
+			components.Text(c, command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		case 3:
 			components.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 		}
@@ -165,6 +169,9 @@ func (a *App) renderConsoleDetail(c *ui.Context) {
 		if selected == nil {
 			components.Text(c, a.tr.T("console.select_hint")).TextColor(t.TextMuted)
 			return
+		}
+		if selected.TargetChanges != "" {
+			components.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(t.Accent)
 		}
 		components.Text(c, selected.Command).Font(a.theme.MonoFont.Family).Bold()
 		if selected.Err != "" {

@@ -10,93 +10,6 @@ import (
 	"jjgo/internal/jj"
 )
 
-func (a *App) renderBookmarkSwitcherButton(c *ui.Context, p *ProjectUIState, scope string) {
-	t := c.Theme()
-	local := p.localBookmarks()
-	label := fmt.Sprintf("%s (%d)", a.tr.T("toolbar.bookmarks"), len(local))
-	btn := components.Button(c.Key("bm-switcher-"+scope), "", components.ButtonOutline).
-		Padding(t.Space(1), t.Space(2)).
-		Children(func() {
-			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.Bookmark()).Size(14, 14).TextColor(a.theme.Bookmark)
-				components.Text(c, label).SingleLine()
-				components.Icon(c, lucide.ChevronDown()).Size(12, 12).TextColor(t.TextMuted)
-			})
-		})
-	if btn.Clicked() {
-		a.bmSwitchOpen = !a.bmSwitchOpen
-	}
-
-	components.Popover(c.Key("bm-switcher-popover-"+scope), btn, &a.bmSwitchOpen, func(panel ui.Element) {
-		panel.Width(340).MaxHeight(420).Padding(t.Space(3)).Gap(t.Space(2))
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			components.Icon(c, lucide.Bookmark()).Size(15, 15).TextColor(a.theme.Bookmark)
-			components.Text(c, a.tr.T("refs.switch_title")).Bold().SingleLine()
-			ui.Spacer(c)
-			if components.Button(c.Key("bm-pop-create"), a.tr.T("refs.create"), components.ButtonSecondary).
-				Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
-				a.bmSwitchOpen = false
-				target := p.SelectedCommitID
-				if target == "" && p.WorkingCopy != nil {
-					target = p.WorkingCopy.CommitID
-				}
-				a.openBookmarkCreateDialog(p, target)
-			}
-		})
-
-		ui.Column(c).Key("bm-pop-search-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.bmSwitchSearch, components.TextBoxOptions{
-				LeadingIcon: lucide.Search(),
-			}).Placeholder(a.tr.T("refs.search_placeholder")).FillWidth().AutoFocus()
-		})
-
-		query := strings.ToLower(strings.TrimSpace(a.bmSwitchSearch))
-		ui.Scroll(c).FillWidth().Height(260).Gap(t.Space(1)).Children(func() {
-			shown := 0
-			for _, bm := range p.Bookmarks {
-				if query != "" && !strings.Contains(strings.ToLower(bm.FullName()), query) {
-					continue
-				}
-				shown++
-				b := bm
-				row := components.Button(c.Key("bm-pop-item-"+b.FullName()), "", components.ButtonGhost).
-					FillWidth().Padding(t.Space(1), t.Space(1.5)).
-					Disabled(p.Loading || !b.Present).
-					Children(func() {
-						ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-							clr := a.theme.Bookmark
-							if b.IsRemote() {
-								clr = a.theme.RemoteBookmark
-							}
-							components.Icon(c, lucide.Bookmark()).Size(13, 13).TextColor(clr)
-							components.Text(c, b.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							if b.ShortChangeID() != "" {
-								components.Text(c, b.ShortChangeID()).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
-							}
-							if b.IsRemote() {
-								tag := a.tr.T("refs.untracked")
-								tone := components.BadgeNeutral
-								if b.Tracked {
-									tag = a.tr.T("refs.tracked")
-									tone = components.BadgeAccent
-								}
-								components.Badge(c, tag, components.BadgeOptions{Tone: tone})
-							}
-						})
-					})
-				if row.Clicked() {
-					a.bmSwitchOpen = false
-					a.execBookmarkSwitch(p, b)
-				}
-				a.attachBookmarkContextMenu(c, row, p, b)
-			}
-			if shown == 0 {
-				components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted)
-			}
-		})
-	})
-}
-
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Column(c).Key("refs-sidebar").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
@@ -186,11 +99,32 @@ func (a *App) renderRefGroupHeader(c *ui.Context, key, title string, count int, 
 	}
 }
 
+func (a *App) toggleGraphBookmark(p *ProjectUIState, bm jj.Bookmark) {
+	name := bm.FullName()
+	if _, selected := p.TrackedGraphBookmarks[name]; selected {
+		delete(p.TrackedGraphBookmarks, name)
+	} else {
+		if !bm.Present {
+			return
+		}
+		term := fmt.Sprintf("bookmarks(exact:%q)", bm.Name)
+		if bm.IsRemote() {
+			term = fmt.Sprintf("remote_bookmarks(exact:%q, exact:%q)", bm.Name, bm.Remote)
+		}
+		if p.TrackedGraphBookmarks == nil {
+			p.TrackedGraphBookmarks = make(map[string]string)
+		}
+		p.TrackedGraphBookmarks[name] = term
+	}
+	a.setActiveView(p, ViewLog)
+	a.RefreshProject(p, false)
+}
+
 func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark) {
 	t := c.Theme()
-	isSelectedTarget := bm.TargetCommitID != "" && bm.TargetCommitID == p.SelectedCommitID
+	_, selected := p.TrackedGraphBookmarks[bm.FullName()]
 	variant := components.ButtonGhost
-	if isSelectedTarget {
+	if selected {
 		variant = components.ButtonSecondary
 	}
 	row := components.Button(c.Key("ref-bm-"+bm.FullName()), "", variant).
@@ -217,7 +151,7 @@ func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark
 			})
 		})
 	if row.Clicked() {
-		a.jumpToCommit(p, bm.TargetCommitID, bm.FullName())
+		a.toggleGraphBookmark(p, bm)
 	}
 	a.attachBookmarkContextMenu(c, row, p, bm)
 }
@@ -247,6 +181,9 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 
 func (a *App) attachBookmarkContextMenu(_ *ui.Context, target ui.Element, p *ProjectUIState, bm jj.Bookmark) {
 	target.ContextMenu(func(m *ui.Menu) {
+		if m.Item(a.tr.T("refs.switch_title")).Disabled(p.Loading || !bm.Present).Chosen() {
+			a.execBookmarkSwitch(p, bm)
+		}
 		if m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || !bm.Present).Chosen() {
 			a.execNew(p, bm.FullName())
 		}
@@ -255,11 +192,9 @@ func (a *App) attachBookmarkContextMenu(_ *ui.Context, target ui.Element, p *Pro
 				a.execEdit(p, bm.TargetCommitID)
 			}
 		}
-		if m.Item(a.tr.T("refs.filter_by")).Chosen() {
-			p.ActiveView = ViewLog
-			p.RevsetPreset = ""
-			p.RevsetQuery = "::" + bm.FullName()
-			a.RefreshProject(p, false)
+		_, selected := p.TrackedGraphBookmarks[bm.FullName()]
+		if m.Item(a.tr.T("refs.filter_by")).Checked(selected).Disabled(!bm.Present && !selected).Chosen() {
+			a.toggleGraphBookmark(p, bm)
 		}
 
 		m.Separator()

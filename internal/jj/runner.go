@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,7 +19,7 @@ const (
 	defaultCmdTimeout    = 30 * time.Second
 	defaultRemoteTimeout = 120 * time.Second
 	maxLogHistory        = 200
-	maxCapturedBytes     = 16 * 1024
+	maxCapturedBytes     = 2048
 )
 
 // RunRequest describes one jj CLI invocation.
@@ -40,15 +42,16 @@ type RunResult struct {
 
 // CommandLogEntry records an executed command for the collapsible JJ console.
 type CommandLogEntry struct {
-	ID        uint64
-	Timestamp time.Time
-	Command   string
-	Dir       string
-	Duration  time.Duration
-	ExitCode  int
-	Stdout    string
-	Stderr    string
-	Err       string
+	ID            uint64
+	Timestamp     time.Time
+	Command       string
+	TargetChanges string
+	Dir           string
+	Duration      time.Duration
+	ExitCode      int
+	Stdout        string
+	Stderr        string
+	Err           string
 }
 
 // Runner executes jj CLI requests.
@@ -80,7 +83,7 @@ func NewExecRunner(binary string) *ExecRunner {
 	}
 }
 
-// SetOnCommand sets a callback invoked whenever a command finishes.
+// SetOnCommand sets a callback invoked when a recorded operation finishes.
 func (r *ExecRunner) SetOnCommand(fn func(CommandLogEntry)) {
 	r.mu.Lock()
 	r.onLogged = fn
@@ -145,6 +148,14 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 		}
 	}
 
+	logged := logOperation(req.Args)
+	var command string
+	var targets map[string]string
+	if logged {
+		command = redactConsoleURLs(strings.ReplaceAll(FormatCommandPreview(req.Args...), "\n", " "))
+		targets = r.consoleCommitChanges(ctx, req)
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -186,24 +197,24 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 		Err:      err,
 	}
 
+	if !logged {
+		return res
+	}
+	logOut, logErr := redactConsoleURLs(res.Stdout), redactConsoleURLs(res.Stderr)
+	prefixes := r.consoleChangePrefixes(runCtx, req, command, logOut, logErr)
 	entry := CommandLogEntry{
-		ID:        r.nextID.Add(1),
-		Timestamp: start,
-		Command:   FormatCommandPreview(args...),
-		Dir:       req.Dir,
-		Duration:  dur,
-		ExitCode:  exitCode,
-		Stdout:    truncateCaptured(res.Stdout),
-		Stderr:    truncateCaptured(res.Stderr),
+		ID:            r.nextID.Add(1),
+		Timestamp:     start,
+		Command:       truncateCaptured(shortenConsoleChangeIDs(command, prefixes, false)),
+		TargetChanges: consoleChangeLabels(command, targets),
+		Dir:           req.Dir,
+		Duration:      dur,
+		ExitCode:      exitCode,
+		Stdout:        truncateCaptured(shortenConsoleChangeIDs(logOut, prefixes, true)),
+		Stderr:        truncateCaptured(shortenConsoleChangeIDs(logErr, prefixes, true)),
 	}
 	if err != nil {
-		entry.Err = err.Error()
-	}
-
-	if len(req.Args) >= 3 && req.Args[0] == "git" && req.Args[1] == "remote" && req.Args[2] == "list" {
-		// Existing remotes may contain credentials. Consumers still need the full
-		// result, but neither retained history nor onLogged may see this output.
-		entry.Stdout, entry.Stderr, entry.Err = "", "", ""
+		entry.Err = truncateCaptured(err.Error())
 	}
 
 	r.mu.Lock()
@@ -272,11 +283,214 @@ func nonInteractiveEnv(base []string) []string {
 	return env
 }
 
+// Unknown commands are unlogged so new refresh queries cannot flood the console.
+func logOperation(args []string) bool {
+	if len(args) == 0 {
+		return false
+	}
+	options := args
+	if i := slices.Index(options, "--"); i >= 0 {
+		options = options[:i]
+	}
+	if slices.Contains(options, "--help") || slices.Contains(options, "-h") || slices.Contains(options, "--dry-run") {
+		return false
+	}
+	if len(args) >= 2 {
+		switch args[0] {
+		case "op", "operation":
+			return slices.Contains([]string{"restore", "revert", "undo", "integrate", "abandon"}, args[1])
+		case "bookmark":
+			return slices.Contains([]string{"create", "set", "move", "advance", "rename", "delete", "forget", "track", "untrack"}, args[1])
+		case "tag":
+			return slices.Contains([]string{"set", "delete"}, args[1])
+		case "workspace":
+			return slices.Contains([]string{"add", "forget", "rename", "update-stale"}, args[1])
+		case "git":
+			if args[1] == "remote" {
+				return len(args) > 2 && slices.Contains([]string{"add", "remove", "rename", "set-url"}, args[2])
+			}
+			return !(args[1] == "push" && slices.Contains(options, "-n")) && slices.Contains([]string{"init", "clone", "fetch", "push", "import", "export"}, args[1])
+		}
+	}
+	if args[0] == "resolve" {
+		return !slices.Contains(options, "--list") && !slices.Contains(options, "-l")
+	}
+	return slices.Contains([]string{"new", "commit", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "duplicate", "absorb", "undo", "redo"}, args[0])
+}
+
+var (
+	consoleCommitOrOpID = regexp.MustCompile(`\b(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40})\b`)
+	consoleFullCommitID = regexp.MustCompile(`\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b`)
+	consoleFullChangeID = regexp.MustCompile(`\b[k-z]{32}\b`)
+	// JJ's default commit summary prints the 8-character change ID followed by the commit ID.
+	consoleSummaryID = regexp.MustCompile(`\b[k-z]{8}[ \t]+[0-9a-f]{8,64}\b`)
+	consoleURL       = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
+)
+
+// consoleChangePrefixes asks JJ to resolve IDs in the repository, not just in
+// the visible log or console entries. Unresolved IDs retain their original text.
+func (r *ExecRunner) consoleChangePrefixes(ctx context.Context, req RunRequest, command, stdout, stderr string) map[string]string {
+	if req.Dir == "" {
+		return nil
+	}
+	const limit = 32
+	ids := make(map[string]struct{})
+	var terms []string
+	add := func(id string) {
+		if _, exists := ids[id]; exists || len(terms) >= limit {
+			return
+		}
+		ids[id] = struct{}{}
+		terms = append(terms, "present(change_id("+id+"))")
+	}
+	for i, text := range []string{command, stdout, stderr} {
+		for _, id := range consoleFullChangeID.FindAllString(text, limit) {
+			add(id)
+		}
+		if i > 0 {
+			for _, pair := range consoleSummaryID.FindAllString(text, limit) {
+				add(pair[:8])
+			}
+		}
+	}
+	if len(terms) == 0 {
+		return nil
+	}
+	result := r.Run(ctx, RunRequest{
+		Dir: req.Dir, UseDirOnly: req.UseDirOnly, Timeout: 2 * time.Second,
+		Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", strings.Join(terms, " | "),
+			"-T", `change_id ++ " " ++ change_id.shortest().prefix() ++ "\n"`},
+	})
+	if result.Err != nil {
+		return nil
+	}
+	matched := make(map[string]string)
+	prefixes := make(map[string]string)
+	for _, line := range strings.Split(result.Stdout, "\n") {
+		parts := strings.Fields(line)
+		if len(parts) != 2 || len(parts[0]) != 32 || !strings.HasPrefix(parts[0], parts[1]) {
+			continue
+		}
+		full, prefix := parts[0], parts[1]
+		for _, id := range []string{full, full[:8]} {
+			if _, requested := ids[id]; !requested || len(prefix) > len(id) {
+				continue
+			}
+			if prev, exists := matched[id]; exists && prev != full {
+				delete(prefixes, id)
+				continue
+			}
+			matched[id], prefixes[id] = full, prefix
+		}
+	}
+	return prefixes
+}
+
+func shortenConsoleChangeIDs(s string, prefixes map[string]string, includeSummaries bool) string {
+	if len(prefixes) == 0 {
+		return s
+	}
+	if includeSummaries {
+		s = consoleSummaryID.ReplaceAllStringFunc(s, func(pair string) string {
+			if prefix := prefixes[pair[:8]]; prefix != "" {
+				return prefix + pair[8:]
+			}
+			return pair
+		})
+	}
+	return consoleFullChangeID.ReplaceAllStringFunc(s, func(id string) string {
+		if prefix := prefixes[id]; prefix != "" {
+			return prefix
+		}
+		return id
+	})
+}
+
+// Resolve exact commit selectors before a mutation can hide their revisions.
+// This lookup is read-only and never changes the arguments passed to JJ.
+func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) map[string]string {
+	if req.Dir == "" || len(req.Args) == 0 {
+		return nil
+	}
+	switch req.Args[0] {
+	case "new", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "duplicate", "absorb", "resolve", "bookmark", "tag":
+	default:
+		return nil
+	}
+	const limit = 16
+	var terms []string
+	seen := make(map[string]bool)
+	for i, arg := range req.Args[1:] {
+		if arg == "--" {
+			break
+		}
+		if req.Args[i] == "-m" || req.Args[i] == "--message" || strings.HasPrefix(arg, "--message=") {
+			continue
+		}
+		for _, id := range consoleFullCommitID.FindAllString(arg, limit) {
+			if !seen[id] && len(terms) < limit {
+				terms = append(terms, "present(commit_id("+id+"))")
+				seen[id] = true
+			}
+		}
+	}
+	if len(terms) == 0 {
+		return nil
+	}
+	result := r.Run(ctx, RunRequest{
+		Dir: req.Dir, UseDirOnly: req.UseDirOnly, Timeout: 2 * time.Second,
+		Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", strings.Join(terms, " | "),
+			"-T", `commit_id ++ " " ++ change_id.shortest().prefix() ++ "\n"`},
+	})
+	if result.Err != nil {
+		return nil
+	}
+	targets := make(map[string]string)
+	for _, line := range strings.Split(result.Stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && seen[fields[0]] {
+			targets[fields[0]] = fields[1]
+		}
+	}
+	return targets
+}
+
+func consoleChangeLabels(command string, targets map[string]string) string {
+	if len(targets) == 0 {
+		return ""
+	}
+	var labels []string
+	for _, id := range consoleFullCommitID.FindAllString(command, -1) {
+		if change := targets[id]; change != "" {
+			label := change + " (" + id[:12] + ")"
+			if !slices.Contains(labels, label) {
+				labels = append(labels, label)
+			}
+		}
+	}
+	return strings.Join(labels, ", ")
+}
+
+func redactConsoleURLs(s string) string {
+	return consoleURL.ReplaceAllStringFunc(s, func(raw string) string {
+		if !RemoteURLSafeForLog(raw) {
+			return "[redacted URL]"
+		}
+		return raw
+	})
+}
+
 func truncateCaptured(s string) string {
+	s = redactConsoleURLs(s)
+	s = consoleCommitOrOpID.ReplaceAllStringFunc(s, func(id string) string { return id[:12] })
 	if len(s) <= maxCapturedBytes {
 		return s
 	}
-	return s[:maxCapturedBytes] + "\n... [truncated]"
+	n := maxCapturedBytes
+	for n > 0 && s[n]&0xc0 == 0x80 {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 // RemoteErrorKind classifies common non-interactive remote sync failures.

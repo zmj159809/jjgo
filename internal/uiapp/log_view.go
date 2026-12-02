@@ -23,10 +23,6 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 				})
 			})
 
-			if components.Button(c, a.tr.T("welcome.open_btn"), components.ButtonPrimary).Clicked() {
-				a.promptOpenDirectory()
-			}
-
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 			components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
@@ -59,35 +55,88 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 }
 
 func (a *App) renderLogView(c *ui.Context, p *ProjectUIState) {
-	ui.SplitPercent(c.Key("log-refs-split"), &p.RefsSplitRatio, func() {
-		a.renderRefsSidebar(c, p)
-	}, func() {
+	a.renderRepositorySidebarLayout(c, p, false, func() {
 		ui.SplitPercent(c.Key("log-main-split"), &p.LogSplitRatio, func() {
 			a.renderLogCenterPane(c, p)
 		}, func() {
 			a.renderLogRightPane(c, p)
 		}).SplitReset(56).Fill()
-	}).SplitReset(20).Fill()
+	})
+}
+
+func (a *App) renderRepositorySidebarLayout(c *ui.Context, p *ProjectUIState, files bool, main func()) {
+	ui.SplitPercent(c.Key("repository-sidebar-split"), &p.RefsSplitRatio, func() {
+		t := c.Theme()
+		ui.Column(c.Key("repository-sidebar")).Fill().Children(func() {
+			ui.Row(c.Key("repository-sidebar-tabs")).FillWidth().Gap(t.Space(1)).Padding(t.Space(1)).Children(func() {
+				tab := func(key, label string, active bool, view ViewKind) {
+					variant := components.ButtonGhost
+					if active {
+						variant = components.ButtonToolbar
+					}
+					components.Button(c.Key(key), label, variant).Grow(1).OnClick(func() {
+						if !active {
+							a.setActiveView(p, view)
+						}
+					})
+				}
+				tab("repository-files-tab", a.tr.T("toolbar.view.files"), files, ViewFiles)
+				tab("repository-bookmarks-tab", a.tr.T("toolbar.bookmarks"), !files, ViewLog)
+			})
+			if files {
+				a.renderWorkspaceFileSidebar(c, p)
+			} else {
+				a.renderRefsSidebar(c, p)
+			}
+		})
+	}, main).SplitReset(20).Fill()
 }
 
 func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		// Search / Revset bar + presets + review filter chips
+		// Bind the draft separately: watcher refreshes must not submit half-typed expressions.
+		apply := func() {
+			query := logSearchRevset(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase)
+			if query == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
+				return
+			}
+			p.TrackedGraphBookmarks = nil
+			p.RevsetQuery, p.RevsetPreset = query, ""
+			if query == "" {
+				p.RevsetPreset = "default"
+			}
+			a.RefreshProject(p, false)
+		}
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 				ui.Column(c).Key("revset-search-wrap").Grow(1).MinWidth(0).Children(func() {
-					inp := components.TextBox(c, &p.RevsetQuery, components.TextBoxOptions{
+					inp := components.TextBox(c, &p.LogSearchText, components.TextBoxOptions{
 						LeadingIcon: lucide.Search(),
 					}).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
 					if inp.Submitted() {
-						p.RevsetPreset = ""
-						a.RefreshProject(p, false)
+						apply()
 					}
 				})
-				if p.RevsetQuery != "" {
+				toggle := func(key, label string, on *bool) {
+					v := components.ButtonGhost
+					if *on {
+						v = components.ButtonPrimary
+					}
+					components.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
+				}
+				toggle("log.regex", ".*", &p.LogSearchRegex)
+				toggle("log.case", "Aa", &p.LogSearchCase)
+				if !p.LogSearchRegex && isLogRevset(p.LogSearchText) {
+					run := components.Button(c.Key("apply-revset"), "Revset", components.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
+					if run.Clicked() || (len(p.TrackedGraphBookmarks) == 0 && run.Hovered()) {
+						apply()
+					}
+				}
+				if p.LogSearchText != "" || p.RevsetQuery != "" {
 					if components.Button(c, a.tr.T("log.search_clear"), components.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
-						p.RevsetQuery = ""
+						p.TrackedGraphBookmarks = nil
+						p.RevsetQuery, p.LogSearchText = "", ""
 						p.RevsetPreset = "default"
 						a.RefreshProject(p, false)
 					}
@@ -107,16 +156,24 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				}
 				for _, pr := range presets {
 					variant := components.ButtonOutline
-					if p.RevsetPreset == pr.id {
+					if p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0 {
 						variant = components.ButtonSecondary
 					}
 					if components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+						p.TrackedGraphBookmarks = nil
 						p.RevsetPreset = pr.id
 						p.RevsetQuery = pr.revset
+						p.LogSearchText, p.LogSearchRegex = pr.revset, false
 						a.RefreshProject(p, false)
 					}
 				}
-
+				if n := len(p.TrackedGraphBookmarks); n != 0 {
+					components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
+						OnClick(func() {
+							p.TrackedGraphBookmarks = nil
+							a.RefreshProject(p, false)
+						})
+				}
 			})
 
 			// Compare Base pinned or 2-row multi-selection action banner
@@ -206,8 +263,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
 				a.openSplitDialog(p, r, nil)
 			}
-			if m.Item(a.tr.T("action.rebase")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-				a.openRebaseDialog(p, r)
+			wc := p.WorkingCopy
+			disableWCAction := p.Loading || wc == nil || wc.Immutable || wc.Root || wc.CommitID == r.CommitID
+			if m.Item(a.tr.T("node.rebase")).Disabled(disableWCAction).Chosen() {
+				a.promptRebaseHere(p, r)
 			}
 			if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
 				a.execDuplicate(p, r.CommitID)
@@ -352,50 +411,6 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 				}
 				if rev.Conflict {
 					components.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), components.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
-				}
-				ui.Spacer(c)
-
-				if components.Button(c.Key("det-new"), a.tr.T("detail.action.new"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
-					a.execNew(p, rev.CommitID)
-				}
-				if components.Button(c.Key("det-edit"), a.tr.T("detail.action.edit"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Immutable || rev.CurrentWorkingCopy).Clicked() {
-					a.execEdit(p, rev.CommitID)
-				}
-				if components.Button(c.Key("det-desc"), a.tr.T("detail.action.describe"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Immutable).Clicked() {
-					a.openDescribeDialog(p, rev)
-				}
-				if components.Button(c.Key("det-squash"), a.tr.T("action.squash"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Immutable || rev.Root).Clicked() {
-					a.openSquashDialog(p, rev, nil)
-				}
-				if components.Button(c.Key("det-split"), a.tr.T("action.split"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Immutable || rev.Root).Clicked() {
-					a.openSplitDialog(p, rev, nil)
-				}
-				if components.Button(c.Key("det-rebase"), a.tr.T("action.rebase"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Immutable || rev.Root).Clicked() {
-					a.openRebaseDialog(p, rev)
-				}
-				if components.Button(c.Key("det-dup"), a.tr.T("action.duplicate"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading || rev.Root).Clicked() {
-					a.execDuplicate(p, rev.CommitID)
-				}
-				if components.Button(c.Key("det-bm"), a.tr.T("refs.create"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Disabled(p.Loading).Clicked() {
-					a.openBookmarkCreateDialog(p, rev.CommitID)
-				}
-				if len(rev.Parents) > 0 {
-					if components.Button(c.Key("det-cmp-parent"), a.tr.T("compare.with_parent"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-						a.openCompare(p, rev.Parents[0], rev.CommitID)
-					}
-				}
-				if components.Button(c.Key("det-abandon"), a.tr.T("detail.action.abandon"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).TextColor(t.Danger).Disabled(p.Loading || rev.Immutable || rev.Root).Clicked() {
-					a.promptAbandon(p, rev)
 				}
 			})
 

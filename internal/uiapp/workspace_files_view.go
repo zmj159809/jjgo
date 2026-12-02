@@ -13,28 +13,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	}
 	a.loadWorkspaceFileTree(p, false)
 	t := c.Theme()
-	ui.SplitPercent(c.Key("workspace-files-split"), &p.FileSplitRatio, func() {
-		ui.Column(c).Key("workspace-files-tree-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				components.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
-				if components.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), components.ButtonGhost).Clicked() {
-					a.loadWorkspaceFileTree(p, true)
-				}
-			})
-			if p.FileTreeErr != "" {
-				components.Text(c, p.FileTreeErr).TextColor(t.Danger)
-			}
-			if p.FileTreeLoading {
-				components.Text(c, a.tr.T("files.loading")).TextColor(t.TextMuted)
-				return
-			}
-			if len(p.BrowserTreeData.roots) == 0 {
-				components.Text(c, a.tr.T("files.empty")).TextColor(t.TextMuted)
-				return
-			}
-			a.renderWorkspaceFileTree(c, p)
-		})
-	}, func() {
+	a.renderRepositorySidebarLayout(c, p, true, func() {
 		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(0.5)).Wrap().Background(t.Background).Children(func() {
 				for _, path := range p.FileTabs {
@@ -77,11 +56,35 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 				})
 			}
 		})
-	}).SplitReset(30).Fill()
+	})
 
 	if p.FilePromptOpen {
 		a.renderWorkspaceFilePrompt(c, p)
 	}
+}
+
+func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	ui.Column(c).Key("workspace-files-tree-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Background(t.Background).Children(func() {
+			components.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
+			if components.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), components.ButtonGhost).Clicked() {
+				a.loadWorkspaceFileTree(p, true)
+			}
+		})
+		if p.FileTreeErr != "" {
+			components.Text(c, p.FileTreeErr).TextColor(t.Danger)
+		}
+		if p.FileTreeLoading {
+			components.Text(c, a.tr.T("files.loading")).TextColor(t.TextMuted)
+			return
+		}
+		if len(p.BrowserTreeData.roots) == 0 {
+			components.Text(c, a.tr.T("files.empty")).TextColor(t.TextMuted)
+			return
+		}
+		a.renderWorkspaceFileTree(c, p)
+	})
 }
 
 func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {

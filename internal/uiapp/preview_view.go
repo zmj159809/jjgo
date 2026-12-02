@@ -55,6 +55,8 @@ type PreviewState struct {
 }
 
 func (ps *PreviewState) resetContent() {
+	ps.Gen++
+	ps.FilePath, ps.BeforeRev, ps.AfterRev = "", "", ""
 	ps.Loading = false
 	ps.Err = ""
 	ps.BeforeContent = nil
@@ -69,15 +71,35 @@ func (ps *PreviewState) resetContent() {
 	ps.AfterText = ""
 }
 
+func canRenderPreview(filePath string) bool {
+	return filePath != "" && preview.SupportsRenderPreview(preview.DetectKind(filePath, nil))
+}
+
+func (ps *PreviewState) matches(beforeRev, afterRev, filePath string) bool {
+	return ps.FilePath == filePath && ps.BeforeRev == beforeRev && ps.AfterRev == afterRev
+}
+
+func (a *App) updatePreviewTarget(p *ProjectUIState, beforeRev, afterRev, filePath string, force bool) {
+	if !canRenderPreview(filePath) {
+		p.Preview.Mode = PreviewDiff
+	}
+	if p.Preview.Mode == PreviewDiff {
+		p.Preview.resetContent()
+		return
+	}
+	a.loadPreviewContent(p, beforeRev, afterRev, filePath, force)
+}
+
 func (a *App) setPreviewMode(p *ProjectUIState, mode PreviewMode, beforeRev, afterRev, filePath string) {
 	if p == nil {
 		return
 	}
+	if mode != PreviewDiff && (!canRenderPreview(filePath) || afterRev == "") {
+		mode = PreviewDiff
+	}
 	p.Preview.Mode = mode
-	if mode != PreviewDiff && filePath != "" && afterRev != "" {
-		needsLoad := p.Preview.FilePath != filePath ||
-			p.Preview.BeforeRev != beforeRev ||
-			p.Preview.AfterRev != afterRev ||
+	if mode != PreviewDiff {
+		needsLoad := !p.Preview.matches(beforeRev, afterRev, filePath) ||
 			(p.Preview.AfterContent == nil && !p.Preview.Loading && p.Preview.Err == "")
 		if needsLoad {
 			a.loadPreviewContent(p, beforeRev, afterRev, filePath, false)
@@ -86,10 +108,10 @@ func (a *App) setPreviewMode(p *ProjectUIState, mode PreviewMode, beforeRev, aft
 }
 
 func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePath string, force bool) {
-	if p == nil || p.Project == nil || p.OpID == "" || afterRev == "" || filePath == "" {
+	if p == nil || p.Project == nil || p.OpID == "" || afterRev == "" || !canRenderPreview(filePath) {
 		return
 	}
-	p.Preview.Gen++
+	p.Preview.resetContent()
 	gen := p.Preview.Gen
 	p.Preview.FilePath = filePath
 	p.Preview.BeforeRev = beforeRev
@@ -256,14 +278,19 @@ func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string,
 
 func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
 	t := c.Theme()
+	mode := PreviewDiff
+	canRender := afterRev != "" && canRenderPreview(selectedFile)
+	if canRender && p.Preview.matches(beforeRev, afterRev, selectedFile) {
+		mode = p.Preview.Mode
+	}
 	ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		a.renderPreviewHeader(c, p, beforeRev, afterRev, selectedFile, isRange)
+		a.renderPreviewHeader(c, p, beforeRev, afterRev, selectedFile, mode, canRender)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-		a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange)
+		a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
 	})
 }
 
-func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
 	t := c.Theme()
 	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
@@ -273,12 +300,11 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 		}
 		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 
-		if selectedFile != "" {
-			// Mode switcher: Diff | Render Preview | Side-by-Side Preview
+		if canRender {
 			ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 				modeBtn := func(key string, m PreviewMode, label string) {
 					variant := components.ButtonOutline
-					if p.Preview.Mode == m {
+					if mode == m {
 						variant = components.ButtonSecondary
 					}
 					if components.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
@@ -291,7 +317,7 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 			})
 		}
 
-		if p.Preview.Mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
+		if mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
 			added, deleted := p.DiffState.Stats()
 			if added > 0 || deleted > 0 {
 				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
@@ -316,7 +342,7 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 			}
 		}
 
-		if p.Preview.Mode == PreviewDiff {
+		if mode == PreviewDiff {
 			ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 				splitVar := components.ButtonOutline
 				unifiedVar := components.ButtonOutline
@@ -344,7 +370,7 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 	})
 }
 
-func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode) {
 	t := c.Theme()
 	if selectedFile == "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
@@ -353,7 +379,7 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 		return
 	}
 
-	if p.Preview.Mode == PreviewDiff {
+	if mode == PreviewDiff {
 		a.renderDiffBody(c, p, beforeRev, afterRev, selectedFile, isRange)
 		return
 	}
@@ -371,7 +397,7 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 		return
 	}
 
-	if p.Preview.Mode == PreviewRender {
+	if mode == PreviewRender {
 		a.renderSingleFormatSide(c, p, false, selectedFile)
 		return
 	}

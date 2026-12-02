@@ -41,6 +41,19 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			p.OpList.Key = func(row int) any {
 				return p.Operations[row].ID
 			}
+			p.OpList.CellMenu = func(m *ui.Menu, row, _ int) {
+				if row < 0 || row >= len(p.Operations) {
+					return
+				}
+				op := p.Operations[row]
+				disabled := p.Loading || p.OpID == ""
+				if m.Item(a.tr.T("ops.restore_btn")).Disabled(disabled || op.Current).Chosen() {
+					a.promptOpAction(p, op, false)
+				}
+				if m.Item(a.tr.T("ops.revert_btn")).Disabled(disabled || op.Root).Chosen() {
+					a.promptOpAction(p, op, true)
+				}
+			}
 			cols := []ui.TableColumn{
 				{ID: "id", Title: a.tr.T("ops.col.id"), Width: 108, MinWidth: 92},
 				{ID: "desc", Title: a.tr.T("ops.col.desc")},
@@ -123,10 +136,14 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 					components.Badge(c, op.WorkspaceName)
 				}
 				ui.Spacer(c)
+				if components.Button(c.Key("ops-revert-btn"), a.tr.T("ops.revert_btn"), components.ButtonOutline).
+					Disabled(p.Loading || op.Root || p.OpID == "").Clicked() {
+					a.promptOpAction(p, *op, true)
+				}
 				if components.Button(c.Key("ops-restore-btn"), a.tr.T("ops.restore_btn"), components.ButtonOutline).
 					TextColor(t.Danger).
-					Disabled(p.Loading || op.Current).Clicked() {
-					a.promptOpRestore(p, *op)
+					Disabled(p.Loading || op.Current || p.OpID == "").Clicked() {
+					a.promptOpAction(p, *op, false)
 				}
 			})
 			components.Text(c, op.Description).Bold()

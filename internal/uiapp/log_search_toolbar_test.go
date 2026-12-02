@@ -1,0 +1,64 @@
+package uiapp
+
+import (
+	"github.com/egoist/mygo/ui"
+	"jjgo/internal/i18n"
+	"testing"
+)
+
+func TestLogSearchToolbar(t *testing.T) {
+	dir := createRealTestRepo(t)
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	a.OpenDirectory(dir)
+	waitUntil(t, tt, q, "log", func() bool { return a.activeProject() != nil && !a.activeProject().Loading })
+	p := a.activeProject()
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	focusSearch := func() {
+		t.Helper()
+		r, ok := tt.Find(".*")
+		if !ok {
+			t.Fatalf("missing search controls: %q", tt.Texts())
+		}
+		tt.ClickAt(r.X-35, r.Y+r.H/2)
+	}
+	focusSearch()
+	tt.Type("INITIAL")
+	tt.Frame()
+	if p.RevsetQuery != "" || p.LogSearchText != "INITIAL" {
+		t.Fatalf("unexpected draft %q / applied %q", p.LogSearchText, p.RevsetQuery)
+	}
+	tt.Key(0, ui.KeyEnter)
+	waitUntil(t, tt, q, "text search", func() bool {
+		return !p.Loading && len(p.Revisions) == 1 && p.Revisions[0].Summary() == "feat: initial file"
+	})
+	click("Aa")
+	waitUntil(t, tt, q, "case sensitive", func() bool { return p.LogSearchCase && !p.Loading && len(p.Revisions) == 0 })
+	click(".*")
+	if !p.LogSearchRegex {
+		t.Fatal("regex not enabled")
+	}
+	click("All")
+	waitUntil(t, tt, q, "all preset", func() bool { return !p.Loading && p.LogSearchText == "all()" && !p.LogSearchRegex })
+	click("Clear")
+	focusSearch()
+	tt.Type("root()")
+	tt.Frame()
+	r, ok := tt.Find("Revset")
+	if !ok {
+		t.Fatal("missing Revset action")
+	}
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	waitUntil(t, tt, q, "hover applies revset", func() bool { return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1 })
+	gen := p.RefreshGen
+	tt.Frame()
+	tt.Frame()
+	if p.RefreshGen != gen {
+		t.Fatal("repeated hover reran query")
+	}
+}

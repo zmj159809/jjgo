@@ -584,6 +584,19 @@ func (c *Client) OpRestore(ctx context.Context, targetOpID string) error {
 	return resultError("jj op restore", res)
 }
 
+// OpRevertArgs returns CLI args for jj op revert.
+func OpRevertArgs(targetOpID string) []string {
+	return []string{"op", "revert", strings.TrimSpace(targetOpID)}
+}
+
+// OpRevert applies the inverse of a single operation to the current repo.
+func (c *Client) OpRevert(ctx context.Context, targetOpID string) error {
+	if strings.TrimSpace(targetOpID) == "" {
+		return errors.New("targetOpID is required")
+	}
+	return resultError("jj op revert", c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: OpRevertArgs(targetOpID)}))
+}
+
 // GitRoot resolves the backing Git repository directory via `jj git root`.
 func (c *Client) GitRoot(ctx context.Context) (string, error) {
 	res := c.Runner.Run(ctx, RunRequest{

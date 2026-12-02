@@ -140,8 +140,16 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Open Bookmark Create dialog from Revision Detail ("Create Bookmark").
-	if err := tt.Click("Create Bookmark"); err != nil {
+	// Revision actions live on the graph row, not in the details card.
+	if tt.HasText("New Here") {
+		t.Fatal("duplicate detail action")
+	}
+	row, ok := tt.Find("feat: target commit")
+	if !ok {
+		t.Fatal("missing revision row")
+	}
+	tt.RightClickAt(row.X+5, row.Y+row.H/2)
+	if err := tt.ChooseMenuItem("Create Bookmark"); err != nil {
 		t.Fatalf("click Create Bookmark: %v", err)
 	}
 	if !app.bookmarkDlg.Open {
@@ -156,16 +164,15 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 		return !p.Loading && len(p.localBookmarks()) == 1 && p.localBookmarks()[0].Name == "feat/m2"
 	})
 
-	// Open Quick Bookmark Switcher popover, verify feat/m2 is listed, then close and switch.
-	if err := tt.Click("Bookmarks (1)"); err != nil {
-		t.Fatalf("open quick bookmark switcher: %v", err)
-	}
-	if !app.bmSwitchOpen || !tt.HasText("Quick Bookmark Switcher") {
-		t.Fatalf("expected bookmark switcher popover open, texts=%q", tt.Texts())
-	}
 	oldWC := p.WorkingCopy.CommitID
-	app.bmSwitchOpen = false
-	app.execBookmarkSwitch(p, p.localBookmarks()[0])
+	bm, ok := tt.Find("feat/m2")
+	if !ok {
+		t.Fatal("bookmark missing from sidebar")
+	}
+	tt.RightClickAt(bm.X+4, bm.Y+bm.H/2)
+	if err := tt.ChooseMenuItem("Switch to Bookmark"); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, tt, q, "switched via jj new", func() bool {
 		return !p.Loading && p.WorkingCopy != nil && p.WorkingCopy.CommitID != oldWC
 	})
@@ -247,6 +254,18 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 	waitUntil(t, tt, q, "older op show loaded", func() bool {
 		return !p.OpShowLoading && p.SelectedOpID == aTargetOp
 	})
+	if err := tt.Click("Revert Operation (jj op revert)"); err != nil {
+		t.Fatalf("click Revert Operation: %v", err)
+	}
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != "jj op revert "+aTargetOp {
+		t.Fatalf("expected confirmation for selected operation, dlg=%+v", app.confirmDlg)
+	}
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatal(err)
+	}
+	if p.OpID != aLoadOp {
+		t.Fatal("canceling revert changed the operation")
+	}
 	if err := tt.Click("Restore to Operation (jj op restore)"); err != nil {
 		t.Fatalf("click Restore to Operation: %v", err)
 	}
