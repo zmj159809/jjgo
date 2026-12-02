@@ -14,19 +14,29 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	a.loadWorkspaceFileTree(p, false)
 	t := c.Theme()
 	a.renderRepositorySidebarLayout(c, p, true, func() {
-		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(0.5)).Wrap().Background(t.Background).Children(func() {
+		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Background(t.Background).Children(func() {
 				for _, path := range p.FileTabs {
 					doc := p.FileDocuments[path]
 					if doc == nil {
 						continue
 					}
-					style := components.ButtonGhost
-					if path == p.FileActivePath {
-						style = components.ButtonToolbar
+					active := path == p.FileActivePath
+					bg := t.Surface
+					border := a.theme.SubtleBorder
+					if active {
+						bg = t.Background
+						border = t.Accent
 					}
-					components.Button(c.Key("workspace-file-tab-"+path), workspaceFileDisplayName(path, doc.Editor.Buffer.Modified()), style).OnClick(func() { a.requestWorkspaceFile(p, path) })
-					components.Button(c.Key("workspace-file-close-"+path), "×", components.ButtonGhost).Padding(t.Space(0.5), t.Space(0.75)).OnClick(func() { a.closeWorkspaceFileTab(p, path) })
+					ui.Row(c.Key("workspace-file-pill-"+path)).Padding(1, 4).Gap(2).AlignItems(ui.Center).
+						Background(bg).Border(1, border).Radius(t.Radius).Children(func() {
+						components.Button(c.Key("workspace-file-tab-"+path), workspaceFileDisplayName(path, doc.Editor.Buffer.Modified()), components.ButtonGhost).
+							Padding(t.Space(0.4), t.Space(1.25)).OnClick(func() { a.requestWorkspaceFile(p, path) })
+						components.Button(c.Key("workspace-file-close-"+path), "", components.ButtonGhost).
+							Size(18, 18).Padding(0).Center().Radius(4).
+							Children(func() { components.Icon(c, lucide.X()).Size(11, 11).TextColor(t.TextMuted) }).
+							OnClick(func() { a.closeWorkspaceFileTab(p, path) })
+					})
 				}
 				ui.Spacer(c)
 				doc := p.FileDocuments[p.FileActivePath]
@@ -39,11 +49,13 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 					}
 				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			if p.FileEditorErr != "" {
 				components.Text(c, p.FileEditorErr).TextColor(t.Danger).Padding(t.Space(1), t.Space(2))
 			}
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil {
+				doc.Editor.Theme = a.theme.Editor
+				doc.Editor.Font = a.theme.MonoFont
 				if doc.ReadOnlyNote != "" {
 					components.Text(c, doc.ReadOnlyNote).TextColor(t.Warning).Padding(t.Space(1), t.Space(2))
 				}
@@ -61,17 +73,26 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	if p.FilePromptOpen {
 		a.renderWorkspaceFilePrompt(c, p)
 	}
+	if p.FileActions.open {
+		a.renderWorkspaceCreate(c, p)
+	}
 }
 
 func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	ui.Column(c).Key("workspace-files-tree-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Background(t.Background).Children(func() {
+	services := c.Services()
+	pane := ui.Column(c).Key("workspace-files-tree-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip()
+	a.attachWorkspaceFileMenu(services, pane, p, ".", true)
+	pane.Children(func() {
+		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 			components.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
-			if components.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), components.ButtonGhost).Clicked() {
+			add := components.Button(c.Key("workspace-add"), a.tr.T("files.action.add"), components.ButtonGhost).Disabled(p.FileActions.busy || p.FileTreeLoading || p.Loading)
+			components.MenuButton(c, add, func(m *components.Menu) { a.renderWorkspaceAddMenu(m, p) })
+			if components.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), components.ButtonGhost).Disabled(p.FileActions.busy).Clicked() {
 				a.loadWorkspaceFileTree(p, true)
 			}
 		})
+		a.renderWorkspaceFileActionStatus(c, p)
 		if p.FileTreeErr != "" {
 			components.Text(c, p.FileTreeErr).TextColor(t.Danger)
 		}
@@ -91,16 +112,18 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	p.BrowserTree.List.RowHeight = 24
 	p.BrowserTree.List.Selected = &p.BrowserSelectedRow
-	out := ui.Outline(c, &p.BrowserTree, p.BrowserTreeData.roots, p.BrowserTreeData.childrenOf, func(item string) {
-		if p.BrowserTreeData.isDir(item) {
-			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	p.BrowserTree.List.SelectionColor = t.Selection
+	services := c.Services()
+	out := ui.Outline(c.Key("workspace-file-outline"), &p.BrowserTree, p.BrowserTreeData.roots, p.BrowserTreeData.childrenOf, func(item string) {
+		isDir := p.BrowserTreeData.isDir(item)
+		row := ui.Row(c.Key("workspace-entry-" + item)).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center)
+		a.attachWorkspaceFileMenu(services, row, p, item, isDir)
+		row.Children(func() {
+			if isDir {
 				components.Icon(c, lucide.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
-				components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…")
-			})
-			return
-		}
-		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.FileText()).Size(13, 13).TextColor(t.TextMuted)
+			} else {
+				components.Icon(c, lucide.FileText()).Size(13, 13).TextColor(t.TextMuted)
+			}
 			components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…")
 		})
 	}).Fill()

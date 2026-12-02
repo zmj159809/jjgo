@@ -9,10 +9,55 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 )
+
+func TestBookmarkTreeKeepsFullRefIdentity(t *testing.T) {
+	root := buildBookmarkTree([]jj.Bookmark{
+		{Name: "main"},
+		{Name: "feat/ui/sidebar", Remote: "origin"},
+		{Name: "feat/ui/sidebar", Remote: "upstream"},
+		{Name: "feat/search"},
+	})
+	if len(root.leaves) != 1 || root.leaves[0].Name != "main" {
+		t.Fatalf("unexpected root bookmarks: %+v", root.leaves)
+	}
+	feat := root.folders["feat"]
+	if feat == nil || len(feat.leaves) != 1 || feat.leaves[0].Name != "feat/search" {
+		t.Fatalf("unexpected feat folder: %+v", feat)
+	}
+	uiFolder := feat.folders["ui"]
+	if uiFolder == nil || len(uiFolder.leaves) != 2 || uiFolder.leaves[0].FullName() != "feat/ui/sidebar@origin" || uiFolder.leaves[1].FullName() != "feat/ui/sidebar@upstream" {
+		t.Fatalf("unexpected nested bookmarks: %+v", uiFolder)
+	}
+}
+
+func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
+	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	p := &ProjectUIState{}
+	root := buildBookmarkTree([]jj.Bookmark{
+		{Name: "aaa", Present: true},
+		{Name: "feat/main", Present: true},
+		{Name: "master", Present: true},
+		{Name: "main", Present: true},
+	})
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() { a.renderBookmarkTree(c, p, "local:", root, 0, false) })
+	}, 320, 240)
+	tt.Frame()
+	main, okMain := tt.Find("main")
+	master, okMaster := tt.Find("master")
+	folder, okFolder := tt.Find("feat")
+	other, okOther := tt.Find("aaa")
+	_, oldLabel := tt.Find("feat/")
+	if !okMain || !okMaster || !okFolder || !okOther || oldLabel || !(main.Y < master.Y && master.Y < folder.Y && folder.Y < other.Y) {
+		t.Fatalf("unexpected bookmark order or labels: %v", tt.Texts())
+	}
+}
 
 func createNamedTestRepo(t *testing.T, folderName, desc string) string {
 	t.Helper()
@@ -164,8 +209,29 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 		return !p.Loading && len(p.localBookmarks()) == 1 && p.localBookmarks()[0].Name == "feat/m2"
 	})
 
+	if err := tt.Click("feat"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if _, visible := tt.Find("m2"); visible || !p.CollapsedBookmarkFolders["local:feat/"] {
+		t.Fatalf("bookmark folder did not collapse: %v", p.CollapsedBookmarkFolders)
+	}
+	p.RefsSearch = "feat/m2"
+	tt.Frame()
+	if _, visible := tt.Find("m2"); !visible {
+		t.Fatal("search did not expand the matching bookmark folder")
+	}
+	p.RefsSearch = ""
+	tt.Frame()
+	if _, visible := tt.Find("m2"); visible {
+		t.Fatal("clearing search did not restore collapsed state")
+	}
+	if err := tt.Click("feat"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
 	oldWC := p.WorkingCopy.CommitID
-	bm, ok := tt.Find("feat/m2")
+	bm, ok := tt.Find("m2")
 	if !ok {
 		t.Fatal("bookmark missing from sidebar")
 	}

@@ -14,11 +14,13 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/components/command"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 	"jjgo/internal/workspace"
+	"jjgo/resources"
 )
 
 const defaultOpLogLimit = 100
@@ -33,6 +35,10 @@ type Options struct {
 	PostUI         func(func())
 	OpenDirDialog  func() (string, error)
 	OnLocaleSync   func(locale string)
+	OnThemeSync    func(dark, followSystem bool)
+	OnExit         func()
+	EmbeddedHeader bool
+	AppVersion     string
 }
 
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
@@ -47,6 +53,12 @@ type App struct {
 	postUI        func(func())
 	openDirDialog func() (string, error)
 	onLocaleSync  func(locale string)
+	onThemeSync   func(dark, followSystem bool)
+	onExit        func()
+	inShell       bool
+	appVersion    string
+	appIcon       ui.ImageSource
+	syncedThemeID string
 
 	projects        map[string]*ProjectUIState
 	projectOrder    []string
@@ -64,6 +76,12 @@ type App struct {
 	globalBusyMsg string
 	globalErr     string
 	globalToast   string
+	pendingToasts []ui.Toast
+
+	logSearchHandle ui.Handle
+
+	cmdPaletteOpen  bool
+	cmdPaletteState command.State
 
 	bgWG sync.WaitGroup
 
@@ -104,21 +122,36 @@ func NewApp(opts Options) *App {
 		openDlg = defaultOpenDirDialog
 	}
 
+	appVer := strings.TrimSpace(opts.AppVersion)
+	if appVer == "" {
+		appVer = "0.1.0"
+	}
+	var appIcon ui.ImageSource
+	if img, err := ui.DecodeImage(resources.AppIconPNG); err == nil {
+		appIcon = img
+	}
+
 	a := &App{
 		cfgPath:            opts.ConfigPath,
 		cfg:                cfg,
 		tr:                 tr,
-		theme:              theme.Resolve(cfg.ThemeID, true),
+		theme:              theme.ResolveWithOptions(cfg.ThemeID, true, theme.TypographyOptions{UIFontFamily: cfg.UIFontFamily, UIFontSize: cfg.UIFontSize, MonoFontFamily: cfg.MonoFontFamily, MonoFontSize: cfg.MonoFontSize}),
 		runner:             runner,
 		wsMgr:              workspace.NewManager(opts.WatcherFactory),
 		postUI:             postUI,
 		openDirDialog:      openDlg,
 		onLocaleSync:       opts.OnLocaleSync,
+		onThemeSync:        opts.OnThemeSync,
+		onExit:             opts.OnExit,
+		inShell:            opts.EmbeddedHeader,
+		appVersion:         appVer,
+		appIcon:            appIcon,
 		projects:           make(map[string]*ProjectUIState),
 		consoleSelectedRow: -1,
 		consoleSplitRatio:  55,
 		consoleHeight:      180,
 	}
+	a.syncNativeTheme()
 	a.runner.SetOnCommand(func(_ jj.CommandLogEntry) {
 		logs := a.runner.Logs()
 		a.postUI(func() {
@@ -159,8 +192,36 @@ func (a *App) goBG(fn func()) {
 // ResolveFrameTheme resolves the active theme against the current frame's system dark appearance.
 func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
 	systemDark := c.Theme().Dark
-	a.theme = theme.Resolve(a.cfg.ThemeID, systemDark)
+	a.theme = theme.ResolveWithOptions(a.cfg.ThemeID, systemDark, theme.TypographyOptions{
+		UIFontFamily:   a.cfg.UIFontFamily,
+		UIFontSize:     a.cfg.UIFontSize,
+		MonoFontFamily: a.cfg.MonoFontFamily,
+		MonoFontSize:   a.cfg.MonoFontSize,
+	})
+	if a.cfg.UIZoom > 0 {
+		c.SetZoom(a.cfg.UIZoom)
+	}
 	return &a.theme.UI
+}
+
+func (a *App) syncNativeTheme() {
+	if a.onThemeSync == nil || a.syncedThemeID == a.cfg.ThemeID {
+		return
+	}
+	a.syncedThemeID = a.cfg.ThemeID
+	followSystem := a.cfg.ThemeID == theme.ThemeSystem
+	resolved := theme.Resolve(a.cfg.ThemeID, true)
+	a.onThemeSync(resolved.Dark, followSystem)
+}
+
+func (a *App) pushToast(toastType, title string) {
+	if strings.TrimSpace(title) == "" {
+		return
+	}
+	a.pendingToasts = append(a.pendingToasts, ui.Toast{
+		Type:  toastType,
+		Title: title,
+	})
 }
 
 // View renders the complete application interface for standalone or Tester hosts.
@@ -169,24 +230,32 @@ func (a *App) View(c *ui.Context) {
 	components.WithDialogWindowDrag(c, 0, func() {
 		a.ViewContent(c)
 	})
+	components.Toasts(c, components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44})
 }
 
 // ViewContent renders project tabs, toolbar, active view, console, status bar, and dialogs.
 func (a *App) ViewContent(c *ui.Context) {
+	for _, toast := range a.pendingToasts {
+		c.AddToast(toast)
+	}
+	a.pendingToasts = nil
+
 	a.installShortcuts(c)
 
 	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-		a.renderProjectTabs(c)
+		if !a.inShell {
+			a.renderStandaloneHeader(c)
+		}
 		a.renderToolbar(c)
 
 		body := func() {
-			ui.Column(c).Fill().Padding(c.Theme().Space(1.5)).Children(func() {
+			ui.Column(c).Fill().Children(func() {
 				p := a.activeProject()
 				if p == nil {
 					a.renderWelcomeView(c)
 					return
 				}
-				ui.Column(c.Key("project-" + p.ID)).Fill().Children(func() {
+				ui.Column(c.Key("project-" + p.ID)).Fill().Padding(c.Theme().Space(1)).Children(func() {
 					if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
 						a.renderDivergentBanner(c, p)
 					}
@@ -221,9 +290,20 @@ func (a *App) ViewContent(c *ui.Context) {
 
 	a.renderDialogs(c)
 	a.renderGitHubImportDialog(c)
+	a.renderCommandPalette(c)
 }
 
 func (a *App) installShortcuts(c *ui.Context) {
+	c.OnShortcut(ui.Ctrl, ui.KeyComma, func() {
+		a.openSettingsDialog(SettingsTabAppearance)
+	})
+	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyA, func() {
+		a.openCommandPalette()
+	})
+	c.OnShortcut(ui.Ctrl, ui.KeyP, func() {
+		a.openCommandPalette()
+	})
+
 	p := a.activeProject()
 	if p == nil {
 		return
@@ -234,19 +314,32 @@ func (a *App) installShortcuts(c *ui.Context) {
 	c.OnShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
 	c.OnShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
 	c.OnShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
+	c.OnShortcut(ui.Ctrl, ui.KeyF, func() {
+		if p.ActiveView == ViewLog {
+			a.logSearchHandle.Focus(c)
+			a.logSearchHandle.SelectAll(c)
+		}
+	})
+	c.OnShortcut(ui.Ctrl, ui.KeyS, func() {
+		if p.ActiveView == ViewFiles && p.FileActivePath != "" {
+			if doc := p.FileDocuments[p.FileActivePath]; doc != nil && !doc.Editor.ReadOnly && doc.Editor.Buffer.Modified() {
+				if err := a.saveWorkspaceFile(p, p.FileActivePath); err != nil {
+					p.FileEditorErr = err.Error()
+				} else {
+					p.FileEditorErr = ""
+					a.pushToast(components.ToastSuccess, a.tr.T("files.save"))
+				}
+			}
+		}
+	})
 	c.OnShortcut(ui.Ctrl, ui.KeyM, func() {
 		if first, second, ok := p.selectedCompareRevisions(); ok && p.ActiveView == ViewLog && !p.Loading {
 			a.openMergeDialog(p, first.CommitID, second.CommitID)
 		}
 	})
 	c.OnShortcut(ui.Ctrl, ui.KeyD, func() {
-		if a, b, ok := p.selectedCompareRevisions(); ok {
-			p.LogSelection.Clear()
-			a2, b2 := a.CommitID, b.CommitID
-			_ = a2
-			_ = b2
-		}
 		if fromRev, toRev, ok := p.selectedCompareRevisions(); ok {
+			p.LogSelection.Clear()
 			a.openCompare(p, fromRev.CommitID, toRev.CommitID)
 		} else if p.CompareBaseCommitID != "" && p.SelectedCommitID != "" && p.CompareBaseCommitID != p.SelectedCommitID {
 			a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
@@ -390,7 +483,7 @@ func (a *App) activateRepo(root string) {
 	}
 
 	diffLayout := editor.DiffSplit
-	if entry.DiffLayout == "unified" {
+	if entry.DiffLayout == "unified" || (entry.DiffLayout == "" && a.cfg.DefaultDiffLayout == "unified") {
 		diffLayout = editor.DiffUnified
 	}
 	activeView := ViewLog
@@ -450,6 +543,7 @@ func (a *App) closeProject(id string) {
 			return
 		}
 	}
+	p.resetDiffAnnotations()
 	nextID := a.wsMgr.Close(id)
 	delete(a.projects, id)
 	if idx := slices.Index(a.projectOrder, id); idx >= 0 {
@@ -529,8 +623,7 @@ func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {
 	p.SelectedCommitID = rev.CommitID
 	p.SelectedChangeID = rev.ChangeID
 	p.SelectedFile = ""
-	p.DiffResult = nil
-	p.DiffErr = ""
+	p.clearLoadedDiff()
 	p.Preview.resetContent()
 	a.loadRevisionFiles(p, p.OpID, rev.CommitID)
 }
@@ -576,7 +669,7 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 				}
 			} else {
 				p.SelectedFile = ""
-				p.DiffResult = nil
+				p.clearLoadedDiff()
 				p.Preview.resetContent()
 			}
 		})
@@ -587,7 +680,7 @@ func (a *App) ensureWorkingCopyDiffSelected(p *ProjectUIState, wcCommitID string
 	if len(p.WCFiles) == 0 {
 		p.WCSelectedFile = ""
 		p.WCFileSelectedRow = -1
-		p.DiffResult = nil
+		p.clearLoadedDiff()
 		p.Preview.resetContent()
 		return
 	}
@@ -627,6 +720,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	}
 	p.DiffGen++
 	gen := p.DiffGen
+	p.resetDiffAnnotations()
 	p.DiffLoading = true
 	p.DiffErr = ""
 
@@ -662,6 +756,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 			p.DiffResult = &res
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
+				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, afterRev: commitID, patch: parsed[0]}
 			}
 		})
 	})
@@ -673,6 +768,7 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 	}
 	p.DiffGen++
 	gen := p.DiffGen
+	p.resetDiffAnnotations()
 	p.DiffLoading = true
 	p.DiffErr = ""
 
@@ -708,6 +804,7 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 			p.DiffResult = &res
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
+				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, beforeRev: fromRev, afterRev: toRev, patch: parsed[0]}
 			}
 		})
 	})
@@ -760,7 +857,9 @@ func (a *App) runWriteOp(p *ProjectUIState, toastKey string, fn func(context.Con
 				return
 			}
 			if toastKey != "" {
-				p.ToastMsg = a.tr.T(toastKey)
+				msg := a.tr.T(toastKey)
+				p.ToastMsg = msg
+				a.pushToast(components.ToastSuccess, msg)
 			}
 			a.RefreshProject(p, true)
 		})
@@ -1166,8 +1265,43 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 	a.saveConfigQuietly()
 }
 
+func (a *App) initRepoInDirectory() {
+	a.goBG(func() {
+		dir, err := a.openDirDialog()
+		a.postUI(func() {
+			if err != nil {
+				a.setError(a.tr.Tf("err.open_dir", err))
+				return
+			}
+			clean := filepath.Clean(strings.TrimSpace(dir))
+			if clean == "" || clean == "." {
+				return
+			}
+			a.globalLoading = true
+			a.globalBusyMsg = a.tr.T("status.loading")
+			a.globalErr = ""
+			a.goBG(func() {
+				err := jj.InitGitRepo(context.Background(), a.runner, clean)
+				a.postUI(func() {
+					a.globalLoading = false
+					a.globalBusyMsg = ""
+					if err != nil {
+						a.setError(err.Error())
+						return
+					}
+					msg := a.tr.T("toast.repo_initialized")
+					a.globalToast = msg
+					a.pushToast(components.ToastSuccess, msg)
+					a.activateRepo(clean)
+				})
+			})
+		})
+	})
+}
+
 func (a *App) setTheme(id string) {
 	a.cfg.ThemeID = id
+	a.syncNativeTheme()
 	a.saveConfigQuietly()
 }
 

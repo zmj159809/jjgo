@@ -29,6 +29,69 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 	if !cfg.ReviewGuardEnabled {
 		t.Fatal("ReviewGuardEnabled should default to true")
 	}
+	if !cfg.HideGitTrackingRefs {
+		t.Fatal("HideGitTrackingRefs should default to true")
+	}
+	if !cfg.AnnotateShowChangeID || !cfg.AnnotateShowAuthor || !cfg.AnnotateShowTime {
+		t.Fatal("AnnotateShow* fields should default to true")
+	}
+	if cfg.UIFontSize != DefaultUIFontSize || cfg.MonoFontSize != DefaultMonoFontSize || cfg.UIZoom != DefaultUIZoom {
+		t.Fatalf("unexpected typography defaults: ui=%v mono=%v zoom=%v", cfg.UIFontSize, cfg.MonoFontSize, cfg.UIZoom)
+	}
+	if cfg.RowDensity != DefaultRowDensity || cfg.DefaultDiffLayout != DefaultDiffLayoutName {
+		t.Fatalf("unexpected layout defaults: density=%q diff=%q", cfg.RowDensity, cfg.DefaultDiffLayout)
+	}
+}
+
+func TestTypographyAndLayoutClamping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := DefaultConfig()
+	cfg.UIFontFamily = "Microsoft YaHei UI"
+	cfg.UIFontSize = 40
+	cfg.MonoFontFamily = "Cascadia Mono"
+	cfg.MonoFontSize = 4
+	cfg.UIZoom = 3.0
+	cfg.RowDensity = "invalid"
+	cfg.DefaultDiffLayout = "unified"
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.UIFontSize != 18 || got.MonoFontSize != 10 || got.UIZoom != 1.50 {
+		t.Fatalf("expected clamped values, got ui=%v mono=%v zoom=%v", got.UIFontSize, got.MonoFontSize, got.UIZoom)
+	}
+	if got.RowDensity != DefaultRowDensity || got.DefaultDiffLayout != "unified" {
+		t.Fatalf("unexpected density/diff after reload: %q / %q", got.RowDensity, got.DefaultDiffLayout)
+	}
+
+	cfg.HideGitTrackingRefs = false
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save false HideGitTrackingRefs: %v", err)
+	}
+	got, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load false HideGitTrackingRefs: %v", err)
+	}
+	if got.HideGitTrackingRefs {
+		t.Fatal("expected HideGitTrackingRefs=false to persist across Save/Load")
+	}
+
+	cfg.AnnotateShowChangeID = false
+	cfg.AnnotateShowAuthor = true
+	cfg.AnnotateShowTime = false
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save partial annotate fields: %v", err)
+	}
+	got, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load partial annotate fields: %v", err)
+	}
+	if got.AnnotateShowChangeID || !got.AnnotateShowAuthor || got.AnnotateShowTime {
+		t.Fatalf("unexpected annotate fields after round-trip: id=%v author=%v time=%v", got.AnnotateShowChangeID, got.AnnotateShowAuthor, got.AnnotateShowTime)
+	}
 }
 
 func TestSaveAndLoadRoundTrip(t *testing.T) {

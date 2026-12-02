@@ -27,6 +27,9 @@ type Service struct {
 
 type Auth struct{ token, login string }
 
+// Login returns the authenticated GitHub username when available.
+func (a Auth) Login() string { return a.login }
+
 var ownerName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 
 func validToken(s string) bool {

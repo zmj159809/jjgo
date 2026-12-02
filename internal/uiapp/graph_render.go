@@ -117,8 +117,10 @@ func drawGraphNode(p *ui.Painter, cx, cy float32, row jj.GraphRow, th theme.AppT
 		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, bg, r)
 		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, c, r, 1.8)
 	case jj.NodeRoot, jj.NodeImmutable:
-		const r float32 = 4.0
-		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Immutable, 2)
+		const r float32 = 4.6
+		p.Fill(ui.Rect{X: cx - r - 1.2, Y: cy - r - 1.2, W: (r + 1.2) * 2, H: (r + 1.2) * 2}, bg, 2.5)
+		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Immutable, 2.2, 1.5)
+		p.Fill(ui.Rect{X: cx - 2.0, Y: cy - 2.0, W: 4.0, H: 4.0}, th.Immutable, 1.0)
 	default:
 		const r float32 = 4.2
 		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, c, r)

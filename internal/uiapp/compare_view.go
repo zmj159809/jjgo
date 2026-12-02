@@ -38,6 +38,7 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 	p.CompareToRev = toRev
 	p.CompareFromInput = fromRev
 	p.CompareToInput = toRev
+	p.clearLoadedDiff()
 	p.CompareLoading = true
 	p.CompareErr = ""
 	client := p.Project.Client
@@ -55,7 +56,7 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 				p.CompareFiles = nil
 				p.CompareFileTreeData = buildFileTree(nil)
 				p.CompareSelectedFile = ""
-				p.DiffResult = nil
+				p.clearLoadedDiff()
 				p.Preview.resetContent()
 				return
 			}
@@ -81,7 +82,7 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 				a.loadCompareFile(p, fromRev, toRev, target, false)
 			} else {
 				p.CompareSelectedFile = ""
-				p.DiffResult = nil
+				p.clearLoadedDiff()
 				p.Preview.resetContent()
 			}
 		})

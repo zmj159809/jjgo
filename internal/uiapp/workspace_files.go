@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -20,7 +21,10 @@ func isRepoMetadata(name string) bool {
 }
 
 func listWorkspaceFiles(root string) (fileTreeData, error) {
-	var files []jj.ChangedFile
+	data := fileTreeData{
+		children: make(map[string][]string),
+		byPath:   make(map[string]jj.ChangedFile),
+	}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -34,20 +38,39 @@ func listWorkspaceFiles(root string) (fileTreeData, error) {
 			}
 			return nil
 		}
-		if !entry.Type().IsRegular() {
+		if !entry.IsDir() && !entry.Type().IsRegular() {
 			return nil
 		}
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			return err
 		}
-		files = append(files, jj.ChangedFile{Path: filepath.ToSlash(rel)})
+		rel = filepath.ToSlash(rel)
+		if entry.IsDir() {
+			data.dirs = append(data.dirs, rel)
+			data.children[rel] = nil
+		} else {
+			data.byPath[rel] = jj.ChangedFile{Path: rel}
+		}
+		parent := filepath.ToSlash(filepath.Dir(rel))
+		if parent == "." {
+			data.roots = append(data.roots, rel)
+		} else {
+			data.children[parent] = append(data.children[parent], rel)
+		}
 		return nil
 	})
 	if err != nil {
 		return fileTreeData{}, err
 	}
-	return buildFileTree(files), nil
+	dirsFirst := func(items []string) {
+		sort.SliceStable(items, func(i, j int) bool { return data.isDir(items[i]) && !data.isDir(items[j]) })
+	}
+	dirsFirst(data.roots)
+	for _, children := range data.children {
+		dirsFirst(children)
+	}
+	return data, nil
 }
 
 // Open through a rooted handle. Validate the opened object as well as its path;

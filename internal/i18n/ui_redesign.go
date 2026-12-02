@@ -1,0 +1,158 @@
+package i18n
+
+func init() {
+	for _, m := range [][3]string{
+		// Header, app menu, and toolbar
+		{"app.menu", "Application Menu", "应用菜单"},
+		{"app.tagline", "Native Jujutsu Desktop Client for Windows", "Windows 原生 Jujutsu 桌面客户端"},
+		{"toolbar.commands", "Commands", "命令面板"},
+		{"toolbar.init_repo", "Initialize JJ Repository…", "初始化 JJ 仓库…"},
+		{"toolbar.exit", "Exit", "退出"},
+		{"toolbar.bm_switch", "Quick switch bookmark", "快速切换书签"},
+		{"toolbar.bm_prefix", "Bookmark", "书签"},
+		{"toolbar.bm_none", "none", "无"},
+		{"toolbar.bm_manage", "Create Bookmark…", "新建书签…"},
+		{"toolbar.doctor_ok", "Healthy", "状态正常"},
+
+		// Welcome view
+		{"welcome.init_btn", "Initialize JJ Repo…", "初始化 JJ 仓库…"},
+		{"welcome.quick_links", "Quick Access", "快捷入口"},
+		{"welcome.shortcuts", "Keyboard Shortcuts", "键盘快捷键"},
+		{"welcome.remove_recent", "Remove from recent", "从最近列表移除"},
+
+		// Revision detail & working copy enhancements
+		{"detail.copy_change", "Copy Change ID", "复制 Change ID"},
+		{"detail.copy_commit", "Copy Commit ID", "复制 Commit ID"},
+		{"badge.immutable_hint", "Immutable commit — protected from rewriting", "不可变提交 — 受保护不可直接修改"},
+		{"toast.copied", "Copied to clipboard.", "已复制到剪贴板。"},
+		{"toast.jj_config_saved", "Jujutsu configuration updated.", "Jujutsu 配置已更新。"},
+		{"toast.repo_initialized", "Initialized Jujutsu repository.", "已初始化 Jujutsu 仓库。"},
+		{"toast.pat_cleared", "Saved GitHub token cleared.", "已清除保存的 GitHub 令牌。"},
+		{"wc.group.primary", "Commit", "提交"},
+		{"wc.group.history", "History", "整理"},
+
+		// 6-tab Settings navigation
+		{"settings.subtitle", "Customize appearance, typography, Jujutsu defaults, and shortcuts.", "自定义外观主题、字体排版、Jujutsu 配置与快捷键。"},
+		{"settings.tab.appearance", "Appearance", "外观"},
+		{"settings.tab.appearance_desc", "Choose theme presets, interface language, zoom scale, and list density.", "设置界面主题、显示语言、全局缩放比例与列表密度。"},
+		{"settings.tab.fonts", "Fonts", "字体"},
+		{"settings.tab.fonts_desc", "Configure UI and monospace fonts with instant live preview.", "配置界面字体与等宽代码字体，支持实时预览。"},
+		{"settings.tab.jujutsu", "Jujutsu", "Jujutsu 配置"},
+		{"settings.tab.jujutsu_desc", "Manage jj binary, user identity, diff/merge tools, and client limits.", "管理 jj 程序路径、作者身份、合并工具及客户端行为限制。"},
+		{"settings.tab.integrations", "Integrations", "集成与安全"},
+		{"settings.tab.integrations_desc", "GitHub authentication, review safety guards, and workspace watching.", "GitHub 认证状态、合并评审拦截与工作区同步策略。"},
+		{"settings.tab.shortcuts", "Shortcuts", "键盘快捷键"},
+		{"settings.tab.shortcuts_desc", "Browse and search all keyboard shortcuts across jjgo.", "浏览并搜索 jjgo 全局与视图快捷键。"},
+		{"settings.tab.about", "About", "关于"},
+		{"settings.tab.about_desc", "Version details, runtime diagnostics, and open-source credits.", "版本信息、运行环境诊断与开源组件说明。"},
+
+		// Settings: Appearance
+		{"settings.appearance.zoom", "Interface Scale", "界面缩放"},
+		{"settings.appearance.density", "Row Density", "列表行高密度"},
+		{"settings.appearance.density_compact", "Compact", "紧凑"},
+		{"settings.appearance.density_comfortable", "Comfortable", "标准"},
+		{"settings.appearance.density_spacious", "Spacious", "宽松"},
+		{"settings.appearance.diff_layout", "Default Diff Layout", "默认差异视图"},
+
+		// Settings: Fonts
+		{"settings.fonts.ui_section", "Interface Font", "界面字体"},
+		{"settings.fonts.mono_section", "Monospace / Code Font", "等宽 / 代码字体"},
+		{"settings.fonts.family", "Font Family", "字体名称 / 字体栈"},
+		{"settings.fonts.size", "Font Size", "字号"},
+		{"settings.fonts.reset", "Reset to Defaults", "恢复默认字体"},
+		{"settings.fonts.preview_title", "Live Typography Preview", "实时排版预览"},
+		{"settings.fonts.preview_ui", "Interface text: Inspect changes, bookmarks, and conflicts smoothly.", "界面文字示例：高效浏览变更图、书签与冲突解决面板。"},
+
+		// Settings: Jujutsu Config
+		{"settings.jj.env_section", "JJ Executable & Environment", "JJ 可执行环境"},
+		{"settings.jj.detect", "Detect", "检测版本"},
+		{"settings.jj.browse", "Browse…", "浏览…"},
+		{"settings.jj.version_unknown", "Click Detect to check jj version", "点击「检测版本」获取本机 jj 版本"},
+		{"settings.jj.config_section", "Jujutsu Identity & Tools", "Jujutsu 身份与外部工具"},
+		{"settings.jj.scope", "Config Scope", "配置作用域"},
+		{"settings.jj.scope_user", "Global (--user)", "全局 (--user)"},
+		{"settings.jj.scope_repo", "Current Repo (--repo)", "当前仓库 (--repo)"},
+		{"settings.jj.user_name", "User Name (user.name)", "用户名 (user.name)"},
+		{"settings.jj.user_email", "User Email (user.email)", "邮箱 (user.email)"},
+		{"settings.jj.diff_editor", "Diff Editor (ui.diff-editor)", "差异编辑器 (ui.diff-editor)"},
+		{"settings.jj.merge_editor", "Merge Editor (ui.merge-editor)", "三方合并工具 (ui.merge-editor)"},
+		{"settings.jj.apply_config", "Apply to JJ Config", "写入 JJ 配置"},
+		{"settings.jj.open_config", "Open User Config", "打开配置文件"},
+		{"settings.jj.open_doctor", "Open JJ Doctor", "打开 JJ 诊断"},
+		{"settings.jj.behavior_section", "Client Behavior & Limits", "客户端行为与性能上限"},
+		{"settings.jj.clone_dir", "Default Clone Directory", "默认克隆目录"},
+		{"settings.jj.max_preview_mb", "Max Preview Size (MB)", "单文件预览上限 (MB)"},
+		{"settings.jj.annotate_fields", "Line Attribution Columns (Diff)", "逐行归属展示字段 (Diff)"},
+		{"settings.jj.hide_git_refs", "Hide local @git tracking refs in Remotes and Log", "隐藏本地 @git 虚拟追踪引用（侧边栏远端与提交图）"},
+
+		// Settings: Integrations
+		{"settings.int.github_title", "GitHub Integration", "GitHub 仓库集成"},
+		{"settings.int.gh_checking", "Checking GitHub CLI (gh) status…", "正在检测 GitHub CLI (gh) 登录状态…"},
+		{"settings.int.gh_connected", "gh CLI authenticated as %s", "gh CLI 已登录：%s"},
+		{"settings.int.gh_unavailable", "gh CLI not authenticated (PAT fallback available)", "gh CLI 未登录（可使用加密 PAT 令牌）"},
+		{"settings.int.pat_saved", "Encrypted PAT is saved locally (Windows DPAPI)", "本地已保存 DPAPI 加密的 PAT 令牌"},
+		{"settings.int.pat_empty", "No personal access token saved", "暂未保存个人访问令牌 (PAT)"},
+		{"settings.int.clear_pat", "Clear Saved PAT", "清除保存的 PAT"},
+		{"settings.int.open_import", "Open GitHub Import…", "打开 GitHub 导入…"},
+		{"settings.int.safety_title", "Safety & Review Behavior", "安全确认与评审规则"},
+		{"settings.int.safety_hint", "Dangerous actions (Abandon, Restore, Op Restore, Remote Delete) always require confirmation.", "高危操作（放弃、还原、恢复操作点、推送删除）始终弹出二次确认框。"},
+
+		// Settings: Shortcuts
+		{"settings.shortcuts.search", "Search shortcuts or keys…", "搜索功能名称或快捷键…"},
+		{"settings.shortcuts.empty", "No matching shortcuts found.", "未找到匹配的快捷键。"},
+		{"settings.shortcuts.grp.nav", "Navigation & Global", "导航与全局"},
+		{"settings.shortcuts.grp.log", "Log & Compare", "提交日志与对比"},
+		{"settings.shortcuts.grp.jj", "Jujutsu Changes", "Jujutsu 变更操作"},
+		{"settings.shortcuts.grp.remote", "Remote Sync", "远端同步"},
+		{"settings.shortcuts.grp.files", "Files & Tools", "文件编辑与工具"},
+		{"sc.view_log", "Switch to Log view", "切换到提交日志视图"},
+		{"sc.view_wc", "Switch to Working Copy (@) view", "切换到工作副本 (@) 视图"},
+		{"sc.view_cmp", "Switch to Compare view", "切换到任意对比视图"},
+		{"sc.view_ops", "Switch to Operations log view", "切换到操作历史视图"},
+		{"sc.view_files", "Switch to Workspace Files view", "切换到仓库文件视图"},
+		{"sc.palette", "Open Command Palette", "打开全局命令面板"},
+		{"sc.settings", "Open Preferences", "打开偏好设置"},
+		{"sc.focus_wc", "Jump to Working Copy (@)", "聚焦工作副本 (@)"},
+		{"sc.compare_sel", "Compare 2 selected revisions", "对比选中的 2 条记录"},
+		{"sc.merge_sel", "Merge 2 selected revisions", "合并选中的 2 条记录"},
+		{"sc.log_search", "Focus Log search box", "聚焦日志搜索框"},
+		{"sc.new_change", "Create new change (jj new)", "基于选中提交新建变更"},
+		{"sc.undo", "Undo last operation (jj undo)", "撤销上一步操作"},
+		{"sc.redo", "Redo operation (jj redo)", "重做操作"},
+		{"sc.fetch", "Fetch from Git remotes", "从 Git 远端拉取 (Fetch)"},
+		{"sc.push", "Open Push preview dialog", "打开推送预览弹窗"},
+		{"sc.save_file", "Save active workspace file", "保存当前编辑的文件"},
+		{"sc.refresh", "Refresh repository snapshot", "手动刷新仓库快照"},
+
+		// Settings: About
+		{"settings.about.diag_title", "Environment & Diagnostics", "运行环境与诊断信息"},
+		{"settings.about.app_version", "jjgo Version", "jjgo 版本"},
+		{"settings.about.go_version", "Go Runtime", "Go 运行时"},
+		{"settings.about.jj_version", "Jujutsu CLI", "Jujutsu CLI"},
+		{"settings.about.data_dir", "Portable Data Directory", "便携数据目录"},
+		{"settings.about.open_data", "Open Data Folder", "打开数据目录"},
+		{"settings.about.copy_diag", "Copy Diagnostics", "复制诊断信息"},
+		{"settings.about.credits_title", "Built With", "技术底座与致谢"},
+		{"settings.about.credits_body", "Powered by Jujutsu (jj), Go, MyGo native GPU UI, Onevra components, and Lucide icons.", "基于 Jujutsu (jj)、Go、MyGo 原生 GPU 界面引擎、Onevra 组件库与 Lucide 矢量图标构建。"},
+
+		// Command Palette
+		{"palette.title", "Command Palette", "全局命令面板"},
+		{"palette.placeholder", "Type a command, view, bookmark, or theme…", "输入命令、视图、书签或主题名称…"},
+		{"palette.group.nav", "Navigation", "视图导航"},
+		{"palette.group.repo", "Repository", "仓库管理"},
+		{"palette.group.jj", "Jujutsu Actions", "Jujutsu 操作"},
+		{"palette.group.bookmarks", "Switch Bookmark", "切换书签"},
+		{"palette.group.prefs", "Preferences & Themes", "偏好设置与主题"},
+		{"palette.cmd.console", "Toggle JJ Command Console", "展开 / 收起 JJ 命令控制台"},
+		{"palette.cmd.switch_proj", "Switch Repository: %s", "切换仓库：%s"},
+		{"palette.cmd.open_recent", "Open Recent: %s", "打开最近仓库：%s"},
+		{"palette.cmd.switch_bm", "Switch to Bookmark: %s", "切换到书签：%s"},
+		{"palette.cmd.theme", "Apply Theme: %s", "切换主题：%s"},
+		{"palette.cmd.lang_zh", "Switch Language: 简体中文", "切换语言：简体中文"},
+		{"palette.cmd.lang_en", "Switch Language: English", "切换语言：English"},
+		{"palette.cmd.settings_tab", "Preferences → %s", "偏好设置 → %s"},
+	} {
+		enMessages[m[0]] = m[1]
+		zhHansMessages[m[0]] = m[2]
+	}
+}

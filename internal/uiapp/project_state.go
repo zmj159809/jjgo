@@ -49,6 +49,7 @@ type ProjectUIState struct {
 	LogSearchRegex, LogSearchCase bool
 	RevsetPreset                  string
 	TrackedGraphBookmarks         map[string]string // bookmark full name → exact JJ revset term
+	CollapsedBookmarkFolders      map[string]bool
 
 	LogList          ui.ListState
 	LogSelection     ui.Selection[string]
@@ -80,6 +81,7 @@ type ProjectUIState struct {
 	FileTreeLoading      bool
 	FileTreeErr          string
 	FileTreeGen          uint64
+	FileActions          workspaceFileActions
 	FileSplitRatio       float32
 	FileDocuments        map[string]*workspaceFileDocument
 	FileTabs             []string
@@ -111,12 +113,13 @@ type ProjectUIState struct {
 	OpShowLoading bool
 	OpShowErr     string
 
-	DiffState   editor.DiffState
-	DiffLayout  editor.DiffLayout
-	DiffResult  *jj.DiffResult
-	DiffLoading bool
-	DiffErr     string
-	Preview     PreviewState
+	DiffAnnotations diffAnnotationState
+	DiffState       editor.DiffState
+	DiffLayout      editor.DiffLayout
+	DiffResult      *jj.DiffResult
+	DiffLoading     bool
+	DiffErr         string
+	Preview         PreviewState
 
 	RefsSplitRatio   float32
 	LogSplitRatio    float32
@@ -352,9 +355,13 @@ func (p *ProjectUIState) localBookmarks() []jj.Bookmark {
 }
 
 func (p *ProjectUIState) remoteBookmarks() []jj.Bookmark {
+	return p.visibleRemoteBookmarks(false)
+}
+
+func (p *ProjectUIState) visibleRemoteBookmarks(hideGit bool) []jj.Bookmark {
 	var out []jj.Bookmark
 	for _, bm := range p.Bookmarks {
-		if bm.IsRemote() {
+		if bm.IsRemote() && (!hideGit || bm.Remote != "git") {
 			out = append(out, bm)
 		}
 	}
@@ -452,7 +459,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.Files = nil
 		p.FileTreeData = buildFileTree(nil)
 		p.SelectedFile = ""
-		p.DiffResult = nil
+		p.clearLoadedDiff()
 	}
 
 	if p.ActiveView == ViewWorkingCopy && snap.WorkingCopy != nil {

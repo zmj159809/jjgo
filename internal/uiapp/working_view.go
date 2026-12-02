@@ -20,7 +20,7 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 	ui.SplitPercent(c.Key("wc-main-split"), &p.WCSplitRatio, func() {
 		ui.Column(c).Key("wc-left-pane").Fill().Gap(t.Space(2)).Children(func() {
 			// Header + description editor card
-			ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(2)).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(2)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 				ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 					components.Text(c, a.tr.T("wc.heading")).Bold().FontSize(15)
 					components.Badge(c.Key("wc-change-badge"), wc.DisplayChangeID(), components.BadgeOptions{
@@ -44,15 +44,16 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 					}
 				})
 
-				ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
-					if components.Button(c.Key("wc-save-desc"), a.tr.T("wc.action.describe"), components.ButtonSecondary).
-						Disabled(p.Loading).Clicked() {
-						a.execDescribe(p, wc.CommitID, p.WCDescText)
-					}
+				ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
 					if components.Button(c.Key("wc-commit"), a.tr.T("wc.action.commit"), components.ButtonPrimary).
 						Disabled(p.Loading).Clicked() {
 						a.execCommit(p, p.WCDescText)
 					}
+					if components.Button(c.Key("wc-save-desc"), a.tr.T("wc.action.describe"), components.ButtonSecondary).
+						Disabled(p.Loading).Clicked() {
+						a.execDescribe(p, wc.CommitID, p.WCDescText)
+					}
+					ui.Box(c).Width(1).Height(20).Background(a.theme.PanelDivider)
 					if components.Button(c.Key("wc-new"), a.tr.T("wc.action.new"), components.ButtonOutline).
 						Disabled(p.Loading).Clicked() {
 						a.execNew(p, wc.CommitID)
@@ -69,6 +70,7 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 						Disabled(p.Loading || len(p.WCFiles) == 0).Clicked() {
 						a.execAbsorb(p, wc.CommitID, checked...)
 					}
+					ui.Spacer(c)
 					if components.Button(c.Key("wc-abandon"), a.tr.T("wc.action.abandon"), components.ButtonOutline).
 						TextColor(t.Danger).Disabled(p.Loading || wc.Root).Clicked() {
 						a.promptAbandon(p, wc)
@@ -77,7 +79,7 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 			})
 
 			// Changed files card with selection checkboxes + Restore File / Restore All
-			ui.Column(c).Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+			ui.Column(c).Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 				ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 					components.Text(c, a.tr.Tf("wc.files_header", len(p.WCFiles))).Bold().FontSize(12)
 					if len(checked) > 0 {

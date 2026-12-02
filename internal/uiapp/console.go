@@ -14,8 +14,10 @@ func (a *App) renderStatusBar(c *ui.Context) {
 	t := c.Theme()
 	p := a.activeProject()
 
-	ui.Row(c).Key("status-bar").FillWidth().Height(28).Padding(0, t.Space(2.5)).Gap(t.Space(3)).
-		AlignItems(ui.Center).Background(t.Surface).Border(1, t.Border).Children(func() {
+	ui.Column(c.Key("status-bar-wrap")).FillWidth().Background(a.theme.HeaderBg).Children(func() {
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		ui.Row(c).Key("status-bar").FillWidth().Height(26).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
+			AlignItems(ui.Center).Children(func() {
 		if p != nil {
 			components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
 			components.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
@@ -75,6 +77,7 @@ func (a *App) renderStatusBar(c *ui.Context) {
 		if b := components.Button(c.Key("status-console-btn"), consoleLabel, variant).Padding(t.Space(0.5), t.Space(2)); b.Clicked() {
 			a.consoleOpen = !a.consoleOpen
 		}
+		})
 	})
 }
 
@@ -117,6 +120,7 @@ func (a *App) renderConsoleList(c *ui.Context) {
 	n := len(a.commandLogs)
 	a.consoleList.RowHeight = 24
 	a.consoleList.Selected = &a.consoleSelectedRow
+	a.consoleList.SelectionColor = t.Selection
 	a.consoleList.Key = func(row int) any {
 		return a.commandLogs[n-1-row].ID
 	}
@@ -128,9 +132,13 @@ func (a *App) renderConsoleList(c *ui.Context) {
 	}
 	tbl := ui.Table(c, &a.consoleList, cols, n, func(row, col int) {
 		entry := a.commandLogs[n-1-row]
+		mutedOrText := t.TextMuted
+		if row == a.consoleSelectedRow {
+			mutedOrText = t.Text
+		}
 		switch col {
 		case 0:
-			components.Text(c, entry.Timestamp.Format("15:04:05")).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+			components.Text(c, entry.Timestamp.Format("15:04:05")).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 		case 1:
 			clr := t.Success
 			if entry.ExitCode != 0 {
@@ -144,7 +152,7 @@ func (a *App) renderConsoleList(c *ui.Context) {
 			}
 			components.Text(c, command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		case 3:
-			components.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+			components.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 		}
 	}).Fill()
 	if tbl.Changed() && a.consoleSelectedRow >= 0 && a.consoleSelectedRow < n {

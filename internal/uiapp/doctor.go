@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
 	"jjgo/internal/jj"
 )
 
@@ -45,19 +46,39 @@ func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
 	if p == nil {
 		return
 	}
+	t := c.Theme()
 	s := &p.DoctorUI
 	title := a.tr.T("doctor.title")
 	label := title
-	if s.Identity != nil && !s.Identity.Healthy() {
+	unhealthy := s.Identity != nil && !s.Identity.Healthy()
+	if unhealthy {
 		label = a.tr.T("doctor.warning")
 	}
-	if components.Button(c.Key("doctor-open"), label, components.ButtonOutline).Clicked() {
+	btn := components.Button(c.Key("doctor-open"), "", components.ButtonGhost).
+		Height(28).Padding(0, t.Space(1.5)).Radius(t.Radius).
+		Border(1, a.theme.SubtleBorder).Background(t.Background).
+		Label(label).Tooltip(title).
+		Children(func() {
+			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				if unhealthy {
+					components.Icon(c, lucide.ShieldAlert()).Size(13, 13).TextColor(t.Warning)
+					components.Text(c, label).FontSize(12).TextColor(t.Warning).Bold().SingleLine()
+				} else {
+					components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(t.Success)
+					components.Text(c, label).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				}
+			})
+		})
+	if btn.Clicked() {
 		s.Open = true
 		a.checkDoctor(p)
 	}
 	components.Dialog(c.Key("doctor-dialog"), &s.Open, components.DialogOptions{Label: title}, func(panel ui.Element) {
-		panel.Width(590)
-		components.Text(c, title).Bold().FontSize(16)
+		panel.Width(600).Padding(t.Space(3)).Gap(t.Space(2))
+		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.ShieldCheck()).Size(17, 17).TextColor(t.Accent)
+			components.Text(c, title).Bold().FontSize(15)
+		})
 		if s.Err != "" {
 			components.Text(c, s.Err).TextColor(c.Theme().Danger)
 		}

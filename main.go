@@ -7,13 +7,27 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/shells/plain"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp"
 	"jjgo/internal/workspace"
+	"jjgo/resources"
 )
+
+func syncMyGoThemeSource(dark, followSystem bool) {
+	if followSystem {
+		mygo.Theme.SetSource(mygo.ThemeSystem)
+		return
+	}
+	if dark {
+		mygo.Theme.SetSource(mygo.ThemeDark)
+		return
+	}
+	mygo.Theme.SetSource(mygo.ThemeLight)
+}
 
 func main() {
 	var cfgPath string
@@ -45,27 +59,42 @@ func main() {
 
 	runner := jj.NewExecRunner(cfg.JJBinary)
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
+	var winRef *mygo.Window
 	app := uiapp.NewApp(uiapp.Options{
 		ConfigPath:     cfgPath,
 		Config:         cfg,
 		Translator:     tr,
 		Runner:         runner,
 		WatcherFactory: workspace.MyGoWatcherFactory(),
+		EmbeddedHeader: true,
 		OnLocaleSync:   func(locale string) { mygo.App.SetLocale(locale) },
+		OnThemeSync:    syncMyGoThemeSource,
+		OnExit: func() {
+			if winRef != nil {
+				winRef.Close()
+			} else {
+				mygo.App.Quit()
+			}
+		},
 	})
 
 	mygo.App.WhenReady(func() {
 		shell := plain.NewShell(plain.ShellOptions{
-			Title:     "jjgo",
-			Width:     1280,
-			Height:    820,
-			MinWidth:  960,
-			MinHeight: 640,
-			StateKey:  "main",
-			Theme:     app.ResolveFrameTheme,
-			Content:   app.ViewContent,
+			Title:         "jjgo",
+			Width:         1280,
+			Height:        820,
+			MinWidth:      960,
+			MinHeight:     640,
+			StateKey:      "main",
+			Theme:         app.ResolveFrameTheme,
+			HeaderLeading: app.ViewHeaderLeading,
+			HeaderActions: app.ViewHeaderActions,
+			Content:       app.ViewContent,
+			Toasts:        components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
 		})
 		win := shell.Window()
+		winRef = win
+		_ = win.SetIcon(resources.AppIconPNG)
 		app.SetPostUI(func(fn func()) {
 			win.Update(fn)
 		})

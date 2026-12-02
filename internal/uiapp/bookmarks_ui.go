@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -12,9 +13,8 @@ import (
 
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	ui.Column(c).Key("refs-sidebar").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-			a.renderDoctor(c, p)
+	ui.Column(c).Key("refs-sidebar").Fill().Background(a.theme.SidebarBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 			ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
 				components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
 					LeadingIcon: lucide.Search(),
@@ -40,7 +40,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 
 		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
 		local := filterBookmarks(p.localBookmarks(), query)
-		remote := filterBookmarks(p.remoteBookmarks(), query)
+		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
 		tags := filterTags(p.Tags, query)
 
 		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
@@ -49,9 +49,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				if len(local) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 				} else {
-					for _, bm := range local {
-						a.renderBookmarkRow(c, p, bm)
-					}
+					a.renderBookmarkTree(c, p, "local:", buildBookmarkTree(local), 0, query != "")
 				}
 			}
 
@@ -60,9 +58,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				if len(remote) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 				} else {
-					for _, bm := range remote {
-						a.renderBookmarkRow(c, p, bm)
-					}
+					a.renderBookmarkTree(c, p, "remote:", buildBookmarkTree(remote), 0, query != "")
 				}
 			}
 
@@ -120,7 +116,100 @@ func (a *App) toggleGraphBookmark(p *ProjectUIState, bm jj.Bookmark) {
 	a.RefreshProject(p, false)
 }
 
-func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark) {
+type bookmarkTree struct {
+	folders map[string]*bookmarkTree
+	leaves  []jj.Bookmark
+}
+
+func buildBookmarkTree(bookmarks []jj.Bookmark) *bookmarkTree {
+	root := &bookmarkTree{}
+	for _, bm := range bookmarks {
+		node := root
+		parts := strings.Split(bm.Name, "/")
+		if !slices.Contains(parts, "") {
+			for _, name := range parts[:len(parts)-1] {
+				if node.folders == nil {
+					node.folders = make(map[string]*bookmarkTree)
+				}
+				if node.folders[name] == nil {
+					node.folders[name] = &bookmarkTree{}
+				}
+				node = node.folders[name]
+			}
+		}
+		node.leaves = append(node.leaves, bm)
+	}
+	return root
+}
+
+func isPrimaryBookmark(name string) bool {
+	return name == "main" || name == "master"
+}
+
+func (a *App) renderBookmarkTree(c *ui.Context, p *ProjectUIState, prefix string, node *bookmarkTree, depth int, filtering bool) {
+	t := c.Theme()
+	if depth == 0 {
+		for _, name := range [...]string{"main", "master"} {
+			for _, bm := range node.leaves {
+				if bm.Name == name {
+					a.renderBookmarkRow(c, p, bm, bm.FullName(), depth)
+				}
+			}
+		}
+	}
+	names := make([]string, 0, len(node.folders))
+	for name := range node.folders {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		key := prefix + name + "/"
+		collapsed := !filtering && p.CollapsedBookmarkFolders[key]
+		button := components.Button(c.Key("bookmark-folder-"+key), "", components.ButtonGhost).
+			FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Label(name).Children(func() {
+			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				if depth > 0 {
+					ui.Box(c).Width(float32(depth) * t.Space(3)).Shrink(0)
+				}
+				chevron := lucide.ChevronDown()
+				if collapsed {
+					chevron = lucide.ChevronRight()
+				}
+				components.Icon(c, chevron).Size(12, 12)
+				components.Icon(c, lucide.Folder()).Size(13, 13).TextColor(t.TextMuted)
+				components.Text(c, name).SingleLine().Ellipsis("…").MinWidth(0)
+			})
+		})
+		button.OnClick(func() {
+			if filtering {
+				return
+			}
+			if p.CollapsedBookmarkFolders == nil {
+				p.CollapsedBookmarkFolders = make(map[string]bool)
+			}
+			if collapsed {
+				delete(p.CollapsedBookmarkFolders, key)
+			} else {
+				p.CollapsedBookmarkFolders[key] = true
+			}
+		})
+		if !collapsed {
+			a.renderBookmarkTree(c, p, key, node.folders[name], depth+1, filtering)
+		}
+	}
+	for _, bm := range node.leaves {
+		if depth == 0 && isPrimaryBookmark(bm.Name) {
+			continue
+		}
+		label := bm.FullName()
+		if depth > 0 {
+			label = label[strings.LastIndex(bm.Name, "/")+1:]
+		}
+		a.renderBookmarkRow(c, p, bm, label, depth)
+	}
+}
+
+func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark, label string, depth int) {
 	t := c.Theme()
 	_, selected := p.TrackedGraphBookmarks[bm.FullName()]
 	variant := components.ButtonGhost
@@ -128,15 +217,18 @@ func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark
 		variant = components.ButtonSecondary
 	}
 	row := components.Button(c.Key("ref-bm-"+bm.FullName()), "", variant).
-		FillWidth().Padding(t.Space(0.5), t.Space(1.5)).
+		FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Tooltip(bm.FullName()).
 		Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				if depth > 0 {
+					ui.Box(c).Width(float32(depth) * t.Space(3)).Shrink(0)
+				}
 				clr := a.theme.Bookmark
 				if bm.IsRemote() {
 					clr = a.theme.RemoteBookmark
 				}
 				components.Icon(c, lucide.Bookmark()).Size(12, 12).TextColor(clr)
-				components.Text(c, bm.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				components.Text(c, label).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if !bm.Present {
 					components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
 				} else if bm.Conflict {

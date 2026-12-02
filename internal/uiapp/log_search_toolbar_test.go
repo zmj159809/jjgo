@@ -1,10 +1,30 @@
 package uiapp
 
 import (
+	"testing"
+
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
-	"testing"
+	"jjgo/internal/jj"
 )
+
+func TestGraphChangeIDParts(t *testing.T) {
+	for _, tc := range []struct {
+		short        string
+		divergent    bool
+		prefix, rest string
+	}{
+		{"klm", false, "klm", "nopqr"},
+		{"klmnopqrs", true, "klmnopqrs", "/2"},
+		{"", true, "", "klmnopqr/2"},
+		{"zzz", false, "", "klmnopqr"},
+	} {
+		rev := jj.Revision{ChangeID: "klmnopqrst", ChangeIDShort: tc.short, Divergent: tc.divergent, ChangeOffset: 2}
+		if prefix, rest := graphChangeIDParts(rev); prefix != tc.prefix || rest != tc.rest {
+			t.Errorf("short %q, divergent %v: got (%q, %q), want (%q, %q)", tc.short, tc.divergent, prefix, rest, tc.prefix, tc.rest)
+		}
+	}
+}
 
 func TestLogSearchToolbar(t *testing.T) {
 	dir := createRealTestRepo(t)

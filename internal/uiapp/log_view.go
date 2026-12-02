@@ -8,48 +8,114 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
 	"jjgo/internal/jj"
+	"jjgo/internal/theme"
 )
+
+func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
+	id := rev.DisplayChangeID()
+	prefix = rev.ChangeIDShort
+	if prefix == "" {
+		return "", id
+	}
+	if rest, ok := strings.CutPrefix(id, prefix); ok {
+		return prefix, rest
+	}
+	// The normal display shows eight characters; keep longer unique prefixes intact.
+	if len(prefix) > 8 && strings.HasPrefix(rev.ChangeID, prefix) {
+		return prefix, id[8:]
+	}
+	return "", id
+}
 
 func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(8)).Gap(t.Space(5)).Children(func() {
-		ui.Column(c).Width(540).MaxWidth(540).Padding(t.Space(6)).Gap(t.Space(4)).
-			Background(t.Surface).Border(1, t.Border).Radius(t.Radius * 2).Children(func() {
-			ui.Row(c).Gap(t.Space(2.5)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.GitBranch()).Size(24, 24).TextColor(t.Accent)
-				ui.Column(c).Gap(t.Space(0.5)).Children(func() {
-					components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(18)
-					components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted)
+	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(6)).Children(func() {
+		ui.Column(c).Width(600).MaxWidth(600).Padding(t.Space(6)).Gap(t.Space(4)).
+			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius * 2).Children(func() {
+			ui.Row(c).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+				a.renderAppLogo(c, 52)
+				ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
+					components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(19)
+					components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted).FontSize(12.5)
 				})
 			})
 
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
+				if components.Button(c.Key("welcome-open-btn"), "", components.ButtonPrimary).
+					Padding(t.Space(1.25), t.Space(2.5)).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.FolderOpen()).Size(14, 14)
+							components.Text(c, a.tr.T("toolbar.open_local")).Bold().SingleLine()
+						})
+					}).Clicked() {
+					a.promptOpenDirectory()
+				}
+				if components.Button(c.Key("welcome-gh-btn"), "", components.ButtonSecondary).
+					Padding(t.Space(1.25), t.Space(2.5)).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.CloudDownload()).Size(14, 14)
+							components.Text(c, a.tr.T("gh.launch")).SingleLine()
+						})
+					}).Clicked() {
+					a.importUI.open = true
+				}
+				if components.Button(c.Key("welcome-init-btn"), "", components.ButtonOutline).
+					Padding(t.Space(1.25), t.Space(2.25)).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.FolderPlus()).Size(14, 14)
+							components.Text(c, a.tr.T("welcome.init_btn")).SingleLine()
+						})
+					}).Clicked() {
+					a.initRepoInDirectory()
+				}
+			})
+
+			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 
 			components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
 			if len(a.cfg.Projects) == 0 {
 				components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
 			} else {
-				ui.Column(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
+				ui.Column(c).FillWidth().Gap(t.Space(1.25)).Children(func() {
 					for i, proj := range a.cfg.Projects {
 						if i >= 6 {
 							break
 						}
 						pr := proj
-						rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonSecondary).
-							FillWidth().Padding(t.Space(1.5), t.Space(2.5)).
-							Children(func() {
-								ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-									components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(t.Accent)
-									components.Text(c, pr.Name).Bold().SingleLine()
-									components.Text(c, pr.Path).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						ui.Row(c.Key("recent-row-"+pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+							rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
+								Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
+								Children(func() {
+									ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+										components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(t.Accent)
+										components.Text(c, pr.Name).Bold().SingleLine()
+										components.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+									})
 								})
-							})
-						if rowBtn.Clicked() {
-							a.OpenDirectory(pr.Path)
-						}
+							if rowBtn.Clicked() {
+								a.OpenDirectory(pr.Path)
+							}
+						})
 					}
 				})
 			}
+
+			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+				components.Text(c, a.tr.T("welcome.quick_links")).FontSize(12).TextColor(t.TextMuted)
+				ui.Spacer(c)
+				if components.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), components.ButtonGhost).
+					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+					a.openSettingsDialog(SettingsTabAppearance)
+				}
+				if components.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), components.ButtonGhost).
+					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+					a.openSettingsDialog(SettingsTabShortcuts)
+				}
+			})
 		})
 	})
 }
@@ -113,7 +179,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				ui.Column(c).Key("revset-search-wrap").Grow(1).MinWidth(0).Children(func() {
 					inp := components.TextBox(c, &p.LogSearchText, components.TextBoxOptions{
 						LeadingIcon: lucide.Search(),
-					}).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
+					}).Bind(&a.logSearchHandle).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
 					if inp.Submitted() {
 						apply()
 					}
@@ -220,9 +286,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			return
 		}
 
-		p.LogList.RowHeight = 28
+		p.LogList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
 		p.LogList.Selected = &p.SelectedRow
 		p.LogList.Selection = &p.LogSelection
+		p.LogList.SelectionColor = t.Selection
 		p.LogList.Key = func(row int) any {
 			return visRevs[row].CommitID
 		}
@@ -297,6 +364,8 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 
 		tbl := ui.Table(c, &p.LogList, cols, len(visRevs), func(row, col int) {
 			rev := visRevs[row]
+			selected := row == p.SelectedRow || p.LogSelection.Has(rev.CommitID)
+			prefixClr, restClr, summaryClr, metaClr := a.logRowColors(rev, selected)
 			switch col {
 			case 0:
 				var gr jj.GraphRow
@@ -308,27 +377,19 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 					drawGraphCell(painter, bounds, gr, th)
 				})
 			case 1:
-				cid := rev.DisplayChangeID()
-				clr := t.Text
-				if rev.CurrentWorkingCopy {
-					clr = a.theme.WorkingCopy
-				} else if rev.Immutable {
-					clr = a.theme.Immutable
-				}
-				el := components.Text(c, cid).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
-				if rev.CurrentWorkingCopy {
-					el.Bold()
-				}
+				prefix, rest := graphChangeIDParts(rev)
+				ui.RichText(c, ui.Span{Text: prefix, Color: prefixClr, Weight: 700}, ui.Span{Text: rest, Color: restClr}).
+					Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 			case 2:
-				a.renderLogSummaryCell(c, p, rev)
+				a.renderLogSummaryCell(c, p, rev, selected, summaryClr)
 			case 3:
 				author := rev.AuthorName
 				if author == "" {
 					author = rev.AuthorEmail
 				}
-				components.Text(c, author).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
 			case 4:
-				components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
 			}
 		}).Fill()
 
@@ -338,9 +399,34 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
+func (a *App) logRowColors(rev jj.Revision, selected bool) (changePrefix, changeRest, summary, meta ui.Color) {
+	t := a.theme.UI
+	if rev.Immutable || rev.Root {
+		if selected {
+			return t.Text.Alpha(0.84), t.TextMuted, t.Text.Alpha(0.84), t.TextMuted
+		}
+		return a.theme.Immutable, a.theme.Immutable.Alpha(0.72), a.theme.Immutable, a.theme.Immutable.Alpha(0.86)
+	}
+	if selected {
+		return a.theme.SelectedAccent, t.Text, t.Text, t.Text
+	}
+	prefix := t.Accent
+	if rev.CurrentWorkingCopy {
+		prefix = a.theme.WorkingCopy
+	}
+	return prefix, t.TextMuted, t.Text, t.TextMuted
+}
+
+func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revision, selected bool, summaryClr ui.Color) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Clip().Children(func() {
+		if rev.Immutable || rev.Root {
+			lockClr := a.theme.Immutable
+			if selected {
+				lockClr = t.TextMuted
+			}
+			components.Icon(c, lucide.Lock()).Size(11, 11).TextColor(lockClr).Tooltip(a.tr.T("badge.immutable_hint"))
+		}
 		if rev.CurrentWorkingCopy {
 			components.Badge(c, "@", components.BadgeOptions{Tone: components.BadgeAccent})
 		}
@@ -348,6 +434,9 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			components.Badge(c, bm, components.BadgeOptions{Tone: components.BadgeSuccess})
 		}
 		for _, rbm := range rev.RemoteBookmarks {
+			if a.cfg.HideGitTrackingRefs && strings.HasSuffix(strings.TrimRight(rbm, "*?"), "@git") {
+				continue
+			}
 			components.Badge(c, rbm, components.BadgeOptions{Tone: components.BadgeNeutral})
 		}
 		for _, tag := range rev.Tags {
@@ -370,9 +459,15 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			} else {
 				summary = a.tr.T("log.no_description")
 			}
-			components.Text(c, summary).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			emptyClr := t.TextMuted
+			if rev.Immutable || rev.Root {
+				emptyClr = summaryClr
+			} else if selected {
+				emptyClr = t.Text
+			}
+			components.Text(c, summary).TextColor(emptyClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		} else {
-			el := components.Text(c, summary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			el := components.Text(c, summary).TextColor(summaryClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if rev.CurrentWorkingCopy {
 				el.Bold()
 			}
@@ -399,15 +494,33 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 
 func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
 	t := c.Theme()
+	services := c.Services()
 
 	ui.Column(c).Key("revision-detail-top").Fill().Gap(t.Space(1.5)).Children(func() {
 		// Metadata + actions card
-		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
 				components.Text(c, a.tr.T("detail.change_id")+": "+rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
+				if components.Button(c.Key("copy-change-id"), "", components.ButtonGhost).
+					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_change")).
+					Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
+					services.WriteClipboard(rev.DisplayChangeID())
+					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				}
 				components.Text(c, a.tr.T("detail.commit_id")+": "+rev.ShortCommitID()).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
+				if components.Button(c.Key("copy-commit-id"), "", components.ButtonGhost).
+					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_commit")).
+					Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
+					services.WriteClipboard(rev.CommitID)
+					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				}
 				if rev.Immutable {
-					components.Badge(c, a.tr.T("badge.immutable"))
+					ui.Row(c).Padding(2, 7).Gap(t.Space(0.75)).AlignItems(ui.Center).
+						Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
+						Tooltip(a.tr.T("badge.immutable_hint")).Children(func() {
+						components.Icon(c, lucide.Lock()).Size(11, 11).TextColor(a.theme.Immutable)
+						components.Text(c, a.tr.T("badge.immutable")).FontSize(11.5).TextColor(a.theme.Immutable).SingleLine()
+					})
 				}
 				if rev.Conflict {
 					components.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), components.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
@@ -427,15 +540,15 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 			if desc == "" {
 				desc = a.tr.T("log.no_description")
 			}
-			components.Text(c, desc).MaxHeight(44)
+			components.Text(c, desc).MaxHeight(52)
 		})
 
 		// Changed files Outline tree
-		ui.Column(c).Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
 				components.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			if len(p.Files) == 0 {
 				ui.Column(c).Fill().Center().Children(func() {
 					components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
@@ -473,6 +586,7 @@ func (a *App) renderChangedFileTreeWithHook(
 	t := c.Theme()
 	state.List.RowHeight = 24
 	state.List.Selected = selRow
+	state.List.SelectionColor = t.Selection
 	out := ui.Outline(c, state, tree.roots, tree.childrenOf, func(item string) {
 		if tree.isDir(item) {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {

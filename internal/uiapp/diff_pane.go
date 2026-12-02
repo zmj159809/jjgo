@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 )
 
@@ -59,7 +58,8 @@ func (a *App) renderDiffBody(c *ui.Context, p *ProjectUIState, beforeRev, afterR
 	p.DiffState.Layout = p.DiffLayout
 	p.DiffState.Theme = a.theme.Editor
 	p.DiffState.Font = a.theme.MonoFont
-	editor.DiffView(c, &p.DiffState).Fill()
+	a.renderDiffAnnotations(c, p)
+	a.renderAnnotatedDiff(c, p)
 }
 
 func (a *App) stepDiffHunk(p *ProjectUIState, delta int) {

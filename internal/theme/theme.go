@@ -1,6 +1,8 @@
 package theme
 
 import (
+	"strings"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	onetheme "github.com/oneo-me/onevra/source/theme"
@@ -16,9 +18,31 @@ const (
 )
 
 const (
-	UIFontFamily   = "Segoe UI, Microsoft YaHei UI"
-	MonoFontFamily = "JetBrains Mono, Cascadia Mono, Consolas, Microsoft YaHei UI"
+	UIFontFamily        = "Segoe UI, Microsoft YaHei UI"
+	MonoFontFamily      = "JetBrains Mono, Cascadia Mono, Consolas, Microsoft YaHei UI"
+	DefaultUIFontSize   = float32(13)
+	DefaultMonoFontSize = float32(12.5)
 )
+
+// TypographyOptions customizes UI and monospace fonts and sizes on top of a theme preset.
+type TypographyOptions struct {
+	UIFontFamily   string
+	UIFontSize     float32
+	MonoFontFamily string
+	MonoFontSize   float32
+}
+
+// RowHeight converts a density setting ("compact", "comfortable", "spacious") to row height in DIPs.
+func RowHeight(density string) float32 {
+	switch density {
+	case "compact":
+		return 24
+	case "spacious":
+		return 32
+	default:
+		return 28
+	}
+}
 
 // PresetInfo describes a selectable theme preset.
 type PresetInfo struct {
@@ -63,27 +87,58 @@ type AppTheme struct {
 	ReviewStale      ui.Color
 	ConsoleBg        ui.Color
 	PanelDivider     ui.Color
+	HeaderBg         ui.Color
+	SidebarBg        ui.Color
+	CardBg           ui.Color
+	SubtleBorder     ui.Color
+	SelectedAccent   ui.Color
 }
 
 // Resolve builds an AppTheme for preset id using systemDark when id is "system".
 func Resolve(id string, systemDark bool) AppTheme {
+	return ResolveWithOptions(id, systemDark, TypographyOptions{})
+}
+
+// ResolveWithOptions builds an AppTheme for preset id and applies optional typography overrides.
+func ResolveWithOptions(id string, systemDark bool, opts TypographyOptions) AppTheme {
+	var th AppTheme
 	switch id {
 	case ThemeJetBrainsDark:
-		return buildJetBrainsDark(ThemeJetBrainsDark)
+		th = buildJetBrainsDark(ThemeJetBrainsDark)
 	case ThemeJetBrainsLight:
-		return buildJetBrainsLight(ThemeJetBrainsLight)
+		th = buildJetBrainsLight(ThemeJetBrainsLight)
 	case ThemeCatppuccinMocha:
-		return buildCatppuccinMocha()
+		th = buildCatppuccinMocha()
 	case ThemeTokyoNight:
-		return buildTokyoNight()
+		th = buildTokyoNight()
 	case ThemeNord:
-		return buildNord()
+		th = buildNord()
 	default:
 		if systemDark {
-			return buildJetBrainsDark(ThemeSystem)
+			th = buildJetBrainsDark(ThemeSystem)
+		} else {
+			th = buildJetBrainsLight(ThemeSystem)
 		}
-		return buildJetBrainsLight(ThemeSystem)
 	}
+	if fam := strings.TrimSpace(opts.UIFontFamily); fam != "" {
+		th.UI.Font = fam
+	}
+	if opts.UIFontSize > 0 {
+		th.UI.FontSize = min(max(opts.UIFontSize, 11), 18)
+	}
+	if fam := strings.TrimSpace(opts.MonoFontFamily); fam != "" {
+		th.MonoFont.Family = fam
+	}
+	if opts.MonoFontSize > 0 {
+		th.MonoFont.Size = min(max(opts.MonoFontSize, 10), 20)
+	}
+	return th
+}
+
+// PresetPreview returns representative swatch colors (bg, surface, accent, text) for a theme card.
+func PresetPreview(id string, systemDark bool) (bg, surface, accent, text ui.Color) {
+	th := Resolve(id, systemDark)
+	return th.UI.Background, th.UI.Surface, th.UI.Accent, th.UI.Text
 }
 
 func buildJetBrainsDark(id string) AppTheme {
@@ -103,7 +158,7 @@ func buildJetBrainsDark(id string) AppTheme {
 	base.Danger = ui.Hex("#E05555")
 	base.Warning = ui.Hex("#E5A93C")
 	base.Success = ui.Hex("#57965C")
-	base.Selection = ui.RGBA(53, 116, 240, 0.28)
+	base.Selection = ui.RGBA(53, 116, 240, 0.24)
 	base.Focus = ui.Hex("#3574F0")
 	base.Scrollbar = ui.RGBA(223, 225, 229, 0.25)
 	base.Radius = 6
@@ -147,6 +202,11 @@ func buildJetBrainsDark(id string) AppTheme {
 		ReviewStale:      ui.Hex("#E05555"),
 		ConsoleBg:        ui.Hex("#18191C"),
 		PanelDivider:     ui.Hex("#2F3136"),
+		HeaderBg:         ui.Hex("#1A1B1E"),
+		SidebarBg:        ui.Hex("#232529"),
+		CardBg:           ui.Hex("#2B2D30"),
+		SubtleBorder:     ui.Hex("#2E3035"),
+		SelectedAccent:   ui.Hex("#82B4FF"),
 	}
 }
 
@@ -167,7 +227,7 @@ func buildJetBrainsLight(id string) AppTheme {
 	base.Danger = ui.Hex("#D63C3C")
 	base.Warning = ui.Hex("#C27D0E")
 	base.Success = ui.Hex("#298A42")
-	base.Selection = ui.RGBA(53, 116, 240, 0.18)
+	base.Selection = ui.RGBA(53, 116, 240, 0.16)
 	base.Focus = ui.Hex("#3574F0")
 	base.Scrollbar = ui.RGBA(30, 32, 37, 0.24)
 	base.Radius = 6
@@ -211,6 +271,11 @@ func buildJetBrainsLight(id string) AppTheme {
 		ReviewStale:      ui.Hex("#D63C3C"),
 		ConsoleBg:        ui.Hex("#F0F2F5"),
 		PanelDivider:     ui.Hex("#E1E4EA"),
+		HeaderBg:         ui.Hex("#ECEEF3"),
+		SidebarBg:        ui.Hex("#F2F4F8"),
+		CardBg:           ui.Hex("#FFFFFF"),
+		SubtleBorder:     ui.Hex("#E3E6ED"),
+		SelectedAccent:   ui.Hex("#1E50B8"),
 	}
 }
 
@@ -275,6 +340,11 @@ func buildCatppuccinMocha() AppTheme {
 		ReviewStale:      ui.Hex("#F38BA8"),
 		ConsoleBg:        ui.Hex("#181825"),
 		PanelDivider:     ui.Hex("#313244"),
+		HeaderBg:         ui.Hex("#181825"),
+		SidebarBg:        ui.Hex("#242436"),
+		CardBg:           ui.Hex("#313244"),
+		SubtleBorder:     ui.Hex("#36374B"),
+		SelectedAccent:   ui.Hex("#B4D0FB"),
 	}
 }
 
@@ -339,6 +409,11 @@ func buildTokyoNight() AppTheme {
 		ReviewStale:      ui.Hex("#F7768E"),
 		ConsoleBg:        ui.Hex("#16161E"),
 		PanelDivider:     ui.Hex("#292E42"),
+		HeaderBg:         ui.Hex("#16161E"),
+		SidebarBg:        ui.Hex("#1F2335"),
+		CardBg:           ui.Hex("#24283B"),
+		SubtleBorder:     ui.Hex("#2B314A"),
+		SelectedAccent:   ui.Hex("#A9C4FA"),
 	}
 }
 
@@ -403,5 +478,10 @@ func buildNord() AppTheme {
 		ReviewStale:      ui.Hex("#BF616A"),
 		ConsoleBg:        ui.Hex("#272C36"),
 		PanelDivider:     ui.Hex("#434C5E"),
+		HeaderBg:         ui.Hex("#272C36"),
+		SidebarBg:        ui.Hex("#353C4A"),
+		CardBg:           ui.Hex("#3B4252"),
+		SubtleBorder:     ui.Hex("#404859"),
+		SelectedAccent:   ui.Hex("#A8D8E6"),
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
 	"jjgo/internal/jj"
+	"jjgo/internal/theme"
 )
 
 func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
@@ -36,8 +37,9 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
-			p.OpList.RowHeight = 28
+			p.OpList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
 			p.OpList.Selected = &p.OpSelectedRow
+			p.OpList.SelectionColor = t.Selection
 			p.OpList.Key = func(row int) any {
 				return p.Operations[row].ID
 			}
@@ -62,11 +64,19 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			}
 			tbl := ui.Table(c, &p.OpList, cols, len(p.Operations), func(row, col int) {
 				op := p.Operations[row]
+				selected := row == p.OpSelectedRow
+				mutedOrText := t.TextMuted
+				if selected {
+					mutedOrText = t.Text
+				}
 				switch col {
 				case 0:
-					clr := t.TextMuted
+					clr := mutedOrText
 					if op.Current {
 						clr = a.theme.WorkingCopy
+						if selected {
+							clr = a.theme.SelectedAccent
+						}
 					}
 					el := components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
 					if op.Current {
@@ -75,9 +85,9 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				case 1:
 					a.renderOpDescCell(c, op)
 				case 2:
-					components.Text(c, op.User).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+					components.Text(c, op.User).TextColor(mutedOrText).SingleLine().Ellipsis("…")
 				case 3:
-					components.Text(c, shortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+					components.Text(c, shortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 				}
 			}).Fill()
 

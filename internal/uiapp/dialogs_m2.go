@@ -2,17 +2,12 @@ package uiapp
 
 import (
 	"context"
-	"fmt"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
-	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
-	"jjgo/internal/theme"
 )
 
 type bookmarkDialogMode uint8
@@ -96,17 +91,6 @@ type PushDialogState struct {
 	DryRunOut             string
 	DryRunErr             string
 	DryRunGen             uint64
-}
-
-// SettingsDialogState holds editable application preferences.
-type SettingsDialogState struct {
-	Open               bool
-	ThemeID            string
-	Locale             string
-	BookmarkMode       string
-	JJBinary           string
-	LogLimitText       string
-	RemoteTimeoutTxt   string
 }
 
 func (a *App) openBookmarkCreateDialog(p *ProjectUIState, commitID string) {
@@ -833,149 +817,4 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			}
 		})
 	})
-}
-
-func (a *App) openSettingsDialog() {
-	loc := a.cfg.Locale
-	if loc != i18n.LocaleZhHans && loc != i18n.LocaleEn {
-		loc = ""
-	}
-	a.settingsDlg = SettingsDialogState{
-		Open:               true,
-		ThemeID:            a.cfg.ThemeID,
-		Locale:             loc,
-		BookmarkMode:       a.cfg.BookmarkSwitchMode,
-		JJBinary:           a.cfg.JJBinary,
-		LogLimitText:       strconv.Itoa(a.cfg.LogLimit),
-		RemoteTimeoutTxt:   strconv.Itoa(a.cfg.RemoteTimeoutSec),
-	}
-}
-
-func (a *App) renderSettingsDialog(c *ui.Context) {
-	t := c.Theme()
-	title := a.tr.T("dialog.settings.title")
-	components.Dialog(c.Key("settings-dialog"), &a.settingsDlg.Open, components.DialogOptions{
-		Label: title,
-	}, func(panel ui.Element) {
-		panel.Width(520)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Settings()).Size(16, 16).TextColor(t.Accent)
-			components.Text(c, title).Bold().FontSize(15)
-		})
-
-		components.Text(c, a.tr.T("dialog.settings.theme")).FontSize(12).TextColor(t.TextMuted)
-		themeSel := components.Select(c.Key("settings-theme-select"), &a.settingsDlg.ThemeID)
-		themeSel.Trigger.FillWidth().Children(func() {
-			components.Text(c, a.tr.T("theme."+a.settingsDlg.ThemeID)).SingleLine()
-		})
-		themeSel.Popup(func(_ ui.Element) {
-			for _, pr := range theme.Presets() {
-				item := themeSel.Item(pr.ID)
-				item.Children(func() { components.Text(c, a.tr.T(pr.LabelKey)).SingleLine() })
-			}
-		})
-		if themeSel.Trigger.Changed() {
-			a.setTheme(a.settingsDlg.ThemeID)
-		}
-
-		components.Text(c, a.tr.T("dialog.settings.locale")).FontSize(12).TextColor(t.TextMuted)
-		locSel := components.Select(c.Key("settings-locale-select"), &a.settingsDlg.Locale)
-		locLabel := func(v string) string {
-			switch v {
-			case i18n.LocaleZhHans:
-				return a.tr.T("lang.zh-Hans")
-			case i18n.LocaleEn:
-				return a.tr.T("lang.en")
-			default:
-				return a.tr.T("dialog.settings.locale_system")
-			}
-		}
-		locSel.Trigger.FillWidth().Children(func() {
-			components.Text(c, locLabel(a.settingsDlg.Locale)).SingleLine()
-		})
-		locSel.Popup(func(_ ui.Element) {
-			for _, v := range []string{"", i18n.LocaleZhHans, i18n.LocaleEn} {
-				item := locSel.Item(v)
-				item.Children(func() { components.Text(c, locLabel(v)).SingleLine() })
-			}
-		})
-
-		components.Text(c, a.tr.T("dialog.settings.bm_mode")).FontSize(12).TextColor(t.TextMuted)
-		bmSel := components.Select(c.Key("settings-bm-mode-select"), &a.settingsDlg.BookmarkMode)
-		bmLabel := func(v string) string {
-			if v == "edit" {
-				return a.tr.T("dialog.settings.bm_mode_edit")
-			}
-			return a.tr.T("dialog.settings.bm_mode_new")
-		}
-		bmSel.Trigger.FillWidth().Children(func() {
-			components.Text(c, bmLabel(a.settingsDlg.BookmarkMode)).SingleLine()
-		})
-		bmSel.Popup(func(_ ui.Element) {
-			for _, v := range []string{"new", "edit"} {
-				item := bmSel.Item(v)
-				item.Children(func() { components.Text(c, bmLabel(v)).SingleLine() })
-			}
-		})
-
-		components.Text(c, a.tr.T("dialog.settings.jj_binary")).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Key("settings-jj-bin-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.settingsDlg.JJBinary, components.TextBoxOptions{}).FillWidth()
-		})
-
-		ui.Row(c).FillWidth().Gap(t.Space(2)).Children(func() {
-			ui.Column(c).Key("settings-limit-wrap").Grow(1).MinWidth(0).Gap(t.Space(1)).Children(func() {
-				components.Text(c, a.tr.T("dialog.settings.log_limit")).FontSize(12).TextColor(t.TextMuted)
-				components.TextBox(c, &a.settingsDlg.LogLimitText, components.TextBoxOptions{}).FillWidth()
-			})
-			ui.Column(c).Key("settings-timeout-wrap").Grow(1).MinWidth(0).Gap(t.Space(1)).Children(func() {
-				components.Text(c, a.tr.T("dialog.settings.remote_timeout")).FontSize(12).TextColor(t.TextMuted)
-				components.TextBox(c, &a.settingsDlg.RemoteTimeoutTxt, components.TextBoxOptions{}).FillWidth()
-			})
-		})
-
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
-				a.settingsDlg.Open = false
-			}
-			if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
-				a.applySettings()
-				a.settingsDlg.Open = false
-			}
-		})
-	})
-}
-
-func (a *App) applySettings() {
-	if a.settingsDlg.ThemeID != "" {
-		a.cfg.ThemeID = a.settingsDlg.ThemeID
-	}
-	if a.settingsDlg.BookmarkMode == "edit" {
-		a.cfg.BookmarkSwitchMode = "edit"
-	} else {
-		a.cfg.BookmarkSwitchMode = "new"
-	}
-	if bin := strings.TrimSpace(a.settingsDlg.JJBinary); bin != "" {
-		a.cfg.JJBinary = bin
-	}
-	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
-		a.cfg.LogLimit = n
-	}
-	if sec, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.RemoteTimeoutTxt)); err == nil && sec > 0 {
-		a.cfg.RemoteTimeoutSec = sec
-	}
-	if a.settingsDlg.Locale == "" {
-		a.cfg.Locale = ""
-		a.tr.SetLocale(i18n.ResolveLocale("", nil))
-	} else {
-		a.setLocale(a.settingsDlg.Locale)
-	}
-	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
-	a.saveConfigQuietly()
-
-	if p := a.activeProject(); p != nil {
-		p.ToastMsg = a.tr.T("toast.settings_saved")
-	} else {
-		a.globalToast = fmt.Sprintf("%s", a.tr.T("toast.settings_saved"))
-	}
 }

@@ -21,6 +21,11 @@ const (
 	DefaultMaxPreviewBytes = 2 * 1024 * 1024
 	DefaultRemoteTimeout   = 120
 	DefaultDataDirName     = "data"
+	DefaultUIFontSize      = float32(13)
+	DefaultMonoFontSize    = float32(12.5)
+	DefaultUIZoom          = float32(1.0)
+	DefaultRowDensity      = "comfortable"
+	DefaultDiffLayoutName  = "split"
 	maxRecentProjects      = 20
 )
 
@@ -52,12 +57,23 @@ type Config struct {
 	Projects           []ProjectEntry `json:"projects"`
 	OpenProjectIDs     []string       `json:"open_project_ids,omitempty"`
 	ActiveProjectID    string         `json:"active_project_id,omitempty"`
-	ThemeID            string         `json:"theme_id"`
-	Locale             string         `json:"locale,omitempty"`
-	JJBinary           string         `json:"jj_binary"`
-	DefaultCloneDir    string         `json:"default_clone_dir,omitempty"`
-	BookmarkSwitchMode string         `json:"bookmark_switch_mode"`
-	LogLimit           int            `json:"log_limit"`
+	ThemeID              string         `json:"theme_id"`
+	Locale               string         `json:"locale,omitempty"`
+	UIFontFamily         string         `json:"ui_font_family,omitempty"`
+	UIFontSize           float32        `json:"ui_font_size,omitempty"`
+	MonoFontFamily       string         `json:"mono_font_family,omitempty"`
+	MonoFontSize         float32        `json:"mono_font_size,omitempty"`
+	UIZoom               float32        `json:"ui_zoom,omitempty"`
+	RowDensity           string         `json:"row_density,omitempty"`
+	DefaultDiffLayout    string         `json:"default_diff_layout,omitempty"`
+	JJBinary             string         `json:"jj_binary"`
+	DefaultCloneDir      string         `json:"default_clone_dir,omitempty"`
+	BookmarkSwitchMode   string         `json:"bookmark_switch_mode"`
+	HideGitTrackingRefs  bool           `json:"hide_git_tracking_refs"`
+	AnnotateShowChangeID bool           `json:"annotate_show_change_id"`
+	AnnotateShowAuthor   bool           `json:"annotate_show_author"`
+	AnnotateShowTime     bool           `json:"annotate_show_time"`
+	LogLimit             int            `json:"log_limit"`
 	ReviewGuardEnabled  bool           `json:"review_guard_enabled"`
 	ReviewGitRefEnabled bool           `json:"review_git_ref_enabled,omitempty"`
 	ReviewGitRefAutoPush bool          `json:"review_git_ref_auto_push,omitempty"`
@@ -71,9 +87,18 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		ThemeID:            DefaultThemeID,
-		JJBinary:           DefaultJJBinary,
-		BookmarkSwitchMode: DefaultBookmarkMode,
-		LogLimit:           DefaultLogLimit,
+		UIFontSize:         DefaultUIFontSize,
+		MonoFontSize:       DefaultMonoFontSize,
+		UIZoom:             DefaultUIZoom,
+		RowDensity:         DefaultRowDensity,
+		DefaultDiffLayout:  DefaultDiffLayoutName,
+		JJBinary:            DefaultJJBinary,
+		BookmarkSwitchMode:   DefaultBookmarkMode,
+		HideGitTrackingRefs:  true,
+		AnnotateShowChangeID: true,
+		AnnotateShowAuthor:   true,
+		AnnotateShowTime:     true,
+		LogLimit:             DefaultLogLimit,
 		ReviewGuardEnabled: true,
 		MaxPreviewBytes:    DefaultMaxPreviewBytes,
 		RemoteTimeoutSec:   DefaultRemoteTimeout,
@@ -315,6 +340,33 @@ func (c *Config) applyDefaults() {
 	}
 	if c.RemoteTimeoutSec <= 0 {
 		c.RemoteTimeoutSec = DefaultRemoteTimeout
+	}
+	if c.UIFontSize <= 0 {
+		c.UIFontSize = DefaultUIFontSize
+	} else {
+		c.UIFontSize = min(max(c.UIFontSize, 11), 18)
+	}
+	if c.MonoFontSize <= 0 {
+		c.MonoFontSize = DefaultMonoFontSize
+	} else {
+		c.MonoFontSize = min(max(c.MonoFontSize, 10), 20)
+	}
+	if c.UIZoom <= 0 {
+		c.UIZoom = DefaultUIZoom
+	} else {
+		c.UIZoom = min(max(c.UIZoom, 0.80), 1.50)
+	}
+	switch strings.TrimSpace(c.RowDensity) {
+	case "compact", "comfortable", "spacious":
+		c.RowDensity = strings.TrimSpace(c.RowDensity)
+	default:
+		c.RowDensity = DefaultRowDensity
+	}
+	switch strings.TrimSpace(c.DefaultDiffLayout) {
+	case "split", "unified":
+		c.DefaultDiffLayout = strings.TrimSpace(c.DefaultDiffLayout)
+	default:
+		c.DefaultDiffLayout = DefaultDiffLayoutName
 	}
 }
 

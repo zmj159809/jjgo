@@ -62,3 +62,28 @@ func TestGraphLanesDistinctAndOpaque(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveWithTypographyAndRowDensity(t *testing.T) {
+	th := ResolveWithOptions(ThemeTokyoNight, true, TypographyOptions{
+		UIFontFamily:   "Microsoft YaHei UI",
+		UIFontSize:     15,
+		MonoFontFamily: "Cascadia Mono",
+		MonoFontSize:   14,
+	})
+	if th.UI.Font != "Microsoft YaHei UI" || th.UI.FontSize != 15 {
+		t.Fatalf("unexpected UI font: %q %v", th.UI.Font, th.UI.FontSize)
+	}
+	if th.MonoFont.Family != "Cascadia Mono" || th.MonoFont.Size != 14 {
+		t.Fatalf("unexpected Mono font: %+v", th.MonoFont)
+	}
+	if th.HeaderBg.A == 0 || th.SidebarBg.A == 0 || th.CardBg.A == 0 || th.SubtleBorder.A == 0 || th.SelectedAccent.A == 0 {
+		t.Fatalf("missing surface hierarchy colors: %+v", th)
+	}
+	if RowHeight("compact") != 24 || RowHeight("comfortable") != 28 || RowHeight("spacious") != 32 {
+		t.Fatalf("unexpected row heights")
+	}
+	bg, surf, acc, txt := PresetPreview(ThemeNord, false)
+	if bg.A == 0 || surf.A == 0 || acc.A == 0 || txt.A == 0 {
+		t.Fatalf("invalid preset preview swatches")
+	}
+}

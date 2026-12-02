@@ -2,6 +2,7 @@
   "name": "jjgo",
   "identifier": "com.example.jjgo",
   "version": "0.1.0",
+  "icon": "resources/icon.png",
   "out": "build",
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }

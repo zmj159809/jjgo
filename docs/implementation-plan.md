@@ -385,9 +385,9 @@ Windows CJK 字体栈：UI `"Segoe UI, Microsoft YaHei UI"`，等宽 `"JetBrains
 
 - **次要功能（P2）**：
   - **项目文件树与应用内直接编辑**：提供可打开/折叠的仓库文件树，支持定位并打开工作区内文本文件，在应用内编辑、保存到磁盘并作为当前 JJ 工作副本变更显示；多文件采用标签页管理，未保存修改在切换/关闭时提示保存、丢弃或取消。对二进制、超大或不支持编辑的文件维持预览/只读打开，不覆盖原有安全限制。
-    - 当前进度：工具栏「文件」（`Alt+5`）已支持目录树、多标签 UTF-8 编辑和保存；超过 1 MiB 或二进制文件仅显示只读提示。已有无头 UI 测试在真实 JJ 仓库中验证保存后的差异。
+    - 当前进度：日志左侧「文件」（也可用 `Alt+5` 打开）已支持目录树、多标签 UTF-8 编辑和保存，以及新建文件/文件夹和常用右键操作。超过 1 MiB 或二进制文件仅显示只读提示。已有无头 UI 测试在真实 JJ 仓库中验证保存后的差异。
   - **单变更演化历史（`Evolog`）**：Log 右栏 `Evolog` Tab 浏览单条 Change 历次演化，支持任选两快照进入 Compare。
-  - **单文件历史与逐行追溯**：右键文件查看 `jj log <path>` 与 `jj file annotate`（点击行归属 `Change ID` 跳转对应提交）。
+  - **单文件历史与逐行追溯**：文本差异可右键用 `jj file annotate` 展开两侧逐行 Change ID。`jj log <path>` 单文件历史和点击归属跳转提交仍是后续项。
   - **同仓库多工作区（`jj workspace`）**：提交图展示多 Workspace `@` 徽章、侧栏 Workspace 管理、`stale working copy` 一键 `jj workspace update-stale` 修复。
 - **锦上添花与验收打磨（P3）**：
   - **高效交互增强**：Onevra 全局模糊命令面板（`Ctrl+Shift+A` / `Ctrl+P`）、完整快捷键体系、DAG 提交图拖拽改写（Drag & Drop Rebase / Squash / Compare / Merge）。
