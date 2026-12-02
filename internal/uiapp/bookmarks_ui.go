@@ -41,7 +41,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
 		local := filterBookmarks(p.localBookmarks(), query)
 		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
-		tags := filterTags(p.Tags, query)
+		tags := filterTags(p.visibleTags(a.cfg.HideGitTrackingRefs), query)
 
 		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
 			a.renderRefGroupHeader(c, "refs-hdr-local", a.tr.T("refs.bookmarks"), len(local), &p.LocalExpanded)
@@ -65,7 +65,14 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				}
 			}
 
-			a.renderRefGroupHeader(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded)
+			a.renderRefGroupHeaderWithAction(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
+				"refs-create-tag-btn", a.tr.T("refs.tag_create"), lucide.Plus(), func() {
+					target := p.SelectedCommitID
+					if target == "" && p.WorkingCopy != nil {
+						target = p.WorkingCopy.CommitID
+					}
+					a.openTagCreateDialog(p, target)
+				})
 			if p.TagsExpanded {
 				if len(tags) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
@@ -286,20 +293,53 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 	if isSelectedTarget {
 		variant = components.ButtonSecondary
 	}
-	row := components.Button(c.Key("ref-tag-"+tg.FullName()), "", variant).
-		FillWidth().Padding(t.Space(0.5), t.Space(1.5)).
-		Children(func() {
-			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(a.theme.Tag)
-				components.Text(c, tg.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				if len(tg.TargetChangeID) >= 8 {
-					components.Text(c, tg.TargetChangeID[:8]).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
-				}
+	isLocal := tg.Remote == "" && tg.Present
+	ui.Row(c.Key("ref-tag-row-"+tg.FullName())).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		row := components.Button(c.Key("ref-tag-"+tg.FullName()), "", variant).
+			Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(1.5)).
+			Children(func() {
+				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(a.theme.Tag)
+					components.Text(c, tg.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					if len(tg.TargetChangeID) >= 8 {
+						components.Text(c, tg.TargetChangeID[:8]).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					}
+				})
 			})
-		})
-	if row.Clicked() {
-		a.jumpToCommit(p, tg.TargetCommitID, "tags()")
-	}
+		if row.Clicked() {
+			a.jumpToCommit(p, tg.TargetCommitID, "tags()")
+		}
+		a.attachTagContextMenu(row, p, tg)
+
+		if isLocal {
+			tagName := tg.Name
+			delBtn := components.Button(c.Key("ref-tag-del-"+tg.FullName()), "", components.ButtonGhost).
+				Size(22, 22).Padding(0).Center().Radius(4).
+				Label(a.tr.T("refs.tag_delete") + " " + tagName).
+				Tooltip(a.tr.T("refs.tag_delete")).
+				Disabled(p.Loading).
+				Children(func() {
+					components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+				})
+			if delBtn.Clicked() {
+				a.promptTagDelete(p, tagName)
+			}
+		}
+	})
+}
+
+func (a *App) attachTagContextMenu(target ui.Element, p *ProjectUIState, tg jj.Tag) {
+	target.ContextMenu(func(m *ui.Menu) {
+		if m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || tg.TargetCommitID == "").Chosen() {
+			a.execNew(p, tg.TargetCommitID)
+		}
+		if tg.Remote == "" && tg.Present {
+			m.Separator()
+			if m.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).Chosen() {
+				a.promptTagDelete(p, tg.Name)
+			}
+		}
+	})
 }
 
 func (a *App) attachBookmarkContextMenu(_ *ui.Context, target ui.Element, p *ProjectUIState, bm jj.Bookmark) {

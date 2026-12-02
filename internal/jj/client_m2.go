@@ -307,6 +307,50 @@ func (c *Client) BookmarkForget(ctx context.Context, name string, includeRemotes
 	return resultError("jj bookmark forget", res)
 }
 
+// TagSetArgs returns CLI args for jj tag set.
+func TagSetArgs(name, commitID string, allowMove bool) []string {
+	args := []string{"tag", "set", "-r", strings.TrimSpace(commitID)}
+	if allowMove {
+		args = append(args, "--allow-move")
+	}
+	return append(args, "--", strings.TrimSpace(name))
+}
+
+// TagSet creates or moves a local tag pointing to commitID.
+func (c *Client) TagSet(ctx context.Context, name, commitID string, allowMove bool) error {
+	name = strings.TrimSpace(name)
+	commitID = strings.TrimSpace(commitID)
+	if name == "" || strings.ContainsAny(name, "\x00\r\n") {
+		return errors.New("tag name must be a non-empty, single-line value")
+	}
+	if commitID == "" || strings.ContainsAny(commitID, "\x00\r\n") {
+		return errors.New("commitID must be a non-empty, single-line value")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: TagSetArgs(name, commitID, allowMove),
+	})
+	return resultError("jj tag set", res)
+}
+
+// TagDeleteArgs returns CLI args for jj tag delete.
+func TagDeleteArgs(name string) []string {
+	return []string{"tag", "delete", "--", strings.TrimSpace(name)}
+}
+
+// TagDelete deletes an existing local tag.
+func (c *Client) TagDelete(ctx context.Context, name string) error {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, "\x00\r\n") {
+		return errors.New("tag name must be a non-empty, single-line value")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: TagDeleteArgs(name),
+	})
+	return resultError("jj tag delete", res)
+}
+
 // GitFetchArgs returns CLI args for jj git fetch.
 func GitFetchArgs(remote string, allRemotes bool) []string {
 	args := []string{"git", "fetch"}

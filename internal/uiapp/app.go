@@ -89,6 +89,7 @@ type App struct {
 	describeDlg DescribeDialogState
 	colocateDlg ColocateDialogState
 	bookmarkDlg BookmarkDialogState
+	tagDlg      TagDialogState
 	squashDlg   SquashDialogState
 	splitDlg    SplitDialogState
 	rebaseDlg   RebaseDialogState

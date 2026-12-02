@@ -58,6 +58,7 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 			if m.Item(a.tr.T("toolbar.init_repo")).Chosen() {
 				a.initRepoInDirectory()
 			}
+			a.renderRecentReposMenuSection(m)
 			m.Separator()
 			if m.Item(a.tr.T("toolbar.settings") + "  (Ctrl+,)").Chosen() {
 				a.openSettingsDialog(SettingsTabAppearance)
@@ -190,7 +191,40 @@ func (a *App) renderProjectTabsInline(c *ui.Context) {
 			if m.Item(a.tr.T("toolbar.init_repo")).Chosen() {
 				a.initRepoInDirectory()
 			}
+			a.renderRecentReposMenuSection(m)
 		})
+	})
+}
+
+func (a *App) renderRecentReposMenuSection(m *components.Menu) {
+	type recentItem struct {
+		label string
+		path  string
+	}
+	var recents []recentItem
+	for _, proj := range a.cfg.Projects {
+		if len(recents) >= 8 {
+			break
+		}
+		if a.projects[proj.ID] != nil || strings.TrimSpace(proj.Path) == "" {
+			continue
+		}
+		label := proj.Path
+		if proj.Name != "" {
+			label = fmt.Sprintf("%s  (%s)", proj.Name, proj.Path)
+		}
+		recents = append(recents, recentItem{label: label, path: proj.Path})
+	}
+	if len(recents) == 0 {
+		return
+	}
+	m.Separator()
+	m.Group(a.tr.T("welcome.recent"), func(m *components.Menu) {
+		for _, item := range recents {
+			if m.Item(item.label).Chosen() {
+				a.OpenDirectory(item.path)
+			}
+		}
 	})
 }
 

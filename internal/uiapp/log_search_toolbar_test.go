@@ -64,6 +64,10 @@ func TestLogSearchToolbar(t *testing.T) {
 	}
 	click("All")
 	waitUntil(t, tt, q, "all preset", func() bool { return !p.Loading && p.LogSearchText == "all()" && !p.LogSearchRegex })
+	click(a.tr.T("log.preset.ancestors"))
+	waitUntil(t, tt, q, "ancestors preset", func() bool {
+		return !p.Loading && p.RevsetPreset == "ancestors" && p.RevsetQuery == "::@" && p.LogSearchText == "::@"
+	})
 	click("Clear")
 	focusSearch()
 	tt.Type("root()")

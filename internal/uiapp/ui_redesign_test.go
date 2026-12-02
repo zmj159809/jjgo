@@ -332,3 +332,49 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 		t.Fatalf("expected Save to persist unchecked Change ID, got id=%v author=%v time=%v", app.cfg.AnnotateShowChangeID, app.cfg.AnnotateShowAuthor, app.cfg.AnnotateShowTime)
 	}
 }
+
+func TestAddRepoMenuShowsAndReopensRecentRepo(t *testing.T) {
+	dir1 := createRealTestRepo(t)
+	dir2 := createRealTestRepo(t)
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir1)
+	waitUntil(t, tt, q, "first repo loaded", func() bool {
+		return len(app.projectOrder) == 1 && app.activeProject() != nil && !app.activeProject().Loading
+	})
+	id1 := app.activeProject().ID
+
+	app.OpenDirectory(dir2)
+	waitUntil(t, tt, q, "second repo loaded", func() bool {
+		return len(app.projectOrder) == 2 && app.activeProject() != nil && app.activeProject().ID != id1 && !app.activeProject().Loading
+	})
+	id2 := app.activeProject().ID
+
+	// Close second repo tab so it becomes available under Recent Repositories in the "+" menu.
+	app.closeProject(id2)
+	tt.Frame()
+	if len(app.projectOrder) != 1 || app.projects[id2] != nil {
+		t.Fatalf("expected second repo closed, order=%v", app.projectOrder)
+	}
+
+	if err := tt.Click(app.tr.T("toolbar.tab_add")); err != nil {
+		t.Fatalf("click Add Repository button: %v", err)
+	}
+	tt.Frame()
+	openEntry := filepath.Base(dir1) + "  (" + dir1 + ")"
+	closedEntry := filepath.Base(dir2) + "  (" + dir2 + ")"
+	if tt.HasText(openEntry) {
+		t.Fatalf("already-open repo %q should not be listed in recent menu: %q", openEntry, tt.Texts())
+	}
+	if !tt.HasText(app.tr.T("welcome.recent")) || !tt.HasText(closedEntry) {
+		t.Fatalf("expected closed recent repo %q in Add Repository menu, got %q", closedEntry, tt.Texts())
+	}
+
+	if err := tt.Click(closedEntry); err != nil {
+		t.Fatalf("click recent repo menu item %q: %v", closedEntry, err)
+	}
+	waitUntil(t, tt, q, "recent repo reopened", func() bool {
+		p := app.activeProject()
+		return len(app.projectOrder) == 2 && p != nil && p.ID == id2 && !p.Loading
+	})
+}

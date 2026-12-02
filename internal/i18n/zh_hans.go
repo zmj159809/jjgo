@@ -58,6 +58,7 @@ var zhHansMessages = map[string]string{
 	"log.preset.default":                       "默认",
 	"log.preset.all":                           "全部",
 	"log.preset.mine":                          "我的",
+	"log.preset.ancestors":                     "当前历史",
 	"log.preset.conflicts":                     "冲突",
 	"log.col.graph":                            "图谱",
 	"log.col.change":                           "Change",

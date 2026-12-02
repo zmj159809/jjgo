@@ -210,6 +210,8 @@ func revsetForPreset(preset string) string {
 		return "all()"
 	case "mine":
 		return "mine()"
+	case "ancestors":
+		return "::@"
 	case "conflicts":
 		return "conflicts()"
 	default:
@@ -385,6 +387,10 @@ func (p *ProjectUIState) remoteBookmarks() []jj.Bookmark {
 	return p.visibleRemoteBookmarks(false)
 }
 
+func isGitTrackingRef(ref string) bool {
+	return strings.HasSuffix(strings.TrimRight(ref, "*?"), "@git")
+}
+
 func (p *ProjectUIState) visibleRemoteBookmarks(hideGit bool) []jj.Bookmark {
 	var out []jj.Bookmark
 	for _, bm := range p.Bookmarks {
@@ -393,6 +399,43 @@ func (p *ProjectUIState) visibleRemoteBookmarks(hideGit bool) []jj.Bookmark {
 		}
 	}
 	return out
+}
+
+func (p *ProjectUIState) visibleTags(hideGit bool) []jj.Tag {
+	var out []jj.Tag
+	for _, tg := range p.Tags {
+		if hideGit && tg.Remote == "git" {
+			continue
+		}
+		out = append(out, tg)
+	}
+	return out
+}
+
+func (p *ProjectUIState) localTagsForCommit(commitID string) []jj.Tag {
+	if commitID == "" {
+		return nil
+	}
+	var out []jj.Tag
+	for _, tg := range p.Tags {
+		if tg.Remote == "" && tg.Present && tg.TargetCommitID == commitID {
+			out = append(out, tg)
+		}
+	}
+	return out
+}
+
+func (p *ProjectUIState) hasLocalTag(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, tg := range p.Tags {
+		if tg.Remote == "" && tg.Present && tg.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *ProjectUIState) findRevisionByCommitID(commitID string) *jj.Revision {

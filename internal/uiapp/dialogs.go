@@ -35,6 +35,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderDescribeDialog(c)
 	a.renderColocateDialog(c)
 	a.renderBookmarkDialog(c)
+	a.renderTagDialog(c)
 	a.renderSquashDialog(c)
 	a.renderSplitDialog(c)
 	a.renderRebaseDialog(c)

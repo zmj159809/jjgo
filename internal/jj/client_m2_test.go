@@ -371,3 +371,72 @@ func TestFormatRemoteErrorClassification(t *testing.T) {
 		t.Fatalf("expected [remote-auth] hint, got %v", authErr)
 	}
 }
+
+func TestTagSetAndDelete(t *testing.T) {
+	_, _, client := initTestJJRepo(t)
+	ctx := context.Background()
+
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	parentRevs, err := client.Log(ctx, opID, "@-", 1)
+	if err != nil || len(parentRevs) == 0 {
+		t.Fatalf("Log @-: %v", err)
+	}
+	wcRevs, err := client.Log(ctx, opID, "@", 1)
+	if err != nil || len(wcRevs) == 0 {
+		t.Fatalf("Log @: %v", err)
+	}
+	parentID := parentRevs[0].CommitID
+	wcID := wcRevs[0].CommitID
+
+	findLocalTag := func(tags []Tag, name string) *Tag {
+		for i := range tags {
+			if tags[i].Remote == "" && tags[i].Present && tags[i].Name == name {
+				cp := tags[i]
+				return &cp
+			}
+		}
+		return nil
+	}
+
+	if err := client.TagSet(ctx, "v1.0.0", parentID, false); err != nil {
+		t.Fatalf("TagSet initial: %v", err)
+	}
+	opID, _ = client.CurrentOpID(ctx, false)
+	tags, err := client.Tags(ctx, opID)
+	if err != nil {
+		t.Fatalf("Tags after create: %v", err)
+	}
+	if tg := findLocalTag(tags, "v1.0.0"); tg == nil || tg.TargetCommitID != parentID {
+		t.Fatalf("unexpected tags after create: %+v", tags)
+	}
+
+	if err := client.TagSet(ctx, "v1.0.0", wcID, false); err == nil {
+		t.Fatal("expected TagSet without --allow-move to fail for existing tag")
+	}
+	if err := client.TagSet(ctx, "v1.0.0", wcID, true); err != nil {
+		t.Fatalf("TagSet --allow-move: %v", err)
+	}
+	opID, _ = client.CurrentOpID(ctx, false)
+	tags, err = client.Tags(ctx, opID)
+	if err != nil {
+		t.Fatalf("Tags after move: %v", err)
+	}
+	if tg := findLocalTag(tags, "v1.0.0"); tg == nil || tg.TargetCommitID != wcID {
+		t.Fatalf("unexpected tags after move: %+v", tags)
+	}
+
+	if err := client.TagDelete(ctx, "v1.0.0"); err != nil {
+		t.Fatalf("TagDelete: %v", err)
+	}
+	opID, _ = client.CurrentOpID(ctx, false)
+	tags, err = client.Tags(ctx, opID)
+	if err != nil {
+		t.Fatalf("Tags after delete: %v", err)
+	}
+	if tg := findLocalTag(tags, "v1.0.0"); tg != nil {
+		t.Fatalf("expected local tag removed after delete, got %+v", tags)
+	}
+}

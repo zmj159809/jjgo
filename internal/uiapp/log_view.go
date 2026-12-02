@@ -218,6 +218,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 					{"default", "", a.tr.T("log.preset.default")},
 					{"all", "all()", a.tr.T("log.preset.all")},
 					{"mine", "mine()", a.tr.T("log.preset.mine")},
+					{"ancestors", "::@", a.tr.T("log.preset.ancestors")},
 					{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
 				}
 				for _, pr := range presets {
@@ -225,7 +226,11 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 					if p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0 {
 						variant = components.ButtonSecondary
 					}
-					if components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+					btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
+					if pr.revset != "" {
+						btn.Tooltip(pr.revset)
+					}
+					if btn.Clicked() {
 						p.TrackedGraphBookmarks = nil
 						p.RevsetPreset = pr.id
 						p.RevsetQuery = pr.revset
@@ -349,6 +354,15 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				a.execBookmarkAdvance(p, nil, r.CommitID)
 			}
 			m.Separator()
+			if m.Item(a.tr.T("refs.tag_create")).Disabled(p.Loading || r.Root).Chosen() {
+				a.openTagCreateDialog(p, r.CommitID)
+			}
+			for _, tg := range p.localTagsForCommit(r.CommitID) {
+				if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
+					a.promptTagDelete(p, tg.Name)
+				}
+			}
+			m.Separator()
 			if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
 				a.promptAbandon(p, r)
 			}
@@ -434,12 +448,15 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			components.Badge(c, bm, components.BadgeOptions{Tone: components.BadgeSuccess})
 		}
 		for _, rbm := range rev.RemoteBookmarks {
-			if a.cfg.HideGitTrackingRefs && strings.HasSuffix(strings.TrimRight(rbm, "*?"), "@git") {
+			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(rbm) {
 				continue
 			}
 			components.Badge(c, rbm, components.BadgeOptions{Tone: components.BadgeNeutral})
 		}
 		for _, tag := range rev.Tags {
+			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(tag) {
+				continue
+			}
 			components.Badge(c, tag, components.BadgeOptions{Tone: components.BadgeNeutral})
 		}
 		if rev.Conflict {

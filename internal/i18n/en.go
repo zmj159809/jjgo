@@ -58,6 +58,7 @@ var enMessages = map[string]string{
 	"log.preset.default":                       "Default",
 	"log.preset.all":                           "All",
 	"log.preset.mine":                          "Mine",
+	"log.preset.ancestors":                     "Current History",
 	"log.preset.conflicts":                     "Conflicts",
 	"log.col.graph":                            "Graph",
 	"log.col.change":                           "Change",

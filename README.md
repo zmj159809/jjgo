@@ -2,6 +2,8 @@
 
 基于 Go、[MyGo](https://github.com/egoist/mygo) 与 [Onevra](https://github.com/oneo-me/onevra) 构建的跨平台原生 **Jujutsu (`jj`)** 桌面客户端。
 
+![jjgo 主界面预览](docs/images/screenshot-main.png)
+
 ---
 
 ## 核心特性

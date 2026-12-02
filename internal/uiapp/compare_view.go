@@ -564,7 +564,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 	}
 
 	tagGroup := a.tr.T("compare.picker_group.tags")
-	for _, tg := range p.Tags {
+	for _, tg := range p.visibleTags(a.cfg.HideGitTrackingRefs) {
 		if !tg.Present && tg.TargetCommitID == "" {
 			continue
 		}
@@ -610,12 +610,15 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 			descParts = append(descParts, bm)
 		}
 		for _, rbm := range rev.RemoteBookmarks {
-			if a.cfg.HideGitTrackingRefs && strings.HasSuffix(strings.TrimRight(rbm, "*?"), "@git") {
+			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(rbm) {
 				continue
 			}
 			descParts = append(descParts, rbm)
 		}
 		for _, tg := range rev.Tags {
+			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(tg) {
+				continue
+			}
 			descParts = append(descParts, tg)
 		}
 		if rev.AuthorName != "" {
