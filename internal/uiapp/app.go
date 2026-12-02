@@ -93,6 +93,7 @@ type App struct {
 	splitDlg    SplitDialogState
 	rebaseDlg   RebaseDialogState
 	pushDlg     PushDialogState
+	remotesDlg  RemotesDialogState
 	settingsDlg SettingsDialogState
 	mergeDlg    MergeDialogState
 }
@@ -1212,6 +1213,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 			a.loadRevisionPreview(p, p.SelectedCommitID, p.SelectedFile, false)
 		}
 	case ViewCompare:
+		a.ensureCompareAllRevisions(p)
 		if p.CompareFromRev == "" && p.CompareToRev == "" {
 			if p.SelectedCommitID != "" {
 				fromRev := p.parentCommitOf(p.SelectedCommitID)

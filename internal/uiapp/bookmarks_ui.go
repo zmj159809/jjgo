@@ -53,7 +53,10 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				}
 			}
 
-			a.renderRefGroupHeader(c, "refs-hdr-remote", a.tr.T("refs.remotes"), len(remote), &p.RemotesExpanded)
+			a.renderRefGroupHeaderWithAction(c, "refs-hdr-remote", a.tr.T("refs.remotes"), len(remote), &p.RemotesExpanded,
+				"refs-manage-remotes", a.tr.T("remotes.manage"), lucide.Link(), func() {
+					a.openRemotesDialog(p)
+				})
 			if p.RemotesExpanded {
 				if len(remote) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
@@ -77,22 +80,50 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 }
 
 func (a *App) renderRefGroupHeader(c *ui.Context, key, title string, count int, expanded *bool) {
+	a.renderRefGroupHeaderWithAction(c, key, title, count, expanded, "", "", nil, nil)
+}
+
+func (a *App) renderRefGroupHeaderWithAction(c *ui.Context, key, title string, count int, expanded *bool, actionKey, actionLabel string, actionIcon *ui.SVG, onAction func()) {
 	t := c.Theme()
-	btn := components.Button(c.Key(key), "", components.ButtonGhost).
-		FillWidth().Padding(t.Space(0.5), t.Space(1)).
-		Children(func() {
-			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				icon := lucide.ChevronRight()
-				if *expanded {
-					icon = lucide.ChevronDown()
-				}
-				components.Icon(c, icon).Size(12, 12).TextColor(t.TextMuted)
-				components.Text(c, fmt.Sprintf("%s (%d)", title, count)).Bold().FontSize(12).TextColor(t.TextMuted).SingleLine()
+	renderToggle := func(fillWidth bool) {
+		btn := components.Button(c.Key(key), "", components.ButtonGhost).
+			Padding(t.Space(0.5), t.Space(1)).
+			Children(func() {
+				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+					icon := lucide.ChevronRight()
+					if *expanded {
+						icon = lucide.ChevronDown()
+					}
+					components.Icon(c, icon).Size(12, 12).TextColor(t.TextMuted)
+					components.Text(c, fmt.Sprintf("%s (%d)", title, count)).Bold().FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				})
 			})
-		})
-	if btn.Clicked() {
-		*expanded = !*expanded
+		if fillWidth {
+			btn.FillWidth()
+		} else {
+			btn.Grow(1).MinWidth(0)
+		}
+		if btn.Clicked() {
+			*expanded = !*expanded
+		}
 	}
+	if onAction == nil {
+		renderToggle(true)
+		return
+	}
+	ui.Row(c.Key(key+"-row")).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		renderToggle(false)
+		actionBtn := components.Button(c.Key(actionKey), "", components.ButtonGhost).
+			Size(22, 22).Padding(0).Center().Radius(4).
+			Label(actionLabel).
+			Tooltip(actionLabel).
+			Children(func() {
+				components.Icon(c, actionIcon).Size(12, 12).TextColor(t.TextMuted)
+			})
+		if actionBtn.Clicked() {
+			onAction()
+		}
+	})
 }
 
 func (a *App) toggleGraphBookmark(p *ProjectUIState, bm jj.Bookmark) {

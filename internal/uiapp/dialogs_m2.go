@@ -697,7 +697,15 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			p = a.activeProject()
 		}
 
-		components.Text(c, a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			components.Text(c, a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(t.TextMuted)
+			ui.Spacer(c)
+			if components.Button(c.Key("push-manage-remotes"), a.tr.T("remotes.manage"), components.ButtonOutline).
+				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
+				a.pushDlg.Open = false
+				a.openRemotesDialog(p)
+			}
+		})
 		remoteSel := components.Select(c.Key("push-remote-select"), &a.pushDlg.Remote)
 		remoteLabel := a.pushDlg.Remote
 		if remoteLabel == "" {

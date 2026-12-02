@@ -11,6 +11,20 @@ import (
 	"jjgo/internal/theme"
 )
 
+func filterVisibleOperations(ops []jj.Operation, showSnapshots bool) (visible []jj.Operation, snapshotCount int) {
+	visible = make([]jj.Operation, 0, len(ops))
+	for _, op := range ops {
+		if op.Snapshot {
+			snapshotCount++
+			if !showSnapshots {
+				continue
+			}
+		}
+		visible = append(visible, op)
+	}
+	return visible, snapshotCount
+}
+
 func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	if len(p.Operations) == 0 {
@@ -20,12 +34,26 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 		return
 	}
 
+	visible, snapshotCount := filterVisibleOperations(p.Operations, p.OpsShowSnapshots)
+
 	ui.SplitPercent(c.Key("ops-main-split"), &p.OpsSplitRatio, func() {
 		ui.Column(c).Key("ops-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Background).Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
 				components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(t.Accent)
 				components.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
 				ui.Spacer(c)
+				if snapshotCount > 0 {
+					toggleLabel := a.tr.Tf("ops.snapshots.show", snapshotCount)
+					toggleVariant := components.ButtonOutline
+					if p.OpsShowSnapshots {
+						toggleLabel = a.tr.Tf("ops.snapshots.hide", snapshotCount)
+						toggleVariant = components.ButtonSecondary
+					}
+					if components.Button(c.Key("ops-toggle-snapshots"), toggleLabel, toggleVariant).
+						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+						p.OpsShowSnapshots = !p.OpsShowSnapshots
+					}
+				}
 				if components.Button(c.Key("ops-undo"), a.tr.T("toolbar.undo"), components.ButtonOutline).
 					Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
 					a.execUndo(p)
@@ -37,17 +65,37 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
+			if len(visible) == 0 {
+				ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+					components.Text(c, a.tr.T("ops.snapshots.all_hidden")).TextColor(t.TextMuted)
+				})
+				return
+			}
+
+			p.OpSelectedRow = -1
+			if p.SelectedOpID != "" {
+				for i, op := range visible {
+					if op.ID == p.SelectedOpID {
+						p.OpSelectedRow = i
+						break
+					}
+				}
+			}
+
 			p.OpList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
 			p.OpList.Selected = &p.OpSelectedRow
 			p.OpList.SelectionColor = t.Selection
 			p.OpList.Key = func(row int) any {
-				return p.Operations[row].ID
+				if row < 0 || row >= len(visible) {
+					return row
+				}
+				return visible[row].ID
 			}
 			p.OpList.CellMenu = func(m *ui.Menu, row, _ int) {
-				if row < 0 || row >= len(p.Operations) {
+				if row < 0 || row >= len(visible) {
 					return
 				}
-				op := p.Operations[row]
+				op := visible[row]
 				disabled := p.Loading || p.OpID == ""
 				if m.Item(a.tr.T("ops.restore_btn")).Disabled(disabled || op.Current).Chosen() {
 					a.promptOpAction(p, op, false)
@@ -62,8 +110,8 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				{ID: "user", Title: a.tr.T("ops.col.user"), Width: 120, MinWidth: 80},
 				{ID: "time", Title: a.tr.T("ops.col.time"), Width: 130, MinWidth: 90},
 			}
-			tbl := ui.Table(c, &p.OpList, cols, len(p.Operations), func(row, col int) {
-				op := p.Operations[row]
+			tbl := ui.Table(c, &p.OpList, cols, len(visible), func(row, col int) {
+				op := visible[row]
 				selected := row == p.OpSelectedRow
 				mutedOrText := t.TextMuted
 				if selected {
@@ -91,8 +139,8 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				}
 			}).Fill()
 
-			if tbl.Changed() && p.OpSelectedRow >= 0 && p.OpSelectedRow < len(p.Operations) {
-				op := p.Operations[p.OpSelectedRow]
+			if tbl.Changed() && p.OpSelectedRow >= 0 && p.OpSelectedRow < len(visible) {
+				op := visible[p.OpSelectedRow]
 				p.SelectedOpID = op.ID
 				a.loadOpShow(p, p.OpID, op.ID)
 			}

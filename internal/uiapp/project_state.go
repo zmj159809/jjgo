@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/oneo-me/onevra/source/components/command"
 	"jjgo/internal/jj"
 	"jjgo/internal/workspace"
 )
@@ -96,6 +97,17 @@ type ProjectUIState struct {
 	CompareToInput         string
 	CompareFromRev         string
 	CompareToRev           string
+	CompareFromMeta        *jj.Revision
+	CompareToMeta          *jj.Revision
+	CompareAllRevs         []jj.Revision
+	CompareAllRevsOpID     string
+	CompareAllRevsLoading  bool
+	CompareAllRevsErr      string
+	CompareAllRevsGen      uint64
+	CompareFromPickerOpen  bool
+	CompareToPickerOpen    bool
+	CompareFromPickerState command.State
+	CompareToPickerState   command.State
 	CompareFiles           []jj.ChangedFile
 	CompareFileTree        ui.OutlineState[string]
 	CompareFileTreeData    fileTreeData
@@ -106,12 +118,13 @@ type ProjectUIState struct {
 	CompareErr             string
 	CompareGen             uint64
 
-	OpList        ui.ListState
-	OpSelectedRow int
-	SelectedOpID  string
-	OpShowText    string
-	OpShowLoading bool
-	OpShowErr     string
+	OpList           ui.ListState
+	OpSelectedRow    int
+	SelectedOpID     string
+	OpShowText       string
+	OpShowLoading    bool
+	OpShowErr        string
+	OpsShowSnapshots bool
 
 	DiffAnnotations diffAnnotationState
 	DiffState       editor.DiffState
@@ -241,6 +254,13 @@ func (p *ProjectUIState) selectedCompareRevisions() (*jj.Revision, *jj.Revision,
 }
 
 func (p *ProjectUIState) selectedOperation() *jj.Operation {
+	if p.SelectedOpID != "" {
+		for i := range p.Operations {
+			if p.Operations[i].ID == p.SelectedOpID {
+				return &p.Operations[i]
+			}
+		}
+	}
 	if p.OpSelectedRow >= 0 && p.OpSelectedRow < len(p.Operations) {
 		return &p.Operations[p.OpSelectedRow]
 	}
@@ -337,6 +357,13 @@ func (p *ProjectUIState) resolveOpSelectionRow(ops []jj.Operation) int {
 	if p.SelectedOpID != "" {
 		for i, op := range ops {
 			if op.ID == p.SelectedOpID {
+				return i
+			}
+		}
+	}
+	if !p.OpsShowSnapshots {
+		for i, op := range ops {
+			if !op.Snapshot {
 				return i
 			}
 		}
@@ -466,8 +493,11 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		a.ensureWorkingCopyDiffSelected(p, snap.WorkingCopy.CommitID)
 	}
 
-	if p.ActiveView == ViewCompare && p.CompareFromRev != "" && p.CompareToRev != "" {
-		a.runCompare(p, p.CompareFromRev, p.CompareToRev)
+	if p.ActiveView == ViewCompare {
+		a.ensureCompareAllRevisions(p)
+		if p.CompareFromRev != "" && p.CompareToRev != "" {
+			a.runCompare(p, p.CompareFromRev, p.CompareToRev)
+		}
 	}
 
 	opIdx := p.resolveOpSelectionRow(snap.Operations)

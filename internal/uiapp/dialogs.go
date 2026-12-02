@@ -39,6 +39,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderSplitDialog(c)
 	a.renderRebaseDialog(c)
 	a.renderPushDialog(c)
+	a.renderRemotesDialog(c)
 	a.renderMergeDialog(c)
 	a.renderSettingsDialog(c)
 	// Danger dialog renders last so it overlays parent action dialogs.

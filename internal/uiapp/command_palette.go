@@ -104,6 +104,7 @@ func (a *App) buildCommandItems(p *ProjectUIState) []command.Item {
 			command.Item{ID: "jj:redo", Title: a.tr.T("sc.redo"), Group: jjGroup, Shortcut: "Ctrl+Y", Icon: lucide.Redo2(), Disabled: p.Loading, Keywords: []string{"redo"}},
 			command.Item{ID: "jj:refresh", Title: a.tr.T("sc.refresh"), Group: jjGroup, Shortcut: "F5", Icon: lucide.RefreshCw(), Disabled: p.Loading, Keywords: []string{"refresh", "reload"}},
 			command.Item{ID: "jj:doctor", Title: a.tr.T("doctor.title"), Group: jjGroup, Icon: lucide.ShieldCheck(), Keywords: []string{"doctor", "identity", "remote"}},
+			command.Item{ID: "jj:remotes", Title: a.tr.T("remotes.title"), Group: jjGroup, Icon: lucide.Link(), Keywords: []string{"remote", "remotes", "url", "origin", "upstream", "git", "link"}},
 		)
 		for _, bm := range p.localBookmarks() {
 			if !bm.Present {
@@ -183,6 +184,8 @@ func (a *App) executeCommandID(id string) {
 	case id == "jj:doctor" && p != nil:
 		p.DoctorUI.Open = true
 		a.checkDoctor(p)
+	case id == "jj:remotes" && p != nil:
+		a.openRemotesDialog(p)
 	case strings.HasPrefix(id, "bm:") && p != nil && !p.Loading:
 		name := strings.TrimPrefix(id, "bm:")
 		for _, bm := range p.localBookmarks() {

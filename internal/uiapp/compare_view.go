@@ -7,18 +7,76 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/components/command"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
 )
+
+func formatCompareInput(revExpr string, meta *jj.Revision) string {
+	revExpr = strings.TrimSpace(revExpr)
+	if meta != nil && (revExpr == meta.CommitID || (len(revExpr) >= 12 && strings.HasPrefix(meta.CommitID, revExpr))) {
+		if cid := meta.DisplayChangeID(); cid != "" {
+			return cid
+		}
+	}
+	return revExpr
+}
+
+func resolveCompareSubmitExpr(input, currentRev string, meta *jj.Revision) string {
+	input = strings.TrimSpace(input)
+	if input == "" {
+		return ""
+	}
+	if meta != nil && currentRev != "" && input == meta.DisplayChangeID() {
+		return currentRev
+	}
+	return input
+}
+
+func (a *App) ensureCompareAllRevisions(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.OpID == "" {
+		return
+	}
+	if p.CompareAllRevsOpID == p.OpID && (p.CompareAllRevsLoading || len(p.CompareAllRevs) > 0) {
+		return
+	}
+	p.CompareAllRevsGen++
+	gen := p.CompareAllRevsGen
+	opID := p.OpID
+	client := p.Project.Client
+	p.CompareAllRevsLoading = true
+	p.CompareAllRevsErr = ""
+	p.CompareAllRevsOpID = opID
+
+	a.goBG(func() {
+		revs, err := client.Log(context.Background(), opID, "all()", 0)
+		a.postUI(func() {
+			if a.projects[p.ID] != p || gen != p.CompareAllRevsGen {
+				return
+			}
+			p.CompareAllRevsLoading = false
+			if err != nil {
+				p.CompareAllRevsErr = err.Error()
+				p.CompareAllRevsOpID = ""
+				return
+			}
+			p.CompareAllRevs = revs
+		})
+	})
+}
 
 func (a *App) openCompare(p *ProjectUIState, fromRev, toRev string) {
 	if p == nil {
 		return
 	}
+	fromRev = strings.TrimSpace(fromRev)
+	toRev = strings.TrimSpace(toRev)
 	p.ActiveView = ViewCompare
-	p.CompareFromInput = strings.TrimSpace(fromRev)
-	p.CompareToInput = strings.TrimSpace(toRev)
-	p.CompareFromRev = p.CompareFromInput
-	p.CompareToRev = p.CompareToInput
+	p.CompareFromRev = fromRev
+	p.CompareToRev = toRev
+	p.CompareFromInput = formatCompareInput(fromRev, p.findRevisionByExpr(fromRev))
+	p.CompareToInput = formatCompareInput(toRev, p.findRevisionByExpr(toRev))
+	a.ensureCompareAllRevisions(p)
 	a.runCompare(p, p.CompareFromRev, p.CompareToRev)
 }
 
@@ -34,10 +92,14 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 
 	p.CompareGen++
 	gen := p.CompareGen
+	fromMeta := p.findRevisionByExpr(fromRev)
+	toMeta := p.findRevisionByExpr(toRev)
 	p.CompareFromRev = fromRev
 	p.CompareToRev = toRev
-	p.CompareFromInput = fromRev
-	p.CompareToInput = toRev
+	p.CompareFromInput = formatCompareInput(fromRev, fromMeta)
+	p.CompareToInput = formatCompareInput(toRev, toMeta)
+	p.CompareFromMeta = fromMeta
+	p.CompareToMeta = toMeta
 	p.clearLoadedDiff()
 	p.CompareLoading = true
 	p.CompareErr = ""
@@ -45,7 +107,22 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 	opID := p.OpID
 
 	a.goBG(func() {
-		files, err := client.DiffRangeFiles(context.Background(), opID, fromRev, toRev)
+		ctx := context.Background()
+		files, err := client.DiffRangeFiles(ctx, opID, fromRev, toRev)
+		if err == nil {
+			if fromMeta == nil {
+				if revs, lerr := client.Log(ctx, opID, fromRev, 1); lerr == nil && len(revs) > 0 {
+					r := revs[0]
+					fromMeta = &r
+				}
+			}
+			if toMeta == nil {
+				if revs, lerr := client.Log(ctx, opID, toRev, 1); lerr == nil && len(revs) > 0 {
+					r := revs[0]
+					toMeta = &r
+				}
+			}
+		}
 		a.postUI(func() {
 			if gen != p.CompareGen {
 				return
@@ -53,12 +130,22 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 			p.CompareLoading = false
 			if err != nil {
 				p.CompareErr = err.Error()
+				p.CompareFromMeta = nil
+				p.CompareToMeta = nil
 				p.CompareFiles = nil
 				p.CompareFileTreeData = buildFileTree(nil)
 				p.CompareSelectedFile = ""
 				p.clearLoadedDiff()
 				p.Preview.resetContent()
 				return
+			}
+			p.CompareFromMeta = fromMeta
+			p.CompareToMeta = toMeta
+			if strings.TrimSpace(p.CompareFromInput) == fromRev {
+				p.CompareFromInput = formatCompareInput(fromRev, fromMeta)
+			}
+			if strings.TrimSpace(p.CompareToInput) == toRev {
+				p.CompareToInput = formatCompareInput(toRev, toMeta)
 			}
 			p.CompareFiles = files
 			p.CompareFileTreeData = buildFileTree(files)
@@ -94,8 +181,101 @@ func (a *App) loadCompareFile(p *ProjectUIState, fromRev, toRev, filePath string
 	a.updatePreviewTarget(p, fromRev, toRev, filePath, force)
 }
 
+func (p *ProjectUIState) findCompareRevisionByCommitID(commitID string) *jj.Revision {
+	if p == nil || commitID == "" {
+		return nil
+	}
+	if rev := p.findRevisionByCommitID(commitID); rev != nil {
+		cp := *rev
+		return &cp
+	}
+	if p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID {
+		cp := *p.WorkingCopy
+		return &cp
+	}
+	for i := range p.Divergent {
+		if p.Divergent[i].CommitID == commitID {
+			cp := p.Divergent[i]
+			return &cp
+		}
+	}
+	for i := range p.CompareAllRevs {
+		if p.CompareAllRevs[i].CommitID == commitID {
+			cp := p.CompareAllRevs[i]
+			return &cp
+		}
+	}
+	return nil
+}
+
+func (p *ProjectUIState) findRevisionByExpr(expr string) *jj.Revision {
+	if p == nil {
+		return nil
+	}
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return nil
+	}
+	if rev := p.findCompareRevisionByCommitID(expr); rev != nil {
+		return rev
+	}
+	if expr == "@" && p.WorkingCopy != nil {
+		r := *p.WorkingCopy
+		return &r
+	}
+	if expr == "@-" && p.WorkingCopy != nil && len(p.WorkingCopy.Parents) == 1 {
+		if rev := p.findCompareRevisionByCommitID(p.WorkingCopy.Parents[0]); rev != nil {
+			return rev
+		}
+	}
+	for _, bm := range p.localBookmarks() {
+		if bm.Name == expr && bm.TargetCommitID != "" {
+			if rev := p.findCompareRevisionByCommitID(bm.TargetCommitID); rev != nil {
+				return rev
+			}
+		}
+	}
+	source := p.Revisions
+	if len(p.CompareAllRevs) > 0 {
+		source = p.CompareAllRevs
+	}
+	var match *jj.Revision
+	for i := range source {
+		r := source[i]
+		if r.ChangeID == expr || r.DisplayChangeID() == expr {
+			if match != nil && match.CommitID != r.CommitID {
+				return nil
+			}
+			cp := r
+			match = &cp
+		}
+	}
+	return match
+}
+
+func (p *ProjectUIState) displayChangeIDForRev(expr string) string {
+	if p == nil {
+		return ""
+	}
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return ""
+	}
+	if expr == p.CompareFromRev && p.CompareFromMeta != nil {
+		return p.CompareFromMeta.DisplayChangeID()
+	}
+	if expr == p.CompareToRev && p.CompareToMeta != nil {
+		return p.CompareToMeta.DisplayChangeID()
+	}
+	if rev := p.findRevisionByExpr(expr); rev != nil {
+		return rev.DisplayChangeID()
+	}
+	return ""
+}
+
 func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
+	services := c.Services()
 	ui.Column(c).Key("compare-view").Fill().Gap(t.Space(2)).Children(func() {
 		// Compare control bar
 		ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Wrap().
@@ -106,21 +286,27 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 				inp := components.TextBox(c, &p.CompareFromInput, components.TextBoxOptions{}).
 					Placeholder(a.tr.T("compare.from_placeholder")).FillWidth()
 				if inp.Submitted() {
-					a.runCompare(p, p.CompareFromInput, p.CompareToInput)
+					fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+					toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
+					a.runCompare(p, fromTarget, toTarget)
 				}
 			})
-			a.renderComparePickerMenu(c, p, "cmp-pick-from", func(rev string) {
-				p.CompareFromInput = rev
-				if p.CompareToInput != "" {
-					a.runCompare(p, p.CompareFromInput, p.CompareToInput)
-				}
-			})
+			a.renderComparePickerMenu(c, p, "cmp-pick-from", a.tr.T("compare.pick_from"),
+				&p.CompareFromPickerOpen, &p.CompareToPickerOpen, &p.CompareFromPickerState, func(rev string) {
+					p.CompareFromInput = formatCompareInput(rev, p.findRevisionByExpr(rev))
+					if toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta); toTarget != "" {
+						a.runCompare(p, rev, toTarget)
+					}
+				})
 
 			if components.Button(c.Key("cmp-swap-btn"), a.tr.T("compare.swap"), components.ButtonOutline).
 				Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
 				p.CompareFromInput, p.CompareToInput = p.CompareToInput, p.CompareFromInput
-				if p.CompareFromInput != "" && p.CompareToInput != "" {
-					a.runCompare(p, p.CompareFromInput, p.CompareToInput)
+				p.CompareFromMeta, p.CompareToMeta = p.CompareToMeta, p.CompareFromMeta
+				if fromTarget != "" && toTarget != "" {
+					a.runCompare(p, toTarget, fromTarget)
 				}
 			}
 
@@ -129,21 +315,26 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 				inp := components.TextBox(c, &p.CompareToInput, components.TextBoxOptions{}).
 					Placeholder(a.tr.T("compare.to_placeholder")).FillWidth()
 				if inp.Submitted() {
-					a.runCompare(p, p.CompareFromInput, p.CompareToInput)
+					fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+					toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
+					a.runCompare(p, fromTarget, toTarget)
 				}
 			})
-			a.renderComparePickerMenu(c, p, "cmp-pick-to", func(rev string) {
-				p.CompareToInput = rev
-				if p.CompareFromInput != "" {
-					a.runCompare(p, p.CompareFromInput, p.CompareToInput)
-				}
-			})
+			a.renderComparePickerMenu(c, p, "cmp-pick-to", a.tr.T("compare.pick_to"),
+				&p.CompareToPickerOpen, &p.CompareFromPickerOpen, &p.CompareToPickerState, func(rev string) {
+					p.CompareToInput = formatCompareInput(rev, p.findRevisionByExpr(rev))
+					if fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta); fromTarget != "" {
+						a.runCompare(p, fromTarget, rev)
+					}
+				})
 
 			if components.Button(c.Key("cmp-run-btn"), a.tr.T("compare.run"), components.ButtonPrimary).
 				Padding(t.Space(0.75), t.Space(2)).
 				Disabled(strings.TrimSpace(p.CompareFromInput) == "" || strings.TrimSpace(p.CompareToInput) == "" || p.CompareLoading).
 				Clicked() {
-				a.runCompare(p, p.CompareFromInput, p.CompareToInput)
+				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
+				a.runCompare(p, fromTarget, toTarget)
 			}
 		})
 
@@ -152,6 +343,18 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 				components.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
 			})
 			return
+		}
+
+		fromMeta := p.CompareFromMeta
+		if fromMeta == nil {
+			fromMeta = p.findRevisionByExpr(p.CompareFromRev)
+		}
+		toMeta := p.CompareToMeta
+		if toMeta == nil {
+			toMeta = p.findRevisionByExpr(p.CompareToRev)
+		}
+		if fromMeta != nil || toMeta != nil {
+			a.renderCompareRevisionBar(c, services, p.CompareFromRev, p.CompareToRev, fromMeta, toMeta)
 		}
 
 		ui.SplitPercent(c.Key("compare-main-split"), &p.CompareSplitRatio, func() {
@@ -186,41 +389,263 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key string, onPick func(string)) {
+func (a *App) renderCompareRevisionBar(c *ui.Context, services ui.Services, fromExpr, toExpr string, fromMeta, toMeta *jj.Revision) {
+	t := c.Theme()
+	ui.Row(c.Key("compare-rev-summary")).FillWidth().Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(2)).
+		AlignItems(ui.Center).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		a.renderCompareRevBadge(c, services, "cmp-from-meta", a.tr.T("compare.from"), fromMeta, fromExpr)
+		components.Icon(c, lucide.ArrowRight()).Size(14, 14).TextColor(t.TextMuted)
+		a.renderCompareRevBadge(c, services, "cmp-to-meta", a.tr.T("compare.to"), toMeta, toExpr)
+	})
+}
+
+func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, roleLabel string, rev *jj.Revision, fallbackExpr string) {
+	t := c.Theme()
+	ui.Row(c.Key(key)).Grow(1).MinWidth(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		components.Text(c, roleLabel).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+		if rev == nil {
+			components.Text(c, fallbackExpr).Font(a.theme.MonoFont.Family).FontSize(12).
+				TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			return
+		}
+		changeID := rev.DisplayChangeID()
+		components.Badge(c.Key(key+"-change"), changeID, components.BadgeOptions{
+			Tone: components.BadgeAccent,
+		})
+		copyBtn := components.Button(c.Key(key+"-copy"), "", components.ButtonGhost).
+			Size(20, 20).Padding(0).Center().Radius(4).
+			Label(a.tr.T("detail.copy_change") + " " + roleLabel).
+			Tooltip(a.tr.T("detail.copy_change")).
+			Children(func() {
+				components.Icon(c, lucide.Copy()).Size(11, 11).TextColor(t.TextMuted)
+			})
+		if copyBtn.Clicked() {
+			services.WriteClipboard(changeID)
+			a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+		}
+		components.Text(c, rev.ShortCommitID()).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+		summary := rev.Summary()
+		if summary == "" {
+			if rev.Root {
+				summary = "(root)"
+			} else {
+				summary = a.tr.T("log.no_description")
+			}
+		}
+		components.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+	})
+}
+
+func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key, label string, open, otherOpen *bool, state *command.State, onPick func(string)) {
 	t := c.Theme()
 	btn := components.Button(c.Key(key), "", components.ButtonGhost).
 		Padding(t.Space(0.75), t.Space(1)).
+		Label(label).
+		Tooltip(label).
 		Children(func() {
 			components.Icon(c, lucide.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
 		})
-	components.MenuButton(c, btn, func(m *components.Menu) {
-		if m.Item("@ (Working Copy)").Chosen() {
-			onPick("@")
-		}
-		if p.WorkingCopy != nil {
-			if m.Item("@- (Parent of @)").Chosen() {
-				onPick("@-")
+	if btn.Clicked() {
+		*open = !*open
+		if *open {
+			if otherOpen != nil {
+				*otherOpen = false
 			}
+			state.Query = ""
+			state.Focus()
+			a.ensureCompareAllRevisions(p)
 		}
-		if len(p.localBookmarks()) > 0 {
-			m.Separator()
-			for _, bm := range p.localBookmarks() {
-				if m.Item(bm.Name).Chosen() {
-					onPick(bm.Name)
+	}
+	components.Popover(c.Key(key+"-popover"), btn, open, func(panel ui.Element) {
+		panel.Width(460).Height(380).Padding(0).Gap(0).Clip()
+		items, lookup := a.buildComparePickerItems(p)
+		command.CommandView(c.Key(key+"-cmd"), state, items, command.Options{
+			SearchLabel: a.tr.T("compare.picker_search"),
+			Placeholder: a.tr.T("compare.picker_placeholder"),
+			Loading:     p.CompareAllRevsLoading && len(p.CompareAllRevs) == 0,
+			Error:       p.CompareAllRevsErr,
+			LoadingText: a.tr.T("status.loading"),
+			EmptyText:   a.tr.T("compare.picker_empty"),
+			OnActivate: func(id string) {
+				*open = false
+				if rev, ok := lookup[id]; ok {
+					onPick(rev)
 				}
-			}
-		}
-		if len(p.Revisions) > 0 {
-			m.Separator()
-			for i, rev := range p.Revisions {
-				if i >= 8 {
-					break
-				}
-				label := fmt.Sprintf("%s — %s", rev.DisplayChangeID(), rev.Summary())
-				if m.Item(label).Chosen() {
-					onPick(rev.CommitID)
-				}
-			}
-		}
+			},
+		})
 	})
+}
+
+func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[string]string) {
+	items := make([]command.Item, 0, len(p.CompareAllRevs)+len(p.Bookmarks)+len(p.Tags)+2)
+	lookup := make(map[string]string)
+	addItem := func(item command.Item, target string) {
+		if _, exists := lookup[item.ID]; exists {
+			return
+		}
+		lookup[item.ID] = target
+		items = append(items, item)
+	}
+
+	quickGroup := a.tr.T("compare.picker_group.quick")
+	wcTitle := "@ (Working Copy)"
+	var wcDesc, wcShortcut string
+	wcKeywords := []string{"@", "working", "copy"}
+	if p.WorkingCopy != nil {
+		wc := p.WorkingCopy
+		wcTitle = fmt.Sprintf("@ — %s (Working Copy)", wc.DisplayChangeID())
+		wcDesc = wc.Summary()
+		wcShortcut = wc.ShortCommitID()
+		wcKeywords = append(wcKeywords, wc.ChangeID, wc.DisplayChangeID(), wc.CommitID, wc.ShortCommitID(), wc.Description)
+	}
+	addItem(command.Item{
+		ID:          "sym:@",
+		Title:       wcTitle,
+		Description: wcDesc,
+		Group:       quickGroup,
+		Shortcut:    wcShortcut,
+		Icon:        lucide.GitBranch(),
+		Keywords:    wcKeywords,
+	}, "@")
+
+	if p.WorkingCopy != nil {
+		parentTitle := "@- (Parent of @)"
+		var parentDesc, parentShortcut string
+		parentKeywords := []string{"@-", "parent"}
+		if parent := p.findRevisionByExpr("@-"); parent != nil {
+			parentTitle = fmt.Sprintf("@- — %s (Parent of @)", parent.DisplayChangeID())
+			parentDesc = parent.Summary()
+			parentShortcut = parent.ShortCommitID()
+			parentKeywords = append(parentKeywords, parent.ChangeID, parent.DisplayChangeID(), parent.CommitID, parent.ShortCommitID(), parent.Description)
+		}
+		addItem(command.Item{
+			ID:          "sym:@-",
+			Title:       parentTitle,
+			Description: parentDesc,
+			Group:       quickGroup,
+			Shortcut:    parentShortcut,
+			Icon:        lucide.GitBranch(),
+			Keywords:    parentKeywords,
+		}, "@-")
+	}
+
+	bmGroup := a.tr.T("compare.picker_group.bookmarks")
+	appendBookmark := func(bm jj.Bookmark, icon *ui.SVG) {
+		if !bm.Present && bm.TargetCommitID == "" {
+			return
+		}
+		full := bm.FullName()
+		targetExpr := bm.TargetCommitID
+		if targetExpr == "" {
+			targetExpr = full
+		}
+		var desc, shortcut string
+		keywords := []string{bm.Name, full, bm.Remote, bm.TargetCommitID}
+		if rev := p.findCompareRevisionByCommitID(bm.TargetCommitID); rev != nil {
+			shortcut = rev.DisplayChangeID()
+			desc = rev.Summary()
+			keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.ShortCommitID(), rev.Description)
+		}
+		addItem(command.Item{
+			ID:          "bm:" + full,
+			Title:       full,
+			Description: desc,
+			Group:       bmGroup,
+			Shortcut:    shortcut,
+			Icon:        icon,
+			Keywords:    keywords,
+		}, targetExpr)
+	}
+	for _, bm := range p.localBookmarks() {
+		appendBookmark(bm, lucide.Bookmark())
+	}
+	for _, bm := range p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs) {
+		appendBookmark(bm, lucide.Globe())
+	}
+
+	tagGroup := a.tr.T("compare.picker_group.tags")
+	for _, tg := range p.Tags {
+		if !tg.Present && tg.TargetCommitID == "" {
+			continue
+		}
+		full := tg.FullName()
+		targetExpr := tg.TargetCommitID
+		if targetExpr == "" {
+			targetExpr = tg.Name
+		}
+		var desc, shortcut string
+		keywords := []string{tg.Name, full, tg.TargetCommitID}
+		if rev := p.findCompareRevisionByCommitID(tg.TargetCommitID); rev != nil {
+			shortcut = rev.DisplayChangeID()
+			desc = rev.Summary()
+			keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.ShortCommitID(), rev.Description)
+		}
+		addItem(command.Item{
+			ID:          "tag:" + full,
+			Title:       full,
+			Description: desc,
+			Group:       tagGroup,
+			Shortcut:    shortcut,
+			Icon:        lucide.Tag(),
+			Keywords:    keywords,
+		}, targetExpr)
+	}
+
+	revs := p.CompareAllRevs
+	if len(revs) == 0 {
+		revs = p.Revisions
+	}
+	revGroup := a.tr.Tf("compare.picker_group.revisions", len(revs))
+	for _, rev := range revs {
+		summary := rev.Summary()
+		if summary == "" {
+			if rev.Root {
+				summary = "(root)"
+			} else {
+				summary = a.tr.T("log.no_description")
+			}
+		}
+		var descParts []string
+		for _, bm := range rev.LocalBookmarks {
+			descParts = append(descParts, bm)
+		}
+		for _, rbm := range rev.RemoteBookmarks {
+			if a.cfg.HideGitTrackingRefs && strings.HasSuffix(strings.TrimRight(rbm, "*?"), "@git") {
+				continue
+			}
+			descParts = append(descParts, rbm)
+		}
+		for _, tg := range rev.Tags {
+			descParts = append(descParts, tg)
+		}
+		if rev.AuthorName != "" {
+			descParts = append(descParts, rev.AuthorName)
+		} else if rev.AuthorEmail != "" {
+			descParts = append(descParts, rev.AuthorEmail)
+		}
+		if t := shortTime(rev.AuthorTime); t != "" {
+			descParts = append(descParts, t)
+		}
+
+		icon := lucide.GitBranch()
+		if rev.Immutable || rev.Root {
+			icon = lucide.Lock()
+		}
+		keywords := make([]string, 0, 8+len(rev.LocalBookmarks)+len(rev.RemoteBookmarks)+len(rev.Tags))
+		keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.CommitID, rev.ShortCommitID(), rev.Description, rev.AuthorName, rev.AuthorEmail)
+		keywords = append(keywords, rev.LocalBookmarks...)
+		keywords = append(keywords, rev.RemoteBookmarks...)
+		keywords = append(keywords, rev.Tags...)
+
+		addItem(command.Item{
+			ID:          "rev:" + rev.CommitID,
+			Title:       fmt.Sprintf("%s  %s", rev.DisplayChangeID(), summary),
+			Description: strings.Join(descParts, " · "),
+			Group:       revGroup,
+			Shortcut:    rev.ShortCommitID(),
+			Icon:        icon,
+			Keywords:    keywords,
+		}, rev.CommitID)
+	}
+	return items, lookup
 }

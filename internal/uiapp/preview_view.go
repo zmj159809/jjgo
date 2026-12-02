@@ -405,16 +405,22 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	// Side-by-Side Preview (Before | After)
 	ui.SplitPercent(c.Key("pv-side-split"), &p.Preview.SideSplitRatio, func() {
 		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Background(t.Background).Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
 				components.Text(c, a.tr.T("preview.before")).Bold().FontSize(12).TextColor(t.TextMuted)
+				if id := p.displayChangeIDForRev(beforeRev); id != "" {
+					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 			a.renderSingleFormatSide(c, p, true, selectedFile)
 		})
 	}, func() {
 		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Background(t.Background).Children(func() {
+			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
 				components.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(t.Accent)
+				if id := p.displayChangeIDForRev(afterRev); id != "" {
+					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.Accent).SingleLine()
+				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 			a.renderSingleFormatSide(c, p, false, selectedFile)
