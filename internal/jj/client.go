@@ -18,6 +18,7 @@ const logJSONLTemplate = `"{\"change_id\":" ++ json(change_id) ++ ` +
 	`",\"change_offset\":" ++ json(change_offset) ++ ` +
 	`",\"commit_id\":" ++ json(commit_id) ++ ` +
 	`",\"commit_id_short\":" ++ json(commit_id.shortest().prefix()) ++ ` +
+	`",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ ` +
 	`",\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ` +
 	`",\"description\":" ++ json(description) ++ ` +
 	`",\"author_name\":" ++ json(author.name()) ++ ` +

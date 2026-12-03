@@ -18,6 +18,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/review"
 	"jjgo/internal/theme"
 	"jjgo/internal/workspace"
 	"jjgo/resources"
@@ -28,6 +29,7 @@ const defaultOpLogLimit = 100
 // Options configures a new App instance.
 type Options struct {
 	ConfigPath     string
+	ReviewsDir     string
 	Config         config.Config
 	Translator     *i18n.Translator
 	Runner         *jj.ExecRunner
@@ -45,6 +47,7 @@ type Options struct {
 type App struct {
 	importUI      githubImportState
 	cfgPath       string
+	reviewsDir    string
 	cfg           config.Config
 	tr            *i18n.Translator
 	theme         theme.AppTheme
@@ -97,6 +100,7 @@ type App struct {
 	remotesDlg  RemotesDialogState
 	settingsDlg SettingsDialogState
 	mergeDlg    MergeDialogState
+	guardDlg    MergeGuardDialogState
 }
 
 // NewApp constructs an App with sensible layout defaults.
@@ -114,6 +118,15 @@ func NewApp(opts Options) *App {
 		runner = jj.NewExecRunner(cfg.JJBinary)
 	}
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
+
+	reviewsDir := strings.TrimSpace(opts.ReviewsDir)
+	if reviewsDir == "" {
+		if opts.ConfigPath != "" {
+			reviewsDir = filepath.Join(filepath.Dir(opts.ConfigPath), "reviews")
+		} else if paths, err := config.ResolvePortablePaths(); err == nil {
+			reviewsDir = paths.ReviewsDir
+		}
+	}
 
 	postUI := opts.PostUI
 	if postUI == nil {
@@ -135,6 +148,7 @@ func NewApp(opts Options) *App {
 
 	a := &App{
 		cfgPath:            opts.ConfigPath,
+		reviewsDir:         reviewsDir,
 		cfg:                cfg,
 		tr:                 tr,
 		theme:              theme.ResolveWithOptions(cfg.ThemeID, true, theme.TypographyOptions{UIFontFamily: cfg.UIFontFamily, UIFontSize: cfg.UIFontSize, MonoFontFamily: cfg.MonoFontFamily, MonoFontSize: cfg.MonoFontSize}),
@@ -500,11 +514,12 @@ func (a *App) activateRepo(root string) {
 		activeView = ViewFiles
 	}
 
-	p := newProjectUIState(proj, diffLayout, activeView, entry.RevsetPreset)
+	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
 	if !slices.Contains(a.projectOrder, p.ID) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
 	a.projects[p.ID] = p
+	a.initGitRefBackend(p)
 	a.checkDoctor(p)
 	a.activeProjectID = p.ID
 	a.RefreshProject(p, true)
@@ -627,6 +642,7 @@ func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {
 	p.SelectedFile = ""
 	p.clearLoadedDiff()
 	p.Preview.resetContent()
+	p.syncReviewNoteFromStore(&rev)
 	a.loadRevisionFiles(p, p.OpID, rev.CommitID)
 }
 
@@ -947,14 +963,6 @@ func (a *App) execFetch(p *ProjectUIState, remote string, allRemotes bool) {
 	})
 }
 
-func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions) {
-	opts.DryRun = false
-	a.runWriteOp(p, "toast.pushed", func(ctx context.Context, client *jj.Client) error {
-		_, err := client.GitPush(ctx, opts)
-		return err
-	})
-}
-
 func (a *App) execSquash(p *ProjectUIState, opts jj.SquashOptions) {
 	p.WCDescDirty = false
 	a.runWriteOp(p, "toast.squashed", func(ctx context.Context, client *jj.Client) error {
@@ -1050,6 +1058,7 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 	}
 	if commitID != "" {
 		p.ActiveView = ViewLog
+		p.ReviewFilter = ""
 		for i, r := range p.Revisions {
 			if r.CommitID == commitID {
 				a.onSelectLogRevision(p, i, r)
@@ -1354,6 +1363,16 @@ func (a *App) statusColor(st jj.FileStatus) ui.Color {
 	default:
 		return a.theme.Modified
 	}
+}
+
+func (a *App) currentReviewerIdentity(p *ProjectUIState) string {
+	if p != nil && p.WorkingCopy != nil && p.WorkingCopy.AuthorEmail != "" {
+		return p.WorkingCopy.AuthorEmail
+	}
+	if len(a.cfg.SelfEmailAliases) > 0 {
+		return a.cfg.SelfEmailAliases[0]
+	}
+	return "local-reviewer"
 }
 
 func defaultOpenDirDialog() (string, error) {

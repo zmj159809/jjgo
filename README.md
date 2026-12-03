@@ -120,10 +120,40 @@ make check
 
 ---
 
-## 数据存储
+## 数据与评审存储
 
-- **便携式本地数据**：配置、缓存与日志保存在可执行文件同级的 `data/` 目录下（使用 `go run` 时位于当前工作目录的 `data/`）：
-  - `data/config.json`：应用偏好与已打开项目状态。
+- **便携式本地数据**：配置、缓存、日志位于可执行文件同级的 `data/` 目录（使用 `go run` 时位于当前工作目录的 `data/`）；`data/config.json` 保存应用偏好和已打开项目状态。
+- **旧评审记录迁移**：打开仓库时，将旧版 `data/reviews/<repo_hash>.json` 中的记录合并到仓库引用。迁移成功后，旧文件改名为 `<repo_hash>.json.migrated` 留作备份；新安装不创建本地评审目录。
+- **单独推送评审**：在日志的评审筛选栏点击「推送评审记录」，向 `origin`（若不存在则用第一个可用远端）拉取并合并评审记录，再推送 `refs/jjgo/review`。这个操作不推送代码。
+- **随代码推送评审**：jjgo 的推送对话框默认勾选「同时推送评审记录」，勾选时须明确选择远端；如需使用 JJ 的默认远端，可为本次推送取消勾选。代码推送成功后，评审记录才会与所选远端合并并推送；评审失败不影响已成功推送的代码。单独在命令行运行 `jj git push` 不会推送评审引用。
+
+### 查看评审记录明文
+
+`refs/jjgo/review` 会在目标仓库首次保存、迁移或同步评审记录时按需创建，数据以 Git 对象形式存放在 `jj git root` 指向的仓库 Git 目录中，不会检出到工作区目录，也不会产生代码改动。**不要在 JJ 工作副本中执行 `git checkout refs/jjgo/review`**（否则会清空工作区代码并触发误删快照），可通过以下 3 种安全方式查看明文内容：
+
+1. **使用只读 Git 命令查看（推荐，零副作用）**：
+   在目标仓库根目录执行（非 colocated 仓库可通过 `--git-dir` 指定 `jj git root` 的输出路径）：
+   ```powershell
+   # 查看当前仓库实际 Git 目录
+   jj git root
+
+   # 列出所有评审 JSON 文件路径
+   git ls-tree -r --name-only refs/jjgo/review
+
+   # 查看某条评审记录的完整 JSON 内容
+   git show refs/jjgo/review:<reviewerKey>/<ChangeID>.json
+
+   # 查看评审记录的变更历史
+   git log --stat refs/jjgo/review
+   ```
+2. **导出到临时目录在文件管理器中浏览**：
+   ```powershell
+   mkdir C:\temp\jjgo-reviews
+   git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
+   ```
+   导出后即可在 `C:\temp\jjgo-reviews\<reviewerKey>\<ChangeID>.json` 直接查看所有明文文件。
+3. **在 jjgo 界面导出 Markdown 汇总**：
+   在任意非本人提交右侧的评审面板标题栏点击导出（复制）图标，即可将当前日志中所有非本人提交的评审状态、已阅文件数和备注汇总复制到剪贴板。
 
 ---
 
@@ -142,6 +172,7 @@ make check
 │   ├── i18n/               # 中/英文本地化词条
 │   ├── jj/                 # jj CLI 封装、配置读写、命令日志与提交图构建
 │   ├── preview/            # 文件类型检测与结构化/图片预览
+│   ├── review/             # Git 评审存储、旧数据迁移与 MergeGuard
 │   ├── theme/              # 主题预设、排版字体与颜色映射
 │   ├── uiapp/              # MyGo + Onevra 界面视图、设置弹窗、命令面板与交互逻辑
 │   └── workspace/          # 多项目状态管理与 op_heads 文件监听

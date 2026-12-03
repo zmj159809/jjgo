@@ -87,6 +87,7 @@ type PushDialogState struct {
 	AllowEmptyDescription bool
 	AllowConflicts        bool
 	AllowPrivate          bool
+	SyncReviews           bool
 	DryRunLoading         bool
 	DryRunOut             string
 	DryRunErr             string
@@ -325,7 +326,9 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Clicked() {
 				a.squashDlg.Open = false
 				if p != nil {
-					a.execSquash(p, opts)
+					a.guardNonSelfRewrite(p, squashAffectedRevset(p, opts.FromCommitID, opts.IntoCommitID), func() {
+						a.execSquash(p, opts)
+					})
 				}
 			}
 		})
@@ -592,7 +595,9 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 				Disabled(strings.TrimSpace(a.rebaseDlg.DestRev) == "").Clicked() {
 				a.rebaseDlg.Open = false
 				if p != nil {
-					a.execRebase(p, opts)
+					a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.TargetCommitID, opts.DestRev), func() {
+						a.execRebase(p, opts)
+					})
 				}
 			}
 		})
@@ -606,6 +611,12 @@ func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
 	remote := ""
 	if len(p.Remotes) > 0 {
 		remote = p.Remotes[0].Name
+		for _, rm := range p.Remotes {
+			if rm.Name == "origin" {
+				remote = rm.Name
+				break
+			}
+		}
 	}
 	scope := "tracked"
 	var items []pushBookmarkItem
@@ -618,11 +629,12 @@ func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
 	}
 
 	a.pushDlg = PushDialogState{
-		Open:      true,
-		ProjectID: p.ID,
-		Remote:    remote,
-		Scope:     scope,
-		Bookmarks: items,
+		Open:        true,
+		ProjectID:   p.ID,
+		Remote:      remote,
+		Scope:       scope,
+		Bookmarks:   items,
+		SyncReviews: true,
 	}
 	a.runPushDryRun(p)
 }
@@ -770,6 +782,11 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		components.Checkbox(c.Key("push-allow-empty"), &a.pushDlg.AllowEmptyDescription, a.tr.T("dialog.push.allow_empty_desc"))
 		components.Checkbox(c.Key("push-allow-conflicts"), &a.pushDlg.AllowConflicts, a.tr.T("dialog.push.allow_conflicts"))
 		components.Checkbox(c.Key("push-allow-private"), &a.pushDlg.AllowPrivate, a.tr.T("dialog.push.allow_private"))
+		components.Checkbox(c.Key("push-sync-reviews"), &a.pushDlg.SyncReviews, a.tr.T("dialog.push.sync_reviews"))
+		needsReviewRemote := a.pushDlg.SyncReviews && strings.TrimSpace(a.pushDlg.Remote) == ""
+		if needsReviewRemote {
+			components.Text(c, a.tr.T("dialog.push.review_remote_required")).FontSize(12).TextColor(t.Warning).FillWidth()
+		}
 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			components.Text(c, a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
@@ -802,9 +819,10 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.pushDlg.Open = false
 			}
-			canPush := p != nil && !p.Loading && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0)
+			canPush := p != nil && !p.Loading && !p.ReviewBusy && !needsReviewRemote && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0)
 			if components.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), components.ButtonPrimary).
-				Disabled(!canPush).Clicked() {
+				Disabled(!canPush).Clicked() && canPush {
+				syncRev := a.pushDlg.SyncReviews
 				hasDeletion := execOpts.Deleted || strings.Contains(a.pushDlg.DryRunOut, "Delete ") || strings.Contains(strings.ToLower(a.pushDlg.DryRunOut), "delete")
 				if hasDeletion {
 					a.confirmDlg = ConfirmDialogState{
@@ -815,12 +833,12 @@ func (a *App) renderPushDialog(c *ui.Context) {
 						CommandPreview: cmdPreview,
 						OnConfirm: func() {
 							a.pushDlg.Open = false
-							a.execPush(p, execOpts)
+							a.execPush(p, execOpts, syncRev)
 						},
 					}
 				} else {
 					a.pushDlg.Open = false
-					a.execPush(p, execOpts)
+					a.execPush(p, execOpts, syncRev)
 				}
 			}
 		})

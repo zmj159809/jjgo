@@ -43,7 +43,8 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderRemotesDialog(c)
 	a.renderMergeDialog(c)
 	a.renderSettingsDialog(c)
-	// Danger dialog renders last so it overlays parent action dialogs.
+	// Guard and Danger dialogs render last so they overlay parent action dialogs.
+	a.renderMergeGuardDialog(c)
 	a.renderDangerConfirmDialog(c)
 }
 

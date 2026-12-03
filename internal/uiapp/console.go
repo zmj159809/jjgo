@@ -32,6 +32,27 @@ func (a *App) renderStatusBar(c *ui.Context) {
 					Tone: components.BadgeDanger,
 				})
 			}
+			if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
+				label := a.tr.Tf("status.unreviewed", u)
+				unrevBtn := components.Button(c.Key("status-unreviewed-btn"), "", components.ButtonGhost).
+					Height(20).Padding(0, t.Space(1.5)).Radius(t.Radius).
+					Background(t.Surface).Border(1, a.theme.SubtleBorder).
+					Label(label).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
+							components.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
+						})
+					})
+				if unrevBtn.Clicked() {
+					if p.ActiveView == ViewLog && p.ReviewFilter == "unreviewed" {
+						p.ReviewFilter = ""
+					} else {
+						p.ActiveView = ViewLog
+						p.ReviewFilter = "unreviewed"
+					}
+				}
+			}
 		} else {
 			components.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
 		}
@@ -46,6 +67,9 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			if p.Loading {
 				loading = true
 				busyMsg = p.BusyMsg
+			} else if p.ReviewBusy {
+				loading = true
+				busyMsg = a.tr.T("review.save_in_progress")
 			}
 			if p.StatusErr != "" {
 				statusErr = p.StatusErr
@@ -62,7 +86,9 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			}
 			components.Text(c, msg).SingleLine().TextColor(t.Accent)
 		} else if statusErr != "" {
-			components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420)
+			components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+		} else if p != nil && p.ReviewStoreErr != "" {
+			components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
 		} else if toastMsg != "" {
 			components.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
 		} else {

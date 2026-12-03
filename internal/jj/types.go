@@ -72,6 +72,7 @@ type Revision struct {
 	ChangeOffset       int      `json:"change_offset"`
 	CommitID           string   `json:"commit_id"`
 	CommitIDShort      string   `json:"commit_id_short"`
+	ContentFingerprint string   `json:"content_fingerprint"`
 	Parents            []string `json:"parents"`
 	Description        string   `json:"description"`
 	AuthorName         string   `json:"author_name"`

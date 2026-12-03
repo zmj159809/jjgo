@@ -8,6 +8,7 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
 	"jjgo/internal/jj"
+	"jjgo/internal/review"
 	"jjgo/internal/theme"
 )
 
@@ -209,42 +210,136 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				}
 			})
 
-			ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Children(func() {
-				presets := []struct {
-					id     string
-					revset string
-					label  string
-				}{
-					{"default", "", a.tr.T("log.preset.default")},
-					{"all", "all()", a.tr.T("log.preset.all")},
-					{"mine", "mine()", a.tr.T("log.preset.mine")},
-					{"ancestors", "::@", a.tr.T("log.preset.ancestors")},
-					{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
-				}
-				for _, pr := range presets {
-					variant := components.ButtonOutline
-					if p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0 {
-						variant = components.ButtonSecondary
+			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("log-left-filters")).Grow(1).MinWidth(0).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Children(func() {
+					presets := []struct {
+						id     string
+						revset string
+						label  string
+					}{
+						{"default", "", a.tr.T("log.preset.default")},
+						{"all", "all()", a.tr.T("log.preset.all")},
+						{"ancestors", "::@", a.tr.T("log.preset.ancestors")},
+						{"mine", "mine()", a.tr.T("log.preset.mine")},
+						{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
 					}
-					btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
-					if pr.revset != "" {
-						btn.Tooltip(pr.revset)
-					}
-					if btn.Clicked() {
-						p.TrackedGraphBookmarks = nil
-						p.RevsetPreset = pr.id
-						p.RevsetQuery = pr.revset
-						p.LogSearchText, p.LogSearchRegex = pr.revset, false
-						a.RefreshProject(p, false)
-					}
-				}
-				if n := len(p.TrackedGraphBookmarks); n != 0 {
-					components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
-						OnClick(func() {
+					for _, pr := range presets {
+						active := p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0
+						variant := components.ButtonOutline
+						if active {
+							variant = components.ButtonSecondary
+						}
+						btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
+						if pr.revset != "" {
+							btn.Tooltip(pr.revset)
+						}
+						if btn.Clicked() {
 							p.TrackedGraphBookmarks = nil
+							if active && pr.id != "default" {
+								p.RevsetPreset = "default"
+								p.RevsetQuery = ""
+								p.LogSearchText, p.LogSearchRegex = "", false
+							} else {
+								p.RevsetPreset = pr.id
+								p.RevsetQuery = pr.revset
+								p.LogSearchText, p.LogSearchRegex = pr.revset, false
+							}
 							a.RefreshProject(p, false)
-						})
+						}
+					}
+					if n := len(p.TrackedGraphBookmarks); n != 0 {
+						components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
+							OnClick(func() {
+								p.TrackedGraphBookmarks = nil
+								a.RefreshProject(p, false)
+							})
+					}
+				})
+
+				activeFilter := p.ReviewFilter
+				if activeFilter == "all" || activeFilter == "stale" {
+					activeFilter = ""
 				}
+				reviewFilters := []struct {
+					id    string
+					label string
+				}{
+					{"others", a.tr.T("review.filter.others")},
+					{"unreviewed", a.tr.T("review.filter.unreviewed")},
+					{"pending", a.tr.T("review.filter.pending")},
+					{"confirmed", a.tr.T("review.filter.confirmed")},
+				}
+				activeFilterLabel := ""
+				for _, rf := range reviewFilters {
+					if rf.id == activeFilter {
+						activeFilterLabel = rf.label
+						break
+					}
+				}
+				filterActive := activeFilterLabel != ""
+				syncDisabled := p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0
+
+				ui.Row(c.Key("log-review-controls")).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+					filterVariant := components.ButtonGhost
+					filterText := a.tr.T("review.filter_placeholder")
+					if filterActive {
+						filterVariant = components.ButtonSecondary
+						filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
+					}
+					filterBtn := components.Button(c.Key("rev-filter-menu"), "", filterVariant).
+						Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
+						Label(filterText).
+						Tooltip(filterText)
+					if !filterActive {
+						filterBtn.Background(t.Surface).Border(1, a.theme.SubtleBorder)
+					}
+					filterBtn.Children(func() {
+						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+							iconClr := t.TextMuted
+							if filterActive {
+								iconClr = t.Accent
+							}
+							components.Icon(c, lucide.ShieldCheck()).Size(12, 12).TextColor(iconClr)
+							components.Text(c, filterText).FontSize(12).SingleLine()
+							components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
+						})
+					})
+					components.MenuButton(c, filterBtn, func(m *components.Menu) {
+						for _, rf := range reviewFilters {
+							label := rf.label
+							if rf.id == activeFilter {
+								label = "✓ " + label
+							}
+							if m.Item(label).Chosen() {
+								if p.ReviewFilter == rf.id {
+									p.ReviewFilter = ""
+								} else {
+									p.ReviewFilter = rf.id
+								}
+							}
+						}
+					})
+
+					if p.GitRefBackend != nil {
+						syncTooltip := a.tr.T("review.sync_button")
+						if len(p.Remotes) == 0 {
+							syncTooltip = a.tr.T("review.push_no_remote")
+						}
+						components.Button(c.Key("rev-sync-btn"), "", components.ButtonGhost).
+							Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
+							Border(1, a.theme.SubtleBorder).Background(t.Surface).
+							Disabled(syncDisabled).
+							Label(a.tr.T("review.sync_button")).
+							Tooltip(syncTooltip).
+							Children(func() {
+								ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+									components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+									components.Text(c, a.tr.T("review.sync_button")).FontSize(12).SingleLine()
+								})
+							}).
+							OnClick(func() { a.pushReviewRecords(p) })
+					}
+				})
 			})
 
 			// Compare Base pinned or 2-row multi-selection action banner
@@ -283,7 +378,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
-		visRevs, visGraph := p.visibleLogRevisions()
+		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 		if len(visRevs) == 0 {
 			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
 				components.Text(c, a.tr.T("log.empty_revs")).TextColor(t.TextMuted)
@@ -468,6 +563,9 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 		if rev.Empty && !rev.Root {
 			components.Badge(c, a.tr.T("badge.empty"))
 		}
+		if isOther, eff := p.evaluateReview(rev, a.cfg.SelfEmailAliases); isOther {
+			a.renderReviewBadge(c, "", eff)
+		}
 
 		summary := rev.Summary()
 		if summary == "" {
@@ -512,6 +610,7 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
 	t := c.Theme()
 	services := c.Services()
+	isOther := !review.IsSelf(rev, a.cfg.SelfEmailAliases)
 
 	ui.Column(c).Key("revision-detail-top").Fill().Gap(t.Space(1.5)).Children(func() {
 		// Metadata + actions card
@@ -560,6 +659,10 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 			components.Text(c, desc).MaxHeight(52)
 		})
 
+		if isOther {
+			a.renderReviewPanel(c, p, rev)
+		}
+
 		// Changed files Outline tree
 		ui.Column(c).Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
@@ -571,7 +674,24 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 				})
 			} else {
-				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, nil, nil, func(path string) {
+				var checkPtr func(string) *bool
+				var onCheckChanged func(string, bool)
+				if isOther && p.ReviewStore != nil {
+					checkPtr = func(path string) *bool {
+						return p.reviewFileCheckPtr(rev.ChangeID, path)
+					}
+					onCheckChanged = func(path string, checked bool) {
+						if p.ReviewBusy || p.ReviewStore == nil {
+							p.invalidateReviewCheckboxes()
+							return
+						}
+						reviewer := a.currentReviewerIdentity(p)
+						a.saveReview(p, func(store *review.Store) error {
+							return store.SetFileReviewed(rev, path, reviewer, checked)
+						}, nil)
+					}
+				}
+				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, func(path string) {
 					p.SelectedFile = path
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
 				})
@@ -588,7 +708,7 @@ func (a *App) renderChangedFileTree(
 	checkPtr func(path string) *bool,
 	onSelectFile func(string),
 ) {
-	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, nil, onSelectFile)
+	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, onSelectFile)
 }
 
 func (a *App) renderChangedFileTreeWithHook(
@@ -597,6 +717,7 @@ func (a *App) renderChangedFileTreeWithHook(
 	selRow *int,
 	tree fileTreeData,
 	checkPtr func(path string) *bool,
+	checksDisabled bool,
 	onCheckChanged func(path string, checked bool),
 	onSelectFile func(string),
 ) {
@@ -617,9 +738,9 @@ func (a *App) renderChangedFileTreeWithHook(
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			if checkPtr != nil {
 				ptr := checkPtr(item)
-				chk := components.Checkbox(c.Key("chk-"+item), ptr, "")
-				if onCheckChanged != nil && chk.Changed() {
-					onCheckChanged(item, *ptr)
+				chk := components.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
+				if onCheckChanged != nil {
+					chk.OnChange(func() { onCheckChanged(item, *ptr) })
 				}
 			}
 			components.Text(c, string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)

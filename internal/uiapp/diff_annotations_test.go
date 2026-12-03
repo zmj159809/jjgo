@@ -92,7 +92,7 @@ func TestDiffAnnotationContextMenu(t *testing.T) {
 	}
 
 	app, _, queue := newTestApp(t, i18n.LocaleEn)
-	p := newProjectUIState(&workspace.Project{Client: client}, editor.DiffSplit, ViewLog, "")
+	p := newProjectUIState(&workspace.Project{Client: client}, nil, editor.DiffSplit, ViewLog, "")
 	p.OpID = op
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() { app.renderDiffBody(c, p, "", "", "", false) })
@@ -171,7 +171,7 @@ func (r delayedAnnotationRunner) Run(ctx context.Context, req jj.RunRequest) jj.
 func TestStaleDiffAnnotationResultIsDropped(t *testing.T) {
 	app, tt, queue := newTestApp(t, i18n.LocaleEn)
 	r := delayedAnnotationRunner{make(chan struct{}), make(chan struct{})}
-	p := newProjectUIState(&workspace.Project{Client: jj.NewClient("", r)}, editor.DiffSplit, ViewLog, "")
+	p := newProjectUIState(&workspace.Project{Client: jj.NewClient("", r)}, nil, editor.DiffSplit, ViewLog, "")
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "operation", afterRev: "commit", patch: editor.FilePatch{NewName: "file.txt", Hunks: []editor.PatchHunk{{NewStart: 1, Lines: []string{"+file"}}}}}
 	defer p.resetDiffAnnotations()
 	app.toggleDiffAnnotations(p)

@@ -30,6 +30,7 @@ const (
 )
 
 // PortablePaths holds all application storage paths rooted next to the executable.
+// ReviewsDir names the legacy JSON storage location for migration only.
 type PortablePaths struct {
 	BaseDir    string
 	DataDir    string
@@ -75,8 +76,6 @@ type Config struct {
 	AnnotateShowTime     bool           `json:"annotate_show_time"`
 	LogLimit             int            `json:"log_limit"`
 	ReviewGuardEnabled  bool           `json:"review_guard_enabled"`
-	ReviewGitRefEnabled bool           `json:"review_git_ref_enabled,omitempty"`
-	ReviewGitRefAutoPush bool          `json:"review_git_ref_auto_push,omitempty"`
 	SelfEmailAliases    []string       `json:"self_email_aliases,omitempty"`
 	MaxPreviewBytes    int64          `json:"max_preview_bytes"`
 	RemoteTimeoutSec   int            `json:"remote_timeout_sec"`
@@ -126,13 +125,13 @@ func ResolvePortablePaths() (PortablePaths, error) {
 	}, nil
 }
 
-// EnsurePortablePaths resolves portable paths and ensures DataDir, CacheDir, LogsDir, and ReviewsDir exist.
+// EnsurePortablePaths resolves portable paths and ensures DataDir, CacheDir, and LogsDir exist.
 func EnsurePortablePaths() (PortablePaths, error) {
 	paths, err := ResolvePortablePaths()
 	if err != nil {
 		return PortablePaths{}, err
 	}
-	for _, dir := range []string{paths.DataDir, paths.CacheDir, paths.LogsDir, paths.ReviewsDir} {
+	for _, dir := range []string{paths.DataDir, paths.CacheDir, paths.LogsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return PortablePaths{}, fmt.Errorf("create portable dir %q: %w", dir, err)
 		}

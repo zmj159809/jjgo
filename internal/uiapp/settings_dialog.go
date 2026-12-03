@@ -61,9 +61,8 @@ type SettingsDialogState struct {
 	RemoteTimeoutTxt string
 	MaxPreviewMBText string
 
-	ReviewGuardEnabled  bool
-	ReviewGitRefEnabled bool
-	SelfAliasesText     string
+	ReviewGuardEnabled bool
+	SelfAliasesText    string
 
 	ShortcutQuery string
 
@@ -140,9 +139,8 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		LogLimitText:        strconv.Itoa(a.cfg.LogLimit),
 		RemoteTimeoutTxt:    strconv.Itoa(a.cfg.RemoteTimeoutSec),
 		MaxPreviewMBText:    strconv.FormatFloat(maxMB, 'f', 1, 64),
-		ReviewGuardEnabled:  a.cfg.ReviewGuardEnabled,
-		ReviewGitRefEnabled: a.cfg.ReviewGitRefEnabled,
-		SelfAliasesText:     strings.Join(a.cfg.SelfEmailAliases, ", "),
+		ReviewGuardEnabled: a.cfg.ReviewGuardEnabled,
+		SelfAliasesText:    formatAliasesCSV(a.cfg.SelfEmailAliases),
 		OrigThemeID:         a.cfg.ThemeID,
 		OrigUIFontFamily:    a.cfg.UIFontFamily,
 		OrigUIFontSize:      a.cfg.UIFontSize,
@@ -291,14 +289,7 @@ func (a *App) applySettings() {
 		a.cfg.MaxPreviewBytes = int64(mb * 1024 * 1024)
 	}
 	a.cfg.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
-	a.cfg.ReviewGitRefEnabled = a.settingsDlg.ReviewGitRefEnabled
-	var aliases []string
-	for _, part := range strings.Split(a.settingsDlg.SelfAliasesText, ",") {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			aliases = append(aliases, trimmed)
-		}
-	}
-	a.cfg.SelfEmailAliases = aliases
+	a.cfg.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
 
 	if a.settingsDlg.Locale == "" {
 		a.cfg.Locale = ""
@@ -971,7 +962,7 @@ func (a *App) renderSettingsIntegrationsTab(c *ui.Context) {
 
 	a.settingsSectionCard(c, "sec-int-safety", a.tr.T("settings.int.safety_title"), func() {
 		components.Checkbox(c.Key("settings-review-guard"), &a.settingsDlg.ReviewGuardEnabled, a.tr.T("dialog.settings.review_guard"))
-		components.Checkbox(c.Key("settings-review-git-ref"), &a.settingsDlg.ReviewGitRefEnabled, a.tr.T("dialog.settings.review_git_ref"))
+		components.Text(c, a.tr.T("review.git_store_help")).FontSize(12).TextColor(t.TextMuted).FillWidth()
 		components.Text(c, a.tr.T("dialog.settings.self_aliases")).FontSize(12).TextColor(t.TextMuted)
 		components.TextBox(c.Key("settings-self-aliases"), &a.settingsDlg.SelfAliasesText, components.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.settings.self_aliases_placeholder")).FillWidth()
