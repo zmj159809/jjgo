@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" fill="none">
+  <defs>
+    <filter id="winShadowT" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#05070B" flood-opacity="0.5"/>
+    </filter>
+    <filter id="menuShadowT" x="-10%" y="-10%" width="125%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="16" flood-color="#000000" flood-opacity="0.55"/>
+    </filter>
+    <style>
+      .ui { font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace; }
+    </style>
+  </defs>
+
+  <!-- Tokyo Night Outer Backdrop -->
+  <rect width="1200" height="720" rx="16" fill="#10111A"/>
+  <circle cx="200" cy="140" r="240" fill="#7AA2F7" fill-opacity="0.12"/>
+  <circle cx="980" cy="580" r="220" fill="#BB9AF7" fill-opacity="0.1"/>
+
+  <!-- Desktop Window (Tokyo Night) -->
+  <g filter="url(#winShadowT)">
+    <rect x="28" y="24" width="1144" height="672" rx="12" fill="#1A1B26" stroke="#3B4261" stroke-width="1.5"/>
+  </g>
+
+  <!-- Titlebar -->
+  <path d="M28 36 C28 29.4 33.4 24 40 24 L1160 24 C1166.6 24 1172 29.4 1172 36 L1172 68 L28 68 Z" fill="#16161E"/>
+  <line x1="28" y1="68" x2="1172" y2="68" stroke="#292E42"/>
+  <rect x="44" y="36" width="22" height="22" rx="6" fill="#7AA2F7"/>
+  <path d="M51 43 L51 51 C51 54 49 55 47 54" stroke="#15161E" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="51" cy="43" r="2.3" fill="#E0AF68"/>
+  <text x="74" y="51" class="ui" font-size="13" font-weight="700" fill="#C0CAF5">jjgo · Tokyo Night</text>
+  <rect x="206" y="32" width="132" height="36" rx="7" fill="#24283B" stroke="#3B4261"/>
+  <text x="224" y="54" class="ui" font-size="12" font-weight="600" fill="#C0CAF5">repo-main</text>
+  <text x="942" y="52" class="ui" font-size="11.5" fill="#787C99">操作时间旅行 (Alt+4) 与控制台</text>
+
+  <!-- View Bar -->
+  <rect x="28" y="68" width="1144" height="44" fill="#1F2335"/>
+  <line x1="28" y1="112" x2="1172" y2="112" stroke="#292E42"/>
+  <g transform="translate(362, 75)">
+    <rect x="0" y="0" width="440" height="30" rx="7" fill="#16161E"/>
+    <text x="26" y="19" class="ui" font-size="12" fill="#787C99">日志 Alt+1</text>
+    <text x="108" y="19" class="ui" font-size="12" fill="#787C99">工作副本 Alt+2</text>
+    <text x="206" y="19" class="ui" font-size="12" fill="#787C99">对比 Alt+3</text>
+    <rect x="278" y="2" width="102" height="26" rx="5" fill="#7AA2F7"/>
+    <text x="290" y="19" class="ui" font-size="12" font-weight="700" fill="#15161E">操作历史 Alt+4</text>
+    <text x="392" y="19" class="ui" font-size="12" fill="#787C99">文件</text>
+  </g>
+
+  <!-- Left Operations Table Pane -->
+  <rect x="44" y="124" width="664" height="362" rx="8" fill="#24283B" stroke="#3B4261"/>
+  <rect x="45" y="125" width="662" height="42" rx="7" fill="#1A1B26"/>
+  <text x="64" y="151" class="ui" font-size="13" font-weight="700" fill="#C0CAF5">操作历史 (jj op log)</text>
+  <rect x="412" y="133" width="136" height="26" rx="6" fill="#24283B" stroke="#3B4261"/>
+  <text x="424" y="150" class="ui" font-size="11.5" fill="#9ECE6A">显示自动快照 (12)</text>
+  <rect x="558" y="133" width="66" height="26" rx="6" fill="#1F2335" stroke="#3B4261"/>
+  <text x="572" y="150" class="ui" font-size="11.5" fill="#C0CAF5">撤销</text>
+  <rect x="632" y="133" width="66" height="26" rx="6" fill="#1F2335" stroke="#3B4261"/>
+  <text x="646" y="150" class="ui" font-size="11.5" fill="#C0CAF5">重做</text>
+  <line x1="44" y1="167" x2="708" y2="167" stroke="#292E42"/>
+
+  <!-- Table Header -->
+  <text x="64" y="189" class="ui" font-size="11" font-weight="700" fill="#787C99">操作 ID</text>
+  <text x="166" y="189" class="ui" font-size="11" font-weight="700" fill="#787C99">操作描述</text>
+  <text x="488" y="189" class="ui" font-size="11" font-weight="700" fill="#787C99">执行人</text>
+  <text x="594" y="189" class="ui" font-size="11" font-weight="700" fill="#787C99">时间</text>
+  <line x1="44" y1="198" x2="708" y2="198" stroke="#292E42"/>
+
+  <!-- Row 1 (Current) -->
+  <text x="64" y="222" class="mono" font-size="11.5" fill="#7AA2F7">8f3c91a2</text>
+  <rect x="134" y="208" width="24" height="18" rx="4" fill="#9ECE6A" fill-opacity="0.2"/>
+  <text x="139" y="221" class="ui" font-size="10" font-weight="700" fill="#9ECE6A">@</text>
+  <text x="166" y="222" class="ui" font-size="12" fill="#C0CAF5">rebase revision qzokvykz onto main</text>
+  <text x="488" y="222" class="ui" font-size="11.5" fill="#787C99">Demo</text>
+  <text x="594" y="222" class="mono" font-size="11" fill="#787C99">14:12:08</text>
+
+  <!-- Row 2 (Selected) -->
+  <rect x="50" y="236" width="652" height="36" rx="6" fill="#7AA2F7" fill-opacity="0.22"/>
+  <text x="64" y="258" class="mono" font-size="11.5" font-weight="700" fill="#A9C4FA">7e1b44d0</text>
+  <text x="166" y="258" class="ui" font-size="12" font-weight="600" fill="#FFFFFF">squash commits into qoovtlnm</text>
+  <text x="488" y="258" class="ui" font-size="11.5" fill="#C0CAF5">Demo</text>
+  <text x="594" y="258" class="mono" font-size="11" fill="#C0CAF5">13:58:41</text>
+
+  <!-- Row 3 -->
+  <text x="64" y="294" class="mono" font-size="11.5" fill="#73DACA">6a90c21f</text>
+  <text x="166" y="294" class="ui" font-size="12" fill="#C0CAF5">fetch from git remote origin</text>
+  <text x="488" y="294" class="ui" font-size="11.5" fill="#787C99">Demo</text>
+  <text x="594" y="294" class="mono" font-size="11" fill="#787C99">12:15:02</text>
+
+  <!-- Row 4 -->
+  <text x="64" y="330" class="mono" font-size="11.5" fill="#BB9AF7">5d2e88b4</text>
+  <text x="166" y="330" class="ui" font-size="12" fill="#C0CAF5">move bookmark fix/parser to qzokvykz</text>
+  <text x="488" y="330" class="ui" font-size="11.5" fill="#787C99">Demo</text>
+  <text x="594" y="330" class="mono" font-size="11" fill="#787C99">11:44:19</text>
+
+  <!-- Row 5 -->
+  <text x="64" y="366" class="mono" font-size="11.5" fill="#787C99">4a1109ce</text>
+  <text x="166" y="366" class="ui" font-size="12" fill="#787C99">import git refs from remote-origin.git</text>
+  <text x="488" y="366" class="ui" font-size="11.5" fill="#787C99">Demo</text>
+  <text x="594" y="366" class="mono" font-size="11" fill="#787C99">10:02:11</text>
+
+  <!-- Context Menu on Selected Op -->
+  <g filter="url(#menuShadowT)">
+    <rect x="336" y="264" width="244" height="92" rx="8" fill="#1F2335" stroke="#7AA2F7" stroke-width="1.2"/>
+    <rect x="344" y="272" width="228" height="34" rx="5" fill="#7AA2F7" fill-opacity="0.22"/>
+    <text x="358" y="293" class="ui" font-size="12" font-weight="600" fill="#FFFFFF">恢复到此操作点 (jj op restore)</text>
+    <text x="358" y="334" class="ui" font-size="12" fill="#E0AF68">撤销此操作 (jj op revert)</text>
+  </g>
+
+  <!-- Right Operation Detail Pane (jj op show) -->
+  <rect x="720" y="124" width="436" height="362" rx="8" fill="#24283B" stroke="#3B4261"/>
+  <rect x="721" y="125" width="434" height="42" rx="7" fill="#1A1B26"/>
+  <text x="738" y="151" class="ui" font-size="13" font-weight="700" fill="#C0CAF5">操作详情 · 7e1b44d0</text>
+  <rect x="974" y="133" width="166" height="26" rx="6" fill="#7AA2F7"/>
+  <text x="990" y="150" class="ui" font-size="11.5" font-weight="700" fill="#15161E">恢复到此操作点</text>
+  <line x1="720" y1="167" x2="1156" y2="167" stroke="#292E42"/>
+
+  <text x="738" y="192" class="mono" font-size="11.5" fill="#9ECE6A">$ jj op show 7e1b44d0</text>
+  <text x="738" y="216" class="mono" font-size="11" fill="#787C99">Time: 2026-12-02 13:58:41 +08:00</text>
+  <text x="738" y="236" class="mono" font-size="11" fill="#787C99">Args: jj squash --from zournqpw --into qoovtlnm</text>
+  <line x1="738" y1="250" x2="1138" y2="250" stroke="#292E42"/>
+  <text x="738" y="274" class="ui" font-size="11.5" font-weight="700" fill="#C0CAF5">变更的提交节点：</text>
+  <text x="738" y="298" class="mono" font-size="11.5" fill="#F7768E">- qoovtlnm 90a4d12e feat(ui): add theme tokens</text>
+  <text x="738" y="320" class="mono" font-size="11.5" fill="#9ECE6A">+ qoovtlnm b42e77c1 feat(ui): add theme tokens</text>
+  <text x="738" y="344" class="ui" font-size="11.5" font-weight="700" fill="#C0CAF5">工作副本指针：</text>
+  <text x="738" y="366" class="mono" font-size="11.5" fill="#7AA2F7">@ qzokvykz (自动重基并保持可回退)</text>
+
+  <rect x="738" y="392" width="400" height="74" rx="6" fill="#1A1B26" stroke="#292E42"/>
+  <text x="752" y="416" class="ui" font-size="11.5" font-weight="600" fill="#E0AF68">安全回溯保障</text>
+  <text x="752" y="438" class="ui" font-size="11" fill="#787C99">op restore / op revert 均只修改本地操作历史并弹出确认预览，</text>
+  <text x="752" y="454" class="ui" font-size="11" fill="#787C99">绝不会擅自覆盖远端 Git 仓库记录。</text>
+
+  <!-- Bottom Expanded JJ Command Console -->
+  <rect x="44" y="498" width="1112" height="158" rx="8" fill="#16161E" stroke="#3B4261"/>
+  <rect x="45" y="499" width="1110" height="30" rx="7" fill="#1F2335"/>
+  <text x="62" y="519" class="ui" font-size="11.5" font-weight="700" fill="#C0CAF5">&gt;_ JJ 命令控制台 (3 条记录)</text>
+  <text x="1084" y="519" class="ui" font-size="11" fill="#787C99">清空   收起 ▾</text>
+  <line x1="44" y1="529" x2="1156" y2="529" stroke="#292E42"/>
+
+  <!-- Console Log Entries -->
+  <text x="62" y="552" class="mono" font-size="11.5" fill="#787C99">[14:12:08]</text>
+  <rect x="140" y="539" width="54" height="18" rx="4" fill="#9ECE6A" fill-opacity="0.18"/>
+  <text x="148" y="552" class="mono" font-size="10.5" font-weight="700" fill="#9ECE6A">exit 0</text>
+  <text x="204" y="552" class="mono" font-size="11.5" fill="#7AA2F7">jj rebase -r qzokvykz -d main</text>
+  <text x="980" y="552" class="mono" font-size="11" fill="#787C99">38ms · Rebased 1 commits</text>
+
+  <text x="62" y="582" class="mono" font-size="11.5" fill="#787C99">[13:58:41]</text>
+  <rect x="140" y="569" width="54" height="18" rx="4" fill="#9ECE6A" fill-opacity="0.18"/>
+  <text x="148" y="582" class="mono" font-size="10.5" font-weight="700" fill="#9ECE6A">exit 0</text>
+  <text x="204" y="582" class="mono" font-size="11.5" fill="#7AA2F7">jj squash --from zournqpw --into qoovtlnm</text>
+  <text x="980" y="582" class="mono" font-size="11" fill="#787C99">44ms · Squashed 2 files</text>
+
+  <text x="62" y="612" class="mono" font-size="11.5" fill="#787C99">[12:15:02]</text>
+  <rect x="140" y="599" width="54" height="18" rx="4" fill="#9ECE6A" fill-opacity="0.18"/>
+  <text x="148" y="612" class="mono" font-size="10.5" font-weight="700" fill="#9ECE6A">exit 0</text>
+  <text x="204" y="612" class="mono" font-size="11.5" fill="#73DACA">jj git fetch --all-remotes</text>
+  <text x="980" y="612" class="mono" font-size="11" fill="#787C99">412ms · Updated origin</text>
+
+  <text x="62" y="640" class="ui" font-size="11" fill="#787C99">提示：仅记录变更类的关键命令、耗时与退出码；分歧版本提交自动标注对应 Change ID 最短前缀。</text>
+
+  <!-- Status Bar -->
+  <path d="M28 668 L1172 668 L1172 684 C1172 690.6 1166.6 696 1160 696 L40 696 C33.4 696 28 690.6 28 684 Z" fill="#16161E"/>
+  <text x="44" y="686" class="mono" font-size="11" fill="#787C99">当前操作头：8f3c91a2 · 已隐藏 12 条快照记录</text>
+
+  <!-- Callouts -->
+  <g>
+    <line x1="480" y1="133" x2="480" y2="96" stroke="#9ECE6A" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="480" cy="133" r="5" fill="#9ECE6A"/>
+    <rect x="330" y="64" width="292" height="32" rx="16" fill="#0F172A" stroke="#9ECE6A"/>
+    <circle cx="347" cy="80" r="10.5" fill="#9ECE6A"/>
+    <text x="347" y="84" text-anchor="middle" class="ui" font-size="11.5" font-weight="700" fill="#15161E">1</text>
+    <text x="364" y="84" class="ui" font-size="11" font-weight="600" fill="#FFFFFF">一键折叠/展开快照，聚焦关键操作</text>
+
+    <line x1="458" y1="356" x2="458" y2="412" stroke="#7AA2F7" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="458" cy="356" r="5" fill="#7AA2F7"/>
+    <rect x="310" y="408" width="296" height="34" rx="17" fill="#0F172A" stroke="#7AA2F7"/>
+    <circle cx="328" cy="425" r="11" fill="#7AA2F7"/>
+    <text x="328" y="429" text-anchor="middle" class="ui" font-size="12" font-weight="700" fill="#15161E">2</text>
+    <text x="346" y="429" class="ui" font-size="11" font-weight="600" fill="#FFFFFF">右键 op restore 时间旅行或 op revert</text>
+
+    <line x1="750" y1="548" x2="750" y2="478" stroke="#E0AF68" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="750" cy="548" r="5" fill="#E0AF68"/>
+    <rect x="614" y="446" width="276" height="32" rx="16" fill="#0F172A" stroke="#E0AF68"/>
+    <circle cx="631" cy="462" r="10.5" fill="#E0AF68"/>
+    <text x="631" y="466" text-anchor="middle" class="ui" font-size="11.5" font-weight="700" fill="#15161E">3</text>
+    <text x="648" y="466" class="ui" font-size="11" font-weight="600" fill="#FFFFFF">控制台实时追踪命令耗时与退出码</text>
+  </g>
+</svg>

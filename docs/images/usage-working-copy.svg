@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" fill="none">
+  <defs>
+    <filter id="winShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="14" stdDeviation="20" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0F172A" flood-opacity="0.22"/>
+    </filter>
+    <style>
+      .ui { font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Presentation Backdrop -->
+  <rect width="1200" height="720" rx="16" fill="#E9EEF5"/>
+  <circle cx="180" cy="110" r="210" fill="#3574F0" fill-opacity="0.08"/>
+  <circle cx="1030" cy="610" r="230" fill="#298A42" fill-opacity="0.08"/>
+
+  <!-- Desktop Window -->
+  <g filter="url(#winShadow)">
+    <rect x="28" y="24" width="1144" height="672" rx="12" fill="#F7F8FA" stroke="#D8DCE3" stroke-width="1.5"/>
+  </g>
+
+  <!-- Fused Titlebar -->
+  <path d="M28 36 C28 29.4 33.4 24 40 24 L1160 24 C1166.6 24 1172 29.4 1172 36 L1172 68 L28 68 Z" fill="#ECEEF3"/>
+  <line x1="28" y1="68" x2="1172" y2="68" stroke="#E1E4EA" stroke-width="1"/>
+  <!-- Brand icon + tabs -->
+  <rect x="44" y="36" width="22" height="22" rx="6" fill="#2E66E8"/>
+  <path d="M51 43 L51 51 C51 54 49 55 47 54" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="51" cy="43" r="2.3" fill="#FBBF24"/>
+  <text x="74" y="51" class="ui" font-size="13" font-weight="700" fill="#1E2025">jjgo</text>
+  <rect x="116" y="32" width="132" height="36" rx="7" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="132" y="54" class="ui" font-size="12" font-weight="600" fill="#1E2025">repo-main</text>
+  <circle cx="232" cy="50" r="3" fill="#3574F0"/>
+  <rect x="256" y="35" width="112" height="30" rx="6" fill="#E3E6ED" fill-opacity="0.7"/>
+  <text x="270" y="54" class="ui" font-size="12" fill="#6C707E">repo-second</text>
+  <rect x="920" y="34" width="154" height="28" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="932" y="52" class="ui" font-size="11.5" fill="#6C707E">命令面板  Ctrl+Shift+A</text>
+  <text x="1102" y="53" class="ui" font-size="13" fill="#6C707E">—   □   ✕</text>
+
+  <!-- View Switcher Bar -->
+  <rect x="28" y="68" width="1144" height="44" fill="#F2F4F8"/>
+  <line x1="28" y1="112" x2="1172" y2="112" stroke="#E1E4EA" stroke-width="1"/>
+  <g transform="translate(362, 75)">
+    <rect x="0" y="0" width="440" height="30" rx="7" fill="#E5E9F0"/>
+    <text x="26" y="19" class="ui" font-size="12" fill="#6C707E">日志 Alt+1</text>
+    <rect x="92" y="2" width="102" height="26" rx="5" fill="#FFFFFF" stroke="#D8DCE3"/>
+    <text x="104" y="19" class="ui" font-size="12" font-weight="700" fill="#3574F0">工作副本 Alt+2</text>
+    <text x="206" y="19" class="ui" font-size="12" fill="#6C707E">对比 Alt+3</text>
+    <text x="284" y="19" class="ui" font-size="12" fill="#6C707E">操作历史 Alt+4</text>
+    <text x="382" y="19" class="ui" font-size="12" fill="#6C707E">文件 Alt+5</text>
+  </g>
+  <rect x="990" y="77" width="164" height="26" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="1004" y="94" class="ui" font-size="11.5" fill="#298A42" font-weight="600">● 书签: fix/parser</text>
+
+  <!-- Left Pane: Description Editor + Checked Files -->
+  <rect x="44" y="124" width="522" height="534" rx="8" fill="#FFFFFF" stroke="#E3E6ED"/>
+
+  <!-- Heading + @ badge -->
+  <text x="64" y="152" class="ui" font-size="15" font-weight="700" fill="#1E2025">工作副本 (@)</text>
+  <rect x="172" y="135" width="92" height="22" rx="11" fill="#3574F0" fill-opacity="0.14"/>
+  <text x="184" y="150" class="mono" font-size="11.5" font-weight="700" fill="#1E50B8">@ qzokvykz</text>
+  <rect x="272" y="135" width="76" height="22" rx="11" fill="#EDF0F5"/>
+  <text x="284" y="150" class="mono" font-size="11" fill="#6C707E">4c90517c</text>
+
+  <!-- Description Box -->
+  <text x="64" y="178" class="ui" font-size="11.5" fill="#6C707E">变更说明 (Describe / Commit)</text>
+  <rect x="64" y="186" width="482" height="74" rx="6" fill="#F7F8FA" stroke="#3574F0" stroke-width="1.5"/>
+  <text x="76" y="208" class="ui" font-size="12.5" fill="#1E2025">feat(ui): refine toolbar spacing and diff gutter alignment</text>
+  <text x="76" y="230" class="ui" font-size="11.5" fill="#6C707E">将工作区实验脚本留在后续变更，仅拆分核心 UI 与文档改动。</text>
+
+  <!-- Action Buttons Row -->
+  <rect x="64" y="272" width="72" height="28" rx="6" fill="#3574F0"/>
+  <text x="80" y="290" class="ui" font-size="12" font-weight="600" fill="#FFFFFF">提交</text>
+  <rect x="142" y="272" width="76" height="28" rx="6" fill="#EDF0F5" stroke="#D8DCE3"/>
+  <text x="154" y="290" class="ui" font-size="12" fill="#1E2025">保存说明</text>
+  <rect x="224" y="272" width="54" height="28" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="239" y="290" class="ui" font-size="12" fill="#1E2025">新建</text>
+  <rect x="284" y="272" width="60" height="28" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="299" y="290" class="ui" font-size="12" fill="#1E2025">压缩</text>
+  <rect x="350" y="272" width="66" height="28" rx="6" fill="#3574F0" fill-opacity="0.12" stroke="#3574F0" stroke-width="1.5"/>
+  <text x="368" y="290" class="ui" font-size="12" font-weight="700" fill="#1E50B8">拆分</text>
+  <rect x="422" y="272" width="68" height="28" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="431" y="290" class="ui" font-size="12" fill="#1E2025">自动吸收</text>
+  <rect x="496" y="272" width="50" height="28" rx="6" fill="#FFFFFF" stroke="#D63C3C" stroke-opacity="0.45"/>
+  <text x="509" y="290" class="ui" font-size="12" fill="#D63C3C">丢弃</text>
+
+  <!-- File Selection Header -->
+  <line x1="44" y1="316" x2="566" y2="316" stroke="#E3E6ED"/>
+  <rect x="45" y="317" width="520" height="38" fill="#F7F8FA"/>
+  <text x="64" y="340" class="ui" font-size="12" font-weight="700" fill="#1E2025">变更文件 (3)</text>
+  <rect x="148" y="326" width="70" height="20" rx="10" fill="#3574F0" fill-opacity="0.14"/>
+  <text x="157" y="340" class="ui" font-size="11" font-weight="600" fill="#1E50B8">已选 2 项</text>
+  <text x="336" y="340" class="ui" font-size="11.5" fill="#3574F0">全选  取消</text>
+  <rect x="418" y="324" width="64" height="24" rx="5" fill="#FFFFFF" stroke="#D63C3C" stroke-opacity="0.4"/>
+  <text x="426" y="340" class="ui" font-size="11" fill="#D63C3C">还原文件</text>
+  <rect x="488" y="324" width="64" height="24" rx="5" fill="#FFFFFF" stroke="#D63C3C" stroke-opacity="0.4"/>
+  <text x="496" y="340" class="ui" font-size="11" fill="#D63C3C">还原全部</text>
+  <line x1="44" y1="355" x2="566" y2="355" stroke="#E3E6ED"/>
+
+  <!-- File Row 1 (Checked & Selected) -->
+  <rect x="52" y="363" width="506" height="44" rx="6" fill="#3574F0" fill-opacity="0.12"/>
+  <rect x="66" y="377" width="16" height="16" rx="4" fill="#3574F0"/>
+  <path d="M70 385 L73 388 L78 382" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="92" y="389" class="ui" font-size="12" font-weight="700" fill="#2864D8">M</text>
+  <text x="114" y="389" class="mono" font-size="12.5" font-weight="600" fill="#1E2025">src/app.go</text>
+  <text x="486" y="389" class="mono" font-size="11.5" fill="#298A42">+24</text>
+  <text x="518" y="389" class="mono" font-size="11.5" fill="#D63C3C">-6</text>
+
+  <!-- File Row 2 (Checked) -->
+  <rect x="52" y="413" width="506" height="44" rx="6" fill="#FFFFFF"/>
+  <rect x="66" y="427" width="16" height="16" rx="4" fill="#3574F0"/>
+  <path d="M70 435 L73 438 L78 432" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="92" y="439" class="ui" font-size="12" font-weight="700" fill="#2864D8">M</text>
+  <text x="114" y="439" class="mono" font-size="12.5" fill="#1E2025">docs/notes.md</text>
+  <text x="486" y="439" class="mono" font-size="11.5" fill="#298A42">+12</text>
+  <text x="518" y="439" class="mono" font-size="11.5" fill="#D63C3C">-2</text>
+
+  <!-- File Row 3 (Unchecked) -->
+  <rect x="52" y="463" width="506" height="44" rx="6" fill="#FFFFFF"/>
+  <rect x="66" y="477" width="16" height="16" rx="4" fill="#FFFFFF" stroke="#C5CBD6" stroke-width="1.5"/>
+  <text x="92" y="489" class="ui" font-size="12" font-weight="700" fill="#298A42">A</text>
+  <text x="114" y="489" class="mono" font-size="12.5" fill="#6C707E">src/scratch.go</text>
+  <text x="486" y="489" class="mono" font-size="11.5" fill="#298A42">+18</text>
+  <text x="518" y="489" class="mono" font-size="11.5" fill="#6C707E">-0</text>
+
+  <!-- Tip Banner in File List -->
+  <rect x="64" y="528" width="482" height="54" rx="6" fill="#F2F4F8" stroke="#E1E4EA"/>
+  <text x="78" y="550" class="ui" font-size="11.5" font-weight="600" fill="#1E2025">按文件勾选即可精准控制拆分与压缩范围</text>
+  <text x="78" y="570" class="ui" font-size="11" fill="#6C707E">未勾选文件（如 src/scratch.go）将保留在后续变更中，不混入当前提交。</text>
+
+  <!-- Right Pane: Diff Preview -->
+  <rect x="578" y="124" width="578" height="534" rx="8" fill="#FFFFFF" stroke="#E3E6ED"/>
+  <rect x="579" y="125" width="576" height="40" rx="7" fill="#F7F8FA"/>
+  <text x="596" y="149" class="mono" font-size="12" font-weight="700" fill="#1E2025">src/app.go</text>
+  <rect x="706" y="133" width="66" height="22" rx="5" fill="#FFFFFF" stroke="#D8DCE3"/>
+  <text x="717" y="148" class="ui" font-size="11" font-weight="600" fill="#3574F0">Diff 源码</text>
+  <text x="786" y="148" class="ui" font-size="11" fill="#6C707E">渲染预览</text>
+  <text x="848" y="148" class="ui" font-size="11" fill="#6C707E">并排 / 单栏</text>
+  <line x1="578" y1="165" x2="1156" y2="165" stroke="#E3E6ED"/>
+
+  <!-- Code Diff Lines -->
+  <rect x="588" y="176" width="558" height="24" rx="3" fill="#F2F4F8"/>
+  <text x="598" y="192" class="mono" font-size="11.5" fill="#6C707E">@@ -42,6 +42,7 @@ func (a *App) renderToolbar(c *ui.Context)</text>
+  <text x="598" y="216" class="mono" font-size="11.5" fill="#6C707E">42  ui.Row(c).FillWidth().Padding(t.Space(1.5)).Children(func() {</text>
+  <rect x="588" y="226" width="558" height="24" fill="#D63C3C" fill-opacity="0.11"/>
+  <text x="598" y="242" class="mono" font-size="11.5" fill="#D63C3C">43 -   Gap(t.Space(1)).AlignItems(ui.Start)</text>
+  <rect x="588" y="252" width="558" height="24" fill="#298A42" fill-opacity="0.12"/>
+  <text x="598" y="268" class="mono" font-size="11.5" fill="#298A42">43 +   Gap(t.Space(1.5)).AlignItems(ui.Center)</text>
+  <rect x="588" y="278" width="558" height="24" fill="#298A42" fill-opacity="0.12"/>
+  <text x="598" y="294" class="mono" font-size="11.5" fill="#298A42">44 +   a.renderBookmarkSwitcher(c, p)</text>
+  <text x="598" y="318" class="mono" font-size="11.5" fill="#6C707E">45  })</text>
+
+  <!-- Floating Confirm Dialog with JJ Command Preview -->
+  <g filter="url(#cardShadow)">
+    <rect x="616" y="362" width="504" height="244" rx="10" fill="#FFFFFF" stroke="#3574F0" stroke-width="1.5"/>
+    <text x="640" y="394" class="ui" font-size="15" font-weight="700" fill="#1E2025">拆分工作副本变更 (Split)</text>
+    <text x="640" y="418" class="ui" font-size="12" fill="#6C707E">将已勾选的 2 个文件拆分为独立提交，其余文件保留在当前工作副本：</text>
+
+    <rect x="640" y="432" width="456" height="44" rx="6" fill="#F2F4F8" stroke="#D8DCE3"/>
+    <text x="654" y="458" class="mono" font-size="12" fill="#1E50B8">jj split -r qzokvykz src/app.go docs/notes.md</text>
+
+    <text x="640" y="502" class="ui" font-size="11.5" fill="#6C707E">新提交说明：feat(ui): refine toolbar spacing and diff gutter alignment</text>
+    <rect x="640" y="514" width="456" height="28" rx="5" fill="#FFFBEB" stroke="#E5A93C" stroke-opacity="0.5"/>
+    <text x="652" y="532" class="ui" font-size="11.5" fill="#9A6208">安全提示：若对结果不满意，随时可按 Ctrl+Z (jj undo) 一键撤销。</text>
+
+    <rect x="928" y="558" width="76" height="30" rx="6" fill="#FFFFFF" stroke="#D8DCE3"/>
+    <text x="952" y="577" class="ui" font-size="12" fill="#1E2025">取消</text>
+    <rect x="1014" y="558" width="82" height="30" rx="6" fill="#3574F0"/>
+    <text x="1030" y="577" class="ui" font-size="12" font-weight="600" fill="#FFFFFF">确认拆分</text>
+  </g>
+
+  <!-- Bottom Status Bar -->
+  <path d="M28 668 L1172 668 L1172 684 C1172 690.6 1166.6 696 1160 696 L40 696 C33.4 696 28 690.6 28 684 Z" fill="#F0F2F5"/>
+  <line x1="28" y1="668" x2="1172" y2="668" stroke="#E1E4EA"/>
+  <text x="44" y="686" class="mono" font-size="11" fill="#6C707E">D:\project\golang\src\jjgo\test-repos\repo-main</text>
+  <rect x="366" y="673" width="80" height="18" rx="9" fill="#3574F0" fill-opacity="0.14"/>
+  <text x="377" y="686" class="mono" font-size="11" font-weight="600" fill="#1E50B8">@ qzokvykz</text>
+  <text x="1044" y="686" class="ui" font-size="11" fill="#6C707E">就绪   JJ 控制台 (3)</text>
+
+  <!-- Callout Badges (1, 2, 3) -->
+  <g>
+    <!-- Callout 1 -->
+    <line x1="156" y1="398" x2="156" y2="606" stroke="#3574F0" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="156" cy="398" r="5" fill="#3574F0"/>
+    <rect x="54" y="600" width="228" height="34" rx="17" fill="#1E2025"/>
+    <circle cx="72" cy="617" r="11" fill="#3574F0"/>
+    <text x="72" y="621" text-anchor="middle" class="ui" font-size="12" font-weight="700" fill="#FFFFFF">1</text>
+    <text x="90" y="621" class="ui" font-size="11.5" font-weight="600" fill="#FFFFFF">勾选需要拆分或压缩的文件</text>
+
+    <!-- Callout 2 -->
+    <line x1="383" y1="268" x2="383" y2="218" stroke="#298A42" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="383" cy="268" r="5" fill="#298A42"/>
+    <rect x="304" y="186" width="234" height="34" rx="17" fill="#1E2025"/>
+    <circle cx="322" cy="203" r="11" fill="#298A42"/>
+    <text x="322" y="207" text-anchor="middle" class="ui" font-size="12" font-weight="700" fill="#FFFFFF">2</text>
+    <text x="340" y="207" class="ui" font-size="11.5" font-weight="600" fill="#FFFFFF">一键触发 Split / Squash / Absorb</text>
+
+    <!-- Callout 3 -->
+    <line x1="874" y1="432" x2="874" y2="334" stroke="#E5A93C" stroke-width="2" stroke-dasharray="4 3"/>
+    <circle cx="874" cy="432" r="5" fill="#E5A93C"/>
+    <rect x="742" y="302" width="268" height="34" rx="17" fill="#1E2025"/>
+    <circle cx="760" cy="319" r="11" fill="#E5A93C"/>
+    <text x="760" y="323" text-anchor="middle" class="ui" font-size="12" font-weight="700" fill="#1E2025">3</text>
+    <text x="778" y="323" class="ui" font-size="11.5" font-weight="600" fill="#FFFFFF">二次确认框直观预览精确 jj 命令</text>
+  </g>
+</svg>

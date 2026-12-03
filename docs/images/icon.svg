@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="48" y1="36" x2="464" y2="476" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E3173"/>
+      <stop offset="52%" stop-color="#2E66E8"/>
+      <stop offset="100%" stop-color="#5B57E6"/>
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="256" y1="32" x2="256" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.34"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="cyanGrad" x1="260" y1="130" x2="368" y2="310" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7AF2FF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="448" height="448" rx="108" fill="url(#bgGrad)"/>
+  <rect x="33.5" y="33.5" width="445" height="445" rx="106.5" stroke="url(#rimGrad)" stroke-width="3"/>
+  <!-- Main left Jujutsu 'j' stem -->
+  <path d="M 192 142 L 192 316 C 192 362 158 386 122 372" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Right Jujutsu 'j' branch merging cleanly into main stem -->
+  <path d="M 332 178 L 332 232 C 332 276 292 296 244 296 L 192 296" stroke="url(#cyanGrad)" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Right branch node -->
+  <circle cx="332" cy="156" r="32" fill="#1E3A8A" stroke="#7AF2FF" stroke-width="16"/>
+  <!-- Working copy '@' primary node -->
+  <circle cx="192" cy="142" r="38" fill="#FBBF24" stroke="#FFFFFF" stroke-width="14"/>
+  <!-- Merge junction accent -->
+  <circle cx="192" cy="296" r="18" fill="#FFFFFF"/>
+</svg>
