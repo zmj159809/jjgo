@@ -61,6 +61,7 @@ func main() {
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
 	var winRef *mygo.Window
 	app := uiapp.NewApp(uiapp.Options{
+		AppVersion:     mygo.App.Version(),
 		ConfigPath:     cfgPath,
 		Config:         cfg,
 		Translator:     tr,

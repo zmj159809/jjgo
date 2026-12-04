@@ -62,8 +62,14 @@ make build
 # 构建无控制台窗口的 Windows GUI 程序
 make build-gui
 
-# 通过 mygo 工具链打包
+# 通过 mygo 工具链生成原生平台产物
 make package
+
+# 构建 GitHub Release 发布产物（安装包 + 便携压缩包 + SHA256SUMS，输出到 build/release/）
+make release
+# 可选覆盖版本号或目标平台：make release VERSION=0.4.0 PLATFORM=windows/amd64
+# 仅构建便携压缩包与校验和（跳过 Windows NSIS 安装包）：
+make release-portable
 ```
 
 ### 运行测试与静态检查

@@ -141,7 +141,7 @@ func NewApp(opts Options) *App {
 
 	appVer := strings.TrimSpace(opts.AppVersion)
 	if appVer == "" {
-		appVer = "0.1.0"
+		appVer = "0.4.0"
 	}
 	var appIcon ui.ImageSource
 	if img, err := ui.DecodeImage(resources.AppIconPNG); err == nil {
