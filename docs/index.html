@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>jjgo — 原生 Jujutsu (jj) 桌面客户端</title>
-  <meta name="description" content="基于 Go、MyGo 与 Onevra 构建的跨平台原生 Jujutsu (jj) 桌面客户端：可视化 DAG 提交图、工作副本拆分压缩、任意版本对比与逐行归属、Git Ref 代码评审、操作历史时间旅行。">
+  <meta name="description" content="基于 Go、MyGo 与 Onevra 构建的跨平台原生 Jujutsu (jj) 桌面客户端：可视化 DAG 提交图、多工作区管理、本地/远程合并标签同步、工作副本拆分压缩、任意版本对比与逐行归属、Git Ref 代码评审、操作历史时间旅行。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="jjgo — 原生 Jujutsu (jj) 桌面客户端">
   <meta property="og:description" content="将 Jujutsu 的安全变更模型、操作时间旅行与零污染 Git Ref 代码评审带入原生桌面体验。">
@@ -18,7 +18,7 @@
       <a class="brand" href="#top">
         <img src="images/icon.svg" alt="jjgo logo">
         <span>jjgo</span>
-        <span class="brand-version">v0.1.0</span>
+        <span class="brand-version">v0.2.0</span>
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
@@ -56,7 +56,7 @@
             <span data-i18n="hero.title1">让 </span><span class="hero-accent">Jujutsu (jj)</span><span data-i18n="hero.title2"> 的现代版本控制工作流直观可见</span>
           </h1>
           <p class="hero-sub" data-i18n="hero.subtitle">
-            融合提交图 DAG 与最短唯一 Change ID 前缀、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。
+            融合提交图 DAG 与当前工作区高亮、多工作区管理、本地与远程合并标签同步、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。
           </p>
           <div class="hero-ctas">
             <a class="btn-primary" href="#examples" data-i18n="hero.cta.examples">浏览图片用法示例</a>
@@ -64,8 +64,8 @@
             <a class="btn-secondary" href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">查看 GitHub 仓库</a>
           </div>
           <div class="hero-badges">
-            <span class="chip" data-i18n="hero.badge.1">Change ID 优先 · 不可变区分</span>
-            <span class="chip" data-i18n="hero.badge.2">多项目标签页 · op_heads 监听</span>
+            <span class="chip" data-i18n="hero.badge.1">Change ID 优先 · 当前工作区高亮</span>
+            <span class="chip" data-i18n="hero.badge.2">多工作区 · 合并标签同步 · op_heads 监听</span>
             <span class="chip" data-i18n="hero.badge.3">5 套桌面主题 · 实时预览</span>
             <span class="chip" data-i18n="hero.badge.4">中/英双语界面</span>
           </div>
@@ -92,8 +92,8 @@
           <div class="hotspot-bar">
             <div class="hotspot-pills" id="hotspotPills">
               <button class="hotspot-pill active" type="button" data-hotspot="0">1 · 标题栏与多项目</button>
-              <button class="hotspot-pill" type="button" data-hotspot="1">2 · 书签与标签树</button>
-              <button class="hotspot-pill" type="button" data-hotspot="2">3 · 图谱与右键菜单</button>
+              <button class="hotspot-pill" type="button" data-hotspot="1">2 · 工作区、书签与标签</button>
+              <button class="hotspot-pill" type="button" data-hotspot="2">3 · 图谱高亮与右键操作</button>
               <button class="hotspot-pill" type="button" data-hotspot="3">4 · 对比与逐行归属</button>
               <button class="hotspot-pill" type="button" data-hotspot="4">5 · 控制台与诊断</button>
             </div>
@@ -122,12 +122,12 @@
           <article class="bento-card wide">
             <div class="card-icon">⌥</div>
             <h3 data-i18n="feat.1.title">可视化提交图 DAG 与 Revset 即时筛选</h3>
-            <p data-i18n="feat.1.desc">以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，同时显示 Commit ID、作者、书签与标签。不可变提交与根提交以锁定方标与锁头灰化区分，支持 all()、mine()、::@（当前历史）与 conflicts() 一键过滤，Ctrl+F 秒级聚焦。</p>
+            <p data-i18n="feat.1.desc">以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。内置 all()、mine()、::@ 与 conflicts() 一键过滤，以及轻量级快速书签图谱切换。</p>
             <div class="tag-row">
+              <span class="tag">当前工作区高亮</span>
               <span class="tag">Change ID 最短前缀</span>
               <span class="tag">immutable 锁定区分</span>
-              <span class="tag">all() / mine() / ::@ / conflicts()</span>
-              <span class="tag">分歧变更识别</span>
+              <span class="tag">快速书签筛选</span>
             </div>
           </article>
 
@@ -176,13 +176,13 @@
 
           <article class="bento-card wide">
             <div class="card-icon">⌘</div>
-            <h3 data-i18n="feat.6.title">多项目融合标题栏、远端管理、冲突解决与命令面板</h3>
-            <p data-i18n="feat.6.desc">Windows 融合标题栏集成多项目标签页、最近仓库菜单、GitHub 导入与纯 Git 目录 colocate 引导；自动监听 .jj/repo/op_heads 增量刷新；内置分层书签树、标签与远端管理、Push --dry-run 预演、三栏冲突编辑器、工作区文件编辑器（Alt+5）以及 Ctrl+Shift+A 全局模糊命令面板与 6 分页偏好设置。</p>
+            <h3 data-i18n="feat.6.title">工作区管理、合并标签远端同步、冲突解决与命令面板</h3>
+            <p data-i18n="feat.6.desc">支持多工作区查看、从书签/变更一键新建（jj workspace add）及删除（自动保护 default 与当前工作区，旧版 jj 自动回退 forget 并引导清理）；标签栏将本地与远程同名标签合并为单行展示并标出 本地 / 远程 / 本地+远程 / 未同步 状态，支持 -t 推送与逐远端跟踪管理；同时集成融合标题栏、op_heads 监听、三栏冲突解决与 6 分页偏好设置。</p>
             <div class="tag-row">
+              <span class="tag">多工作区增删</span>
+              <span class="tag">本地/远程合并标签</span>
+              <span class="tag">Push -t 标签同步</span>
               <span class="tag">op_heads 监听</span>
-              <span class="tag">隐藏 @git 开关</span>
-              <span class="tag">Push --dry-run</span>
-              <span class="tag">JJ Doctor</span>
               <span class="tag">三栏冲突解决</span>
               <span class="tag">6 分页偏好设置</span>
             </div>

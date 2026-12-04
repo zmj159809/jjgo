@@ -52,12 +52,12 @@
       "hero.eyebrow": "Go 1.27 + MyGo + Onevra 原生桌面 GUI · 面向 Jujutsu 0.47+",
       "hero.title1": "让 ",
       "hero.title2": " 的现代版本控制工作流直观可见",
-      "hero.subtitle": "融合提交图 DAG 与最短唯一 Change ID 前缀、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。",
+      "hero.subtitle": "融合提交图 DAG 与当前工作区高亮、多工作区管理、本地与远程合并标签同步、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。",
       "hero.cta.examples": "浏览图片用法示例",
       "hero.cta.start": "构建与运行",
       "hero.cta.github": "查看 GitHub 仓库",
-      "hero.badge.1": "Change ID 优先 · 不可变区分",
-      "hero.badge.2": "多项目标签页 · op_heads 监听",
+      "hero.badge.1": "Change ID 优先 · 当前工作区高亮",
+      "hero.badge.2": "多工作区 · 合并标签同步 · op_heads 监听",
       "hero.badge.3": "5 套桌面主题 · 实时预览",
       "hero.badge.4": "中/英双语界面",
       "hero.stage.hint": "点击下方 1–5 热点标注或点击图片放大预览",
@@ -69,7 +69,7 @@
       "features.title": "贴合 Jujutsu 模型打造的全链路功能",
       "features.desc": "基于仓库现有实现：每一项视图、快捷键与命令预览都直接面向真实的 jj CLI 工作流。",
       "feat.1.title": "可视化提交图 DAG 与 Revset 即时筛选",
-      "feat.1.desc": "以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，同时显示 Commit ID、作者、书签与标签。不可变提交与根提交以锁定方标与锁头灰化区分，支持 all()、mine()、::@（当前历史）与 conflicts() 一键过滤，Ctrl+F 秒级聚焦。",
+      "feat.1.desc": "以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。内置 all()、mine()、::@ 与 conflicts() 一键过滤，以及轻量级快速书签图谱切换。",
       "feat.2.title": "工作副本与安全命令预览",
       "feat.2.desc": "支持 describe、commit、new、edit、squash、按文件勾选 split、rebase、duplicate、absorb、restore 与 abandon。危险操作弹出二次确认框并展示精确 jj 命令预览。",
       "feat.3.title": "任意版本对比、渲染预览与逐行归属",
@@ -78,8 +78,8 @@
       "feat.4.desc": "针对他人提交自动展示评审面板，支持未评审/待跟进/已确认三态标记、文件已阅计数、提交变更后过期对比、Markdown 汇总导出，并将记录以 Git 对象存在 refs/jjgo/review 中。",
       "feat.5.title": "操作历史时间旅行 & JJ 控制台",
       "feat.5.desc": "完整展示 jj op log 与 op show 详情，支持折叠自动快照、Ctrl+Z / Ctrl+Y 撤销重做、jj op restore 时间旅行恢复与 jj op revert 单步反向撤销，底部控制台追踪耗时与退出码。",
-      "feat.6.title": "多项目融合标题栏、远端管理、冲突解决与命令面板",
-      "feat.6.desc": "Windows 融合标题栏集成多项目标签页、最近仓库菜单、GitHub 导入与纯 Git 目录 colocate 引导；自动监听 .jj/repo/op_heads 增量刷新；内置分层书签树、标签与远端管理、Push --dry-run 预演、三栏冲突编辑器、工作区文件编辑器（Alt+5）以及 Ctrl+Shift+A 全局模糊命令面板与 6 分页偏好设置。",
+      "feat.6.title": "工作区管理、合并标签远端同步、冲突解决与命令面板",
+      "feat.6.desc": "支持多工作区查看、从书签/变更一键新建（jj workspace add）及删除（自动保护 default 与当前工作区，旧版 jj 自动回退 forget 并引导清理）；标签栏将本地与远程同名标签合并为单行展示并标出 本地 / 远程 / 本地+远程 / 未同步 状态，支持 -t 推送与逐远端跟踪管理；同时集成融合标题栏、op_heads 监听、三栏冲突解决与 6 分页偏好设置。",
       "examples.kicker": "Visual Usage Walkthroughs",
       "examples.title": "图片用法示例：6 大核心场景图解",
       "examples.desc": "结合实机界面截图与带编号引导的步骤示意图，快速掌握从日常提交拆分到代码评审、冲突解决与时间旅行的完整用法。",
@@ -120,12 +120,12 @@
       "hero.eyebrow": "Go 1.27 + MyGo + Onevra Native Desktop GUI · For Jujutsu 0.47+",
       "hero.title1": "Make ",
       "hero.title2": " Workflows Effortlessly Visual",
-      "hero.subtitle": "DAG commit graph with shortest Change ID prefixes, file-checked working copy splits, arbitrary revision diff & line attribution, zero-pollution refs/jjgo/review code review, and operation log time travel.",
+      "hero.subtitle": "DAG commit graph with prominent Current Workspace highlight, workspace lifecycle management, merged local/remote tag sync, file-checked working copy splits, arbitrary diff & line attribution, zero-pollution refs/jjgo/review code review, and operation time travel.",
       "hero.cta.examples": "Explore Visual Examples",
       "hero.cta.start": "Build & Run",
       "hero.cta.github": "View on GitHub",
-      "hero.badge.1": "Change ID First · Immutable Highlight",
-      "hero.badge.2": "Multi-Project Tabs · op_heads Watcher",
+      "hero.badge.1": "Change ID First · Current Workspace Highlight",
+      "hero.badge.2": "Workspaces · Merged Tag Sync · op_heads Watcher",
       "hero.badge.3": "5 Themes · Live Preview",
       "hero.badge.4": "Bilingual EN / 中文",
       "hero.stage.hint": "Click pins 1–5 below or click the screenshot to zoom",
@@ -137,7 +137,7 @@
       "features.title": "Built Around Jujutsu's Native Mental Model",
       "features.desc": "Every view, shortcut, and command confirmation preview maps directly to real jj CLI capabilities implemented in jjgo.",
       "feat.1.title": "Commit Graph DAG & Instant Revset Filters",
-      "feat.1.desc": "Visualizes commit topology with multi-lane colors, highlights shortest unique Change ID prefixes, and distinguishes immutable/root commits with lock markers. Includes all(), mine(), ::@, and conflicts() presets plus Ctrl+F search.",
+      "feat.1.desc": "Visualizes multi-lane commit topology, highlights shortest unique Change ID prefixes, accents @ with a high-contrast Current Workspace pill and left bar halo, and distinguishes immutable commits. Supports instant presets and fast Log-only bookmark filtering.",
       "feat.2.title": "Working Copy & Command Confirmation Previews",
       "feat.2.desc": "Run describe, commit, new, edit, squash, file-checked split, rebase, duplicate, absorb, restore, and abandon. Destructive actions preview the exact jj command before execution.",
       "feat.3.title": "Arbitrary Compare, Rendered Preview & Line Attribution",
@@ -146,8 +146,8 @@
       "feat.4.desc": "Automatically shows the review panel for others' commits with Unreviewed / Pending / Confirmed states, per-file read progress, stale-commit diffing, Markdown export, and zero-pollution Git ref storage.",
       "feat.5.title": "Operations Time Travel & JJ Command Console",
       "feat.5.desc": "Inspect jj op log and op show, fold automatic snapshot entries, undo/redo with Ctrl+Z / Ctrl+Y, restore or revert operations safely, and inspect command durations and exit codes in the collapsible console.",
-      "feat.6.title": "Fused Titlebar, Remotes, Conflict Resolver & Command Palette",
-      "feat.6.desc": "Multi-project tabs with .jj/repo/op_heads file watching, GitHub import & Git colocate prompts, hierarchical bookmark trees, Push --dry-run preview, 3-pane conflict resolver, workspace file editor (Alt+5), Ctrl+Shift+A command palette, and 6-tab preferences.",
+      "feat.6.title": "Workspaces, Merged Tag Sync, Conflict Resolver & Command Palette",
+      "feat.6.desc": "Create and remove Jujutsu workspaces from bookmarks, changes, or command palette (protecting default & active workspaces, with legacy forget fallback). Merges local and remote tags cleanly with Local / Remote / Local + Remote / unsynced badges, -t remote push, and per-remote tracking, alongside op_heads watching, 3-pane conflict resolution, and 6-tab preferences.",
       "examples.kicker": "Visual Usage Walkthroughs",
       "examples.title": "Picture Usage Examples: 6 Core Workflows",
       "examples.desc": "Inspect real app screenshots and numbered step-by-step UI illustrations covering commit graph actions, file-level split, diff attribution, Git-ref code review, op restore, and conflict resolution.",
@@ -184,15 +184,15 @@
   const HOTSPOTS = {
     zh: [
       { pill: "1 · 标题栏与多项目", title: "Windows 融合标题栏 & 多项目标签页", desc: "左上角集成应用菜单与 6 分页偏好设置按钮，支持多仓库标签并行打开、最近仓库列表与 Ctrl+Shift+A 命令面板。" },
-      { pill: "2 · 书签与标签树", title: "分层书签、远端与标签侧栏", desc: "按 / 折叠展示本地与远端书签，默认隐藏 @git 虚拟追踪引用，单击书签即过滤其到根的祖先路径。" },
-      { pill: "3 · 图谱与右键菜单", title: "可视化提交图谱 & 右键变更操作", desc: "高亮 Change ID 最短唯一前缀并灰显 immutable 提交；右键直接执行新建、编辑、Split、Squash、变基、Absorb 或标签管理。" },
+      { pill: "2 · 工作区、书签与标签", title: "工作区管理、分层书签与本地/远程合并标签", desc: "支持从书签或提交快速新建/删除工作区；书签按 / 分组，单击复用快照轻量筛选图谱；同名本地与远程标签合并为单行并清晰标识 本地 / 远程 / 本地+远程 状态，一键推送 -t 到远端。" },
+      { pill: "3 · 图谱高亮与右键操作", title: "当前工作区高亮、提交图谱 & 右键菜单", desc: "以醒目「当前工作区」胶囊、左侧竖条与节点光环突出 @ 所在位置，灰显 immutable 提交；右键可直接新建/变基、创建工作区或管理标签。" },
       { pill: "4 · 对比与逐行归属", title: "Diff 源码 / 渲染预览 & 逐行归属", desc: "支持并排/单栏源码 Diff、渲染预览与并排预览对比；右键上方提示栏即可在行首查看 Change ID、修改人与时间。" },
       { pill: "5 · 控制台与诊断", title: "可折叠 JJ 控制台 & 仓库状态栏", desc: "右下角实时展开关键 jj 命令耗时、退出码与简短输出，顶栏右侧提供快速书签切换与 JJ Doctor 诊断。" }
     ],
     en: [
       { pill: "1 · Titlebar & Tabs", title: "Fused Windows Titlebar & Multi-Project Tabs", desc: "Includes app menu, Preferences shortcut, multi-repo tabs with independent view state, recent repos, and Ctrl+Shift+A command palette." },
-      { pill: "2 · Bookmarks & Tags", title: "Hierarchical Bookmarks, Remotes & Tags Tree", desc: "Groups bookmarks by /, hides local @git virtual tracking refs by default, and filters the graph to a bookmark's ancestor path on click." },
-      { pill: "3 · DAG & Context Menu", title: "Commit Graph & Row Context Actions", desc: "Highlights shortest unique Change ID prefixes, dims immutable commits, and exposes New, Edit, Split, Squash, Rebase, Absorb, and Tag actions." },
+      { pill: "2 · Workspaces, Bookmarks & Tags", title: "Workspaces, Hierarchical Bookmarks & Merged Tag Tree", desc: "Create/remove workspaces from bookmarks or changes, filter bookmark ancestry quickly using lightweight snapshot refreshes, and inspect merged local/remote tags with Local / Remote / Local + Remote badges and -t push." },
+      { pill: "3 · Highlight & Context Menu", title: "Current Workspace Highlight & Node Context Actions", desc: "Accent @ with a Current Workspace badge and halo, dim immutable commits, and right-click rows to New, Edit, Split, Squash, Rebase, create workspaces, or manage tags." },
       { pill: "4 · Diff & Attribution", title: "Source Diff, Rendered Preview & Line Attribution", desc: "Switch between Split/Unified Diff and rendered previews; right-click the annotation bar to show Change ID, author, and time per line." },
       { pill: "5 · Console & Doctor", title: "Collapsible JJ Command Console & Diagnostics", desc: "Tracks key jj mutations with execution duration and exit codes; top-right bar offers quick bookmark switching and JJ Doctor checks." }
     ]
@@ -207,11 +207,11 @@
         tab: "1. 提交图谱与右键工作流",
         kind: "实机截图",
         title: "提交图谱 DAG、Revset 筛选与节点右键菜单",
-        summary: "在主日志视图中一眼看清所有变更的拓扑、最短唯一 Change ID 前缀、不可变节点以及本地/远端书签和标签，右击任意节点即可就地调度 jj 操作。",
+        summary: "在主日志视图中一眼看清所有变更拓扑、醒目的「当前工作区」定位、多工作区标签芯片、最短唯一 Change ID 前缀、不可变节点以及本地/远程合并后的书签与标签状态。",
         steps: [
-          "顶部输入关键词或一键切换 默认 / 全部 / 我的 / 当前历史 (::@) / 冲突 预设筛选图谱。",
-          "左侧栏按 / 层级展开书签与标签，单击任意书签即可聚焦该书签到根的祖先提交链。",
-          "右击提交行直接执行 Split、Squash、将工作副本 @ 变基到此版本、Absorb 或创建标签。"
+          "顶部输入关键词或一键切换预设筛选；侧边栏单击书签可复用当前快照快速聚焦祖先提交链。",
+          "在「工作区」与「标签」分组中一键增删工作区、分辨本地/远程/未同步标签并直接通过 -t 推送到远端。",
+          "右击提交行直接执行 Split、Squash、将 @ 变基到此版本、新建工作区或创建/推送标签。"
         ],
         cmd: "jj log -r \"all()\"  |  快捷键：Alt+1 切换日志 · Ctrl+F 聚焦筛选 · Ctrl+M 双亲合并"
       },
@@ -219,11 +219,11 @@
         tab: "1. Commit Graph & Context Menu",
         kind: "Real Screenshot",
         title: "Commit Graph DAG, Revset Presets & Node Context Menu",
-        summary: "Inspect commit topology, shortest unique Change ID prefixes, immutable commits, bookmarks, and tags in one unified view, with instant right-click actions.",
+        summary: "Inspect commit topology, the prominent Current Workspace highlight, workspace chips, shortest Change ID prefixes, immutable markers, and merged local/remote tag sync status in one view.",
         steps: [
-          "Search descriptions/hashes or toggle Default, All, Mine, Current History (::@), and Conflicts presets.",
-          "Click any hierarchical bookmark in the left sidebar to filter the graph to its ancestor path.",
-          "Right-click any row to run New, Edit, Split, Squash, Rebase @ onto target, Absorb, or Tag."
+          "Filter with revset presets or click any hierarchical bookmark for fast snapshot-reused ancestor filtering.",
+          "Manage workspaces (add/remove) and inspect Local / Remote / Local + Remote tags with direct -t remote push.",
+          "Right-click any row to run Split, Squash, Rebase @ onto target, New Workspace, or Tag actions."
         ],
         cmd: "jj log -r \"all()\"  |  Shortcuts: Alt+1 Log · Ctrl+F Filter · Ctrl+M Merge two selected"
       }
