@@ -410,6 +410,9 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
 				a.openDescribeDialog(p, r)
 			}
+			if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
+				a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())
+			}
 			m.Separator()
 			if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
 				a.openCompare(p, r.Parents[0], r.CommitID)

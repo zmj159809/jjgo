@@ -1,5 +1,6 @@
 /build/
 /data/
 /.mygo/
+/.idea/
 /test-repos/
 mygo_windows_*.syso

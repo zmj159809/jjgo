@@ -97,10 +97,12 @@ type App struct {
 	splitDlg    SplitDialogState
 	rebaseDlg   RebaseDialogState
 	pushDlg     PushDialogState
-	remotesDlg  RemotesDialogState
-	settingsDlg SettingsDialogState
-	mergeDlg    MergeDialogState
-	guardDlg    MergeGuardDialogState
+	remotesDlg     RemotesDialogState
+	settingsDlg    SettingsDialogState
+	mergeDlg       MergeDialogState
+	guardDlg       MergeGuardDialogState
+	wsCreateDlg    WorkspaceCreateDialogState
+	wsForgetNotice WorkspaceForgetNoticeState
 }
 
 // NewApp constructs an App with sensible layout defaults.

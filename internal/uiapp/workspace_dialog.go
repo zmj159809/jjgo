@@ -1,0 +1,491 @@
+package uiapp
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
+)
+
+// WorkspaceCreateDialogState holds state for creating a new workspace via jj workspace add.
+type WorkspaceCreateDialogState struct {
+	Open         bool
+	ProjectID    string
+	SourceChoice string
+	Revision     string
+	SourceLabel  string
+	Name         string
+	Dest         string
+	DestDirty    bool
+	OpenAfter    bool
+}
+
+// WorkspaceForgetNoticeState informs the user to delete a directory manually after jj workspace forget fallback.
+type WorkspaceForgetNoticeState struct {
+	Open          bool
+	WorkspaceName string
+	Root          string
+}
+
+func canDeleteWorkspace(ws jj.Workspace) bool {
+	return ws.Name != "" && ws.Name != "default" && !ws.Current
+}
+
+func sanitizeWorkspaceName(raw string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.TrimSpace(raw) {
+		switch r {
+		case '/', '\\', ' ', '\t', ':', '@':
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		default:
+			b.WriteRune(r)
+			lastDash = r == '-'
+		}
+	}
+	return strings.Trim(b.String(), "-")
+}
+
+func defaultWorkspaceDest(repoPath, name string) string {
+	cleanRepo := filepath.Clean(repoPath)
+	cleanName := sanitizeWorkspaceName(name)
+	if cleanName == "" {
+		cleanName = "ws"
+	}
+	return filepath.Join(filepath.Dir(cleanRepo), filepath.Base(cleanRepo)+"-"+cleanName)
+}
+
+func sameWorkspacePath(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	ca := filepath.Clean(a)
+	cb := filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+func uniqueWorkspaceName(existing []jj.Workspace, base string) string {
+	base = sanitizeWorkspaceName(base)
+	if base == "" || base == "default" {
+		base = "ws-new"
+	}
+	taken := make(map[string]bool, len(existing)+1)
+	taken["default"] = true
+	for _, ws := range existing {
+		taken[ws.Name] = true
+	}
+	if !taken[base] {
+		return base
+	}
+	for i := 2; ; i++ {
+		cand := base + "-" + strconv.Itoa(i)
+		if !taken[cand] {
+			return cand
+		}
+	}
+}
+
+func (a *App) closeOtherTabForWorkspaceRoot(root, skipProjectID string) {
+	if strings.TrimSpace(root) == "" {
+		return
+	}
+	for _, id := range append([]string(nil), a.projectOrder...) {
+		if id == skipProjectID {
+			continue
+		}
+		other := a.projects[id]
+		if other != nil && sameWorkspacePath(other.Path, root) {
+			a.closeProject(id)
+			if skipProjectID != "" && a.projects[skipProjectID] != nil {
+				a.switchProject(skipProjectID)
+			}
+		}
+	}
+}
+
+func (a *App) openWorkspaceCreateDialog(p *ProjectUIState, revision, sourceLabel, suggestedName string) {
+	if p == nil {
+		return
+	}
+	revision = strings.TrimSpace(revision)
+	name := uniqueWorkspaceName(p.Workspaces, suggestedName)
+	a.wsCreateDlg = WorkspaceCreateDialogState{
+		Open:         true,
+		ProjectID:    p.ID,
+		SourceChoice: revision,
+		Revision:     revision,
+		SourceLabel:  sourceLabel,
+		Name:         name,
+		Dest:         defaultWorkspaceDest(p.Path, name),
+		OpenAfter:    true,
+	}
+}
+
+func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
+	t := c.Theme()
+	title := a.tr.T("dialog.workspace.create_title")
+
+	components.Dialog(c.Key("ws-create-dialog"), &a.wsCreateDlg.Open, components.DialogOptions{
+		Label: title,
+	}, func(panel ui.Element) {
+		panel.Width(520)
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
+			components.Text(c, title).Bold().FontSize(15)
+		})
+
+		p := a.projects[a.wsCreateDlg.ProjectID]
+		if p == nil {
+			p = a.activeProject()
+		}
+
+		type sourceOption struct {
+			value         string
+			label         string
+			suggestedName string
+		}
+		var opts []sourceOption
+		seen := make(map[string]bool)
+		addOpt := func(val, label, suggested string) {
+			val = strings.TrimSpace(val)
+			if val == "" || seen[val] {
+				return
+			}
+			seen[val] = true
+			opts = append(opts, sourceOption{value: val, label: label, suggestedName: suggested})
+		}
+		if a.wsCreateDlg.SourceChoice != "" {
+			lbl := a.wsCreateDlg.SourceLabel
+			if lbl == "" {
+				lbl = a.wsCreateDlg.SourceChoice
+			}
+			addOpt(a.wsCreateDlg.SourceChoice, lbl, "")
+		}
+		if p != nil {
+			for _, bm := range p.localBookmarks() {
+				if bm.Present && bm.TargetCommitID != "" {
+					addOpt(bm.TargetCommitID, "bookmark: "+bm.Name+" ("+bm.ShortChangeID()+")", bm.Name)
+				}
+			}
+			for _, bm := range p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs) {
+				if bm.Present && bm.TargetCommitID != "" {
+					addOpt(bm.TargetCommitID, "remote: "+bm.FullName()+" ("+bm.ShortChangeID()+")", bm.Name)
+				}
+			}
+			if p.WorkingCopy != nil {
+				addOpt("@", "@ ("+p.WorkingCopy.DisplayChangeID()+")", "")
+			}
+			if p.SelectedCommitID != "" {
+				addOpt(p.SelectedCommitID, p.revisionLabel(p.SelectedCommitID), "")
+			}
+		}
+		if !seen[strings.TrimSpace(a.wsCreateDlg.Revision)] {
+			a.wsCreateDlg.SourceChoice = ""
+		}
+
+		components.Text(c, a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(t.TextMuted)
+		sourceSel := components.Select(c.Key("ws-create-source-select"), &a.wsCreateDlg.SourceChoice)
+		triggerLabel := a.tr.T("dialog.workspace.source_custom")
+		for _, opt := range opts {
+			if opt.value == a.wsCreateDlg.SourceChoice {
+				triggerLabel = opt.label
+				break
+			}
+		}
+		sourceSel.Trigger.FillWidth().Children(func() {
+			components.Text(c, triggerLabel).SingleLine().Ellipsis("…")
+		})
+		sourceSel.Popup(func(_ ui.Element) {
+			for _, opt := range opts {
+				item := sourceSel.Item(opt.value)
+				lbl := opt.label
+				item.Children(func() { components.Text(c, lbl).SingleLine().Ellipsis("…") })
+			}
+			customItem := sourceSel.Item("")
+			customItem.Children(func() { components.Text(c, a.tr.T("dialog.workspace.source_custom")).SingleLine() })
+		})
+		if sourceSel.Trigger.Changed() && a.wsCreateDlg.SourceChoice != "" {
+			a.wsCreateDlg.Revision = a.wsCreateDlg.SourceChoice
+			for _, opt := range opts {
+				if opt.value == a.wsCreateDlg.SourceChoice && opt.suggestedName != "" && strings.TrimSpace(a.wsCreateDlg.Name) == "" {
+					a.wsCreateDlg.Name = uniqueWorkspaceName(p.Workspaces, opt.suggestedName)
+					if !a.wsCreateDlg.DestDirty && p != nil {
+						a.wsCreateDlg.Dest = defaultWorkspaceDest(p.Path, a.wsCreateDlg.Name)
+					}
+					break
+				}
+			}
+		}
+
+		ui.Column(c).Key("ws-create-rev-wrap").FillWidth().Children(func() {
+			revInp := components.TextBox(c.Key("ws-create-rev"), &a.wsCreateDlg.Revision, components.TextBoxOptions{}).
+				Placeholder(a.tr.T("dialog.workspace.source_placeholder")).
+				FillWidth()
+			if revInp.Changed() {
+				if seen[strings.TrimSpace(a.wsCreateDlg.Revision)] {
+					a.wsCreateDlg.SourceChoice = strings.TrimSpace(a.wsCreateDlg.Revision)
+				} else {
+					a.wsCreateDlg.SourceChoice = ""
+				}
+			}
+		})
+
+		name := strings.TrimSpace(a.wsCreateDlg.Name)
+		dest := strings.TrimSpace(a.wsCreateDlg.Dest)
+		nameBlockedDefault := name == "default"
+		nameDuplicate := false
+		destDuplicate := p != nil && sameWorkspacePath(p.Path, dest)
+		if p != nil {
+			for _, ws := range p.Workspaces {
+				if name != "" && ws.Name == name {
+					nameDuplicate = true
+				}
+				if dest != "" && sameWorkspacePath(ws.Root, dest) {
+					destDuplicate = true
+				}
+			}
+		}
+
+		canCreate := p != nil && !p.Loading && dest != "" && !nameBlockedDefault && !nameDuplicate && !destDuplicate
+		submit := func() {
+			if !canCreate {
+				return
+			}
+			dlg := a.wsCreateDlg
+			a.wsCreateDlg.Open = false
+			p.Loading = true
+			p.BusyMsg = a.tr.T("status.loading")
+			p.StatusErr = ""
+			p.ToastMsg = ""
+			client := p.Project.Client
+			projID := p.ID
+			cleanDest := filepath.Clean(strings.TrimSpace(dlg.Dest))
+			cleanName := strings.TrimSpace(dlg.Name)
+			cleanRev := strings.TrimSpace(dlg.Revision)
+
+			a.goBG(func() {
+				err := client.WorkspaceAdd(context.Background(), cleanDest, cleanName, cleanRev)
+				a.postUI(func() {
+					if a.projects[projID] != p {
+						return
+					}
+					p.Loading = false
+					p.BusyMsg = ""
+					if err != nil {
+						p.StatusErr = err.Error()
+						return
+					}
+					msg := a.tr.T("toast.workspace_created")
+					p.ToastMsg = msg
+					a.pushToast(components.ToastSuccess, msg)
+					a.RefreshProject(p, true)
+					if dlg.OpenAfter {
+						a.OpenDirectory(cleanDest)
+					}
+				})
+			})
+		}
+
+		components.Text(c, a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column(c).Key("ws-create-name-wrap").FillWidth().Children(func() {
+			nameInp := components.TextBox(c.Key("ws-create-name"), &a.wsCreateDlg.Name, components.TextBoxOptions{}).
+				Placeholder(a.tr.T("dialog.workspace.name_placeholder")).
+				FillWidth().
+				AutoFocus()
+			if nameInp.Changed() && !a.wsCreateDlg.DestDirty && p != nil {
+				a.wsCreateDlg.Dest = defaultWorkspaceDest(p.Path, a.wsCreateDlg.Name)
+			}
+			if nameInp.Submitted() {
+				submit()
+			}
+		})
+		if nameBlockedDefault {
+			components.Text(c, a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(t.Danger)
+		} else if nameDuplicate {
+			components.Text(c, a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(t.Warning)
+		}
+
+		components.Text(c, a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(t.TextMuted)
+		ui.Row(c.Key("ws-create-dest-row")).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Key("ws-create-dest-wrap").Grow(1).MinWidth(0).Children(func() {
+				destInp := components.TextBox(c.Key("ws-create-dest"), &a.wsCreateDlg.Dest, components.TextBoxOptions{}).
+					Placeholder(a.tr.T("dialog.workspace.dest_placeholder")).
+					FillWidth()
+				if destInp.Changed() {
+					a.wsCreateDlg.DestDirty = true
+				}
+				if destInp.Submitted() {
+					submit()
+				}
+			})
+			if components.Button(c.Key("ws-create-browse"), a.tr.T("dialog.workspace.browse"), components.ButtonOutline).
+				Padding(t.Space(1), t.Space(2)).Clicked() {
+				a.goBG(func() {
+					dir, err := a.openDirDialog()
+					a.postUI(func() {
+						if err != nil || strings.TrimSpace(dir) == "" || !a.wsCreateDlg.Open {
+							return
+						}
+						chosen := filepath.Clean(strings.TrimSpace(dir))
+						if entries, readErr := os.ReadDir(chosen); readErr == nil && len(entries) > 0 {
+							if sub := sanitizeWorkspaceName(a.wsCreateDlg.Name); sub != "" {
+								chosen = filepath.Join(chosen, sub)
+							}
+						}
+						a.wsCreateDlg.Dest = chosen
+						a.wsCreateDlg.DestDirty = true
+					})
+				})
+			}
+		})
+		if destDuplicate {
+			components.Text(c, a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(t.Danger)
+		}
+
+		components.Checkbox(c.Key("ws-create-open-after"), &a.wsCreateDlg.OpenAfter, a.tr.T("dialog.workspace.open_after"))
+
+		previewDest := dest
+		if previewDest == "" {
+			previewDest = "<destination>"
+		}
+		cmdPreview := jj.FormatCommandPreview(jj.WorkspaceAddArgs(previewDest, name, strings.TrimSpace(a.wsCreateDlg.Revision))...)
+		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+		})
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
+			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+				a.wsCreateDlg.Open = false
+			}
+			if components.Button(c.Key("ws-create-confirm"), a.tr.T("dialog.workspace.confirm_create"), components.ButtonPrimary).
+				Disabled(!canCreate).Clicked() {
+				submit()
+			}
+		})
+	})
+}
+
+func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
+	if p == nil || p.Project == nil || !canDeleteWorkspace(ws) {
+		return
+	}
+	affected := []string{ws.Name}
+	if ws.Root != "" {
+		affected = append(affected, ws.Root)
+	}
+	a.confirmDlg = ConfirmDialogState{
+		Open:           true,
+		Title:          a.tr.T("dialog.workspace.delete_title"),
+		Message:        a.tr.T("dialog.workspace.delete_msg"),
+		Affected:       affected,
+		CommandPreview: jj.FormatCommandPreview(jj.WorkspaceRemoveArgs(ws.Name)...),
+		OnConfirm: func() {
+			if a.projects[p.ID] != p || p.Loading {
+				return
+			}
+			a.closeOtherTabForWorkspaceRoot(ws.Root, p.ID)
+			p.Loading = true
+			p.BusyMsg = a.tr.T("status.loading")
+			p.StatusErr = ""
+			p.ToastMsg = ""
+			client := p.Project.Client
+			projID := p.ID
+			wsName := ws.Name
+			wsRoot := ws.Root
+
+			a.goBG(func() {
+				res, err := client.WorkspaceRemove(context.Background(), wsName, wsRoot)
+				a.postUI(func() {
+					if a.projects[projID] != p {
+						return
+					}
+					p.Loading = false
+					p.BusyMsg = ""
+					if err != nil {
+						p.StatusErr = err.Error()
+						return
+					}
+					a.RefreshProject(p, true)
+					if res.UsedForget {
+						msg := a.tr.T("toast.workspace_forgotten")
+						p.ToastMsg = msg
+						a.pushToast(components.ToastWarning, msg)
+						a.wsForgetNotice = WorkspaceForgetNoticeState{
+							Open:          true,
+							WorkspaceName: wsName,
+							Root:          res.Root,
+						}
+					} else {
+						msg := a.tr.T("toast.workspace_removed")
+						p.ToastMsg = msg
+						a.pushToast(components.ToastSuccess, msg)
+					}
+				})
+			})
+		},
+	}
+}
+
+func (a *App) renderWorkspaceForgetNoticeDialog(c *ui.Context) {
+	t := c.Theme()
+	services := c.Services()
+	title := a.tr.T("dialog.workspace.forget_notice_title")
+
+	components.Dialog(c.Key("ws-forget-notice-dialog"), &a.wsForgetNotice.Open, components.DialogOptions{
+		Label: title,
+	}, func(panel ui.Element) {
+		panel.Width(500)
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.TriangleAlert()).Size(18, 18).TextColor(t.Warning)
+			components.Text(c, title).Bold().FontSize(15)
+		})
+
+		components.Text(c, a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(t.TextMuted)
+
+		root := strings.TrimSpace(a.wsForgetNotice.Root)
+		if root != "" {
+			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).
+				Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+				components.Text(c, root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+				if components.Button(c.Key("ws-forget-copy-path"), "", components.ButtonGhost).
+					Size(24, 24).Padding(0).Center().Radius(4).
+					Label(a.tr.T("refs.workspace_copy_path")).
+					Tooltip(a.tr.T("refs.workspace_copy_path")).
+					Children(func() { components.Icon(c, lucide.Copy()).Size(13, 13).TextColor(t.TextMuted) }).
+					Clicked() {
+					services.WriteClipboard(root)
+					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				}
+			})
+		}
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
+			if root != "" {
+				if components.Button(c.Key("ws-forget-open-dir"), a.tr.T("dialog.workspace.forget_notice_open_dir"), components.ButtonOutline).Clicked() {
+					target := root
+					a.goBG(func() {
+						_ = launchWorkspacePath(target, true, false)
+					})
+				}
+			}
+			if components.Button(c.Key("ws-forget-ok"), a.tr.T("dialog.workspace.forget_notice_ok"), components.ButtonPrimary).AutoFocus().Clicked() {
+				a.wsForgetNotice.Open = false
+			}
+		})
+	})
+}

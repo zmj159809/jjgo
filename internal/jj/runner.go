@@ -304,7 +304,7 @@ func logOperation(args []string) bool {
 		case "tag":
 			return slices.Contains([]string{"set", "delete", "track", "untrack"}, args[1])
 		case "workspace":
-			return slices.Contains([]string{"add", "forget", "rename", "update-stale"}, args[1])
+			return slices.Contains([]string{"add", "remove", "forget", "rename", "update-stale"}, args[1])
 		case "git":
 			if args[1] == "remote" {
 				return len(args) > 2 && slices.Contains([]string{"add", "remove", "rename", "set-url"}, args[2])

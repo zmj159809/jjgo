@@ -45,7 +45,18 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		tags := filterTags(p.visibleTags(a.cfg.HideGitTrackingRefs), query)
 
 		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
-			a.renderRefGroupHeader(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded)
+			a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
+				"refs-create-ws-btn", a.tr.T("refs.workspace_create"), lucide.Plus(), func() {
+					target := p.SelectedCommitID
+					if target == "" && p.WorkingCopy != nil {
+						target = p.WorkingCopy.CommitID
+					}
+					label := ""
+					if target != "" {
+						label = p.revisionLabel(target)
+					}
+					a.openWorkspaceCreateDialog(p, target, label, "")
+				})
 			if p.WorkspacesExpanded {
 				if len(workspaces) == 0 {
 					components.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
@@ -300,6 +311,17 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 				}
 			}
+			m.Separator()
+			switch {
+			case ws.Name == "default":
+				m.Item(a.tr.T("refs.workspace_delete_default_hint")).Disabled(true)
+			case ws.Current:
+				m.Item(a.tr.T("refs.workspace_delete_current_hint")).Disabled(true)
+			default:
+				if m.Item(a.tr.T("refs.workspace_delete")).Disabled(p.Loading).Chosen() {
+					a.promptWorkspaceDelete(p, ws)
+				}
+			}
 		})
 
 		if !ws.Current && ws.Root != "" {
@@ -312,6 +334,19 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 				})
 			if openBtn.Clicked() {
 				a.OpenDirectory(ws.Root)
+			}
+		}
+		if canDeleteWorkspace(ws) {
+			delBtn := components.Button(c.Key("ref-ws-del-"+ws.Name), "", components.ButtonGhost).
+				Size(22, 22).Padding(0).Center().Radius(4).
+				Label(a.tr.T("refs.workspace_delete") + " " + ws.Name).
+				Tooltip(a.tr.T("refs.workspace_delete")).
+				Disabled(p.Loading).
+				Children(func() {
+					components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+				})
+			if delBtn.Clicked() {
+				a.promptWorkspaceDelete(p, ws)
 			}
 		}
 	})
@@ -542,6 +577,17 @@ func (a *App) attachBookmarkContextMenu(_ *ui.Context, target ui.Element, p *Pro
 			if m.Item(a.tr.T("refs.edit_here")).Disabled(p.Loading || !bm.Present || bm.TargetCommitID == "").Chosen() {
 				a.execEdit(p, bm.TargetCommitID)
 			}
+		}
+		if m.Item(a.tr.T("refs.workspace_from_bookmark")).Disabled(p.Loading || !bm.Present).Chosen() {
+			target := bm.TargetCommitID
+			if target == "" {
+				target = bm.FullName()
+			}
+			label := bm.FullName()
+			if short := bm.ShortChangeID(); short != "" {
+				label += " (" + short + ")"
+			}
+			a.openWorkspaceCreateDialog(p, target, label, bm.Name)
 		}
 		_, selected := p.TrackedGraphBookmarks[bm.FullName()]
 		if m.Item(a.tr.T("refs.filter_by")).Checked(selected).Disabled(!bm.Present && !selected).Chosen() {

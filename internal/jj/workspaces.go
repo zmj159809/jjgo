@@ -51,3 +51,106 @@ func (c *Client) Workspaces(ctx context.Context, opID string) ([]Workspace, erro
 	})
 	return items, nil
 }
+
+// WorkspaceRemoveResult reports how a workspace removal completed.
+type WorkspaceRemoveResult struct {
+	UsedForget bool
+	Root       string
+}
+
+// WorkspaceAddArgs returns CLI args for jj workspace add.
+func WorkspaceAddArgs(dest, name, revision string) []string {
+	args := []string{"workspace", "add"}
+	if trimmed := strings.TrimSpace(name); trimmed != "" {
+		args = append(args, "--name", trimmed)
+	}
+	if rev := strings.TrimSpace(revision); rev != "" {
+		args = append(args, "-r", rev)
+	}
+	if cleanDest := strings.TrimSpace(dest); cleanDest != "" {
+		args = append(args, filepath.Clean(cleanDest))
+	}
+	return args
+}
+
+// WorkspaceAdd creates a new Jujutsu workspace at dest, optionally named and rooted at revision.
+func (c *Client) WorkspaceAdd(ctx context.Context, dest, name, revision string) error {
+	dest = strings.TrimSpace(dest)
+	name = strings.TrimSpace(name)
+	revision = strings.TrimSpace(revision)
+	if dest == "" || strings.ContainsAny(dest, "\x00\r\n") {
+		return errors.New("destination path must be a non-empty, single-line value")
+	}
+	if strings.ContainsAny(name, "\x00\r\n") {
+		return errors.New("workspace name must be a single-line value")
+	}
+	if name == "default" {
+		return errors.New("workspace name cannot be 'default'")
+	}
+	if strings.ContainsAny(revision, "\x00\r\n") {
+		return errors.New("revision must be a single-line value")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: WorkspaceAddArgs(dest, name, revision),
+	})
+	return resultError("jj workspace add", res)
+}
+
+// WorkspaceRemoveArgs returns CLI args for jj workspace remove.
+func WorkspaceRemoveArgs(name string) []string {
+	return []string{"workspace", "remove", "--", strings.TrimSpace(name)}
+}
+
+// WorkspaceForgetArgs returns CLI args for jj workspace forget.
+func WorkspaceForgetArgs(name string) []string {
+	return []string{"workspace", "forget", "--", strings.TrimSpace(name)}
+}
+
+func isWorkspaceRemoveUnsupported(res RunResult) bool {
+	msg := strings.ToLower(res.Stderr + "\n" + res.Stdout)
+	if !strings.Contains(msg, "remove") {
+		return false
+	}
+	for _, marker := range []string{
+		"unrecognized subcommand",
+		"unknown subcommand",
+		"invalid subcommand",
+		"no such subcommand",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// WorkspaceRemove removes a non-default workspace from the repository and disk,
+// falling back to jj workspace forget when the installed jj binary lacks remove.
+func (c *Client) WorkspaceRemove(ctx context.Context, name, knownRoot string) (WorkspaceRemoveResult, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.ContainsAny(name, "\x00\r\n") {
+		return WorkspaceRemoveResult{}, errors.New("workspace name must be a non-empty, single-line value")
+	}
+	if name == "default" {
+		return WorkspaceRemoveResult{}, errors.New("default workspace cannot be deleted")
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: WorkspaceRemoveArgs(name),
+	})
+	if res.Err == nil {
+		return WorkspaceRemoveResult{UsedForget: false, Root: knownRoot}, nil
+	}
+	if isWorkspaceRemoveUnsupported(res) {
+		forgetRes := c.Runner.Run(ctx, RunRequest{
+			Dir:  c.RepoPath,
+			Args: WorkspaceForgetArgs(name),
+		})
+		if err := resultError("jj workspace forget", forgetRes); err != nil {
+			return WorkspaceRemoveResult{}, err
+		}
+		return WorkspaceRemoveResult{UsedForget: true, Root: knownRoot}, nil
+	}
+	return WorkspaceRemoveResult{}, resultError("jj workspace remove", res)
+}
