@@ -11,7 +11,7 @@ import (
 
 const workspaceJSONLTemplate = `"{\"name\":" ++ json(name) ++ ` +
 	`",\"current\":" ++ json(current_workspace) ++ ` +
-	`",\"root\":" ++ json(if(root, stringify(root.absolute()), "")) ++ ` +
+	`",\"root\":" ++ if(root, json(stringify(root.absolute())), "\"\"") ++ ` +
 	`",\"target_commit_id\":" ++ json(target.commit_id()) ++ ` +
 	`",\"target_change_id\":" ++ json(target.change_id()) ++ ` +
 	`",\"target_description\":" ++ json(target.description()) ++ "}\n"`

@@ -545,3 +545,72 @@ func TestTagPushAndTrackWithRealJJ(t *testing.T) {
 		t.Fatalf("expected v1.0.0 deleted on bare remote, got %q (err=%v)", string(gitTagsAfter), err)
 	}
 }
+
+func TestBookmarksListAfterRenamingTrackedBookmarkWithRealJJ(t *testing.T) {
+	t.Parallel()
+	dir, runner, client := initTestJJRepo(t)
+	ctx := context.Background()
+
+	bareDir := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+	if res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v (%s)", res.Err, res.Stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "work.txt"), []byte("v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Commit(ctx, "feat: dev commit"); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	revs, err := client.Log(ctx, opID, "@-", 1)
+	if err != nil || len(revs) == 0 {
+		t.Fatalf("Log @-: %v", err)
+	}
+	if err := client.BookmarkCreate(ctx, "dev", revs[0].CommitID); err != nil {
+		t.Fatalf("BookmarkCreate: %v", err)
+	}
+	if _, err := client.GitPush(ctx, GitPushOptions{Remote: "origin", Bookmarks: []string{"dev"}}); err != nil {
+		t.Fatalf("GitPush dev: %v", err)
+	}
+
+	if err := client.BookmarkRename(ctx, "dev", "feature/review"); err != nil {
+		t.Fatalf("BookmarkRename: %v", err)
+	}
+
+	opID, err = client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID after rename: %v", err)
+	}
+	bms, err := client.Bookmarks(ctx, opID)
+	if err != nil {
+		t.Fatalf("Bookmarks after rename: %v", err)
+	}
+
+	var deletedDev, remoteDev, localFeat *Bookmark
+	for i := range bms {
+		b := &bms[i]
+		switch {
+		case b.Name == "dev" && b.Remote == "":
+			deletedDev = b
+		case b.Name == "dev" && b.Remote == "origin":
+			remoteDev = b
+		case b.Name == "feature/review" && b.Remote == "":
+			localFeat = b
+		}
+	}
+	if deletedDev == nil || deletedDev.Present {
+		t.Fatalf("expected deleted local 'dev' (Present=false), got %+v", bms)
+	}
+	if remoteDev == nil || !remoteDev.Present || !remoteDev.Tracked {
+		t.Fatalf("expected tracked remote 'dev@origin' (Present=true, Tracked=true), got %+v", bms)
+	}
+	if localFeat == nil || !localFeat.Present || localFeat.TargetCommitID == "" || localFeat.TargetChangeID == "" {
+		t.Fatalf("expected present local 'feature/review' with targets, got %+v", bms)
+	}
+}

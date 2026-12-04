@@ -180,6 +180,7 @@ var zhHansMessages = map[string]string{
 	"refs.untracked":                           "未跟踪",
 	"refs.synced":                              "已同步",
 	"refs.deleted_local":                       "待推送删除",
+	"refs.remote_not_created":                  "尚未推送",
 	"refs.switch_title":                        "快速切换书签",
 	"refs.filter_by":                           "按此引用筛选日志",
 	"action.squash":                            "压缩 (Squash)...",

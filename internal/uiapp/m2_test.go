@@ -387,3 +387,74 @@ func TestPushDialogDryRunAndDeletedDangerConfirm(t *testing.T) {
 		t.Fatalf("cancel danger confirm: %v", err)
 	}
 }
+
+func TestBookmarkRenameTrackedKeepsLocalAndRemoteBookmarksVisible(t *testing.T) {
+	t.Parallel()
+
+	dir := createNamedTestRepo(t, "bm-rename-repo", "feat: pushable")
+	bareDir := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v (%s)", res.Err, res.Stderr)
+	}
+	client := jj.NewClient(dir, runner)
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	revs, err := client.Log(ctx, opID, "@", 1)
+	if err != nil || len(revs) == 0 {
+		t.Fatalf("Log @: %v", err)
+	}
+	if err := client.BookmarkCreate(ctx, "dev", revs[0].CommitID); err != nil {
+		t.Fatalf("BookmarkCreate: %v", err)
+	}
+	if _, err := client.GitPush(ctx, jj.GitPushOptions{Remote: "origin", Bookmarks: []string{"dev"}}); err != nil {
+		t.Fatalf("GitPush dev: %v", err)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo and tracked bookmark loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && len(p.localBookmarks()) == 1 && len(p.visibleRemoteBookmarks(true)) == 1
+	})
+	p := app.activeProject()
+
+	app.openBookmarkRenameDialog(p, "dev")
+	app.bookmarkDlg.Name = "feature/review"
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.save")); err != nil {
+		t.Fatalf("click Save rename: %v", err)
+	}
+	waitUntil(t, tt, q, "bookmark renamed and reloaded", func() bool {
+		return !p.Loading && len(p.localBookmarks()) == 2
+	})
+	tt.Frame()
+
+	var hasFeature, hasDeletedDev, hasRemoteDev bool
+	for _, bm := range p.Bookmarks {
+		switch {
+		case bm.Name == "feature/review" && !bm.IsRemote() && bm.Present:
+			hasFeature = true
+		case bm.Name == "dev" && !bm.IsRemote() && !bm.Present:
+			hasDeletedDev = true
+		case bm.Name == "dev" && bm.Remote == "origin" && bm.Present && bm.Tracked:
+			hasRemoteDev = true
+		}
+	}
+	if !hasFeature || !hasDeletedDev || !hasRemoteDev {
+		t.Fatalf("unexpected bookmarks after rename: %+v", p.Bookmarks)
+	}
+
+	for _, want := range []string{"feature", "review", "dev", app.tr.T("refs.deleted_local"), "dev@origin"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q visible in sidebar after rename, texts=%q", want, tt.Texts())
+		}
+	}
+}

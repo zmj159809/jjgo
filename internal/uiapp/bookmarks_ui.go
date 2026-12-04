@@ -452,7 +452,11 @@ func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark
 				components.Icon(c, lucide.Bookmark()).Size(12, 12).TextColor(clr)
 				components.Text(c, label).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if !bm.Present {
-					components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
+					if bm.IsRemote() {
+						components.Badge(c, a.tr.T("refs.remote_not_created"), components.BadgeOptions{Tone: components.BadgeNeutral})
+					} else {
+						components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
+					}
 				} else if bm.Conflict {
 					components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
 				} else if bm.IsRemote() {

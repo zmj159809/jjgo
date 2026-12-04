@@ -180,6 +180,7 @@ var enMessages = map[string]string{
 	"refs.untracked":                           "untracked",
 	"refs.synced":                              "synced",
 	"refs.deleted_local":                       "deleted locally",
+	"refs.remote_not_created":                  "not pushed",
 	"refs.switch_title":                        "Switch to Bookmark",
 	"refs.filter_by":                           "Filter Log by Ref",
 	"action.squash":                            "Squash...",

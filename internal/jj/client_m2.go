@@ -13,17 +13,17 @@ import (
 )
 
 const bookmarkJSONLTemplate = `"{\"name\":" ++ json(name) ++ ` +
-	`",\"remote\":" ++ json(if(remote, remote, "")) ++ ` +
+	`",\"remote\":" ++ if(remote, json(remote), "\"\"") ++ ` +
 	`",\"present\":" ++ json(present) ++ ` +
 	`",\"conflict\":" ++ json(conflict) ++ ` +
 	`",\"tracked\":" ++ json(tracked) ++ ` +
 	`",\"synced\":" ++ json(synced) ++ ` +
-	`",\"target_commit_id\":" ++ json(if(normal_target, normal_target.commit_id(), "")) ++ ` +
-	`",\"target_change_id\":" ++ json(if(normal_target, normal_target.change_id(), "")) ++ ` +
-	`",\"target_description\":" ++ json(if(normal_target, normal_target.description(), "")) ++ "}\n"`
+	`",\"target_commit_id\":" ++ if(present && !conflict, json(normal_target.commit_id()), "\"\"") ++ ` +
+	`",\"target_change_id\":" ++ if(present && !conflict, json(normal_target.change_id()), "\"\"") ++ ` +
+	`",\"target_description\":" ++ if(present && !conflict, json(normal_target.description()), "\"\"") ++ "}\n"`
 
 const tagJSONLTemplate = `"{\"name\":" ++ json(name) ++ ` +
-	`",\"remote\":" ++ json(if(remote, remote, "")) ++ ` +
+	`",\"remote\":" ++ if(remote, json(remote), "\"\"") ++ ` +
 	`",\"present\":" ++ json(present) ++ ` +
 	`",\"conflict\":" ++ json(conflict) ++ ` +
 	`",\"tracked\":" ++ json(tracked) ++ ` +
