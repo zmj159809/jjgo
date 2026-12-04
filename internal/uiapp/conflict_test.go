@@ -153,6 +153,7 @@ func TestConflictExternalHelper(t *testing.T) {
 }
 
 func TestConflictDocumentRejectsAmbiguousForms(t *testing.T) {
+	t.Parallel()
 	good := "prefix\r\n<<<<<<< conflict 1 of 1\r\n+++++++ left\r\nleft\r\n------- base\r\nbase\r\n+++++++ right\r\nright\r\n>>>>>>> conflict 1 of 1 ends\r\nsuffix"
 	for _, bad := range []string{strings.Replace(good, "of 1", "of 2", 1), strings.Replace(good, "+++++++ right", "+++++++ extra\nfoo\n+++++++ right", 1), strings.Replace(good, "left\r\n", "left (no terminating newline)\r\n", 1), strings.Replace(good, "------- base", "||||||| base", 1), good + "\x00", strings.Replace(good, "prefix", "<<<<<<< conflict", 1)} {
 		if _, err := parseConflictDocument(bad); err == nil {

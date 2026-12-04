@@ -8,6 +8,7 @@ import (
 )
 
 func TestRebaseAffectedRevset(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mode   string
@@ -31,6 +32,7 @@ func TestRebaseAffectedRevset(t *testing.T) {
 }
 
 func TestSquashAffectedRevset(t *testing.T) {
+	t.Parallel()
 	parent := "parent-commit"
 	p := &ProjectUIState{Revisions: []jj.Revision{{CommitID: "from-commit", Parents: []string{parent}}}}
 	if got := squashAffectedRevset(p, "from-commit", ""); got != "(from-commit | parent-commit)" {
@@ -48,6 +50,7 @@ func TestSquashAffectedRevset(t *testing.T) {
 }
 
 func TestReviewFilterAndPresetRepeatClickToggle(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	a.OpenDirectory(dir)

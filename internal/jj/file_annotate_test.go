@@ -8,6 +8,7 @@ import (
 )
 
 func TestFileAnnotateAtOperation(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 	write := func(text string) {
@@ -59,6 +60,7 @@ func TestFileAnnotateAtOperation(t *testing.T) {
 }
 
 func TestParseFileAnnotations(t *testing.T) {
+	t.Parallel()
 	sample := "{\"line\":1,\"change_id\":\"qp\",\"author_name\":\"Alice\",\"author_email\":\"a@b.c\",\"time\":\"2026-12-02 15:30\"}\r\n" +
 		"{\"line\":2,\"change_id\":\"xzz\",\"author_name\":\"\",\"author_email\":\"bob@b.c\",\"time\":\"2026-12-01 09:00\"}\r\n"
 	got, err := parseFileAnnotations(sample)

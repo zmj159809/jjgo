@@ -16,39 +16,14 @@ const testPNG1x1Base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQV
 func initShortTestJJRepo(t *testing.T) (string, *ExecRunner, *Client) {
 	t.Helper()
 	requireJJ(t)
-	base, err := os.MkdirTemp("", "jjgo-m3-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
-
-	appData := filepath.Join(base, "appdata")
-	_ = os.MkdirAll(appData, 0o755)
-	t.Setenv("APPDATA", appData)
-	t.Setenv("JJ_CONFIG", filepath.Join(base, "jj-config.toml"))
-
-	dir := filepath.Join(base, "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(t.TempDir(), "repo")
+	cachedJJBaseRepo(t, dir)
 	runner := NewExecRunner("jj")
-	ctx := context.Background()
-
-	if res := runner.Run(ctx, RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "M3 Tester"},
-		{"user.email", "m3@example.com"},
-	} {
-		if res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
-		}
-	}
 	return dir, runner, NewClient(dir, runner)
 }
 
 func TestRangeDiffFileShowAndMergeWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, _, client := initShortTestJJRepo(t)
 	ctx := context.Background()
 

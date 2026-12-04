@@ -8,6 +8,7 @@ import (
 )
 
 func TestDoctorRemoteCredentialsNeverLogged(t *testing.T) {
+	t.Parallel()
 	dir, r, c := initTestJJRepo(t)
 	ctx := context.Background()
 	r.ClearLogs()

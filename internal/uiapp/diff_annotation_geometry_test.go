@@ -12,6 +12,7 @@ import (
 )
 
 func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
+	t.Parallel()
 	app, _, _ := newTestApp(t, i18n.LocaleEn)
 	p := new(ProjectUIState)
 	patch := editor.FilePatch{OldName: "a.txt", NewName: "a.txt", Hunks: []editor.PatchHunk{

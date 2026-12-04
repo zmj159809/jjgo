@@ -19,29 +19,14 @@ func requireJJ(t *testing.T) {
 func initTestJJRepo(t *testing.T) (string, *ExecRunner, *Client) {
 	t.Helper()
 	requireJJ(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 	dir := t.TempDir()
+	cachedJJBaseRepo(t, dir)
 	runner := NewExecRunner("jj")
-	ctx := context.Background()
-
-	res := runner.Run(ctx, RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}})
-	if res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "Test User"},
-		{"user.email", "test@example.com"},
-	} {
-		r := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}})
-		if r.Err != nil {
-			t.Fatalf("config set %s: %v (%s)", kv[0], r.Err, r.Stderr)
-		}
-	}
 	return dir, runner, NewClient(dir, runner)
 }
 
 func TestDetectRepoAndGitColocate(t *testing.T) {
+	t.Parallel()
 	requireJJ(t)
 	ctx := context.Background()
 	runner := NewExecRunner("jj")
@@ -75,9 +60,8 @@ func TestDetectRepoAndGitColocate(t *testing.T) {
 }
 
 func TestDetectRepoNestedGitInsideJJ(t *testing.T) {
+	t.Parallel()
 	requireJJ(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 	outerDir, err := os.MkdirTemp("", "jjgo-")
 	if err != nil {
 		t.Fatal(err)
@@ -127,6 +111,7 @@ func TestDetectRepoNestedGitInsideJJ(t *testing.T) {
 }
 
 func TestClientCoreWorkflowWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -270,6 +255,7 @@ func TestClientCoreWorkflowWithRealJJ(t *testing.T) {
 }
 
 func TestLogLiteAndContentFingerprints(t *testing.T) {
+	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
 

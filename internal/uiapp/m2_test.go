@@ -2,7 +2,6 @@ package uiapp
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -17,6 +16,7 @@ import (
 )
 
 func TestBookmarkTreeKeepsFullRefIdentity(t *testing.T) {
+	t.Parallel()
 	root := buildBookmarkTree([]jj.Bookmark{
 		{Name: "main"},
 		{Name: "feat/ui/sidebar", Remote: "origin"},
@@ -37,6 +37,7 @@ func TestBookmarkTreeKeepsFullRefIdentity(t *testing.T) {
 }
 
 func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
+	t.Parallel()
 	a, _, _ := newTestApp(t, i18n.LocaleEn)
 	p := &ProjectUIState{}
 	root := buildBookmarkTree([]jj.Bookmark{
@@ -62,34 +63,10 @@ func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
 func createNamedTestRepo(t *testing.T, folderName, desc string) string {
 	t.Helper()
 	requireJJBinary(t)
-	baseDir, err := os.MkdirTemp("", "jjgo-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(baseDir) })
-	dir := filepath.Join(baseDir, folderName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(shortTempDir(t, "jjgo-n-"), folderName)
+	cachedNamedBaseRepo(t, dir)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "M2 Tester"},
-		{"user.email", "m2@example.com"},
-	} {
-		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	client := jj.NewClient(dir, runner)
 	if err := client.Describe(ctx, "@", desc); err != nil {
 		t.Fatalf("Describe: %v", err)
@@ -98,8 +75,7 @@ func createNamedTestRepo(t *testing.T, folderName, desc string) string {
 }
 
 func TestMultiProjectTabsAndExternalWatcherRefresh(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dirAlpha := createNamedTestRepo(t, "alpha-repo", "alpha initial")
 	dirBeta := createNamedTestRepo(t, "beta-repo", "beta initial")
@@ -172,8 +148,7 @@ func TestMultiProjectTabsAndExternalWatcherRefresh(t *testing.T) {
 }
 
 func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir := createNamedTestRepo(t, "bm-repo", "feat: target commit")
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -258,8 +233,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 }
 
 func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir := createNamedTestRepo(t, "hist-repo", "feat: two files")
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -363,8 +337,7 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 }
 
 func TestPushDialogDryRunAndDeletedDangerConfirm(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir := createNamedTestRepo(t, "push-repo", "feat: pushable")
 	bareDir := filepath.Join(t.TempDir(), "remote.git")

@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkspaceHelpers(t *testing.T) {
+	t.Parallel()
 	ws := Workspace{
 		Name:              "feature-x",
 		TargetChangeID:    "lwwmmzwmkswspmsoylqyvqswxmztnkwt",
@@ -31,6 +32,7 @@ func TestWorkspaceHelpers(t *testing.T) {
 }
 
 func TestWorkspacesListWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -75,6 +77,7 @@ func TestWorkspacesListWithRealJJ(t *testing.T) {
 }
 
 func TestWorkspaceAddAndRemoveWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -150,6 +153,7 @@ func (r *legacyRemoveRunner) Run(ctx context.Context, req RunRequest) RunResult 
 }
 
 func TestWorkspaceRemoveFallsBackToForgetOnOldJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 

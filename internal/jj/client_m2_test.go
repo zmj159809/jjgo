@@ -11,6 +11,7 @@ import (
 )
 
 func TestBookmarkRemoteAndOpTimeTravelWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -140,6 +141,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ(t *testing.T) {
 }
 
 func TestOpRevertConsole(t *testing.T) {
+	t.Parallel()
 	_, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 	must := func(err error) {
@@ -192,6 +194,7 @@ func TestOpRevertConsole(t *testing.T) {
 }
 
 func TestConsoleChangePrefix(t *testing.T) {
+	t.Parallel()
 	dir, runner, _ := initTestJJRepo(t)
 	ctx := context.Background()
 	runner.ClearLogs()
@@ -217,6 +220,7 @@ func TestConsoleChangePrefix(t *testing.T) {
 }
 
 func TestConsoleExactCommitTarget(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := t.Context()
 	res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"log", "--no-graph", "-r", "@", "-T", `commit_id ++ " " ++ change_id.shortest().prefix()`}})
@@ -240,6 +244,7 @@ func TestConsoleExactCommitTarget(t *testing.T) {
 }
 
 func TestConsoleFormatting(t *testing.T) {
+	t.Parallel()
 	changeID := strings.Repeat("kz", 16)
 	line := "Working copy : " + changeID + " https://secret@example.invalid/repo"
 	if got := truncateCaptured(line); got != "Working copy : "+changeID+" [redacted URL]" {
@@ -256,6 +261,7 @@ func TestConsoleFormatting(t *testing.T) {
 }
 
 func TestHistoryRewritingWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -356,6 +362,7 @@ func TestHistoryRewritingWithRealJJ(t *testing.T) {
 }
 
 func TestFormatRemoteErrorClassification(t *testing.T) {
+	t.Parallel()
 	timeoutErr := FormatRemoteError("jj git fetch", RunResult{
 		Err: errors.New("command timed out after 10s"),
 	})
@@ -373,6 +380,7 @@ func TestFormatRemoteErrorClassification(t *testing.T) {
 }
 
 func TestTagSetAndDelete(t *testing.T) {
+	t.Parallel()
 	_, _, client := initTestJJRepo(t)
 	ctx := context.Background()
 
@@ -442,6 +450,7 @@ func TestTagSetAndDelete(t *testing.T) {
 }
 
 func TestTagPushAndTrackWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 

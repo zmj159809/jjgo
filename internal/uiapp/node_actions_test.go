@@ -9,6 +9,7 @@ import (
 )
 
 func TestNodeActionConfirmation(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)

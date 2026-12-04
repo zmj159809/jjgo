@@ -3,6 +3,7 @@ package jj
 import "testing"
 
 func TestBuildGraphLinear(t *testing.T) {
+	t.Parallel()
 	revs := []Revision{
 		{CommitID: "c3", Parents: []string{"c2"}, CurrentWorkingCopy: true},
 		{CommitID: "c2", Parents: []string{"c1"}},
@@ -26,6 +27,7 @@ func TestBuildGraphLinear(t *testing.T) {
 }
 
 func TestBuildGraphBranchAndMerge(t *testing.T) {
+	t.Parallel()
 	revs := []Revision{
 		{CommitID: "merge", Parents: []string{"left", "right"}},
 		{CommitID: "right", Parents: []string{"base"}},
@@ -51,6 +53,7 @@ func TestBuildGraphBranchAndMerge(t *testing.T) {
 }
 
 func TestBuildGraphElidedParents(t *testing.T) {
+	t.Parallel()
 	revs := []Revision{
 		{CommitID: "headA", Parents: []string{"missing1"}},
 		{CommitID: "headB", Parents: []string{"missing2"}},

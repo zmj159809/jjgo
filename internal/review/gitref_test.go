@@ -33,9 +33,8 @@ func newShortTempDir(t *testing.T) string {
 }
 
 func TestGitRefBackendColocatedAndNonColocated(t *testing.T) {
+	t.Parallel()
 	requireJJAndGit(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 
 	ctx := context.Background()
 	runner := jj.NewExecRunner("jj")
@@ -116,6 +115,7 @@ func TestGitRefBackendColocatedAndNonColocated(t *testing.T) {
 }
 
 func TestGitRefUpsertDoesNotOverwriteNewerReviewOrAdvanceUnchangedRef(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not found in PATH")
 	}
@@ -150,6 +150,7 @@ func TestGitRefUpsertDoesNotOverwriteNewerReviewOrAdvanceUnchangedRef(t *testing
 }
 
 func TestGitRefUpsertRejectsInvalidChangeIDWithoutPublishingBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backend := newBareReviewBackend(t)
 	recs := []Record{{ChangeID: "valid"}, {ChangeID: "../invalid"}}
@@ -174,6 +175,7 @@ func newBareReviewBackend(t *testing.T) *GitRefBackend {
 }
 
 func TestGitRefSyncReturnsPersistedRecordsWhenPushFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	local := newBareReviewBackend(t)
 	remote := newBareReviewBackend(t)
@@ -252,6 +254,7 @@ func TestGitRefSyncReturnsPersistedRecordsWhenPushFails(t *testing.T) {
 }
 
 func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
+	t.Parallel()
 	requireJJAndGit(t)
 	ctx := context.Background()
 
@@ -370,6 +373,7 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
 }
 
 func TestNonInteractiveGitEnvStripsAmbientGitConfig(t *testing.T) {
+	t.Parallel()
 	env := nonInteractiveGitEnv([]string{
 		"PATH=/usr/bin",
 		"GIT_CONFIG_GLOBAL=/tmp/global",

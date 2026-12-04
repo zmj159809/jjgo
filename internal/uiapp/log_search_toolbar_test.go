@@ -9,6 +9,7 @@ import (
 )
 
 func TestGraphChangeIDParts(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		short        string
 		divergent    bool
@@ -27,6 +28,7 @@ func TestGraphChangeIDParts(t *testing.T) {
 }
 
 func TestLogSearchToolbar(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	a.OpenDirectory(dir)

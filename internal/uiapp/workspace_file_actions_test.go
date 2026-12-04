@@ -11,6 +11,7 @@ import (
 )
 
 func TestWorkspaceCreateAndCopy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{"src", "dst"} {
 		if err := createWorkspaceEntry(root, ".", name, true); err != nil {
@@ -66,6 +67,7 @@ func TestWorkspaceCreateAndCopy(t *testing.T) {
 }
 
 func TestWorkspaceRejectsUnsafeActionPaths(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{"", "..", "../escape", `dir\file`, "/absolute", "stream.txt:ads", ".JJ", ".Git", "alias. ", "CON.txt", "NUL", "COM¹.foo"} {
 		if err := createWorkspaceEntry(root, ".", name, false); err == nil {
@@ -102,6 +104,7 @@ func TestWorkspaceRejectsUnsafeActionPaths(t *testing.T) {
 }
 
 func TestWorkspaceFileMenuActions(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	file := filepath.Join(root, "source.txt")
 	if err := os.WriteFile(file, []byte("copy me"), 0o600); err != nil {

@@ -16,38 +16,14 @@ func initReviewTestRepo(t *testing.T) (string, *jj.ExecRunner, *jj.Client) {
 	if _, err := exec.LookPath("jj"); err != nil {
 		t.Skip("jj binary not found in PATH")
 	}
-	base, err := os.MkdirTemp("", "jjgo-rev-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
-
-	appData := filepath.Join(base, "appdata")
-	_ = os.MkdirAll(appData, 0o755)
-	t.Setenv("APPDATA", appData)
-	t.Setenv("JJ_CONFIG", filepath.Join(base, "jj-config.toml"))
-
-	dir := filepath.Join(base, "repo")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(t.TempDir(), "repo")
+	cachedReviewBaseRepo(t, dir)
 	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "Self User"},
-		{"user.email", "self@example.com"},
-	} {
-		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
-		}
-	}
 	return dir, runner, jj.NewClient(dir, runner)
 }
 
 func TestReviewStoreLifecycleStaleAndAliases(t *testing.T) {
+	t.Parallel()
 	reviewsDir := t.TempDir()
 	repoPath := filepath.Join(t.TempDir(), "demo")
 
@@ -123,6 +99,7 @@ func TestReviewStoreLifecycleStaleAndAliases(t *testing.T) {
 }
 
 func TestEvaluateUsesContentFingerprintWhenPresent(t *testing.T) {
+	t.Parallel()
 	base := jj.Revision{ChangeID: "chg1", CommitID: "c1", ContentFingerprint: "fp1"}
 	rec := Record{
 		ChangeID:           "chg1",
@@ -158,6 +135,7 @@ func TestEvaluateUsesContentFingerprintWhenPresent(t *testing.T) {
 }
 
 func TestParseCatFileBatchSkipsOversizedObjects(t *testing.T) {
+	t.Parallel()
 	payload := "aaa blob 4\nabcd\n" +
 		"bbb blob 8\n01234567\n" +
 		"ccc blob 4\nefgh\n" +
@@ -181,6 +159,7 @@ func TestParseCatFileBatchSkipsOversizedObjects(t *testing.T) {
 }
 
 func TestRevisionContentFingerprintWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, _, client := initReviewTestRepo(t)
 	ctx := context.Background()
 
@@ -235,6 +214,7 @@ func TestRevisionContentFingerprintWithRealJJ(t *testing.T) {
 }
 
 func TestMergeGuardWithRealJJ(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initReviewTestRepo(t)
 	ctx := context.Background()
 
@@ -299,6 +279,7 @@ func TestMergeGuardWithRealJJ(t *testing.T) {
 // the source tip was inspected: a branch with two Alice commits topped by a self commit must
 // still report both Alice commits as blocking.
 func TestMergeGuardMultiCommitSourceWithSelfTip(t *testing.T) {
+	t.Parallel()
 	dir, runner, client := initReviewTestRepo(t)
 	ctx := context.Background()
 

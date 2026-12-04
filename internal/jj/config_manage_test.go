@@ -9,9 +9,8 @@ import (
 )
 
 func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
+	t.Parallel()
 	requireJJ(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 	ctx := context.Background()
 	runner := NewExecRunner("jj")
 

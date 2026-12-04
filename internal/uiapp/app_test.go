@@ -22,23 +22,33 @@ import (
 type uiQueue struct {
 	mu      sync.Mutex
 	pending []func()
+	notify  chan struct{}
 }
 
 func (q *uiQueue) post(fn func()) {
 	q.mu.Lock()
 	q.pending = append(q.pending, fn)
+	ch := q.notify
 	q.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
-func (q *uiQueue) drain(tt *ui.Tester) {
+func (q *uiQueue) drain(tt *ui.Tester) bool {
+	ranAny := false
 	for {
 		q.mu.Lock()
 		batch := q.pending
 		q.pending = nil
 		q.mu.Unlock()
 		if len(batch) == 0 {
-			break
+			return ranAny
 		}
+		ranAny = true
 		for _, fn := range batch {
 			fn()
 		}
@@ -48,16 +58,31 @@ func (q *uiQueue) drain(tt *ui.Tester) {
 
 func waitUntil(t *testing.T, tt *ui.Tester, q *uiQueue, desc string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		q.drain(tt)
-		tt.Frame()
+	q.drain(tt)
+	tt.Frame()
+	if cond() {
+		return
+	}
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(40 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-q.notify:
+			if q.drain(tt) {
+				tt.Frame()
+			}
+		case <-ticker.C:
+			q.drain(tt)
+			tt.Frame()
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s (texts=%q)", desc, tt.Texts())
+		}
 		if cond() {
 			return
 		}
-		time.Sleep(15 * time.Millisecond)
 	}
-	t.Fatalf("timed out waiting for %s (texts=%q)", desc, tt.Texts())
 }
 
 func requireJJBinary(t *testing.T) {
@@ -70,39 +95,7 @@ func requireJJBinary(t *testing.T) {
 func createRealTestRepo(t *testing.T) string {
 	t.Helper()
 	requireJJBinary(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
-	dir := t.TempDir()
-	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "UI Tester"},
-		{"user.email", "tester@example.com"},
-	} {
-		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set %s: %v (%s)", kv[0], res.Err, res.Stderr)
-		}
-	}
-
-	target := filepath.Join(dir, "hello.txt")
-	if err := os.WriteFile(target, []byte("line1\nline2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	client := jj.NewClient(dir, runner)
-	if err := client.Commit(ctx, "feat: initial file"); err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	if err := os.WriteFile(target, []byte("line1\nline2 modified\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.Describe(ctx, "@", "wip: edit hello"); err != nil {
-		t.Fatalf("Describe: %v", err)
-	}
-	return dir
+	return cachedRealTestRepo(t)
 }
 
 func newTestApp(t *testing.T, locale string) (*App, *ui.Tester, *uiQueue) {
@@ -111,7 +104,7 @@ func newTestApp(t *testing.T, locale string) (*App, *ui.Tester, *uiQueue) {
 
 func newTestAppWithWatcher(t *testing.T, locale string, factory workspace.WatcherFactory) (*App, *ui.Tester, *uiQueue) {
 	t.Helper()
-	q := &uiQueue{}
+	q := &uiQueue{notify: make(chan struct{}, 1)}
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := config.DefaultConfig()
 	cfg.Locale = locale
@@ -132,6 +125,7 @@ func newTestAppWithWatcher(t *testing.T, locale string, factory workspace.Watche
 }
 
 func TestWelcomeThemeAndLocaleSwitch(t *testing.T) {
+	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 	if !tt.HasText("Open a Jujutsu Repository") {
 		t.Fatalf("expected English welcome heading, got %q", tt.Texts())
@@ -159,6 +153,7 @@ func TestWelcomeThemeAndLocaleSwitch(t *testing.T) {
 }
 
 func TestOpenRealJJRepoLogAndDiff(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 
@@ -195,6 +190,7 @@ func TestOpenRealJJRepoLogAndDiff(t *testing.T) {
 }
 
 func TestWorkingCopyDescribeAndConsole(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 
@@ -243,6 +239,7 @@ func TestWorkingCopyDescribeAndConsole(t *testing.T) {
 }
 
 func TestDangerConfirmDialogCancelAndConfirm(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 
@@ -289,9 +286,8 @@ func TestDangerConfirmDialogCancelAndConfirm(t *testing.T) {
 }
 
 func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
+	t.Parallel()
 	requireJJBinary(t)
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 	outerDir, err := os.MkdirTemp("", "jjgo-")
 	if err != nil {
 		t.Fatal(err)
@@ -370,6 +366,7 @@ func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
 }
 
 func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()

@@ -13,6 +13,7 @@ import (
 )
 
 func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()
@@ -112,6 +113,7 @@ func (r *legacyWorkspaceRemoveRunner) Run(ctx context.Context, req jj.RunRequest
 }
 
 func TestWorkspaceCreateFromBookmarkAndChangeAndDelete(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()

@@ -12,6 +12,7 @@ import (
 )
 
 func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)
@@ -142,6 +143,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
 }
 
 func TestTagPushToRemoteFromSidebarAndPushDialog(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	bareDir := filepath.Join(t.TempDir(), "remote.git")
 	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
@@ -255,6 +257,7 @@ func TestTagPushToRemoteFromSidebarAndPushDialog(t *testing.T) {
 }
 
 func TestMergeTagsAndFilter(t *testing.T) {
+	t.Parallel()
 	input := []jj.Tag{
 		{Name: "v1.0.0", Present: true, TargetCommitID: "c1", TargetChangeID: "aaaaaaaa1111"},
 		{Name: "v1.0.0", Remote: "origin", Present: true, Tracked: true, Synced: true, TargetCommitID: "c1", TargetChangeID: "aaaaaaaa1111"},
@@ -308,6 +311,7 @@ func TestMergeTagsAndFilter(t *testing.T) {
 }
 
 func TestMergedTagsDisplayLocalRemoteAndBoth(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	bareDir := filepath.Join(t.TempDir(), "remote.git")
 	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {

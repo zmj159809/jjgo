@@ -31,6 +31,7 @@ func (f fixtureGitHub) Clone(_ context.Context, s, p string, _ gh.Auth, log func
 	return f.root, nil
 }
 func TestGitHubImportWelcomeBrowseThenOpen(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	a.importUI.backend = fixtureGitHub{dir, true}

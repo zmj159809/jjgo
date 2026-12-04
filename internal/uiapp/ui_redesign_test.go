@@ -14,6 +14,7 @@ import (
 )
 
 func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
+	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 
 	if app.appIcon == nil {
@@ -96,6 +97,7 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 }
 
 func TestCommandPaletteFilterAndExecute(t *testing.T) {
+	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyA)
@@ -117,6 +119,7 @@ func TestCommandPaletteFilterAndExecute(t *testing.T) {
 }
 
 func TestCtrlDCompareAndCtrlSSaveFile(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)
@@ -166,6 +169,7 @@ func TestCtrlDCompareAndCtrlSSaveFile(t *testing.T) {
 }
 
 func TestHideGitTrackingRefsPreference(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	if res := runner.Run(t.Context(), jj.RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@-"}}); res.Err != nil {
@@ -237,6 +241,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 }
 
 func TestLogListUsesTranslucentSelectionColor(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)
@@ -254,6 +259,7 @@ func TestLogListUsesTranslucentSelectionColor(t *testing.T) {
 }
 
 func TestImmutableRowVisualDistinction(t *testing.T) {
+	t.Parallel()
 	for _, tid := range []string{theme.ThemeJetBrainsDark, theme.ThemeJetBrainsLight} {
 		app, _, _ := newTestApp(t, i18n.LocaleEn)
 		app.theme = theme.Resolve(tid, tid == theme.ThemeJetBrainsDark)
@@ -279,6 +285,7 @@ func TestImmutableRowVisualDistinction(t *testing.T) {
 }
 
 func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
+	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 	if !app.cfg.AnnotateShowChangeID || !app.cfg.AnnotateShowAuthor || !app.cfg.AnnotateShowTime {
 		t.Fatal("expected all 3 annotation fields enabled by default")
@@ -334,6 +341,7 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 }
 
 func TestAddRepoMenuShowsAndReopensRecentRepo(t *testing.T) {
+	t.Parallel()
 	dir1 := createRealTestRepo(t)
 	dir2 := createRealTestRepo(t)
 

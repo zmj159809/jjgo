@@ -12,8 +12,7 @@ import (
 )
 
 func TestDivergentCompareAndDiscard(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	t.Parallel()
 	dir, r, _ := createShortM3Repo(t, "forks")
 	ctx := context.Background()
 	run := func(args ...string) string {

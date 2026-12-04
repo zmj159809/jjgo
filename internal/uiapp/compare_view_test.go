@@ -13,6 +13,7 @@ import (
 )
 
 func TestCompareViewDisplaysAndCopiesChangeIDs(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)
@@ -117,6 +118,7 @@ func TestCompareViewDisplaysAndCopiesChangeIDs(t *testing.T) {
 }
 
 func TestComparePickerShowsAllRevisionsAndSearch(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()

@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkspaceFilesTreeAndMetadataExclusion(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, dir := range []string{"src/nested", ".jj", ".git"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
@@ -43,6 +44,7 @@ func TestWorkspaceFilesTreeAndMetadataExclusion(t *testing.T) {
 }
 
 func TestWorkspaceFileReadWriteAndSafety(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
 		t.Fatal(err)
@@ -86,6 +88,7 @@ func TestWorkspaceFileReadWriteAndSafety(t *testing.T) {
 }
 
 func TestWorkspaceFileLargeAndSymlinkAreReadOnly(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	large := strings.Repeat("x", int(maxEditableFileBytes)+1)
 	if err := os.WriteFile(filepath.Join(root, "large.txt"), []byte(large), 0o644); err != nil {

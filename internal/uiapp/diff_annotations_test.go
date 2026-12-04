@@ -17,6 +17,7 @@ import (
 )
 
 func TestDiffLineAnnotationsMapPatchCoordinates(t *testing.T) {
+	t.Parallel()
 	patch := editor.FilePatch{OldName: "previous.txt", NewName: "renamed.txt", Hunks: []editor.PatchHunk{
 		{OldStart: 4, NewStart: 6, Lines: []string{" same", "-deleted", `\ No newline at end of file`, "+added", "+another"}},
 		{OldStart: 40, NewStart: 46, Lines: []string{" unchanged text, different origins"}},
@@ -62,8 +63,7 @@ func TestDiffLineAnnotationsMapPatchCoordinates(t *testing.T) {
 }
 
 func TestDiffAnnotationContextMenu(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 	dir, _, client := createShortM3Repo(t, "annotation")
 	ctx := context.Background()
 	write := func(path, text string) {
@@ -169,6 +169,7 @@ func (r delayedAnnotationRunner) Run(ctx context.Context, req jj.RunRequest) jj.
 }
 
 func TestStaleDiffAnnotationResultIsDropped(t *testing.T) {
+	t.Parallel()
 	app, tt, queue := newTestApp(t, i18n.LocaleEn)
 	r := delayedAnnotationRunner{make(chan struct{}), make(chan struct{})}
 	p := newProjectUIState(&workspace.Project{Client: jj.NewClient("", r)}, nil, editor.DiffSplit, ViewLog, "")

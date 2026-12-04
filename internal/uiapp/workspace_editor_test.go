@@ -10,6 +10,7 @@ import (
 )
 
 func TestWorkspaceFilePromptNavigation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	put := func(path, text string) {
 		t.Helper()
@@ -68,6 +69,7 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 }
 
 func TestWorkspaceTreeErrorWaitsForRetry(t *testing.T) {
+	t.Parallel()
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	p := &ProjectUIState{Path: filepath.Join(t.TempDir(), "missing")}
 	a.loadWorkspaceFileTree(p, false)

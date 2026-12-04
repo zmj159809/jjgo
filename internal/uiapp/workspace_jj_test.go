@@ -13,6 +13,7 @@ import (
 )
 
 func TestWorkspaceEditorSaveVisibleInJJDiff(t *testing.T) {
+	t.Parallel()
 	root := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	a.OpenDirectory(root)
@@ -54,6 +55,7 @@ func TestWorkspaceEditorSaveVisibleInJJDiff(t *testing.T) {
 }
 
 func TestBookmarkAncestors(t *testing.T) {
+	t.Parallel()
 	root := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	run := func(args ...string) {
@@ -135,6 +137,7 @@ func (r *recordingRunner) snapshot() []jj.RunRequest {
 }
 
 func TestBookmarkToggleUsesLogOnlyRefresh(t *testing.T) {
+	t.Parallel()
 	root := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	if r := runner.Run(t.Context(), jj.RunRequest{Dir: root, Args: []string{"bookmark", "create", "fast-bm", "-r", "@-"}}); r.Err != nil {

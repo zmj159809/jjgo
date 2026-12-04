@@ -3,12 +3,12 @@ package uiapp
 import (
 	"context"
 	"jjgo/internal/jj"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestLogSearchRevset(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		text      string
 		regex, aa bool
@@ -35,8 +35,7 @@ func TestLogSearchRevset(t *testing.T) {
 }
 
 func TestLogSearchRealJJ(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "config.toml"))
+	t.Parallel()
 	dir, r, _ := createShortM3Repo(t, "log-search")
 	ctx := context.Background()
 	run := func(args ...string) string {

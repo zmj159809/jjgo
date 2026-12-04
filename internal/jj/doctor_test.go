@@ -2,10 +2,13 @@ package jj
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 )
 
 func TestDoctorEffectiveIdentity(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 	dir, runner, c := initTestJJRepo(t)
 	ctx := context.Background()
 	run := func(args ...string) {
@@ -36,6 +39,7 @@ func TestDoctorEffectiveIdentity(t *testing.T) {
 }
 
 func TestDoctorRemoteCRUD(t *testing.T) {
+	t.Parallel()
 	_, _, c := initTestJJRepo(t)
 	ctx := context.Background()
 	url1 := "https://example.invalid/test"

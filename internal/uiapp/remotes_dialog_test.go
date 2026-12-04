@@ -9,6 +9,7 @@ import (
 )
 
 func TestRemotesDialogCRUDCopyAndValidation(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)
@@ -148,6 +149,7 @@ func TestRemotesDialogCRUDCopyAndValidation(t *testing.T) {
 }
 
 func TestRemotesDialogEntryFromPushAndPalette(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(dir)

@@ -20,34 +20,14 @@ const testPNG1x1B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 func createShortM3Repo(t *testing.T, name string) (string, *jj.ExecRunner, *jj.Client) {
 	t.Helper()
 	requireJJBinary(t)
-	base, err := os.MkdirTemp("", "jjgo-m3-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(base) })
-	dir := filepath.Join(base, name)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := filepath.Join(shortTempDir(t, "jjgo-m3-"), name)
+	cachedShortM3BaseRepo(t, dir)
 	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "Self Tester"},
-		{"user.email", "self@example.com"},
-	} {
-		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
-		}
-	}
 	return dir, runner, jj.NewClient(dir, runner)
 }
 
 func TestCompareAndRenderedPreviews(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir, _, client := createShortM3Repo(t, "cmp-repo")
 	ctx := context.Background()
@@ -194,8 +174,7 @@ func TestCompareAndRenderedPreviews(t *testing.T) {
 }
 
 func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir, runner, client := createShortM3Repo(t, "rev-repo")
 	ctx := context.Background()
@@ -328,8 +307,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 }
 
 func TestMergeGuardInterceptionAndFlows(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir, runner, client := createShortM3Repo(t, "guard-repo")
 	ctx := context.Background()
@@ -415,8 +393,7 @@ func TestMergeGuardInterceptionAndFlows(t *testing.T) {
 }
 
 func TestReviewGitRefSyncAndPush(t *testing.T) {
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir := createNamedTestRepo(t, "gitref-repo", "feat: local work")
 	bareDir, err := os.MkdirTemp("", "jjgo-bare-")

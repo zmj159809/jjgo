@@ -12,6 +12,7 @@ import (
 )
 
 func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
+	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()
