@@ -42,7 +42,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		workspaces := filterWorkspaces(p.Workspaces, query)
 		local := filterBookmarks(p.localBookmarks(), query)
 		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
-		tags := filterTags(p.visibleTags(a.cfg.HideGitTrackingRefs), query)
+		tags := filterMergedTags(mergeTags(p.visibleTags(a.cfg.HideGitTrackingRefs)), query)
 
 		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
 			a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
@@ -116,7 +116,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 				} else {
 					for _, tg := range tags {
-						a.renderTagRow(c, p, tg)
+						a.renderMergedTagRow(c, p, tg)
 					}
 				}
 			}
@@ -470,42 +470,265 @@ func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark
 	a.attachBookmarkContextMenu(c, row, p, bm)
 }
 
-func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
+type tagLocationKind int
+
+const (
+	tagLocationLocalOnly tagLocationKind = iota
+	tagLocationRemoteOnly
+	tagLocationBoth
+)
+
+type mergedTag struct {
+	Name    string
+	Local   *jj.Tag
+	Remotes []jj.Tag
+}
+
+func (m mergedTag) hasLocalPresent() bool {
+	return m.Local != nil && m.Local.Present
+}
+
+func (m mergedTag) isLocalDeleted() bool {
+	return m.Local != nil && !m.Local.Present
+}
+
+func (m mergedTag) locationKind() tagLocationKind {
+	if m.hasLocalPresent() && len(m.Remotes) > 0 {
+		return tagLocationBoth
+	}
+	if len(m.Remotes) > 0 {
+		return tagLocationRemoteOnly
+	}
+	return tagLocationLocalOnly
+}
+
+func (m mergedTag) hasConflict() bool {
+	if m.Local != nil && m.Local.Conflict {
+		return true
+	}
+	for _, rm := range m.Remotes {
+		if rm.Conflict {
+			return true
+		}
+	}
+	return false
+}
+
+func (m mergedTag) remoteDiffersFromLocal(rm jj.Tag) bool {
+	if !m.hasLocalPresent() || !rm.Present || rm.Conflict {
+		return true
+	}
+	if m.Local.TargetCommitID != "" && rm.TargetCommitID != "" {
+		return m.Local.TargetCommitID != rm.TargetCommitID
+	}
+	return !rm.Synced
+}
+
+func (m mergedTag) isSyncedWithRemotes() bool {
+	if !m.hasLocalPresent() || len(m.Remotes) == 0 || m.hasConflict() {
+		return false
+	}
+	for _, rm := range m.Remotes {
+		if m.remoteDiffersFromLocal(rm) {
+			return false
+		}
+	}
+	return true
+}
+
+func (m mergedTag) primaryTargetCommitID() string {
+	if m.Local != nil && m.Local.TargetCommitID != "" {
+		return m.Local.TargetCommitID
+	}
+	for _, rm := range m.Remotes {
+		if rm.TargetCommitID != "" {
+			return rm.TargetCommitID
+		}
+	}
+	return ""
+}
+
+func shortTagChangeID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
+func (m mergedTag) primaryShortChangeID() string {
+	if m.Local != nil && m.Local.TargetChangeID != "" {
+		return shortTagChangeID(m.Local.TargetChangeID)
+	}
+	for _, rm := range m.Remotes {
+		if rm.TargetChangeID != "" {
+			return shortTagChangeID(rm.TargetChangeID)
+		}
+	}
+	return ""
+}
+
+func (m mergedTag) remoteNames() []string {
+	out := make([]string, 0, len(m.Remotes))
+	for _, rm := range m.Remotes {
+		out = append(out, rm.Remote)
+	}
+	return out
+}
+
+func (m mergedTag) matchesTargetCommit(commitID string) bool {
+	if commitID == "" {
+		return false
+	}
+	if m.Local != nil && m.Local.TargetCommitID == commitID {
+		return true
+	}
+	for _, rm := range m.Remotes {
+		if rm.TargetCommitID == commitID {
+			return true
+		}
+	}
+	return false
+}
+
+func mergeTags(tags []jj.Tag) []mergedTag {
+	out := make([]mergedTag, 0, len(tags))
+	indexByName := make(map[string]int, len(tags))
+	for _, tg := range tags {
+		idx, ok := indexByName[tg.Name]
+		if !ok {
+			idx = len(out)
+			indexByName[tg.Name] = idx
+			out = append(out, mergedTag{Name: tg.Name})
+		}
+		if !tg.IsRemote() {
+			tgCopy := tg
+			out[idx].Local = &tgCopy
+		} else {
+			out[idx].Remotes = append(out[idx].Remotes, tg)
+		}
+	}
+	return out
+}
+
+func (a *App) tagRowTooltip(m mergedTag) string {
+	lines := []string{m.Name}
+	if m.Local != nil {
+		if m.Local.Present {
+			line := a.tr.T("refs.tag_scope_local")
+			if short := shortTagChangeID(m.Local.TargetChangeID); short != "" {
+				line += ": " + short
+			}
+			lines = append(lines, line)
+		} else {
+			lines = append(lines, a.tr.T("refs.tag_scope_local")+": "+a.tr.T("refs.deleted_local"))
+		}
+	}
+	for _, rm := range m.Remotes {
+		trackLabel := a.tr.T("refs.tag_untracked")
+		if rm.Tracked {
+			trackLabel = a.tr.T("refs.tag_tracked")
+		}
+		parts := make([]string, 0, 3)
+		if short := shortTagChangeID(rm.TargetChangeID); short != "" {
+			parts = append(parts, short)
+		}
+		parts = append(parts, trackLabel)
+		if m.hasLocalPresent() && m.remoteDiffersFromLocal(rm) {
+			parts = append(parts, a.tr.T("refs.tag_unsynced"))
+		}
+		lines = append(lines, rm.Remote+": "+strings.Join(parts, " · "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) {
 	t := c.Theme()
-	isSelectedTarget := tg.TargetCommitID != "" && tg.TargetCommitID == p.SelectedCommitID
+	isSelectedTarget := m.matchesTargetCommit(p.SelectedCommitID)
 	variant := components.ButtonGhost
 	if isSelectedTarget {
 		variant = components.ButtonSecondary
 	}
-	isLocal := !tg.IsRemote()
-	ui.Row(c.Key("ref-tag-row-"+tg.FullName())).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
-		row := components.Button(c.Key("ref-tag-"+tg.FullName()), "", variant).
-			Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(1.5)).
+	iconClr := a.theme.Tag
+	if m.locationKind() == tagLocationRemoteOnly && !m.isLocalDeleted() {
+		iconClr = a.theme.RemoteBookmark
+	}
+	ui.Row(c.Key("ref-tag-row-"+m.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		row := components.Button(c.Key("ref-tag-"+m.Name), "", variant).
+			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).
+			Tooltip(a.tagRowTooltip(m)).
 			Children(func() {
-				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(a.theme.Tag)
-					components.Text(c, tg.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if !tg.Present {
-						components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
-					} else if tg.Conflict {
-						components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
-					} else if tg.IsRemote() {
-						if tg.Tracked {
-							components.Icon(c, lucide.Check()).Size(11, 11).TextColor(a.theme.Tag)
+				ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
+					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(iconClr)
+						components.Text(c, m.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						if shortID := m.primaryShortChangeID(); shortID != "" {
+							components.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 						}
-					} else if len(tg.TargetChangeID) >= 8 {
-						components.Text(c, tg.TargetChangeID[:8]).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					}
+					})
+					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						if m.hasConflict() {
+							components.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), components.BadgeOptions{
+								Tone: components.BadgeDanger,
+							})
+						}
+						if m.isLocalDeleted() {
+							components.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), components.BadgeOptions{
+								Tone: components.BadgeWarning,
+							})
+							if len(m.Remotes) > 0 {
+								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
+									Tone: components.BadgeAccent,
+									Icon: lucide.Cloud(),
+								})
+							}
+						} else {
+							switch m.locationKind() {
+							case tagLocationBoth:
+								if m.isSyncedWithRemotes() {
+									components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
+										Tone: components.BadgeSuccess,
+										Icon: lucide.CloudCheck(),
+									})
+								} else {
+									components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
+										Tone: components.BadgeWarning,
+										Icon: lucide.CloudAlert(),
+									})
+								}
+							case tagLocationRemoteOnly:
+								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
+									Tone: components.BadgeAccent,
+									Icon: lucide.Cloud(),
+								})
+							default:
+								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), components.BadgeOptions{
+									Tone: components.BadgeNeutral,
+									Icon: lucide.Laptop(),
+								})
+							}
+						}
+						if len(m.Remotes) > 0 {
+							remotesText := strings.Join(m.remoteNames(), ", ")
+							remotesClr := t.TextMuted
+							if m.locationKind() == tagLocationBoth && !m.isSyncedWithRemotes() {
+								remotesText += " · " + a.tr.T("refs.tag_unsynced")
+								remotesClr = t.Warning
+							}
+							components.Text(c, remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						}
+					})
 				})
 			})
 		if row.Clicked() {
-			a.jumpToCommit(p, tg.TargetCommitID, "tags()")
+			if target := m.primaryTargetCommitID(); target != "" {
+				a.jumpToCommit(p, target, "tags()")
+			}
 		}
-		a.attachTagContextMenu(row, p, tg)
+		a.attachMergedTagContextMenu(row, p, m)
 
-		if isLocal {
-			tagName := tg.Name
-			pushBtn := components.Button(c.Key("ref-tag-push-"+tg.FullName()), "", components.ButtonGhost).
+		if m.Local != nil {
+			tagName := m.Name
+			pushBtn := components.Button(c.Key("ref-tag-push-"+tagName), "", components.ButtonGhost).
 				Size(22, 22).Padding(0).Center().Radius(4).
 				Label(a.tr.T("refs.tag_push") + " " + tagName).
 				Tooltip(a.tr.T("refs.tag_push")).
@@ -518,9 +741,9 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 			}
 		}
 
-		if isLocal && tg.Present {
-			tagName := tg.Name
-			delBtn := components.Button(c.Key("ref-tag-del-"+tg.FullName()), "", components.ButtonGhost).
+		if m.hasLocalPresent() {
+			tagName := m.Name
+			delBtn := components.Button(c.Key("ref-tag-del-"+tagName), "", components.ButtonGhost).
 				Size(22, 22).Padding(0).Center().Radius(4).
 				Label(a.tr.T("refs.tag_delete") + " " + tagName).
 				Tooltip(a.tr.T("refs.tag_delete")).
@@ -535,30 +758,34 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 	})
 }
 
-func (a *App) attachTagContextMenu(target ui.Element, p *ProjectUIState, tg jj.Tag) {
-	target.ContextMenu(func(m *ui.Menu) {
-		if m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || tg.TargetCommitID == "").Chosen() {
-			a.execNew(p, tg.TargetCommitID)
+func (a *App) attachMergedTagContextMenu(target ui.Element, p *ProjectUIState, m mergedTag) {
+	target.ContextMenu(func(mMenu *ui.Menu) {
+		targetCommitID := m.primaryTargetCommitID()
+		if mMenu.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || targetCommitID == "").Chosen() {
+			a.execNew(p, targetCommitID)
 		}
-		if !tg.IsRemote() {
-			if m.Item(a.tr.T("refs.tag_push")).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
-				a.openPushTagDialog(p, tg.Name)
+		if m.Local != nil {
+			if mMenu.Item(a.tr.T("refs.tag_push")).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
+				a.openPushTagDialog(p, m.Name)
 			}
-			if tg.Present {
-				m.Separator()
-				if m.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).Chosen() {
-					a.promptTagDelete(p, tg.Name)
+			if m.Local.Present {
+				mMenu.Separator()
+				if mMenu.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).Chosen() {
+					a.promptTagDelete(p, m.Name)
 				}
 			}
-		} else {
-			m.Separator()
-			if tg.Tracked {
-				if m.Item(a.tr.T("refs.tag_untrack")).Disabled(p.Loading).Chosen() {
-					a.execTagUntrack(p, tg.Name, tg.Remote)
-				}
-			} else {
-				if m.Item(a.tr.T("refs.tag_track")).Disabled(p.Loading).Chosen() {
-					a.execTagTrack(p, tg.Name, tg.Remote)
+		}
+		if len(m.Remotes) > 0 {
+			mMenu.Separator()
+			for _, rm := range m.Remotes {
+				if rm.Tracked {
+					if mMenu.Item(a.tr.Tf("refs.tag_untrack_remote", rm.Remote)).Disabled(p.Loading).Chosen() {
+						a.execTagUntrack(p, rm.Name, rm.Remote)
+					}
+				} else {
+					if mMenu.Item(a.tr.Tf("refs.tag_track_remote", rm.Remote)).Disabled(p.Loading).Chosen() {
+						a.execTagTrack(p, rm.Name, rm.Remote)
+					}
 				}
 			}
 		}
@@ -642,14 +869,23 @@ func filterBookmarks(items []jj.Bookmark, query string) []jj.Bookmark {
 	return out
 }
 
-func filterTags(items []jj.Tag, query string) []jj.Tag {
+func filterMergedTags(items []mergedTag, query string) []mergedTag {
 	if query == "" {
 		return items
 	}
-	var out []jj.Tag
-	for _, tg := range items {
-		if strings.Contains(strings.ToLower(tg.FullName()), query) {
-			out = append(out, tg)
+	var out []mergedTag
+	for _, m := range items {
+		matched := strings.Contains(strings.ToLower(m.Name), query)
+		if !matched {
+			for _, rm := range m.Remotes {
+				if strings.Contains(strings.ToLower(rm.FullName()), query) || strings.Contains(strings.ToLower(rm.Remote), query) {
+					matched = true
+					break
+				}
+			}
+		}
+		if matched {
+			out = append(out, m)
 		}
 	}
 	return out
