@@ -23,6 +23,7 @@ type Snapshot struct {
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
+	Workspaces  []jj.Workspace
 }
 
 // Project owns the jj.Client, op_heads watcher, and atomic snapshot reader for one repository.
@@ -74,29 +75,31 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}
 
 	var (
-		revs    []jj.Revision
-		bms     []jj.Bookmark
-		tags    []jj.Tag
-		remotes []jj.Remote
-		ops     []jj.Operation
-		revsErr error
-		bmsErr  error
-		tagsErr error
-		remErr  error
-		opsErr  error
-		wg      sync.WaitGroup
+		revs       []jj.Revision
+		bms        []jj.Bookmark
+		tags       []jj.Tag
+		remotes    []jj.Remote
+		ops        []jj.Operation
+		workspaces []jj.Workspace
+		revsErr    error
+		bmsErr     error
+		tagsErr    error
+		remErr     error
+		opsErr     error
+		wsErr      error
+		wg         sync.WaitGroup
 	)
 
 	var divergent []jj.Revision
-	wg.Add(6)
+	wg.Add(7)
 	go func() {
 		defer wg.Done()
 		// Independent of the log revset: a sibling may be filtered out.
-		divergent, _ = p.Client.Log(ctx, opID, "divergent()", 0)
+		divergent, _ = p.Client.LogLite(ctx, opID, "divergent()", 0)
 	}()
 	go func() {
 		defer wg.Done()
-		revs, revsErr = p.Client.Log(ctx, opID, revset, logLimit)
+		revs, revsErr = p.Client.LogLite(ctx, opID, revset, logLimit)
 	}()
 	go func() {
 		defer wg.Done()
@@ -114,6 +117,10 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		defer wg.Done()
 		ops, opsErr = p.Client.OpLog(ctx, opID, opLimit)
 	}()
+	go func() {
+		defer wg.Done()
+		workspaces, wsErr = p.Client.Workspaces(ctx, opID)
+	}()
 	wg.Wait()
 
 	if revsErr != nil {
@@ -129,7 +136,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		}
 	}
 	if wc == nil {
-		if wcRevs, wcErr := p.Client.Log(ctx, opID, "@", 1); wcErr == nil && len(wcRevs) == 1 {
+		if wcRevs, wcErr := p.Client.LogLite(ctx, opID, "@", 1); wcErr == nil && len(wcRevs) == 1 {
 			cp := wcRevs[0]
 			wc = &cp
 		}
@@ -153,6 +160,9 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	if opsErr != nil {
 		ops = nil
 	}
+	if wsErr != nil {
+		workspaces = nil
+	}
 
 	p.mu.Lock()
 	p.lastOpID = opID
@@ -169,6 +179,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		Tags:        tags,
 		Remotes:     remotes,
 		Operations:  ops,
+		Workspaces:  workspaces,
 	}, nil
 }
 

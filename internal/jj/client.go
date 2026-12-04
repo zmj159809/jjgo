@@ -13,28 +13,36 @@ import (
 	"strings"
 )
 
-const logJSONLTemplate = `"{\"change_id\":" ++ json(change_id) ++ ` +
-	`",\"change_id_short\":" ++ json(change_id.shortest().prefix()) ++ ` +
-	`",\"change_offset\":" ++ json(change_offset) ++ ` +
-	`",\"commit_id\":" ++ json(commit_id) ++ ` +
-	`",\"commit_id_short\":" ++ json(commit_id.shortest().prefix()) ++ ` +
-	`",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ ` +
-	`",\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ` +
-	`",\"description\":" ++ json(description) ++ ` +
-	`",\"author_name\":" ++ json(author.name()) ++ ` +
-	`",\"author_email\":" ++ json(author.email()) ++ ` +
-	`",\"author_time\":" ++ json(author.timestamp().format("%Y-%m-%d %H:%M:%S %z")) ++ ` +
-	`",\"mine\":" ++ json(mine) ++ ` +
-	`",\"current_working_copy\":" ++ json(current_working_copy) ++ ` +
-	`",\"working_copies\":" ++ json(working_copies) ++ ` +
-	`",\"empty\":" ++ json(empty) ++ ` +
-	`",\"conflict\":" ++ json(conflict) ++ ` +
-	`",\"immutable\":" ++ json(immutable) ++ ` +
-	`",\"divergent\":" ++ json(divergent) ++ ` +
-	`",\"root\":" ++ json(root) ++ ` +
-	`",\"local_bookmarks\":" ++ json(local_bookmarks) ++ ` +
-	`",\"remote_bookmarks\":" ++ json(remote_bookmarks) ++ ` +
-	`",\"tags\":" ++ json(tags) ++ "}\n"`
+const (
+	logJSONLPrefix = `"{\"change_id\":" ++ json(change_id) ++ ` +
+		`",\"change_id_short\":" ++ json(change_id.shortest().prefix()) ++ ` +
+		`",\"change_offset\":" ++ json(change_offset) ++ ` +
+		`",\"commit_id\":" ++ json(commit_id) ++ ` +
+		`",\"commit_id_short\":" ++ json(commit_id.shortest().prefix()) ++ `
+
+	logJSONLSuffix = `",\"parents\":" ++ json(parents.map(|p| p.commit_id())) ++ ` +
+		`",\"description\":" ++ json(description) ++ ` +
+		`",\"author_name\":" ++ json(author.name()) ++ ` +
+		`",\"author_email\":" ++ json(author.email()) ++ ` +
+		`",\"author_time\":" ++ json(author.timestamp().format("%Y-%m-%d %H:%M:%S %z")) ++ ` +
+		`",\"mine\":" ++ json(mine) ++ ` +
+		`",\"current_working_copy\":" ++ json(current_working_copy) ++ ` +
+		`",\"working_copies\":" ++ json(working_copies) ++ ` +
+		`",\"empty\":" ++ json(empty) ++ ` +
+		`",\"conflict\":" ++ json(conflict) ++ ` +
+		`",\"immutable\":" ++ json(immutable) ++ ` +
+		`",\"divergent\":" ++ json(divergent) ++ ` +
+		`",\"root\":" ++ json(root) ++ ` +
+		`",\"local_bookmarks\":" ++ json(local_bookmarks) ++ ` +
+		`",\"remote_bookmarks\":" ++ json(remote_bookmarks) ++ ` +
+		`",\"tags\":" ++ json(tags) ++ "}\n"`
+
+	logJSONLTemplate     = logJSONLPrefix + `",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ ` + logJSONLSuffix
+	logLiteJSONLTemplate = logJSONLPrefix + logJSONLSuffix
+
+	fingerprintJSONLTemplate = `"{\"commit_id\":" ++ json(commit_id) ++ ` +
+		`",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ "}\n"`
+)
 
 var (
 	statChangesRe = regexp.MustCompile(`^(.+?)\s+\|\s+(\d+)\s*([+-]*)$`)
@@ -146,8 +154,17 @@ func (c *Client) CurrentOpID(ctx context.Context, snapshot bool) (string, error)
 	return "", errors.New("jj op log returned empty operation id")
 }
 
-// Log reads revisions atomically at opID using revset and limit.
+// Log reads revisions atomically at opID using revset and limit, including content fingerprints.
 func (c *Client) Log(ctx context.Context, opID, revset string, limit int) ([]Revision, error) {
+	return c.logWithTemplate(ctx, opID, revset, limit, logJSONLTemplate)
+}
+
+// LogLite reads revisions atomically at opID without computing expensive per-commit diff fingerprints.
+func (c *Client) LogLite(ctx context.Context, opID, revset string, limit int) ([]Revision, error) {
+	return c.logWithTemplate(ctx, opID, revset, limit, logLiteJSONLTemplate)
+}
+
+func (c *Client) logWithTemplate(ctx context.Context, opID, revset string, limit int, tmpl string) ([]Revision, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic Log read")
 	}
@@ -158,7 +175,7 @@ func (c *Client) Log(ctx context.Context, opID, revset string, limit int) ([]Rev
 	if strings.TrimSpace(revset) != "" {
 		args = append(args, "-r", revset)
 	}
-	args = append(args, "-T", logJSONLTemplate)
+	args = append(args, "-T", tmpl)
 
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -186,6 +203,58 @@ func (c *Client) Log(ctx context.Context, opID, revset string, limit int) ([]Rev
 		return nil, fmt.Errorf("scan jj log output: %w", err)
 	}
 	return revs, nil
+}
+
+// ContentFingerprints computes content diff hashes for the specified commitIDs atomically at opID.
+func (c *Client) ContentFingerprints(ctx context.Context, opID string, commitIDs []string) (map[string]string, error) {
+	if strings.TrimSpace(opID) == "" {
+		return nil, errors.New("opID is required for ContentFingerprints")
+	}
+	seen := make(map[string]bool, len(commitIDs))
+	terms := make([]string, 0, len(commitIDs))
+	for _, id := range commitIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		terms = append(terms, "present("+id+")")
+	}
+	if len(terms) == 0 {
+		return nil, nil
+	}
+
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"log", "--at-op=" + opID, "--no-graph", "-r", strings.Join(terms, " | "), "-T", fingerprintJSONLTemplate},
+	})
+	if err := resultError("jj log fingerprints", res); err != nil {
+		return nil, err
+	}
+
+	out := make(map[string]string, len(terms))
+	scanner := bufio.NewScanner(strings.NewReader(res.Stdout))
+	scanner.Buffer(make([]byte, 0, 16*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var item struct {
+			CommitID           string `json:"commit_id"`
+			ContentFingerprint string `json:"content_fingerprint"`
+		}
+		if err := json.Unmarshal([]byte(line), &item); err != nil {
+			return nil, fmt.Errorf("parse jj fingerprint JSONL line: %w", err)
+		}
+		if item.CommitID != "" && item.ContentFingerprint != "" {
+			out[item.CommitID] = item.ContentFingerprint
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, fmt.Errorf("scan jj fingerprint output: %w", err)
+	}
+	return out, nil
 }
 
 // RevisionFiles loads the changed files summary and line stats for commitID at opID.

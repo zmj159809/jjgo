@@ -49,6 +49,7 @@ type ProjectUIState struct {
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
+	Workspaces  []jj.Workspace
 
 	ActiveView                    ViewKind
 	RevsetQuery                   string // applied JJ expression; never the unsubmitted draft
@@ -73,11 +74,14 @@ type ProjectUIState struct {
 	ReviewNoteDirty    bool
 	reviewCheckPtrs    map[string]*bool
 
-	Files           []jj.ChangedFile
-	FileTree        ui.OutlineState[string]
-	FileTreeData    fileTreeData
-	FileSelectedRow int
-	SelectedFile    string
+	Files               []jj.ChangedFile
+	FileTree            ui.OutlineState[string]
+	FileTreeData        fileTreeData
+	FileSelectedRow     int
+	SelectedFile        string
+	FilesLoadedOpID     string
+	FilesLoadedCommitID string
+	FingerprintCache    map[string]string
 
 	WCFiles           []jj.ChangedFile
 	WCFileTree        ui.OutlineState[string]
@@ -152,10 +156,11 @@ type ProjectUIState struct {
 	WCSplitRatio     float32
 	OpsSplitRatio    float32
 
-	RefsSearch      string
-	LocalExpanded   bool
-	RemotesExpanded bool
-	TagsExpanded    bool
+	RefsSearch         string
+	WorkspacesExpanded bool
+	LocalExpanded      bool
+	RemotesExpanded    bool
+	TagsExpanded       bool
 
 	Loading    bool
 	BusyMsg    string
@@ -186,6 +191,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		WCFileSelectedRow:      -1,
 		BrowserSelectedRow:     -1,
 		FileDocuments:          make(map[string]*workspaceFileDocument),
+		FingerprintCache:       make(map[string]string),
 		FileSplitRatio:         30,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
@@ -202,6 +208,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		LocalExpanded:          true,
 		RemotesExpanded:        true,
 		TagsExpanded:           true,
+		WorkspacesExpanded:     true,
 	}
 }
 
@@ -480,6 +487,28 @@ func (p *ProjectUIState) resolveOpSelectionRow(ops []jj.Operation) int {
 	return 0
 }
 
+func (p *ProjectUIState) currentWorkspace() *jj.Workspace {
+	for i := range p.Workspaces {
+		if p.Workspaces[i].Current {
+			return &p.Workspaces[i]
+		}
+	}
+	return nil
+}
+
+func (p *ProjectUIState) workspacesForCommit(commitID string) []jj.Workspace {
+	if commitID == "" {
+		return nil
+	}
+	var out []jj.Workspace
+	for _, ws := range p.Workspaces {
+		if ws.TargetCommitID == commitID {
+			out = append(out, ws)
+		}
+	}
+	return out
+}
+
 func (p *ProjectUIState) localBookmarks() []jj.Bookmark {
 	var out []jj.Bookmark
 	for _, bm := range p.Bookmarks {
@@ -603,24 +632,61 @@ func (p *ProjectUIState) parentCommitOf(commitID string) string {
 	return ""
 }
 
-func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
-	p.OpID = snap.OpID
-	p.Divergent = snap.Divergent
-	p.Revisions = snap.Revisions
-	p.GraphRows = snap.GraphRows
-	p.WorkingCopy = snap.WorkingCopy
-	p.WCFiles = snap.WCFiles
-	p.WCFileTreeData = buildFileTree(snap.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
-	p.syncWCCheckboxes(snap.WCFiles)
-	p.Bookmarks = snap.Bookmarks
-	p.Tags = snap.Tags
-	p.Remotes = snap.Remotes
-	p.Operations = snap.Operations
-
-	if snap.WorkingCopy != nil && !p.WCDescDirty {
-		p.WCDescText = strings.TrimRight(snap.WorkingCopy.Description, "\r\n")
+func (p *ProjectUIState) confirmedFingerprintsByChange() map[string]string {
+	if p.ReviewStore == nil {
+		return nil
 	}
+	recs := p.ReviewStore.Records()
+	if len(recs) == 0 {
+		return nil
+	}
+	var out map[string]string
+	for _, rec := range recs {
+		if rec.Status == review.StatusConfirmed && rec.ContentFingerprint != "" {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[rec.ChangeID] = rec.ReviewedCommitID
+		}
+	}
+	return out
+}
+
+func (p *ProjectUIState) cloneFingerprintCache() map[string]string {
+	if len(p.FingerprintCache) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(p.FingerprintCache))
+	for k, v := range p.FingerprintCache {
+		out[k] = v
+	}
+	return out
+}
+
+func (p *ProjectUIState) mergeFingerprintCache(fetched map[string]string) {
+	if len(fetched) == 0 {
+		return
+	}
+	if p.FingerprintCache == nil {
+		p.FingerprintCache = make(map[string]string, len(fetched))
+	}
+	for commitID, fp := range fetched {
+		if commitID != "" && fp != "" {
+			p.FingerprintCache[commitID] = fp
+		}
+	}
+	for i := range p.Revisions {
+		if p.Revisions[i].ContentFingerprint == "" {
+			if fp := p.FingerprintCache[p.Revisions[i].CommitID]; fp != "" {
+				p.Revisions[i].ContentFingerprint = fp
+			}
+		}
+	}
+}
+
+func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revision, graphRows []jj.GraphRow, a *App) {
+	p.Revisions = revs
+	p.GraphRows = graphRows
 
 	visRevs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 	rowIdx := p.resolveSelectionRow(visRevs)
@@ -630,7 +696,9 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.SelectedCommitID = rev.CommitID
 		p.SelectedChangeID = rev.ChangeID
 		p.syncReviewNoteFromStore(&rev)
-		a.loadRevisionFiles(p, snap.OpID, rev.CommitID)
+		if p.FilesLoadedOpID != opID || p.FilesLoadedCommitID != rev.CommitID {
+			a.loadRevisionFiles(p, opID, rev.CommitID)
+		}
 	} else {
 		p.SelectedCommitID = ""
 		p.SelectedChangeID = ""
@@ -638,8 +706,32 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.Files = nil
 		p.FileTreeData = buildFileTree(nil)
 		p.SelectedFile = ""
+		p.FilesLoadedOpID = ""
+		p.FilesLoadedCommitID = ""
 		p.clearLoadedDiff()
+		p.Preview.resetContent()
 	}
+}
+
+func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
+	p.OpID = snap.OpID
+	p.Divergent = snap.Divergent
+	p.WorkingCopy = snap.WorkingCopy
+	p.WCFiles = snap.WCFiles
+	p.WCFileTreeData = buildFileTree(snap.WCFiles)
+	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	p.syncWCCheckboxes(snap.WCFiles)
+	p.Bookmarks = snap.Bookmarks
+	p.Tags = snap.Tags
+	p.Remotes = snap.Remotes
+	p.Operations = snap.Operations
+	p.Workspaces = snap.Workspaces
+
+	if snap.WorkingCopy != nil && !p.WCDescDirty {
+		p.WCDescText = strings.TrimRight(snap.WorkingCopy.Description, "\r\n")
+	}
+
+	p.applyRevisionsAndSelection(snap.OpID, snap.Revisions, snap.GraphRows, a)
 
 	if p.ActiveView == ViewWorkingCopy && snap.WorkingCopy != nil {
 		a.ensureWorkingCopyDiffSelected(p, snap.WorkingCopy.CommitID)

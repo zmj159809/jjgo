@@ -56,8 +56,8 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 						variant = components.ButtonToolbar
 					}
 					if components.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
-						a.saveReview(p, func(store *review.Store) error {
-							return store.SetStatus(rev, st, reviewer)
+						a.saveRevisionReview(p, rev, func(store *review.Store, resolved jj.Revision) error {
+							return store.SetStatus(resolved, st, reviewer)
 						}, nil)
 					}
 				}
@@ -111,8 +111,8 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 			if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
 				Padding(t.Space(0.75), t.Space(1.75)).Disabled(!canEdit).Clicked() {
 				note := p.ReviewNoteText
-				a.saveReview(p, func(store *review.Store) error {
-					return store.SetNote(rev, note, reviewer)
+				a.saveRevisionReview(p, rev, func(store *review.Store, resolved jj.Revision) error {
+					return store.SetNote(resolved, note, reviewer)
 				}, func() {
 					if p.ReviewNoteChangeID == rev.ChangeID && p.ReviewNoteText == note {
 						p.ReviewNoteDirty = false

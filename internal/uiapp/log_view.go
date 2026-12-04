@@ -173,7 +173,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if query == "" {
 				p.RevsetPreset = "default"
 			}
-			a.RefreshProject(p, false)
+			a.RefreshLogOnly(p)
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
@@ -205,7 +205,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						p.TrackedGraphBookmarks = nil
 						p.RevsetQuery, p.LogSearchText = "", ""
 						p.RevsetPreset = "default"
-						a.RefreshProject(p, false)
+						a.RefreshLogOnly(p)
 					}
 				}
 			})
@@ -244,14 +244,14 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 								p.RevsetQuery = pr.revset
 								p.LogSearchText, p.LogSearchRegex = pr.revset, false
 							}
-							a.RefreshProject(p, false)
+							a.RefreshLogOnly(p)
 						}
 					}
 					if n := len(p.TrackedGraphBookmarks); n != 0 {
 						components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
 							OnClick(func() {
 								p.TrackedGraphBookmarks = nil
-								a.RefreshProject(p, false)
+								a.RefreshLogOnly(p)
 							})
 					}
 				})
@@ -537,8 +537,9 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			components.Icon(c, lucide.Lock()).Size(11, 11).TextColor(lockClr).Tooltip(a.tr.T("badge.immutable_hint"))
 		}
 		if rev.CurrentWorkingCopy {
-			components.Badge(c, "@", components.BadgeOptions{Tone: components.BadgeAccent})
+			a.renderCurrentWorkspaceBadge(c, p)
 		}
+		a.renderRevisionWorkspaceBadges(c, p, rev)
 		for _, bm := range rev.LocalBookmarks {
 			components.Badge(c, bm, components.BadgeOptions{Tone: components.BadgeSuccess})
 		}
@@ -590,6 +591,74 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 	})
 }
 
+func (a *App) renderCurrentWorkspaceBadge(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	tooltip := a.tr.T("badge.working_copy")
+	if ws := p.currentWorkspace(); ws != nil {
+		if ws.Root != "" {
+			tooltip = a.tr.Tf("badge.workspace_tooltip_path", ws.Name, ws.Root)
+		} else {
+			tooltip = a.tr.Tf("badge.workspace_tooltip", ws.Name)
+		}
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(t.Space(0.75)).Shrink(0).
+		Padding(2, 7).Radius(t.Space(3)).
+		Background(a.theme.WorkingCopy).Border(1, a.theme.WorkingCopy).
+		Tooltip(tooltip).
+		Children(func() {
+			components.Icon(c, lucide.MapPin()).Size(11, 11).TextColor(t.AccentText).Shrink(0)
+			components.Text(c, a.tr.T("badge.working_copy")).
+				FontSize(t.Rem(0.82)).FontWeight(700).TextColor(t.AccentText).
+				SingleLine().Unselectable().Shrink(0)
+		})
+}
+
+func (a *App) renderWorkspaceBadge(c *ui.Context, name, root string) {
+	t := c.Theme()
+	clr := a.theme.Workspace
+	bg := t.Background.Mix(clr, 0.16)
+	fg := clr.Mix(t.Text, 0.25)
+	border := t.Background.Mix(clr, 0.45)
+	tooltip := a.tr.Tf("badge.workspace_tooltip", name)
+	if root != "" {
+		tooltip = a.tr.Tf("badge.workspace_tooltip_path", name, root)
+	}
+	ui.Row(c).AlignItems(ui.Center).Gap(t.Space(0.75)).Shrink(0).
+		Padding(2, 6).Radius(t.Space(3)).
+		Background(bg).Border(1, border).
+		Tooltip(tooltip).
+		Children(func() {
+			components.Icon(c, lucide.Layers()).Size(11, 11).TextColor(fg).Shrink(0)
+			components.Text(c, name).
+				FontSize(t.Rem(0.82)).FontWeight(600).TextColor(fg).
+				SingleLine().Unselectable().Shrink(0)
+		})
+}
+
+func (a *App) renderRevisionWorkspaceBadges(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
+	if matches := p.workspacesForCommit(rev.CommitID); len(matches) > 0 {
+		for _, ws := range matches {
+			if ws.Current && len(p.Workspaces) <= 1 && ws.Name == "default" {
+				continue
+			}
+			a.renderWorkspaceBadge(c, ws.Name, ws.Root)
+		}
+		return
+	}
+	if len(p.Workspaces) == 0 && len(rev.WorkingCopies) > 0 {
+		curName := ""
+		if p.WorkingCopy != nil && p.WorkingCopy.CommitID == rev.CommitID && len(rev.WorkingCopies) == 1 {
+			curName = rev.WorkingCopies[0]
+		}
+		for _, name := range rev.WorkingCopies {
+			if name == curName && name == "default" {
+				continue
+			}
+			a.renderWorkspaceBadge(c, name, "")
+		}
+	}
+}
+
 func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	rev := p.selectedRevision()
@@ -630,6 +699,10 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					services.WriteClipboard(rev.CommitID)
 					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 				}
+				if rev.CurrentWorkingCopy {
+					a.renderCurrentWorkspaceBadge(c, p)
+				}
+				a.renderRevisionWorkspaceBadges(c, p, rev)
 				if rev.Immutable {
 					ui.Row(c).Padding(2, 7).Gap(t.Space(0.75)).AlignItems(ui.Center).
 						Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
@@ -686,8 +759,8 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 							return
 						}
 						reviewer := a.currentReviewerIdentity(p)
-						a.saveReview(p, func(store *review.Store) error {
-							return store.SetFileReviewed(rev, path, reviewer, checked)
+						a.saveRevisionReview(p, rev, func(store *review.Store, resolved jj.Revision) error {
+							return store.SetFileReviewed(resolved, path, reviewer, checked)
 						}, nil)
 					}
 				}

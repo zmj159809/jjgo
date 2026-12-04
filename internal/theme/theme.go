@@ -71,6 +71,7 @@ type AppTheme struct {
 	MonoFont       ui.Font
 	GraphLanes     [8]ui.Color
 	WorkingCopy    ui.Color
+	Workspace      ui.Color
 	Bookmark       ui.Color
 	RemoteBookmark ui.Color
 	Tag            ui.Color
@@ -186,6 +187,7 @@ func buildJetBrainsDark(id string) AppTheme {
 			ui.Hex("#FFCB6B"),
 		},
 		WorkingCopy:    ui.Hex("#3574F0"),
+		Workspace:      ui.Hex("#2CB5E8"),
 		Bookmark:       ui.Hex("#57965C"),
 		RemoteBookmark: ui.Hex("#45B8AC"),
 		Tag:            ui.Hex("#C778DD"),
@@ -255,6 +257,7 @@ func buildJetBrainsLight(id string) AppTheme {
 			ui.Hex("#9C6F19"),
 		},
 		WorkingCopy:    ui.Hex("#3574F0"),
+		Workspace:      ui.Hex("#0B7EA8"),
 		Bookmark:       ui.Hex("#298A42"),
 		RemoteBookmark: ui.Hex("#0D8A7E"),
 		Tag:            ui.Hex("#8B3FC4"),
@@ -324,6 +327,7 @@ func buildCatppuccinMocha() AppTheme {
 			ui.Hex("#74C7EC"),
 		},
 		WorkingCopy:    ui.Hex("#89B4FA"),
+		Workspace:      ui.Hex("#74C7EC"),
 		Bookmark:       ui.Hex("#A6E3A1"),
 		RemoteBookmark: ui.Hex("#94E2D5"),
 		Tag:            ui.Hex("#CBA6F7"),
@@ -393,6 +397,7 @@ func buildTokyoNight() AppTheme {
 			ui.Hex("#FF9E64"),
 		},
 		WorkingCopy:    ui.Hex("#7AA2F7"),
+		Workspace:      ui.Hex("#2AC3DE"),
 		Bookmark:       ui.Hex("#9ECE6A"),
 		RemoteBookmark: ui.Hex("#73DACA"),
 		Tag:            ui.Hex("#BB9AF7"),
@@ -462,6 +467,7 @@ func buildNord() AppTheme {
 			ui.Hex("#D08770"),
 		},
 		WorkingCopy:    ui.Hex("#88C0D0"),
+		Workspace:      ui.Hex("#81A1C1"),
 		Bookmark:       ui.Hex("#A3BE8C"),
 		RemoteBookmark: ui.Hex("#8FBCBB"),
 		Tag:            ui.Hex("#B48EAD"),

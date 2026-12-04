@@ -41,6 +41,10 @@ func laneX(bounds ui.Rect, col int) float32 {
 }
 
 func drawGraphCell(p *ui.Painter, bounds ui.Rect, row jj.GraphRow, th theme.AppTheme) {
+	if row.Style == jj.NodeWorkingCopy {
+		p.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + 2, W: 3, H: bounds.H - 4}, th.WorkingCopy, 1.5)
+	}
+
 	topY := bounds.Y
 	botY := bounds.Y + bounds.H
 	midY := bounds.Y + bounds.H*0.5
@@ -104,10 +108,12 @@ func drawGraphNode(p *ui.Painter, cx, cy float32, row jj.GraphRow, th theme.AppT
 
 	switch row.Style {
 	case jj.NodeWorkingCopy:
-		const r float32 = 5.5
+		const r float32 = 6.0
+		const rHalo float32 = 9.0
+		p.Fill(ui.Rect{X: cx - rHalo, Y: cy - rHalo, W: rHalo * 2, H: rHalo * 2}, th.WorkingCopy.Alpha(0.26), rHalo)
 		p.Fill(ui.Rect{X: cx - r - 1.5, Y: cy - r - 1.5, W: (r + 1.5) * 2, H: (r + 1.5) * 2}, bg, r+1.5)
-		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.WorkingCopy, r, 2)
-		p.Fill(ui.Rect{X: cx - 2.6, Y: cy - 2.6, W: 5.2, H: 5.2}, th.WorkingCopy, 2.6)
+		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.WorkingCopy, r, 2.2)
+		p.Fill(ui.Rect{X: cx - 3.0, Y: cy - 3.0, W: 6.0, H: 6.0}, th.WorkingCopy, 3.0)
 	case jj.NodeConflict:
 		const r float32 = 4.5
 		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Conflict, r)

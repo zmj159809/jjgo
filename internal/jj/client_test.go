@@ -268,3 +268,42 @@ func TestClientCoreWorkflowWithRealJJ(t *testing.T) {
 		t.Fatal("expected ExecRunner to record command logs")
 	}
 }
+
+func TestLogLiteAndContentFingerprints(t *testing.T) {
+	dir, _, client := initTestJJRepo(t)
+	ctx := context.Background()
+
+	if err := os.WriteFile(filepath.Join(dir, "sample.txt"), []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Commit(ctx, "feat: sample commit"); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+
+	full, err := client.Log(ctx, opID, "@-", 1)
+	if err != nil || len(full) != 1 {
+		t.Fatalf("Log: %v (%d)", err, len(full))
+	}
+	lite, err := client.LogLite(ctx, opID, "@-", 1)
+	if err != nil || len(lite) != 1 {
+		t.Fatalf("LogLite: %v (%d)", err, len(lite))
+	}
+	if lite[0].CommitID != full[0].CommitID || lite[0].ChangeID != full[0].ChangeID || lite[0].Description != full[0].Description {
+		t.Fatalf("LogLite metadata mismatch: lite=%+v full=%+v", lite[0], full[0])
+	}
+	if lite[0].ContentFingerprint != "" {
+		t.Fatalf("expected empty ContentFingerprint from LogLite, got %q", lite[0].ContentFingerprint)
+	}
+
+	fps, err := client.ContentFingerprints(ctx, opID, []string{full[0].CommitID, full[0].CommitID, "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"})
+	if err != nil {
+		t.Fatalf("ContentFingerprints: %v", err)
+	}
+	if got := fps[full[0].CommitID]; got == "" || got != full[0].ContentFingerprint {
+		t.Fatalf("ContentFingerprints[%s] = %q, want %q", full[0].CommitID, got, full[0].ContentFingerprint)
+	}
+}

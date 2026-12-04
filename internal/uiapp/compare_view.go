@@ -49,7 +49,7 @@ func (a *App) ensureCompareAllRevisions(p *ProjectUIState) {
 	p.CompareAllRevsOpID = opID
 
 	a.goBG(func() {
-		revs, err := client.Log(context.Background(), opID, "all()", 0)
+		revs, err := client.LogLite(context.Background(), opID, "all()", 0)
 		a.postUI(func() {
 			if a.projects[p.ID] != p || gen != p.CompareAllRevsGen {
 				return
@@ -111,13 +111,13 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 		files, err := client.DiffRangeFiles(ctx, opID, fromRev, toRev)
 		if err == nil {
 			if fromMeta == nil {
-				if revs, lerr := client.Log(ctx, opID, fromRev, 1); lerr == nil && len(revs) > 0 {
+				if revs, lerr := client.LogLite(ctx, opID, fromRev, 1); lerr == nil && len(revs) > 0 {
 					r := revs[0]
 					fromMeta = &r
 				}
 			}
 			if toMeta == nil {
-				if revs, lerr := client.Log(ctx, opID, toRev, 1); lerr == nil && len(revs) > 0 {
+				if revs, lerr := client.LogLite(ctx, opID, toRev, 1); lerr == nil && len(revs) > 0 {
 					r := revs[0]
 					toMeta = &r
 				}

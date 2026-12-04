@@ -1,7 +1,10 @@
 package uiapp
 
 import (
+	"context"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -109,5 +112,72 @@ func TestBookmarkAncestors(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].ExitCode != 0 || !strings.Contains(entries[0].Command, "change_id("+p.Revisions[0].ChangeIDShort+")") || entries[0].TargetChanges != "" {
 		t.Fatalf("expected the exact Change ID selector in the New command: %+v", entries)
+	}
+}
+
+type recordingRunner struct {
+	base jj.Runner
+	mu   sync.Mutex
+	reqs []jj.RunRequest
+}
+
+func (r *recordingRunner) Run(ctx context.Context, req jj.RunRequest) jj.RunResult {
+	r.mu.Lock()
+	r.reqs = append(r.reqs, req)
+	r.mu.Unlock()
+	return r.base.Run(ctx, req)
+}
+
+func (r *recordingRunner) snapshot() []jj.RunRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.reqs)
+}
+
+func TestBookmarkToggleUsesLogOnlyRefresh(t *testing.T) {
+	root := createRealTestRepo(t)
+	runner := jj.NewExecRunner("jj")
+	if r := runner.Run(t.Context(), jj.RunRequest{Dir: root, Args: []string{"bookmark", "create", "fast-bm", "-r", "@-"}}); r.Err != nil {
+		t.Fatalf("bookmark create: %v (%s)", r.Err, r.Stderr)
+	}
+
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	a.OpenDirectory(root)
+	waitUntil(t, tt, q, "repo and bookmarks loaded", func() bool {
+		p := a.activeProject()
+		return p != nil && !p.Loading && !p.DiffLoading && len(p.localBookmarks()) == 1
+	})
+	p := a.activeProject()
+
+	rec := &recordingRunner{base: p.Project.Client.Runner}
+	p.Project.Client.Runner = rec
+
+	if err := tt.Click("fast-bm"); err != nil {
+		t.Fatalf("click fast-bm: %v", err)
+	}
+	waitUntil(t, tt, q, "bookmark graph refreshed", func() bool {
+		return !p.Loading && len(p.TrackedGraphBookmarks) == 1
+	})
+
+	reqs := rec.snapshot()
+	if len(reqs) == 0 {
+		t.Fatal("expected at least one jj call on bookmark toggle")
+	}
+	for _, req := range reqs {
+		if len(req.Args) == 0 {
+			continue
+		}
+		switch req.Args[0] {
+		case "log":
+			for _, arg := range req.Args {
+				if strings.Contains(arg, "self.diff().git()") {
+					t.Fatalf("unexpected diff fingerprint calculation in bookmark toggle log query: %v", req.Args)
+				}
+			}
+		case "diff":
+			// Only acceptable if selection changed to a different commit; metadata queries must never run.
+		default:
+			t.Fatalf("unexpected non-log jj command during bookmark toggle: %v", req.Args)
+		}
 	}
 }

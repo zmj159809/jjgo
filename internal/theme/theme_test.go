@@ -76,7 +76,7 @@ func TestResolveWithTypographyAndRowDensity(t *testing.T) {
 	if th.MonoFont.Family != "Cascadia Mono" || th.MonoFont.Size != 14 {
 		t.Fatalf("unexpected Mono font: %+v", th.MonoFont)
 	}
-	if th.HeaderBg.A == 0 || th.SidebarBg.A == 0 || th.CardBg.A == 0 || th.SubtleBorder.A == 0 || th.SelectedAccent.A == 0 {
+	if th.HeaderBg.A == 0 || th.SidebarBg.A == 0 || th.CardBg.A == 0 || th.SubtleBorder.A == 0 || th.SelectedAccent.A == 0 || th.Workspace.A == 0 {
 		t.Fatalf("missing surface hierarchy colors: %+v", th)
 	}
 	if RowHeight("compact") != 24 || RowHeight("comfortable") != 28 || RowHeight("spacious") != 32 {

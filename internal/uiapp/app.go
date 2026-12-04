@@ -586,13 +586,22 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	p.RefreshGen++
 	gen := p.RefreshGen
 	revset, limit := p.graphQuery(a.cfg.LogLimit)
+	confirmedByChange := p.confirmedFingerprintsByChange()
+	cacheCopy := p.cloneFingerprintCache()
+	aliases := slices.Clone(a.cfg.SelfEmailAliases)
+	proj := p.Project
 
 	p.Loading = true
 	p.BusyMsg = a.tr.T("status.loading")
 	p.StatusErr = ""
 
 	a.goBG(func() {
-		snap, err := p.Project.FetchSnapshot(context.Background(), revset, limit, defaultOpLogLimit, snapshot)
+		ctx := context.Background()
+		snap, err := proj.FetchSnapshot(ctx, revset, limit, defaultOpLogLimit, snapshot)
+		var fetched map[string]string
+		if err == nil {
+			fetched = hydrateReviewFingerprints(ctx, proj.Client, snap.OpID, snap.Revisions, cacheCopy, confirmedByChange, aliases)
+		}
 		a.postUI(func() {
 			if gen != p.RefreshGen {
 				return
@@ -603,6 +612,7 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 				p.StatusErr = err.Error()
 				return
 			}
+			p.mergeFingerprintCache(fetched)
 			p.applySnapshot(snap, a)
 		})
 	})
@@ -615,11 +625,20 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	p.RefreshGen++
 	gen := p.RefreshGen
 	revset, limit := p.graphQuery(a.cfg.LogLimit)
+	confirmedByChange := p.confirmedFingerprintsByChange()
+	cacheCopy := p.cloneFingerprintCache()
+	aliases := slices.Clone(a.cfg.SelfEmailAliases)
+	proj := p.Project
 
 	p.StatusErr = ""
 
 	a.goBG(func() {
-		snap, err := p.Project.FetchSnapshotAtOp(context.Background(), opID, revset, limit, defaultOpLogLimit)
+		ctx := context.Background()
+		snap, err := proj.FetchSnapshotAtOp(ctx, opID, revset, limit, defaultOpLogLimit)
+		var fetched map[string]string
+		if err == nil {
+			fetched = hydrateReviewFingerprints(ctx, proj.Client, snap.OpID, snap.Revisions, cacheCopy, confirmedByChange, aliases)
+		}
 		a.postUI(func() {
 			if gen != p.RefreshGen {
 				return
@@ -630,7 +649,55 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 				p.StatusErr = err.Error()
 				return
 			}
+			p.mergeFingerprintCache(fetched)
 			p.applySnapshot(snap, a)
+		})
+	})
+}
+
+// RefreshLogOnly refreshes only the commit graph revisions at the cached OpID for filter/bookmark toggles.
+func (a *App) RefreshLogOnly(p *ProjectUIState) {
+	if p == nil || p.Project == nil {
+		return
+	}
+	if p.OpID == "" {
+		a.RefreshProject(p, false)
+		return
+	}
+	p.RefreshGen++
+	gen := p.RefreshGen
+	opID := p.OpID
+	revset, limit := p.graphQuery(a.cfg.LogLimit)
+	confirmedByChange := p.confirmedFingerprintsByChange()
+	cacheCopy := p.cloneFingerprintCache()
+	aliases := slices.Clone(a.cfg.SelfEmailAliases)
+	client := p.Project.Client
+
+	p.Loading = true
+	p.BusyMsg = a.tr.T("status.loading")
+	p.StatusErr = ""
+
+	a.goBG(func() {
+		ctx := context.Background()
+		revs, err := client.LogLite(ctx, opID, revset, limit)
+		var fetched map[string]string
+		var graphRows []jj.GraphRow
+		if err == nil {
+			fetched = hydrateReviewFingerprints(ctx, client, opID, revs, cacheCopy, confirmedByChange, aliases)
+			graphRows = jj.BuildGraph(revs)
+		}
+		a.postUI(func() {
+			if gen != p.RefreshGen {
+				return
+			}
+			p.Loading = false
+			p.BusyMsg = ""
+			if err != nil {
+				p.StatusErr = err.Error()
+				return
+			}
+			p.mergeFingerprintCache(fetched)
+			p.applyRevisionsAndSelection(opID, revs, graphRows, a)
 		})
 	})
 }
@@ -660,9 +727,13 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 				return
 			}
 			if err != nil {
+				p.FilesLoadedOpID = ""
+				p.FilesLoadedCommitID = ""
 				p.StatusErr = err.Error()
 				return
 			}
+			p.FilesLoadedOpID = opID
+			p.FilesLoadedCommitID = commitID
 			p.Files = files
 			p.FileTreeData = buildFileTree(files)
 			openAllTreeDirs(&p.FileTree, p.FileTreeData)
@@ -1073,7 +1144,7 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 		p.RevsetQuery = revsetFallback
 		p.LogSearchText, p.LogSearchRegex = revsetFallback, false
 		p.SelectedCommitID = commitID
-		a.RefreshProject(p, false)
+		a.RefreshLogOnly(p)
 	}
 }
 

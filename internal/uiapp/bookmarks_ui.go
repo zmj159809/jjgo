@@ -39,11 +39,23 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
+		workspaces := filterWorkspaces(p.Workspaces, query)
 		local := filterBookmarks(p.localBookmarks(), query)
 		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
 		tags := filterTags(p.visibleTags(a.cfg.HideGitTrackingRefs), query)
 
 		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
+			a.renderRefGroupHeader(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded)
+			if p.WorkspacesExpanded {
+				if len(workspaces) == 0 {
+					components.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
+				} else {
+					for _, ws := range workspaces {
+						a.renderWorkspaceRow(c, p, ws)
+					}
+				}
+			}
+
 			a.renderRefGroupHeader(c, "refs-hdr-local", a.tr.T("refs.bookmarks"), len(local), &p.LocalExpanded)
 			if p.LocalExpanded {
 				if len(local) == 0 {
@@ -150,8 +162,10 @@ func (a *App) toggleGraphBookmark(p *ProjectUIState, bm jj.Bookmark) {
 		}
 		p.TrackedGraphBookmarks[name] = term
 	}
-	a.setActiveView(p, ViewLog)
-	a.RefreshProject(p, false)
+	if p.ActiveView != ViewLog {
+		a.setActiveView(p, ViewLog)
+	}
+	a.RefreshLogOnly(p)
 }
 
 type bookmarkTree struct {
@@ -182,6 +196,101 @@ func buildBookmarkTree(bookmarks []jj.Bookmark) *bookmarkTree {
 
 func isPrimaryBookmark(name string) bool {
 	return name == "main" || name == "master"
+}
+
+func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspace) {
+	t := c.Theme()
+	services := c.Services()
+	isSelectedTarget := ws.TargetCommitID != "" && ws.TargetCommitID == p.SelectedCommitID
+	variant := components.ButtonGhost
+	if isSelectedTarget {
+		variant = components.ButtonSecondary
+	}
+	iconClr := a.theme.Workspace
+	if ws.Current {
+		iconClr = a.theme.WorkingCopy
+	}
+	tooltip := ws.Name
+	if ws.Root != "" {
+		tooltip += "\n" + ws.Root
+	}
+	if summary := ws.TargetSummary(); summary != "" {
+		tooltip += "\n" + summary
+	}
+
+	ui.Row(c.Key("ref-ws-row-"+ws.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		row := components.Button(c.Key("ref-ws-"+ws.Name), "", variant).
+			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).Tooltip(tooltip).
+			Children(func() {
+				ui.Column(c).FillWidth().Gap(t.Space(0.25)).Children(func() {
+					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.Layers()).Size(12, 12).TextColor(iconClr)
+						nameEl := components.Text(c, ws.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						if ws.Current {
+							nameEl.Bold()
+							components.Badge(c.Key("ref-ws-cur-"+ws.Name), a.tr.T("refs.workspace_current"), components.BadgeOptions{
+								Tone: components.BadgeAccent,
+							})
+						}
+						if shortID := ws.ShortChangeID(); shortID != "" {
+							components.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
+						}
+					})
+					if ws.Root != "" {
+						components.Text(c, ws.Root).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").FillWidth()
+					}
+				})
+			})
+		if row.Clicked() && ws.TargetCommitID != "" {
+			a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
+		}
+		row.ContextMenu(func(m *ui.Menu) {
+			if m.Item(a.tr.T("refs.workspace_jump")).Disabled(ws.TargetCommitID == "").Chosen() {
+				a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
+			}
+			if !ws.Current && ws.Root != "" {
+				if m.Item(a.tr.T("refs.workspace_open_tab")).Chosen() {
+					a.OpenDirectory(ws.Root)
+				}
+			}
+			if ws.Root != "" {
+				m.Separator()
+				if m.Item(a.tr.T("refs.workspace_copy_path")).Chosen() {
+					services.WriteClipboard(ws.Root)
+					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				}
+			}
+		})
+
+		if !ws.Current && ws.Root != "" {
+			openBtn := components.Button(c.Key("ref-ws-open-"+ws.Name), "", components.ButtonGhost).
+				Size(22, 22).Padding(0).Center().Radius(4).
+				Label(a.tr.T("refs.workspace_open_tab") + " " + ws.Name).
+				Tooltip(a.tr.T("refs.workspace_open_tab")).
+				Children(func() {
+					components.Icon(c, lucide.ExternalLink()).Size(12, 12).TextColor(t.TextMuted)
+				})
+			if openBtn.Clicked() {
+				a.OpenDirectory(ws.Root)
+			}
+		}
+	})
+}
+
+func filterWorkspaces(items []jj.Workspace, query string) []jj.Workspace {
+	if query == "" {
+		return items
+	}
+	var out []jj.Workspace
+	for _, ws := range items {
+		if strings.Contains(strings.ToLower(ws.Name), query) ||
+			strings.Contains(strings.ToLower(ws.Root), query) ||
+			strings.Contains(strings.ToLower(ws.TargetChangeID), query) ||
+			strings.Contains(strings.ToLower(ws.TargetDescription), query) {
+			out = append(out, ws)
+		}
+	}
+	return out
 }
 
 func (a *App) renderBookmarkTree(c *ui.Context, p *ProjectUIState, prefix string, node *bookmarkTree, depth int, filtering bool) {

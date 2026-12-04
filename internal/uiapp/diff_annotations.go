@@ -116,7 +116,7 @@ func fetchDiffAnnotations(ctx context.Context, client *jj.Client, source diffAnn
 	var mergedParent bool
 	if patch.OldName != "" && oldRev == "" {
 		var parents []jj.Revision
-		parents, oldErr = client.Log(ctx, source.opID, "parents(("+source.afterRev+"))", 2)
+		parents, oldErr = client.LogLite(ctx, source.opID, "parents(("+source.afterRev+"))", 2)
 		switch len(parents) {
 		case 1:
 			oldRev = parents[0].CommitID

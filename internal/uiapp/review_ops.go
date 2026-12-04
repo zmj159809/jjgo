@@ -3,6 +3,7 @@ package uiapp
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 			if migrationErr != nil {
 				p.ReviewStoreErr = migrationErr.Error()
 			}
+			a.hydrateProjectReviewFingerprints(p)
 		})
 	})
 }
@@ -55,6 +57,145 @@ func (p *ProjectUIState) setReviewRecords(records []review.Record) {
 	p.ReviewStore = store
 	p.invalidateReviewCheckboxes()
 	p.syncReviewNoteFromStore(p.selectedRevision())
+}
+
+func hydrateReviewFingerprints(
+	ctx context.Context,
+	client *jj.Client,
+	opID string,
+	revs []jj.Revision,
+	cache map[string]string,
+	confirmedByChange map[string]string,
+	aliases []string,
+) map[string]string {
+	if len(revs) == 0 {
+		return nil
+	}
+	var missing []string
+	for i := range revs {
+		if revs[i].ContentFingerprint == "" && len(cache) > 0 {
+			if fp := cache[revs[i].CommitID]; fp != "" {
+				revs[i].ContentFingerprint = fp
+			}
+		}
+		if revs[i].ContentFingerprint != "" || review.IsSelf(revs[i], aliases) {
+			continue
+		}
+		if reviewedCommitID, ok := confirmedByChange[revs[i].ChangeID]; ok && reviewedCommitID != revs[i].CommitID {
+			missing = append(missing, revs[i].CommitID)
+		}
+	}
+	if len(missing) == 0 || client == nil || opID == "" {
+		return nil
+	}
+	fetched, err := client.ContentFingerprints(ctx, opID, missing)
+	if err != nil || len(fetched) == 0 {
+		return nil
+	}
+	for i := range revs {
+		if revs[i].ContentFingerprint == "" {
+			if fp := fetched[revs[i].CommitID]; fp != "" {
+				revs[i].ContentFingerprint = fp
+			}
+		}
+	}
+	return fetched
+}
+
+func (a *App) hydrateProjectReviewFingerprints(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.OpID == "" || len(p.Revisions) == 0 {
+		return
+	}
+	confirmedByChange := p.confirmedFingerprintsByChange()
+	if len(confirmedByChange) == 0 {
+		return
+	}
+	cacheCopy := p.cloneFingerprintCache()
+	aliases := slices.Clone(a.cfg.SelfEmailAliases)
+	var missing []string
+	for _, rev := range p.Revisions {
+		if rev.ContentFingerprint != "" {
+			continue
+		}
+		if fp := cacheCopy[rev.CommitID]; fp != "" {
+			continue
+		}
+		if review.IsSelf(rev, aliases) {
+			continue
+		}
+		if reviewedCommitID, ok := confirmedByChange[rev.ChangeID]; ok && reviewedCommitID != rev.CommitID {
+			missing = append(missing, rev.CommitID)
+		}
+	}
+	if len(missing) == 0 {
+		p.mergeFingerprintCache(cacheCopy)
+		return
+	}
+	client, opID, id := p.Project.Client, p.OpID, p.ID
+	a.goBG(func() {
+		fetched, err := client.ContentFingerprints(context.Background(), opID, missing)
+		if err != nil || len(fetched) == 0 {
+			return
+		}
+		a.postUI(func() {
+			if a.projects[id] != p {
+				return
+			}
+			p.mergeFingerprintCache(fetched)
+		})
+	})
+}
+
+func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*review.Store, jj.Revision) error, onSaved func()) {
+	if p == nil || p.GitRefBackend == nil || p.ReviewBusy {
+		return
+	}
+	if rev.ContentFingerprint == "" && len(p.FingerprintCache) > 0 {
+		if fp := p.FingerprintCache[rev.CommitID]; fp != "" {
+			rev.ContentFingerprint = fp
+		}
+	}
+	p.ReviewBusy = true
+	p.StatusErr, p.ToastMsg = "", ""
+	backend, id, opID := p.GitRefBackend, p.ID, p.OpID
+	var client *jj.Client
+	if p.Project != nil {
+		client = p.Project.Client
+	}
+	a.goBG(func() {
+		ctx := context.Background()
+		var fetched map[string]string
+		if rev.ContentFingerprint == "" && client != nil && opID != "" && rev.CommitID != "" {
+			if fps, err := client.ContentFingerprints(ctx, opID, []string{rev.CommitID}); err == nil && fps[rev.CommitID] != "" {
+				rev.ContentFingerprint = fps[rev.CommitID]
+				fetched = fps
+			}
+		}
+		records, err := review.EditGitRecords(ctx, backend, func(store *review.Store) error {
+			return edit(store, rev)
+		})
+		a.postUI(func() {
+			if a.projects[id] != p {
+				return
+			}
+			p.ReviewBusy = false
+			p.mergeFingerprintCache(fetched)
+			if err != nil {
+				p.invalidateReviewCheckboxes()
+				p.StatusErr = err.Error()
+				return
+			}
+			p.setReviewRecords(records)
+			if onSaved != nil {
+				onSaved()
+			}
+			if !p.Loading {
+				msg := a.tr.T("toast.review_saved")
+				p.ToastMsg = msg
+				a.pushToast(components.ToastSuccess, msg)
+			}
+		})
+	})
 }
 
 // saveReview publishes state or continues a guarded operation only after Git

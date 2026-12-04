@@ -206,6 +206,34 @@ func (t Tag) FullName() string {
 	return t.Name
 }
 
+// Workspace represents a Jujutsu workspace parsed from jj workspace list.
+type Workspace struct {
+	Name              string `json:"name"`
+	Current           bool   `json:"current"`
+	Root              string `json:"root"`
+	TargetCommitID    string `json:"target_commit_id"`
+	TargetChangeID    string `json:"target_change_id"`
+	TargetDescription string `json:"target_description"`
+}
+
+// ShortChangeID returns an 8-character target Change ID prefix.
+func (w Workspace) ShortChangeID() string {
+	if len(w.TargetChangeID) > 8 {
+		return w.TargetChangeID[:8]
+	}
+	return w.TargetChangeID
+}
+
+// TargetSummary returns the first non-empty line of the target revision description.
+func (w Workspace) TargetSummary() string {
+	for _, line := range strings.Split(w.TargetDescription, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
 // Remote represents a configured Git remote.
 type Remote struct {
 	Name string

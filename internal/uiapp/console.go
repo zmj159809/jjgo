@@ -22,6 +22,12 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
 			components.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
 
+			if ws := p.currentWorkspace(); ws != nil {
+				components.Badge(c.Key("status-ws-badge"), ws.Name, components.BadgeOptions{
+					Tone: components.BadgeNeutral,
+					Icon: lucide.Layers(),
+				})
+			}
 			if p.WorkingCopy != nil {
 				components.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), components.BadgeOptions{
 					Tone: components.BadgeAccent,
