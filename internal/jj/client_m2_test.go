@@ -440,3 +440,99 @@ func TestTagSetAndDelete(t *testing.T) {
 		t.Fatalf("expected local tag removed after delete, got %+v", tags)
 	}
 }
+
+func TestTagPushAndTrackWithRealJJ(t *testing.T) {
+	dir, runner, client := initTestJJRepo(t)
+	ctx := context.Background()
+
+	bareDir := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+	if res := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v (%s)", res.Err, res.Stderr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "release.txt"), []byte("v1.0.0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Commit(ctx, "feat: release v1.0.0"); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	parentRevs, err := client.Log(ctx, opID, "@-", 1)
+	if err != nil || len(parentRevs) == 0 {
+		t.Fatalf("Log @-: %v", err)
+	}
+	targetID := parentRevs[0].CommitID
+
+	if err := client.TagSet(ctx, "v1.0.0", targetID, false); err != nil {
+		t.Fatalf("TagSet: %v", err)
+	}
+
+	dryOut, err := client.GitPush(ctx, GitPushOptions{Remote: "origin", Tags: []string{"v1.0.0"}, DryRun: true})
+	if err != nil || !strings.Contains(dryOut, "v1.0.0") {
+		t.Fatalf("GitPush tag dry-run: out=%q err=%v", dryOut, err)
+	}
+	if _, err := client.GitPush(ctx, GitPushOptions{Remote: "origin", Tags: []string{"v1.0.0"}}); err != nil {
+		t.Fatalf("GitPush tag: %v", err)
+	}
+
+	gitTagsOut, err := exec.Command("git", "--git-dir="+bareDir, "tag", "-l").CombinedOutput()
+	if err != nil || !strings.Contains(string(gitTagsOut), "v1.0.0") {
+		t.Fatalf("expected v1.0.0 on bare remote, got %q (err=%v)", string(gitTagsOut), err)
+	}
+
+	opID, _ = client.CurrentOpID(ctx, false)
+	tags, err := client.Tags(ctx, opID)
+	if err != nil {
+		t.Fatalf("Tags after push: %v", err)
+	}
+	var remoteTag *Tag
+	for i := range tags {
+		if tags[i].Name == "v1.0.0" && tags[i].Remote == "origin" {
+			cp := tags[i]
+			remoteTag = &cp
+			break
+		}
+	}
+	if remoteTag == nil || !remoteTag.Tracked {
+		t.Fatalf("expected tracked v1.0.0@origin tag after push, got %+v", tags)
+	}
+
+	if err := client.TagUntrack(ctx, "v1.0.0", "origin"); err != nil {
+		t.Fatalf("TagUntrack: %v", err)
+	}
+	if err := client.TagTrack(ctx, "v1.0.0", "origin"); err != nil {
+		t.Fatalf("TagTrack: %v", err)
+	}
+
+	if err := client.TagDelete(ctx, "v1.0.0"); err != nil {
+		t.Fatalf("TagDelete: %v", err)
+	}
+	opID, _ = client.CurrentOpID(ctx, false)
+	tagsAfterDel, err := client.Tags(ctx, opID)
+	if err != nil {
+		t.Fatalf("Tags after delete: %v", err)
+	}
+	var deletedLocal *Tag
+	for i := range tagsAfterDel {
+		if tagsAfterDel[i].Name == "v1.0.0" && tagsAfterDel[i].Remote == "" {
+			cp := tagsAfterDel[i]
+			deletedLocal = &cp
+			break
+		}
+	}
+	if deletedLocal == nil || deletedLocal.Present {
+		t.Fatalf("expected deleted local tag entry with Present=false, got %+v", tagsAfterDel)
+	}
+	if _, err := client.GitPush(ctx, GitPushOptions{Remote: "origin", Tags: []string{"v1.0.0"}}); err != nil {
+		t.Fatalf("GitPush deleted tag: %v", err)
+	}
+	gitTagsAfter, err := exec.Command("git", "--git-dir="+bareDir, "tag", "-l").CombinedOutput()
+	if err != nil || strings.Contains(string(gitTagsAfter), "v1.0.0") {
+		t.Fatalf("expected v1.0.0 deleted on bare remote, got %q (err=%v)", string(gitTagsAfter), err)
+	}
+}

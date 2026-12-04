@@ -1104,6 +1104,18 @@ func (a *App) execBookmarkUntrack(p *ProjectUIState, name, remote string) {
 	})
 }
 
+func (a *App) execTagTrack(p *ProjectUIState, name, remote string) {
+	a.runWriteOp(p, "toast.tag_tracked", func(ctx context.Context, client *jj.Client) error {
+		return client.TagTrack(ctx, name, remote)
+	})
+}
+
+func (a *App) execTagUntrack(p *ProjectUIState, name, remote string) {
+	a.runWriteOp(p, "toast.tag_untracked", func(ctx context.Context, client *jj.Client) error {
+		return client.TagUntrack(ctx, name, remote)
+	})
+}
+
 func (a *App) execGitInitColocate(dir string) {
 	a.globalLoading = true
 	a.globalBusyMsg = a.tr.T("status.loading")

@@ -537,6 +537,16 @@ func (p *ProjectUIState) visibleRemoteBookmarks(hideGit bool) []jj.Bookmark {
 	return out
 }
 
+func (p *ProjectUIState) localTags() []jj.Tag {
+	var out []jj.Tag
+	for _, tg := range p.Tags {
+		if !tg.IsRemote() {
+			out = append(out, tg)
+		}
+	}
+	return out
+}
+
 func (p *ProjectUIState) visibleTags(hideGit bool) []jj.Tag {
 	var out []jj.Tag
 	for _, tg := range p.Tags {

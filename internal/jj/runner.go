@@ -302,7 +302,7 @@ func logOperation(args []string) bool {
 		case "bookmark":
 			return slices.Contains([]string{"create", "set", "move", "advance", "rename", "delete", "forget", "track", "untrack"}, args[1])
 		case "tag":
-			return slices.Contains([]string{"set", "delete"}, args[1])
+			return slices.Contains([]string{"set", "delete", "track", "untrack"}, args[1])
 		case "workspace":
 			return slices.Contains([]string{"add", "forget", "rename", "update-stale"}, args[1])
 		case "git":

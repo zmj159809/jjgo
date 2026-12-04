@@ -77,14 +77,29 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				}
 			}
 
-			a.renderRefGroupHeaderWithAction(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
-				"refs-create-tag-btn", a.tr.T("refs.tag_create"), lucide.Plus(), func() {
-					target := p.SelectedCommitID
-					if target == "" && p.WorkingCopy != nil {
-						target = p.WorkingCopy.CommitID
-					}
-					a.openTagCreateDialog(p, target)
-				})
+			a.renderRefGroupHeaderWithActions(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
+				refHeaderAction{
+					key:      "refs-push-tags-btn",
+					label:    a.tr.T("refs.tag_push_all"),
+					icon:     lucide.CloudUpload(),
+					disabled: p.Loading || len(p.localTags()) == 0 || len(p.Remotes) == 0,
+					onAction: func() {
+						a.openPushTagDialog(p, "")
+					},
+				},
+				refHeaderAction{
+					key:   "refs-create-tag-btn",
+					label: a.tr.T("refs.tag_create"),
+					icon:  lucide.Plus(),
+					onAction: func() {
+						target := p.SelectedCommitID
+						if target == "" && p.WorkingCopy != nil {
+							target = p.WorkingCopy.CommitID
+						}
+						a.openTagCreateDialog(p, target)
+					},
+				},
+			)
 			if p.TagsExpanded {
 				if len(tags) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
@@ -98,11 +113,32 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
+type refHeaderAction struct {
+	key      string
+	label    string
+	icon     *ui.SVG
+	disabled bool
+	onAction func()
+}
+
 func (a *App) renderRefGroupHeader(c *ui.Context, key, title string, count int, expanded *bool) {
-	a.renderRefGroupHeaderWithAction(c, key, title, count, expanded, "", "", nil, nil)
+	a.renderRefGroupHeaderWithActions(c, key, title, count, expanded)
 }
 
 func (a *App) renderRefGroupHeaderWithAction(c *ui.Context, key, title string, count int, expanded *bool, actionKey, actionLabel string, actionIcon *ui.SVG, onAction func()) {
+	if onAction == nil {
+		a.renderRefGroupHeaderWithActions(c, key, title, count, expanded)
+		return
+	}
+	a.renderRefGroupHeaderWithActions(c, key, title, count, expanded, refHeaderAction{
+		key:      actionKey,
+		label:    actionLabel,
+		icon:     actionIcon,
+		onAction: onAction,
+	})
+}
+
+func (a *App) renderRefGroupHeaderWithActions(c *ui.Context, key, title string, count int, expanded *bool, actions ...refHeaderAction) {
 	t := c.Theme()
 	renderToggle := func(fillWidth bool) {
 		btn := components.Button(c.Key(key), "", components.ButtonGhost).
@@ -126,21 +162,25 @@ func (a *App) renderRefGroupHeaderWithAction(c *ui.Context, key, title string, c
 			*expanded = !*expanded
 		}
 	}
-	if onAction == nil {
+	if len(actions) == 0 {
 		renderToggle(true)
 		return
 	}
 	ui.Row(c.Key(key+"-row")).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		renderToggle(false)
-		actionBtn := components.Button(c.Key(actionKey), "", components.ButtonGhost).
-			Size(22, 22).Padding(0).Center().Radius(4).
-			Label(actionLabel).
-			Tooltip(actionLabel).
-			Children(func() {
-				components.Icon(c, actionIcon).Size(12, 12).TextColor(t.TextMuted)
-			})
-		if actionBtn.Clicked() {
-			onAction()
+		for _, act := range actions {
+			action := act
+			actionBtn := components.Button(c.Key(action.key), "", components.ButtonGhost).
+				Size(22, 22).Padding(0).Center().Radius(4).
+				Label(action.label).
+				Tooltip(action.label).
+				Disabled(action.disabled).
+				Children(func() {
+					components.Icon(c, action.icon).Size(12, 12).TextColor(t.TextMuted)
+				})
+			if actionBtn.Clicked() && action.onAction != nil {
+				action.onAction()
+			}
 		}
 	})
 }
@@ -402,7 +442,7 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 	if isSelectedTarget {
 		variant = components.ButtonSecondary
 	}
-	isLocal := tg.Remote == "" && tg.Present
+	isLocal := !tg.IsRemote()
 	ui.Row(c.Key("ref-tag-row-"+tg.FullName())).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		row := components.Button(c.Key("ref-tag-"+tg.FullName()), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(1.5)).
@@ -410,7 +450,15 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 					components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(a.theme.Tag)
 					components.Text(c, tg.FullName()).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if len(tg.TargetChangeID) >= 8 {
+					if !tg.Present {
+						components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
+					} else if tg.Conflict {
+						components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
+					} else if tg.IsRemote() {
+						if tg.Tracked {
+							components.Icon(c, lucide.Check()).Size(11, 11).TextColor(a.theme.Tag)
+						}
+					} else if len(tg.TargetChangeID) >= 8 {
 						components.Text(c, tg.TargetChangeID[:8]).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					}
 				})
@@ -421,6 +469,21 @@ func (a *App) renderTagRow(c *ui.Context, p *ProjectUIState, tg jj.Tag) {
 		a.attachTagContextMenu(row, p, tg)
 
 		if isLocal {
+			tagName := tg.Name
+			pushBtn := components.Button(c.Key("ref-tag-push-"+tg.FullName()), "", components.ButtonGhost).
+				Size(22, 22).Padding(0).Center().Radius(4).
+				Label(a.tr.T("refs.tag_push") + " " + tagName).
+				Tooltip(a.tr.T("refs.tag_push")).
+				Disabled(p.Loading || len(p.Remotes) == 0).
+				Children(func() {
+					components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+				})
+			if pushBtn.Clicked() {
+				a.openPushTagDialog(p, tagName)
+			}
+		}
+
+		if isLocal && tg.Present {
 			tagName := tg.Name
 			delBtn := components.Button(c.Key("ref-tag-del-"+tg.FullName()), "", components.ButtonGhost).
 				Size(22, 22).Padding(0).Center().Radius(4).
@@ -442,10 +505,26 @@ func (a *App) attachTagContextMenu(target ui.Element, p *ProjectUIState, tg jj.T
 		if m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || tg.TargetCommitID == "").Chosen() {
 			a.execNew(p, tg.TargetCommitID)
 		}
-		if tg.Remote == "" && tg.Present {
+		if !tg.IsRemote() {
+			if m.Item(a.tr.T("refs.tag_push")).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
+				a.openPushTagDialog(p, tg.Name)
+			}
+			if tg.Present {
+				m.Separator()
+				if m.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).Chosen() {
+					a.promptTagDelete(p, tg.Name)
+				}
+			}
+		} else {
 			m.Separator()
-			if m.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).Chosen() {
-				a.promptTagDelete(p, tg.Name)
+			if tg.Tracked {
+				if m.Item(a.tr.T("refs.tag_untrack")).Disabled(p.Loading).Chosen() {
+					a.execTagUntrack(p, tg.Name, tg.Remote)
+				}
+			} else {
+				if m.Item(a.tr.T("refs.tag_track")).Disabled(p.Loading).Chosen() {
+					a.execTagTrack(p, tg.Name, tg.Remote)
+				}
 			}
 		}
 	})

@@ -74,6 +74,7 @@ type RebaseDialogState struct {
 
 type pushBookmarkItem struct {
 	Name    string
+	Deleted bool
 	Checked bool
 }
 
@@ -82,8 +83,9 @@ type PushDialogState struct {
 	Open                  bool
 	ProjectID             string
 	Remote                string
-	Scope                 string // "tracked", "all", "bookmarks", "deleted"
+	Scope                 string // "tracked", "all", "bookmarks", "tags", "deleted"
 	Bookmarks             []pushBookmarkItem
+	Tags                  []pushBookmarkItem
 	AllowEmptyDescription bool
 	AllowConflicts        bool
 	AllowPrivate          bool
@@ -605,6 +607,14 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 }
 
 func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
+	a.openPushDialogWith(p, bookmarkName, "", false, true)
+}
+
+func (a *App) openPushTagDialog(p *ProjectUIState, tagName string) {
+	a.openPushDialogWith(p, "", tagName, true, false)
+}
+
+func (a *App) openPushDialogWith(p *ProjectUIState, bookmarkName, tagName string, tagsMode, syncReviews bool) {
 	if p == nil {
 		return
 	}
@@ -618,13 +628,20 @@ func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
 			}
 		}
 	}
-	scope := "tracked"
 	var items []pushBookmarkItem
 	for _, bm := range p.localBookmarks() {
-		checked := bookmarkName != "" && bm.Name == bookmarkName
-		items = append(items, pushBookmarkItem{Name: bm.Name, Checked: checked})
+		checked := !tagsMode && bookmarkName != "" && bm.Name == bookmarkName
+		items = append(items, pushBookmarkItem{Name: bm.Name, Deleted: !bm.Present, Checked: checked})
 	}
-	if bookmarkName != "" {
+	var tagItems []pushBookmarkItem
+	for _, tg := range p.localTags() {
+		checked := tagsMode && (tagName == "" || tg.Name == tagName)
+		tagItems = append(tagItems, pushBookmarkItem{Name: tg.Name, Deleted: !tg.Present, Checked: checked})
+	}
+	scope := "tracked"
+	if tagsMode {
+		scope = "tags"
+	} else if bookmarkName != "" {
 		scope = "bookmarks"
 	}
 
@@ -634,7 +651,8 @@ func (a *App) openPushDialog(p *ProjectUIState, bookmarkName string) {
 		Remote:      remote,
 		Scope:       scope,
 		Bookmarks:   items,
-		SyncReviews: true,
+		Tags:        tagItems,
+		SyncReviews: syncReviews,
 	}
 	a.runPushDryRun(p)
 }
@@ -656,6 +674,12 @@ func (a *App) currentPushOptions(dryRun bool) jj.GitPushOptions {
 		for _, bm := range a.pushDlg.Bookmarks {
 			if bm.Checked {
 				opts.Bookmarks = append(opts.Bookmarks, bm.Name)
+			}
+		}
+	case "tags":
+		for _, tg := range a.pushDlg.Tags {
+			if tg.Checked {
+				opts.Tags = append(opts.Tags, tg.Name)
 			}
 		}
 	default:
@@ -749,6 +773,8 @@ func (a *App) renderPushDialog(c *ui.Context) {
 				return a.tr.T("dialog.push.mode_all")
 			case "bookmarks":
 				return a.tr.T("dialog.push.mode_bookmarks")
+			case "tags":
+				return a.tr.T("dialog.push.mode_tags")
 			case "deleted":
 				return a.tr.T("dialog.push.mode_deleted")
 			default:
@@ -759,7 +785,7 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			components.Text(c, scopeLabel(a.pushDlg.Scope)).SingleLine()
 		})
 		scopeSel.Popup(func(_ ui.Element) {
-			for _, sc := range []string{"tracked", "all", "bookmarks", "deleted"} {
+			for _, sc := range []string{"tracked", "all", "bookmarks", "tags", "deleted"} {
 				item := scopeSel.Item(sc)
 				item.Children(func() { components.Text(c, scopeLabel(sc)).SingleLine() })
 			}
@@ -774,7 +800,50 @@ func (a *App) renderPushDialog(c *ui.Context) {
 				Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 				for i := range a.pushDlg.Bookmarks {
 					item := &a.pushDlg.Bookmarks[i]
-					components.Checkbox(c.Key("push-bm-"+item.Name), &item.Checked, item.Name)
+					label := item.Name
+					if item.Deleted {
+						label += " (" + a.tr.T("refs.deleted_local") + ")"
+					}
+					if components.Checkbox(c.Key("push-bm-"+item.Name), &item.Checked, label).Changed() {
+						a.runPushDryRun(p)
+					}
+				}
+			})
+		} else if a.pushDlg.Scope == "tags" {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
+				components.Text(c, a.tr.T("dialog.push.tags_label")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+				if len(a.pushDlg.Tags) > 1 {
+					if components.Button(c.Key("push-tags-sel-all"), a.tr.T("wc.select_all"), components.ButtonGhost).
+						Padding(t.Space(0.25), t.Space(1)).Clicked() {
+						for i := range a.pushDlg.Tags {
+							a.pushDlg.Tags[i].Checked = true
+						}
+						a.runPushDryRun(p)
+					}
+					if components.Button(c.Key("push-tags-sel-none"), a.tr.T("wc.select_none"), components.ButtonGhost).
+						Padding(t.Space(0.25), t.Space(1)).Clicked() {
+						for i := range a.pushDlg.Tags {
+							a.pushDlg.Tags[i].Checked = false
+						}
+						a.runPushDryRun(p)
+					}
+				}
+			})
+			ui.Scroll(c).FillWidth().Height(96).Padding(t.Space(1.5)).Gap(t.Space(1)).
+				Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+				if len(a.pushDlg.Tags) == 0 {
+					components.Text(c, a.tr.T("dialog.push.tags_empty")).FontSize(12).TextColor(t.TextMuted)
+				} else {
+					for i := range a.pushDlg.Tags {
+						item := &a.pushDlg.Tags[i]
+						label := item.Name
+						if item.Deleted {
+							label += " (" + a.tr.T("refs.deleted_local") + ")"
+						}
+						if components.Checkbox(c.Key("push-tag-"+item.Name), &item.Checked, label).Changed() {
+							a.runPushDryRun(p)
+						}
+					}
 				}
 			})
 		}
@@ -819,17 +888,18 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.pushDlg.Open = false
 			}
-			canPush := p != nil && !p.Loading && !p.ReviewBusy && !needsReviewRemote && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0)
+			canPush := p != nil && !p.Loading && !p.ReviewBusy && !needsReviewRemote && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0) && (a.pushDlg.Scope != "tags" || len(execOpts.Tags) > 0)
 			if components.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), components.ButtonPrimary).
 				Disabled(!canPush).Clicked() && canPush {
 				syncRev := a.pushDlg.SyncReviews
 				hasDeletion := execOpts.Deleted || strings.Contains(a.pushDlg.DryRunOut, "Delete ") || strings.Contains(strings.ToLower(a.pushDlg.DryRunOut), "delete")
 				if hasDeletion {
+					affected := append(append([]string(nil), execOpts.Bookmarks...), execOpts.Tags...)
 					a.confirmDlg = ConfirmDialogState{
 						Open:           true,
 						Title:          a.tr.T("dialog.danger.push_deleted_title"),
 						Message:        a.tr.T("dialog.danger.push_deleted_msg"),
-						Affected:       execOpts.Bookmarks,
+						Affected:       affected,
 						CommandPreview: cmdPreview,
 						OnConfirm: func() {
 							a.pushDlg.Open = false

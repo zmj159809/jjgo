@@ -26,8 +26,10 @@ const tagJSONLTemplate = `"{\"name\":" ++ json(name) ++ ` +
 	`",\"remote\":" ++ json(if(remote, remote, "")) ++ ` +
 	`",\"present\":" ++ json(present) ++ ` +
 	`",\"conflict\":" ++ json(conflict) ++ ` +
-	`",\"target_commit_id\":" ++ json(if(normal_target, normal_target.commit_id(), "")) ++ ` +
-	`",\"target_change_id\":" ++ json(if(normal_target, normal_target.change_id(), "")) ++ "}\n"`
+	`",\"tracked\":" ++ json(tracked) ++ ` +
+	`",\"synced\":" ++ json(synced) ++ ` +
+	`",\"target_commit_id\":" ++ if(present && !conflict, json(normal_target.commit_id()), "\"\"") ++ ` +
+	`",\"target_change_id\":" ++ if(present && !conflict, json(normal_target.change_id()), "\"\"") ++ "}\n"`
 
 const opLogJSONLTemplate = `"{\"id\":" ++ json(id) ++ ` +
 	`",\"id_short\":" ++ json(id.short(12)) ++ ` +
@@ -351,6 +353,32 @@ func (c *Client) TagDelete(ctx context.Context, name string) error {
 	return resultError("jj tag delete", res)
 }
 
+// TagTrack starts tracking remote tag name@remote.
+func (c *Client) TagTrack(ctx context.Context, name, remote string) error {
+	sym, err := formatRemoteBookmarkSymbol(name, remote)
+	if err != nil {
+		return err
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"tag", "track", sym},
+	})
+	return resultError("jj tag track", res)
+}
+
+// TagUntrack stops tracking remote tag name@remote.
+func (c *Client) TagUntrack(ctx context.Context, name, remote string) error {
+	sym, err := formatRemoteBookmarkSymbol(name, remote)
+	if err != nil {
+		return err
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"tag", "untrack", sym},
+	})
+	return resultError("jj tag untrack", res)
+}
+
 // GitFetchArgs returns CLI args for jj git fetch.
 func GitFetchArgs(remote string, allRemotes bool) []string {
 	args := []string{"git", "fetch"}
@@ -393,6 +421,15 @@ func GitPushArgs(opts GitPushOptions) []string {
 	for _, bm := range opts.Bookmarks {
 		if trimmed := strings.TrimSpace(bm); trimmed != "" {
 			args = append(args, "-b", trimmed)
+		}
+	}
+	for _, tg := range opts.Tags {
+		if trimmed := strings.TrimSpace(tg); trimmed != "" {
+			arg := trimmed
+			if strings.ContainsAny(trimmed, "*?[") {
+				arg = "exact:" + trimmed
+			}
+			args = append(args, "-t", arg)
 		}
 	}
 	if opts.AllowEmptyDescription {

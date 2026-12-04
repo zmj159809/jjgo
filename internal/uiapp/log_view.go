@@ -453,6 +453,9 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				a.openTagCreateDialog(p, r.CommitID)
 			}
 			for _, tg := range p.localTagsForCommit(r.CommitID) {
+				if m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
+					a.openPushTagDialog(p, tg.Name)
+				}
 				if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
 					a.promptTagDelete(p, tg.Name)
 				}

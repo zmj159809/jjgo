@@ -100,6 +100,7 @@ func (a *App) buildCommandItems(p *ProjectUIState) []command.Item {
 			command.Item{ID: "jj:new", Title: a.tr.T("sc.new_change"), Group: jjGroup, Shortcut: "Ctrl+N", Icon: lucide.Plus(), Disabled: p.Loading, Keywords: []string{"new", "change"}},
 			command.Item{ID: "jj:fetch", Title: a.tr.T("sc.fetch"), Group: jjGroup, Shortcut: "Ctrl+T", Icon: lucide.CloudDownload(), Disabled: p.Loading, Keywords: []string{"fetch", "remote", "git"}},
 			command.Item{ID: "jj:push", Title: a.tr.T("sc.push"), Group: jjGroup, Shortcut: "Ctrl+Shift+K", Icon: lucide.CloudUpload(), Disabled: p.Loading, Keywords: []string{"push", "remote", "git"}},
+			command.Item{ID: "jj:push-tags", Title: a.tr.T("refs.tag_push_all"), Group: jjGroup, Icon: lucide.Tag(), Disabled: p.Loading || len(p.Remotes) == 0 || len(p.localTags()) == 0, Keywords: []string{"tag", "tags", "push", "sync", "remote"}},
 			command.Item{ID: "jj:undo", Title: a.tr.T("sc.undo"), Group: jjGroup, Shortcut: "Ctrl+Z", Icon: lucide.Undo2(), Disabled: p.Loading, Keywords: []string{"undo"}},
 			command.Item{ID: "jj:redo", Title: a.tr.T("sc.redo"), Group: jjGroup, Shortcut: "Ctrl+Y", Icon: lucide.Redo2(), Disabled: p.Loading, Keywords: []string{"redo"}},
 			command.Item{ID: "jj:refresh", Title: a.tr.T("sc.refresh"), Group: jjGroup, Shortcut: "F5", Icon: lucide.RefreshCw(), Disabled: p.Loading, Keywords: []string{"refresh", "reload"}},
@@ -175,6 +176,8 @@ func (a *App) executeCommandID(id string) {
 		a.execFetch(p, "", true)
 	case id == "jj:push" && p != nil && !p.Loading:
 		a.openPushDialog(p, "")
+	case id == "jj:push-tags" && p != nil && !p.Loading && len(p.Remotes) > 0 && len(p.localTags()) > 0:
+		a.openPushTagDialog(p, "")
 	case id == "jj:undo" && p != nil && !p.Loading:
 		a.execUndo(p)
 	case id == "jj:redo" && p != nil && !p.Loading:

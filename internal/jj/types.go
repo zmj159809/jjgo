@@ -194,8 +194,15 @@ type Tag struct {
 	Remote         string `json:"remote"`
 	Present        bool   `json:"present"`
 	Conflict       bool   `json:"conflict"`
+	Tracked        bool   `json:"tracked"`
+	Synced         bool   `json:"synced"`
 	TargetCommitID string `json:"target_commit_id"`
 	TargetChangeID string `json:"target_change_id"`
+}
+
+// IsRemote reports whether this tag belongs to a remote.
+func (t Tag) IsRemote() bool {
+	return t.Remote != ""
 }
 
 // FullName returns name or name@remote for remote tags.
@@ -300,6 +307,7 @@ type RebaseOptions struct {
 type GitPushOptions struct {
 	Remote                string
 	Bookmarks             []string
+	Tags                  []string
 	All                   bool
 	Tracked               bool
 	Deleted               bool

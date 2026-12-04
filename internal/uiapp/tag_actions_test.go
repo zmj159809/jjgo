@@ -1,6 +1,9 @@
 package uiapp
 
 import (
+	"context"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -136,4 +139,117 @@ func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
 	waitUntil(t, tt, q, "v2.0.0 deleted via log context menu", func() bool {
 		return !p.Loading && !p.hasLocalTag("v2.0.0")
 	})
+}
+
+func TestTagPushToRemoteFromSidebarAndPushDialog(t *testing.T) {
+	dir := createRealTestRepo(t)
+	bareDir := filepath.Join(t.TempDir(), "remote.git")
+	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
+		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
+	}
+
+	runner := jj.NewExecRunner("jj")
+	ctx := context.Background()
+	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"git", "remote", "add", "origin", bareDir}}); res.Err != nil {
+		t.Fatalf("git remote add: %v (%s)", res.Err, res.Stderr)
+	}
+	client := jj.NewClient(dir, runner)
+	opID, err := client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	parentRevs, err := client.Log(ctx, opID, "@-", 1)
+	if err != nil || len(parentRevs) == 0 {
+		t.Fatalf("Log @-: %v", err)
+	}
+	if err := client.TagSet(ctx, "v1.0.0", parentRevs[0].CommitID, false); err != nil {
+		t.Fatalf("TagSet: %v", err)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo, remote, and tag loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && len(p.Remotes) == 1 && p.hasLocalTag("v1.0.0")
+	})
+	p := app.activeProject()
+
+	// 1. Click sidebar inline Push Tag button -> opens Push Dialog in "tags" scope with v1.0.0 checked.
+	if err := tt.Click(app.tr.T("refs.tag_push") + " v1.0.0"); err != nil {
+		t.Fatalf("click inline Push Tag: %v", err)
+	}
+	waitUntil(t, tt, q, "tag push dry-run completed", func() bool {
+		return app.pushDlg.Open && !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "v1.0.0")
+	})
+	if app.pushDlg.Scope != "tags" || !tt.HasText("-t v1.0.0") {
+		t.Fatalf("unexpected pushDlg state for tag push: %+v, texts=%q", app.pushDlg, tt.Texts())
+	}
+
+	if err := tt.Click(app.tr.T("dialog.push.confirm")); err != nil {
+		t.Fatalf("click Push Now: %v", err)
+	}
+	waitUntil(t, tt, q, "v1.0.0 pushed to remote", func() bool {
+		if p.Loading {
+			return false
+		}
+		for _, tg := range p.Tags {
+			if tg.Name == "v1.0.0" && tg.Remote == "origin" && tg.Tracked {
+				return true
+			}
+		}
+		return false
+	})
+
+	gitTagsOut, err := exec.Command("git", "--git-dir="+bareDir, "tag", "-l").CombinedOutput()
+	if err != nil || !strings.Contains(string(gitTagsOut), "v1.0.0") {
+		t.Fatalf("expected v1.0.0 pushed to bare remote, got %q (err=%v)", string(gitTagsOut), err)
+	}
+
+	// 2. Delete local tag -> verify "deleted locally" appears -> push deletion via Push Dialog with Danger Confirm.
+	if err := tt.Click(app.tr.T("refs.tag_delete") + " v1.0.0"); err != nil {
+		t.Fatalf("click sidebar Delete Tag: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm local tag delete: %v", err)
+	}
+	waitUntil(t, tt, q, "v1.0.0 deleted locally", func() bool {
+		return !p.Loading && !p.hasLocalTag("v1.0.0")
+	})
+	if !tt.HasText(app.tr.T("refs.deleted_local")) {
+		t.Fatalf("expected %q badge for deleted local tag, texts=%q", app.tr.T("refs.deleted_local"), tt.Texts())
+	}
+
+	if err := tt.Click(app.tr.T("refs.tag_push") + " v1.0.0"); err != nil {
+		t.Fatalf("click inline Push Tag for deletion: %v", err)
+	}
+	waitUntil(t, tt, q, "tag deletion dry-run completed", func() bool {
+		return app.pushDlg.Open && !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "v1.0.0")
+	})
+	if err := tt.Click(app.tr.T("dialog.push.confirm")); err != nil {
+		t.Fatalf("click Push Now for tag deletion: %v", err)
+	}
+	tt.Frame()
+	if !app.confirmDlg.Open {
+		t.Fatalf("expected Danger Confirm dialog when pushing deleted tag, dryRun=%q", app.pushDlg.DryRunOut)
+	}
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm remote tag deletion: %v", err)
+	}
+	waitUntil(t, tt, q, "remote tag deletion pushed", func() bool {
+		if p.Loading {
+			return false
+		}
+		for _, tg := range p.Tags {
+			if tg.Name == "v1.0.0" && tg.Remote == "origin" {
+				return false
+			}
+		}
+		return true
+	})
+
+	gitTagsAfter, err := exec.Command("git", "--git-dir="+bareDir, "tag", "-l").CombinedOutput()
+	if err != nil || strings.Contains(string(gitTagsAfter), "v1.0.0") {
+		t.Fatalf("expected v1.0.0 removed from bare remote, got %q (err=%v)", string(gitTagsAfter), err)
+	}
 }
