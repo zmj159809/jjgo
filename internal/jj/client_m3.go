@@ -125,12 +125,19 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 
 // MergeArgs returns CLI args for creating a multi-parent merge change (jj new <target> <source>).
 func MergeArgs(targetRev, sourceRev string) []string {
+	return MergeParentsArgs([]string{targetRev, sourceRev}, "")
+}
+
+// MergeParentsArgs returns CLI args for creating an N-parent merge change (jj new [-m <desc>] <p1> <p2> ...).
+func MergeParentsArgs(parents []string, description string) []string {
 	args := []string{"new"}
-	if t := strings.TrimSpace(targetRev); t != "" {
-		args = append(args, t)
+	if desc := strings.TrimSpace(description); desc != "" {
+		args = append(args, "-m", desc)
 	}
-	if s := strings.TrimSpace(sourceRev); s != "" {
-		args = append(args, s)
+	for _, p := range parents {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			args = append(args, trimmed)
+		}
 	}
 	return args
 }
@@ -142,14 +149,23 @@ func (c *Client) Merge(ctx context.Context, targetRev, sourceRev, description st
 	if targetRev == "" || sourceRev == "" {
 		return errors.New("both targetRev and sourceRev are required")
 	}
-	args := []string{"new"}
-	if desc := strings.TrimSpace(description); desc != "" {
-		args = append(args, "-m", desc)
+	return c.MergeParents(ctx, []string{targetRev, sourceRev}, description)
+}
+
+// MergeParents creates a new N-parent change with parents as its parent revisions.
+func (c *Client) MergeParents(ctx context.Context, parents []string, description string) error {
+	cleaned := make([]string, 0, len(parents))
+	for _, p := range parents {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
 	}
-	args = append(args, targetRev, sourceRev)
+	if len(cleaned) < 2 {
+		return errors.New("at least two parents are required")
+	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: args,
+		Args: MergeParentsArgs(cleaned, description),
 	})
 	return resultError("jj new (merge)", res)
 }

@@ -2,6 +2,8 @@ package uiapp
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -11,13 +13,14 @@ import (
 	"jjgo/internal/review"
 )
 
-// MergeDialogState holds state for creating a multi-parent merge revision (jj new <target> <source>).
+// MergeDialogState holds state for creating a multi-parent merge revision (jj new <p1> <p2> ...).
 type MergeDialogState struct {
-	Open        bool
-	ProjectID   string
-	TargetRev   string
-	SourceRev   string
-	Description string
+	Open         bool
+	ProjectID    string
+	TargetRev    string
+	SourceRev    string
+	ExtraSources []string
+	Description  string
 }
 
 // MergeGuardDialogState warns the user when unreviewed/pending/stale non-self changes are about to be integrated.
@@ -50,6 +53,49 @@ func (a *App) openMergeDialog(p *ProjectUIState, targetRev, sourceRev string) {
 		TargetRev: targetRev,
 		SourceRev: sourceRev,
 	}
+}
+
+func (a *App) openMergeDialogParents(p *ProjectUIState, parents []string) {
+	if p == nil {
+		return
+	}
+	cleaned := make([]string, 0, len(parents))
+	for _, rev := range parents {
+		if s := strings.TrimSpace(rev); s != "" {
+			cleaned = append(cleaned, s)
+		}
+	}
+	if len(cleaned) < 2 {
+		var t, s string
+		if len(cleaned) == 1 {
+			t = cleaned[0]
+		}
+		a.openMergeDialog(p, t, s)
+		return
+	}
+	a.mergeDlg = MergeDialogState{
+		Open:         true,
+		ProjectID:    p.ID,
+		TargetRev:    cleaned[0],
+		SourceRev:    cleaned[1],
+		ExtraSources: slices.Clone(cleaned[2:]),
+	}
+}
+
+func mergeDialogParents(st MergeDialogState) []string {
+	parents := make([]string, 0, 2+len(st.ExtraSources))
+	if t := strings.TrimSpace(st.TargetRev); t != "" {
+		parents = append(parents, t)
+	}
+	if s := strings.TrimSpace(st.SourceRev); s != "" {
+		parents = append(parents, s)
+	}
+	for _, ex := range st.ExtraSources {
+		if s := strings.TrimSpace(ex); s != "" {
+			parents = append(parents, s)
+		}
+	}
+	return parents
 }
 
 func (a *App) renderMergeDialog(c *ui.Context) {
@@ -107,13 +153,34 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 			})
 		}
 
+		if len(a.mergeDlg.ExtraSources) > 0 {
+			ui.Column(c.Key("merge-extra-list")).FillWidth().Gap(t.Space(1)).Children(func() {
+				for i, id := range a.mergeDlg.ExtraSources {
+					idx := i
+					label := id
+					if p != nil {
+						label = p.revisionLabel(id)
+					}
+					ui.Row(c.Key("merge-extra-row-"+strconv.Itoa(idx))).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						components.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).
+							SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						if components.Button(c.Key("merge-extra-rm-"+strconv.Itoa(idx)), "×", components.ButtonGhost).
+							Padding(t.Space(0.25), t.Space(1)).Clicked() {
+							a.mergeDlg.ExtraSources = slices.Delete(a.mergeDlg.ExtraSources, idx, idx+1)
+						}
+					})
+				}
+			})
+		}
+
 		components.Text(c, a.tr.T("dialog.merge.desc")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("merge-desc-wrap").FillWidth().Children(func() {
 			components.TextBox(c, &a.mergeDlg.Description, components.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
 		})
 
-		cmdPreview := jj.FormatCommandPreview(jj.MergeArgs(a.mergeDlg.TargetRev, a.mergeDlg.SourceRev)...)
+		parents := mergeDialogParents(a.mergeDlg)
+		cmdPreview := jj.FormatCommandPreview(jj.MergeParentsArgs(parents, "")...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
 		})
@@ -122,31 +189,44 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.mergeDlg.Open = false
 			}
-			valid := strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != ""
+			valid := strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != "" && len(parents) >= 2
 			if components.Button(c.Key("merge-confirm-btn"), a.tr.T("dialog.merge.confirm"), components.ButtonPrimary).
 				Disabled(!valid).Clicked() {
-				target := strings.TrimSpace(a.mergeDlg.TargetRev)
-				source := strings.TrimSpace(a.mergeDlg.SourceRev)
 				desc := a.mergeDlg.Description
 				a.mergeDlg.Open = false
 				if p != nil {
-					a.runMergeWithGuard(p, target, source, desc)
+					a.runMergeWithGuard(p, parents, desc)
 				}
 			}
 		})
 	})
 }
 
-func (a *App) runMergeWithGuard(p *ProjectUIState, targetRev, sourceRev, description string) {
+func (a *App) runMergeWithGuard(p *ProjectUIState, parents []string, description string) {
 	if p == nil || p.Project == nil {
 		return
 	}
+	cleaned := make([]string, 0, len(parents))
+	for _, rev := range parents {
+		if s := strings.TrimSpace(rev); s != "" {
+			cleaned = append(cleaned, s)
+		}
+	}
+	if len(cleaned) < 2 {
+		return
+	}
 	proceed := func() {
-		a.execMerge(p, targetRev, sourceRev, description)
+		a.execMerge(p, cleaned, description)
 	}
 	if !a.cfg.ReviewGuardEnabled || p.OpID == "" {
 		proceed()
 		return
+	}
+
+	targetRev := cleaned[0]
+	sourceRev := cleaned[1]
+	if len(cleaned) > 2 {
+		sourceRev = "(" + strings.Join(cleaned[1:], " | ") + ")"
 	}
 
 	client := p.Project.Client

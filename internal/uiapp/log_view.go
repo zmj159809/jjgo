@@ -161,6 +161,8 @@ func (a *App) renderRepositorySidebarLayout(c *ui.Context, p *ProjectUIState, fi
 
 func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
+	prevHover := p.logDropHover
+	p.logDropHover = ""
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 		// Bind the draft separately: watcher refreshes must not submit half-typed expressions.
 		apply := func() {
@@ -354,7 +356,21 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 					}
 					if components.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), components.ButtonOutline).
 						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						a.openMergeDialog(p, cmpFrom.CommitID, cmpTo.CommitID)
+						a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
+					}
+				})
+			} else if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
+				ui.Row(c).Key("multi-sel-n-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
+					AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
+					components.Text(c, a.tr.Tf("merge.selected_n", len(chosen))).
+						FontSize(12).Bold().Grow(1).MinWidth(0)
+					if components.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), components.ButtonPrimary).
+						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+						ids := make([]string, len(chosen))
+						for i, r := range chosen {
+							ids[i] = r.CommitID
+						}
+						a.openMergeDialogParents(p, ids)
 					}
 				})
 			} else if p.CompareBaseCommitID != "" {
@@ -393,6 +409,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 		p.LogList.Key = func(row int) any {
 			return visRevs[row].CommitID
 		}
+		a.configureLogDrag(p, visRevs)
 		p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
 			if row < 0 || row >= len(visRevs) {
 				return
@@ -481,30 +498,42 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			rev := visRevs[row]
 			selected := row == p.SelectedRow || p.LogSelection.Has(rev.CommitID)
 			prefixClr, restClr, summaryClr, metaClr := a.logRowColors(rev, selected)
-			switch col {
-			case 0:
-				var gr jj.GraphRow
-				if row < len(visGraph) {
-					gr = visGraph[row]
+			cell := ui.Row(c.Key(fmt.Sprintf("log-drop-%s-%d", rev.CommitID, col))).Fill().AlignItems(ui.Center)
+			cell.Children(func() {
+				switch col {
+				case 0:
+					var gr jj.GraphRow
+					if row < len(visGraph) {
+						gr = visGraph[row]
+					}
+					th := a.theme
+					ui.Box(c).Fill().Draw(func(painter *ui.Painter, bounds ui.Rect) {
+						drawGraphCell(painter, bounds, gr, th)
+					})
+				case 1:
+					prefix, rest := graphChangeIDParts(rev)
+					ui.RichText(c, ui.Span{Text: prefix, Color: prefixClr, Weight: 700}, ui.Span{Text: rest, Color: restClr}).
+						Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+				case 2:
+					a.renderLogSummaryCell(c, p, rev, selected, summaryClr)
+				case 3:
+					author := rev.AuthorName
+					if author == "" {
+						author = rev.AuthorEmail
+					}
+					components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
+				case 4:
+					components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
 				}
-				th := a.theme
-				ui.Box(c).Fill().Draw(func(painter *ui.Painter, bounds ui.Rect) {
-					drawGraphCell(painter, bounds, gr, th)
-				})
-			case 1:
-				prefix, rest := graphChangeIDParts(rev)
-				ui.RichText(c, ui.Span{Text: prefix, Color: prefixClr, Weight: 700}, ui.Span{Text: rest, Color: restClr}).
-					Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-			case 2:
-				a.renderLogSummaryCell(c, p, rev, selected, summaryClr)
-			case 3:
-				author := rev.AuthorName
-				if author == "" {
-					author = rev.AuthorEmail
-				}
-				components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
-			case 4:
-				components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
+			})
+			if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
+				p.logDropHover = rev.CommitID
+			}
+			if rev.CommitID == prevHover || rev.CommitID == p.logDropHover {
+				cell.Background(t.Accent.Alpha(0.18))
+			}
+			if d, ok := ui.Drop[*logRowDrag](cell); ok {
+				a.openDropActionDialog(p, d, rev)
 			}
 		}).Fill()
 

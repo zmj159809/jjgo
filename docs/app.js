@@ -69,7 +69,7 @@
       "features.title": "贴合 Jujutsu 模型打造的全链路功能",
       "features.desc": "基于仓库现有实现：每一项视图、快捷键与命令预览都直接面向真实的 jj CLI 工作流。",
       "feat.1.title": "可视化提交图 DAG 与 Revset 即时筛选",
-      "feat.1.desc": "以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。内置 all()、mine()、::@ 与 conflicts() 一键过滤，以及轻量级快速书签图谱切换。",
+      "feat.1.desc": "以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。支持节点拖放执行 rebase / 插入前后 / squash / 多父合并、选中两个及以上提交按 Ctrl+M 创建 N 父合并，以及 all()、mine()、::@、conflicts() 一键过滤与快速书签图谱切换。",
       "feat.2.title": "工作副本与安全命令预览",
       "feat.2.desc": "支持 describe、commit、new、edit、squash、按文件勾选 split、rebase、duplicate、absorb、restore 与 abandon。危险操作弹出二次确认框并展示精确 jj 命令预览。",
       "feat.3.title": "任意版本对比、渲染预览与逐行归属",
@@ -137,7 +137,7 @@
       "features.title": "Built Around Jujutsu's Native Mental Model",
       "features.desc": "Every view, shortcut, and command confirmation preview maps directly to real jj CLI capabilities implemented in jjgo.",
       "feat.1.title": "Commit Graph DAG & Instant Revset Filters",
-      "feat.1.desc": "Visualizes multi-lane commit topology, highlights shortest unique Change ID prefixes, accents @ with a high-contrast Current Workspace pill and left bar halo, and distinguishes immutable commits. Supports instant presets and fast Log-only bookmark filtering.",
+      "feat.1.desc": "Visualizes multi-lane commit topology, highlights shortest unique Change ID prefixes, accents @ with a high-contrast Current Workspace pill and left bar halo, and distinguishes immutable commits. Supports drag-and-drop node actions (rebase, insert before/after, squash, N-parent merge), Ctrl+M multi-parent merges, instant presets, and fast Log-only bookmark filtering.",
       "feat.2.title": "Working Copy & Command Confirmation Previews",
       "feat.2.desc": "Run describe, commit, new, edit, squash, file-checked split, rebase, duplicate, absorb, restore, and abandon. Destructive actions preview the exact jj command before execution.",
       "feat.3.title": "Arbitrary Compare, Rendered Preview & Line Attribution",
@@ -211,9 +211,9 @@
         steps: [
           "顶部输入关键词或一键切换预设筛选；侧边栏单击书签可复用当前快照快速聚焦祖先提交链。",
           "在「工作区」与「标签」分组中一键增删工作区、分辨本地/远程/未同步标签并直接通过 -t 推送到远端。",
-          "右击提交行直接执行 Split、Squash、将 @ 变基到此版本、新建工作区或创建/推送标签。"
+          "右击提交行或拖放节点到目标提交上即可执行 Split、Squash、Rebase、插入前后、多父合并、新建工作区或创建/推送标签。"
         ],
-        cmd: "jj log -r \"all()\"  |  快捷键：Alt+1 切换日志 · Ctrl+F 聚焦筛选 · Ctrl+M 双亲合并"
+        cmd: "jj log -r \"all()\"  |  快捷键：Alt+1 切换日志 · Ctrl+F 聚焦筛选 · Ctrl+M 多父合并"
       },
       en: {
         tab: "1. Commit Graph & Context Menu",
@@ -223,9 +223,9 @@
         steps: [
           "Filter with revset presets or click any hierarchical bookmark for fast snapshot-reused ancestor filtering.",
           "Manage workspaces (add/remove) and inspect Local / Remote / Local + Remote tags with direct -t remote push.",
-          "Right-click any row to run Split, Squash, Rebase @ onto target, New Workspace, or Tag actions."
+          "Right-click or drag-and-drop rows onto a target node to run Split, Squash, Rebase, Insert Before/After, N-parent Merge, New Workspace, or Tag actions."
         ],
-        cmd: "jj log -r \"all()\"  |  Shortcuts: Alt+1 Log · Ctrl+F Filter · Ctrl+M Merge two selected"
+        cmd: "jj log -r \"all()\"  |  Shortcuts: Alt+1 Log · Ctrl+F Filter · Ctrl+M N-parent merge"
       }
     },
     {
@@ -383,7 +383,7 @@
     { keys: "Ctrl+S", zh: "在工作区文件视图中保存当前编辑文件", en: "Save active file in Workspace Files view" },
     { keys: "Ctrl+K", zh: "快速切换到工作副本视图", en: "Switch to Working Copy view" },
     { keys: "Ctrl+N", zh: "基于当前选中提交新建变更 (jj new)", en: "Create new change from selected revision (jj new)" },
-    { keys: "Ctrl+M", zh: "图谱选中两个提交后打开创建双亲合并提交对话框", en: "Open Merge dialog after selecting two commits in graph" },
+    { keys: "Ctrl+M", zh: "图谱选中两个及以上提交后打开创建多父合并提交对话框", en: "Open N-parent Merge dialog after selecting two or more commits in graph" },
     { keys: "Ctrl+D", zh: "对比已选中的两条记录或打开对比基准", en: "Compare two selected revisions or open Compare view" },
     { keys: "Ctrl+T", zh: "抓取全部远端更新 (jj git fetch --all-remotes)", en: "Fetch all remotes (jj git fetch --all-remotes)" },
     { keys: "Ctrl+Shift+K", zh: "打开推送对话框（含 jj git push --dry-run 预览）", en: "Open Push dialog with jj git push --dry-run preview" },

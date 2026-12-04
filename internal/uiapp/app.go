@@ -100,6 +100,8 @@ type App struct {
 	remotesDlg     RemotesDialogState
 	settingsDlg    SettingsDialogState
 	mergeDlg       MergeDialogState
+	dropDlg        DropActionDialogState
+	lastDropAction dropAction
 	guardDlg       MergeGuardDialogState
 	wsCreateDlg    WorkspaceCreateDialogState
 	wsForgetNotice WorkspaceForgetNoticeState
@@ -351,8 +353,14 @@ func (a *App) installShortcuts(c *ui.Context) {
 		}
 	})
 	c.OnShortcut(ui.Ctrl, ui.KeyM, func() {
-		if first, second, ok := p.selectedCompareRevisions(); ok && p.ActiveView == ViewLog && !p.Loading {
-			a.openMergeDialog(p, first.CommitID, second.CommitID)
+		if p.ActiveView == ViewLog && !p.Loading {
+			if chosen := p.selectedRevisionsOldestFirst(); len(chosen) >= 2 {
+				ids := make([]string, len(chosen))
+				for i, r := range chosen {
+					ids[i] = r.CommitID
+				}
+				a.openMergeDialogParents(p, ids)
+			}
 		}
 	})
 	c.OnShortcut(ui.Ctrl, ui.KeyD, func() {
@@ -997,10 +1005,10 @@ func (a *App) execNew(p *ProjectUIState, target string) {
 	})
 }
 
-func (a *App) execMerge(p *ProjectUIState, targetRev, sourceRev, description string) {
+func (a *App) execMerge(p *ProjectUIState, parents []string, description string) {
 	p.WCDescDirty = false
 	a.runWriteOp(p, "toast.merged", func(ctx context.Context, client *jj.Client) error {
-		return client.Merge(ctx, targetRev, sourceRev, description)
+		return client.MergeParents(ctx, parents, description)
 	})
 }
 

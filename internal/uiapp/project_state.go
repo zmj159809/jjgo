@@ -62,6 +62,7 @@ type ProjectUIState struct {
 
 	LogList          ui.ListState
 	LogSelection     ui.Selection[string]
+	logDropHover     string
 	SelectedRow      int
 	SelectedCommitID string
 	SelectedChangeID string
@@ -322,6 +323,20 @@ func (p *ProjectUIState) selectedCompareRevisions() (*jj.Revision, *jj.Revision,
 	}
 	// p.Revisions is newest-first in jj log; older is chosen[1] (From), newer is chosen[0] (To).
 	return chosen[1], chosen[0], true
+}
+
+func (p *ProjectUIState) selectedRevisionsOldestFirst() []jj.Revision {
+	if p.LogSelection.Len() == 0 {
+		return nil
+	}
+	var chosen []jj.Revision
+	for i := range p.Revisions {
+		if p.LogSelection.Has(p.Revisions[i].CommitID) {
+			chosen = append(chosen, p.Revisions[i])
+		}
+	}
+	slices.Reverse(chosen)
+	return chosen
 }
 
 func (p *ProjectUIState) selectedOperation() *jj.Operation {

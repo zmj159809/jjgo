@@ -377,7 +377,7 @@ func TestMergeGuardInterceptionAndFlows(t *testing.T) {
 	}
 
 	// Re-trigger Merge -> Confirm All & Continue -> batch confirms Alice & creates 2-parent merge commit.
-	app.runMergeWithGuard(p, "main", "feat/alice", "merge: main + feat/alice")
+	app.runMergeWithGuard(p, []string{"main", "feat/alice"}, "merge: main + feat/alice")
 	waitUntil(t, tt, q, "MergeGuard re-opened", func() bool {
 		return app.guardDlg.Open
 	})
