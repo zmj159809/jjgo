@@ -288,3 +288,174 @@ func TestMultiSelectionThreeParentMerge(t *testing.T) {
 		return !p.Loading && p.WorkingCopy != nil && len(p.WorkingCopy.Parents) == 3
 	})
 }
+
+func TestLogDragCancelClearsHover(t *testing.T) {
+	t.Parallel()
+	dir, r, client := createShortM3Repo(t, "drag-cancel")
+	ctx := context.Background()
+	run := func(args ...string) {
+		t.Helper()
+		res := r.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
+		if res.Err != nil {
+			t.Fatalf("%v: %v %s", args, res.Err, res.Stderr)
+		}
+	}
+
+	op0, _ := client.CurrentOpID(ctx, false)
+	baseRevs, _ := client.Log(ctx, op0, "@-", 1)
+	baseID := baseRevs[0].CommitID
+
+	run("describe", "-m", "cancel target commit")
+	run("new", baseID, "-m", "cancel source commit")
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "drag-cancel repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && tt.HasText("cancel source commit") && tt.HasText("cancel target commit")
+	})
+	p := app.activeProject()
+
+	var dstID string
+	for _, rev := range p.Revisions {
+		if rev.Summary() == "cancel target commit" {
+			dstID = rev.CommitID
+			break
+		}
+	}
+	srcRect, okSrc := tt.Find("cancel source commit")
+	dstRect, okDst := tt.Find("cancel target commit")
+	if !okSrc || !okDst || dstID == "" {
+		t.Fatalf("missing rows: okSrc=%v okDst=%v dstID=%q", okSrc, okDst, dstID)
+	}
+
+	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
+	dx, dy := dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2
+	tt.Press(sx, sy)
+	tt.Move(sx+10, sy)
+	tt.Move(dx, dy)
+	tt.Frame()
+	if p.logDropHover != dstID {
+		t.Fatalf("expected hover target %q while dragging over row, got %q", dstID, p.logDropHover)
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Release(dx, dy)
+	tt.Frame()
+	if p.logDropHover != "" {
+		t.Fatalf("expected hover cleared after Escape, got %q", p.logDropHover)
+	}
+	if app.dropDlg.Open {
+		t.Fatal("drop dialog must not open after Escape cancel")
+	}
+}
+
+func TestMergeDialogRemoveExtraSource(t *testing.T) {
+	t.Parallel()
+	dir, r, client := createShortM3Repo(t, "merge-rm-extra")
+	ctx := context.Background()
+	run := func(args ...string) {
+		t.Helper()
+		res := r.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
+		if res.Err != nil {
+			t.Fatalf("%v: %v %s", args, res.Err, res.Stderr)
+		}
+	}
+	op0, _ := client.CurrentOpID(ctx, false)
+	baseRevs, _ := client.Log(ctx, op0, "@-", 1)
+	baseID := baseRevs[0].CommitID
+	for _, msg := range []string{"extra p1", "extra p2", "extra p3", "extra p4"} {
+		run("new", baseID, "-m", msg)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "merge-rm-extra loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && tt.HasText("extra p4")
+	})
+	p := app.activeProject()
+
+	var parents []string
+	for _, rev := range p.Revisions {
+		if strings.HasPrefix(rev.Summary(), "extra ") {
+			parents = append(parents, rev.CommitID)
+		}
+	}
+	if len(parents) != 4 {
+		t.Fatalf("expected 4 parents, got %d", len(parents))
+	}
+
+	app.openMergeDialogParents(p, parents)
+	tt.Frame()
+	if len(app.mergeDlg.ExtraSources) != 2 {
+		t.Fatalf("expected 2 extra sources, got %v", app.mergeDlg.ExtraSources)
+	}
+	wantRemaining := parents[3]
+	if err := tt.Click("×"); err != nil {
+		t.Fatalf("click first remove button: %v", err)
+	}
+	if !slices.Equal(app.mergeDlg.ExtraSources, []string{wantRemaining}) {
+		t.Fatalf("expected ExtraSources=[%q] after removing first, got %v", wantRemaining, app.mergeDlg.ExtraSources)
+	}
+}
+
+func TestDropInsertBeforeTriggersNonSelfReviewGuard(t *testing.T) {
+	t.Parallel()
+	dir, r, client := createShortM3Repo(t, "drag-guard-before")
+	ctx := context.Background()
+	run := func(args ...string) {
+		t.Helper()
+		res := r.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
+		if res.Err != nil {
+			t.Fatalf("%v: %v %s", args, res.Err, res.Stderr)
+		}
+	}
+
+	op0, _ := client.CurrentOpID(ctx, false)
+	baseRevs, _ := client.Log(ctx, op0, "@-", 1)
+	baseID := baseRevs[0].CommitID
+
+	run("describe", "-m", "alice unreviewed target")
+	run("metaedit", "--author", "Alice <alice@example.com>", "@")
+	run("new", baseID, "-m", "self dragged commit")
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "guard test repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.GitRefBackend != nil && tt.HasText("self dragged commit") && tt.HasText("alice unreviewed target")
+	})
+
+	srcRect, okSrc := tt.Find("self dragged commit")
+	dstRect, okDst := tt.Find("alice unreviewed target")
+	if !okSrc || !okDst {
+		t.Fatalf("missing rows: okSrc=%v okDst=%v", okSrc, okDst)
+	}
+	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
+	dx, dy := dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2
+	tt.Press(sx, sy)
+	tt.Move(sx+10, sy)
+	tt.Move(dx, dy)
+	tt.Frame()
+	tt.Release(dx, dy)
+	tt.Frame()
+
+	if !app.dropDlg.Open {
+		t.Fatal("expected drop dialog to open")
+	}
+	if err := tt.Click("Insert before target"); err != nil {
+		t.Fatalf("click Insert before target: %v", err)
+	}
+	if err := tt.Click("Run"); err != nil {
+		t.Fatalf("click Run: %v", err)
+	}
+
+	waitUntil(t, tt, q, "review guard opened for insert-before target", func() bool {
+		return app.guardDlg.Open
+	})
+	if len(app.guardDlg.Result.Issues) != 1 || app.guardDlg.Result.Issues[0].Revision.Summary() != "alice unreviewed target" {
+		t.Fatalf("expected alice unreviewed target in guard issues, got %+v", app.guardDlg.Result.Issues)
+	}
+}

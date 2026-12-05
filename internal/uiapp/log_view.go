@@ -161,7 +161,6 @@ func (a *App) renderRepositorySidebarLayout(c *ui.Context, p *ProjectUIState, fi
 
 func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	prevHover := p.logDropHover
 	p.logDropHover = ""
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 		// Bind the draft separately: watcher refreshes must not submit half-typed expressions.
@@ -529,9 +528,13 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
 				p.logDropHover = rev.CommitID
 			}
-			if rev.CommitID == prevHover || rev.CommitID == p.logDropHover {
-				cell.Background(t.Accent.Alpha(0.18))
-			}
+			hoverID := rev.CommitID
+			hoverClr := t.Accent.Alpha(0.18)
+			cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+				if p.logDropHover == hoverID {
+					painter.Fill(bounds, hoverClr, 0)
+				}
+			})
 			if d, ok := ui.Drop[*logRowDrag](cell); ok {
 				a.openDropActionDialog(p, d, rev)
 			}

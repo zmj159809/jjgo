@@ -597,7 +597,7 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 				Disabled(strings.TrimSpace(a.rebaseDlg.DestRev) == "").Clicked() {
 				a.rebaseDlg.Open = false
 				if p != nil {
-					a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.TargetCommitID, opts.DestRev), func() {
+					a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.DestMode, opts.TargetCommitID, opts.DestRev), func() {
 						a.execRebase(p, opts)
 					})
 				}

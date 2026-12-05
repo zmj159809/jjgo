@@ -10,22 +10,27 @@ import (
 func TestRebaseAffectedRevset(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name   string
-		mode   string
-		target string
-		dest   string
-		want   string
+		name     string
+		mode     string
+		destMode string
+		target   string
+		dest     string
+		want     string
 	}{
-		{name: "revision", mode: "revision", target: "abc", dest: "main", want: "(abc)::"},
-		{name: "source", mode: "source", target: "abc", dest: "main", want: "(abc)::"},
-		{name: "branch", mode: "branch", target: "abc", dest: "main", want: "((abc) ~ ::(main))::"},
-		{name: "branch without dest", mode: "branch", target: "abc", want: "(abc)::"},
-		{name: "empty target", mode: "revision", dest: "main", want: ""},
+		{name: "revision", mode: "revision", destMode: "onto", target: "abc", dest: "main", want: "(abc)::"},
+		{name: "source", mode: "source", destMode: "onto", target: "abc", dest: "main", want: "(abc)::"},
+		{name: "branch", mode: "branch", destMode: "onto", target: "abc", dest: "main", want: "((abc) ~ ::(main))::"},
+		{name: "branch without dest", mode: "branch", destMode: "onto", target: "abc", want: "(abc)::"},
+		{name: "insert before", mode: "revision", destMode: "before", target: "abc", dest: "main", want: "(abc):: | (main)::"},
+		{name: "insert after", mode: "revision", destMode: "after", target: "abc", dest: "main", want: "(abc):: | ((main):: ~ (main))"},
+		{name: "branch insert before", mode: "branch", destMode: "before", target: "abc", dest: "main", want: "((abc) ~ ::(main)):: | (main)::"},
+		{name: "before without dest", mode: "revision", destMode: "before", target: "abc", want: "(abc)::"},
+		{name: "empty target", mode: "revision", destMode: "before", dest: "main", want: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := rebaseAffectedRevset(tc.mode, tc.target, tc.dest); got != tc.want {
-				t.Fatalf("rebaseAffectedRevset(%q, %q, %q) = %q, want %q", tc.mode, tc.target, tc.dest, got, tc.want)
+			if got := rebaseAffectedRevset(tc.mode, tc.destMode, tc.target, tc.dest); got != tc.want {
+				t.Fatalf("rebaseAffectedRevset(%q, %q, %q, %q) = %q, want %q", tc.mode, tc.destMode, tc.target, tc.dest, got, tc.want)
 			}
 		})
 	}

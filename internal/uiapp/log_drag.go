@@ -266,87 +266,89 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 			p = a.activeProject()
 		}
 
-		components.Text(c, a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
-			limit := min(len(a.dropDlg.SourceIDs), 5)
-			for i := 0; i < limit; i++ {
-				id := a.dropDlg.SourceIDs[i]
-				label := id
-				if p != nil {
-					label = p.revisionLabel(id)
-				}
-				components.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
-			}
-			if extra := len(a.dropDlg.SourceIDs) - limit; extra > 0 {
-				components.Text(c, fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(t.TextMuted)
-			}
-		})
-
-		components.Text(c, a.tr.T("drop.target")).FontSize(12).TextColor(t.TextMuted)
-		targetLabel := a.dropDlg.TargetID
-		if p != nil {
-			targetLabel = p.revisionLabel(a.dropDlg.TargetID)
-		}
-		components.Text(c, targetLabel).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
-
 		srcs, srcOK := resolveDropSources(p, a.dropDlg.SourceIDs)
 		var targetRev *jj.Revision
 		if p != nil {
 			targetRev = p.findRevisionByCommitID(a.dropDlg.TargetID)
 		}
 
-		ui.Column(c.Key("drop-actions-list")).FillWidth().Gap(t.Space(1)).Children(func() {
-			for _, act := range allDropActions {
-				action := act
-				enabled := srcOK && targetRev != nil && dropActionEnabled(action, srcs, *targetRev)
-				selected := a.dropDlg.Action == action
-				variant := components.ButtonOutline
-				if selected {
-					variant = components.ButtonPrimary
+		ui.Scroll(c.Key("drop-action-body")).FillWidth().Shrink(1).MinHeight(0).Gap(t.Space(2)).Children(func() {
+			components.Text(c, a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(t.TextMuted)
+			ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
+				limit := min(len(a.dropDlg.SourceIDs), 5)
+				for i := 0; i < limit; i++ {
+					id := a.dropDlg.SourceIDs[i]
+					label := id
+					if p != nil {
+						label = p.revisionLabel(id)
+					}
+					components.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
 				}
-				actTitle := a.tr.T("drop.act." + string(action))
-				actHint := a.tr.T("drop.act." + string(action) + ".hint")
-				hintClr := t.TextMuted
-				if selected {
-					hintClr = t.AccentText.Alpha(0.85)
+				if extra := len(a.dropDlg.SourceIDs) - limit; extra > 0 {
+					components.Text(c, fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(t.TextMuted)
 				}
-				btn := components.Button(c.Key("drop-act-"+string(action)), "", variant).
-					Label(actTitle).
-					FillWidth().
-					Justify(ui.Start).
-					Padding(t.Space(1), t.Space(2)).
-					Disabled(!enabled).
-					OnClick(func() {
-						a.dropDlg.Action = action
+			})
+
+			components.Text(c, a.tr.T("drop.target")).FontSize(12).TextColor(t.TextMuted)
+			targetLabel := a.dropDlg.TargetID
+			if p != nil {
+				targetLabel = p.revisionLabel(a.dropDlg.TargetID)
+			}
+			components.Text(c, targetLabel).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
+
+			ui.Column(c.Key("drop-actions-list")).FillWidth().Gap(t.Space(1)).Children(func() {
+				for _, act := range allDropActions {
+					action := act
+					enabled := srcOK && targetRev != nil && dropActionEnabled(action, srcs, *targetRev)
+					selected := a.dropDlg.Action == action
+					variant := components.ButtonOutline
+					if selected {
+						variant = components.ButtonPrimary
+					}
+					actTitle := a.tr.T("drop.act." + string(action))
+					actHint := a.tr.T("drop.act." + string(action) + ".hint")
+					hintClr := t.TextMuted
+					if selected {
+						hintClr = t.AccentText.Alpha(0.85)
+					}
+					btn := components.Button(c.Key("drop-act-"+string(action)), "", variant).
+						Label(actTitle).
+						FillWidth().
+						Justify(ui.Start).
+						Padding(t.Space(1), t.Space(2)).
+						Disabled(!enabled).
+						OnClick(func() {
+							a.dropDlg.Action = action
+						})
+					btn.Children(func() {
+						ui.Column(c).FillWidth().Gap(2).Children(func() {
+							components.Text(c, actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
+							components.Text(c, actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
+						})
 					})
-				btn.Children(func() {
-					ui.Column(c).FillWidth().Gap(2).Children(func() {
-						components.Text(c, actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
-						components.Text(c, actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
+				}
+			})
+
+			switch {
+			case isRebaseDropAction(a.dropDlg.Action):
+				components.Checkbox(c.Key("drop-skip-emptied"), &a.dropDlg.SkipEmptied, a.tr.T("drop.skip_emptied"))
+			case a.dropDlg.Action == dropSquash:
+				components.Checkbox(c.Key("drop-use-dest"), &a.dropDlg.UseDestMessage, a.tr.T("drop.use_dest_msg"))
+				if !a.dropDlg.UseDestMessage {
+					ui.Column(c).Key("drop-squash-msg-wrap").FillWidth().Children(func() {
+						components.TextBox(c, &a.dropDlg.Message, components.TextBoxOptions{Multiline: true}).
+							Placeholder(a.tr.T("dialog.squash.msg_placeholder")).
+							Lines(3, 5).FillWidth()
 					})
+				}
+			case a.dropDlg.Action == dropMerge:
+				components.Text(c, a.tr.T("drop.merge_desc")).FontSize(12).TextColor(t.TextMuted)
+				ui.Column(c).Key("drop-merge-desc-wrap").FillWidth().Children(func() {
+					components.TextBox(c, &a.dropDlg.MergeDesc, components.TextBoxOptions{}).
+						Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
 				})
 			}
 		})
-
-		switch {
-		case isRebaseDropAction(a.dropDlg.Action):
-			components.Checkbox(c.Key("drop-skip-emptied"), &a.dropDlg.SkipEmptied, a.tr.T("drop.skip_emptied"))
-		case a.dropDlg.Action == dropSquash:
-			components.Checkbox(c.Key("drop-use-dest"), &a.dropDlg.UseDestMessage, a.tr.T("drop.use_dest_msg"))
-			if !a.dropDlg.UseDestMessage {
-				ui.Column(c).Key("drop-squash-msg-wrap").FillWidth().Children(func() {
-					components.TextBox(c, &a.dropDlg.Message, components.TextBoxOptions{Multiline: true}).
-						Placeholder(a.tr.T("dialog.squash.msg_placeholder")).
-						Lines(3, 5).FillWidth()
-				})
-			}
-		case a.dropDlg.Action == dropMerge:
-			components.Text(c, a.tr.T("drop.merge_desc")).FontSize(12).TextColor(t.TextMuted)
-			ui.Column(c).Key("drop-merge-desc-wrap").FillWidth().Children(func() {
-				components.TextBox(c, &a.dropDlg.MergeDesc, components.TextBoxOptions{}).
-					Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
-			})
-		}
 
 		preview := jj.FormatCommandPreview(dropActionArgs(a.dropDlg)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
@@ -403,7 +405,7 @@ func (a *App) executeDropAction(p *ProjectUIState, st DropActionDialogState) {
 			DestRev:        st.TargetID,
 			SkipEmptied:    st.SkipEmptied,
 		}
-		a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.TargetCommitID, opts.DestRev), func() {
+		a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.DestMode, opts.TargetCommitID, opts.DestRev), func() {
 			a.execRebase(p, opts)
 		})
 	case st.Action == dropSquash:

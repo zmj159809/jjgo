@@ -2,8 +2,8 @@ package uiapp
 
 import (
 	"context"
+	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -154,23 +154,28 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 		}
 
 		if len(a.mergeDlg.ExtraSources) > 0 {
-			ui.Column(c.Key("merge-extra-list")).FillWidth().Gap(t.Space(1)).Children(func() {
+			removeIdx := -1
+			ui.Scroll(c.Key("merge-extra-list")).FillWidth().MaxHeight(140).Gap(t.Space(1)).Children(func() {
 				for i, id := range a.mergeDlg.ExtraSources {
 					idx := i
-					label := id
+					commitID := id
+					label := commitID
 					if p != nil {
-						label = p.revisionLabel(id)
+						label = p.revisionLabel(commitID)
 					}
-					ui.Row(c.Key("merge-extra-row-"+strconv.Itoa(idx))).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+					ui.Row(c.Key(fmt.Sprintf("merge-extra-row-%d-%s", idx, commitID))).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 						components.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).
 							SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-						if components.Button(c.Key("merge-extra-rm-"+strconv.Itoa(idx)), "×", components.ButtonGhost).
+						if components.Button(c.Key(fmt.Sprintf("merge-extra-rm-%d-%s", idx, commitID)), "×", components.ButtonGhost).
 							Padding(t.Space(0.25), t.Space(1)).Clicked() {
-							a.mergeDlg.ExtraSources = slices.Delete(a.mergeDlg.ExtraSources, idx, idx+1)
+							removeIdx = idx
 						}
 					})
 				}
 			})
+			if removeIdx >= 0 && removeIdx < len(a.mergeDlg.ExtraSources) {
+				a.mergeDlg.ExtraSources = slices.Delete(a.mergeDlg.ExtraSources, removeIdx, removeIdx+1)
+			}
 		}
 
 		components.Text(c, a.tr.T("dialog.merge.desc")).FontSize(12).TextColor(t.TextMuted)
@@ -313,18 +318,30 @@ func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed fu
 // rebaseAffectedRevset returns the revset of revisions rewritten by a rebase.
 //   - -r/-s: the target commit and all of its descendants;
 //   - -b: the branch commits relative to the destination's ancestors (`target ~ ::dest`)
-//     and their descendants, which can include ancestors of the target.
-func rebaseAffectedRevset(mode, targetCommitID, destRev string) string {
+//     and their descendants, which can include ancestors of the target;
+//   - -B (insert before): also includes dest and its descendants (`dest::`);
+//   - -A (insert after): also includes dest's strict descendants (`dest:: ~ dest`).
+func rebaseAffectedRevset(mode, destMode, targetCommitID, destRev string) string {
 	target := strings.TrimSpace(targetCommitID)
 	if target == "" {
 		return ""
 	}
-	if mode == "branch" {
-		if dest := strings.TrimSpace(destRev); dest != "" {
-			return "((" + target + ") ~ ::(" + dest + "))::"
-		}
+	dest := strings.TrimSpace(destRev)
+	base := "(" + target + ")::"
+	if mode == "branch" && dest != "" {
+		base = "((" + target + ") ~ ::(" + dest + "))::"
 	}
-	return "(" + target + ")::"
+	if dest == "" {
+		return base
+	}
+	switch destMode {
+	case "before":
+		return base + " | (" + dest + ")::"
+	case "after":
+		return base + " | ((" + dest + "):: ~ (" + dest + "))"
+	default:
+		return base
+	}
 }
 
 // squashAffectedRevset returns the revset of revisions rewritten by a squash: the source plus the
