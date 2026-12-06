@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -303,38 +304,26 @@ func (c *Client) DiffSingleFileGit(ctx context.Context, opID, commitID, filePath
 	}
 
 	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--git", "--", normPath},
+		Dir:            c.RepoPath,
+		Args:           []string{"diff", "--at-op=" + opID, "-r", commitID, "--git", "--", filesetPath(normPath)},
+		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
 	})
 	if err := resultError("jj diff --git", res); err != nil {
 		return DiffResult{}, err
 	}
 
-	out := DiffResult{
-		Path:      normPath,
-		SizeBytes: len(res.Stdout),
-	}
-	if isBinaryGitPatch(res.Stdout) {
-		out.Binary = true
-		out.Patch = res.Stdout
-		return out, nil
-	}
-	if maxBytes > 0 && int64(len(res.Stdout)) > maxBytes {
-		out.Truncated = true
-		return out, nil
-	}
-	out.Patch = res.Stdout
-	return out, nil
+	return buildDiffResult(normPath, res, maxBytes), nil
 }
 
 // Describe updates the description of commitID.
 func (c *Client) Describe(ctx context.Context, commitID, message string) error {
-	if strings.TrimSpace(commitID) == "" {
+	commitID = strings.TrimSpace(commitID)
+	if commitID == "" {
 		return errors.New("commitID is required")
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: []string{"describe", "-r", commitID, "-m", message},
+		Args: []string{"describe", "-m", message, "--", commitID},
 	})
 	return resultError("jj describe", res)
 }
@@ -351,10 +340,15 @@ func (c *Client) Commit(ctx context.Context, message string) error {
 // New creates a new empty change on top of parentCommitIDs (or @ if empty).
 func (c *Client) New(ctx context.Context, parentCommitIDs ...string) error {
 	args := []string{"new"}
+	var parents []string
 	for _, id := range parentCommitIDs {
-		if strings.TrimSpace(id) != "" {
-			args = append(args, id)
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			parents = append(parents, trimmed)
 		}
+	}
+	if len(parents) > 0 {
+		args = append(args, "--")
+		args = append(args, parents...)
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -365,12 +359,13 @@ func (c *Client) New(ctx context.Context, parentCommitIDs ...string) error {
 
 // Edit sets the working copy to commitID.
 func (c *Client) Edit(ctx context.Context, commitID string) error {
-	if strings.TrimSpace(commitID) == "" {
+	commitID = strings.TrimSpace(commitID)
+	if commitID == "" {
 		return errors.New("commitID is required")
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: []string{"edit", commitID},
+		Args: []string{"edit", "--", commitID},
 	})
 	return resultError("jj edit", res)
 }
@@ -379,6 +374,9 @@ func (c *Client) Edit(ctx context.Context, commitID string) error {
 func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) error {
 	if strings.TrimSpace(commitID) == "" {
 		return errors.New("commitID is required")
+	}
+	if len(paths) > 0 && len(normalizeRepoPaths(paths)) == 0 {
+		return errors.New("at least one valid file path is required when paths are specified")
 	}
 	args := RestoreArgs(commitID, paths...)
 	res := c.Runner.Run(ctx, RunRequest{
@@ -390,14 +388,8 @@ func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) 
 
 // RestoreArgs returns the CLI args for Restore so dialogs can show an exact command preview.
 func RestoreArgs(commitID string, paths ...string) []string {
-	args := []string{"restore", "--changes-in", commitID}
-	var clean []string
-	for _, p := range paths {
-		if norm := normalizeRepoPath(p); norm != "" {
-			clean = append(clean, norm)
-		}
-	}
-	if len(clean) > 0 {
+	args := []string{"restore", "--changes-in", strings.TrimSpace(commitID)}
+	if clean := normalizeFilesetPaths(paths); len(clean) > 0 {
 		args = append(args, "--")
 		args = append(args, clean...)
 	}
@@ -418,7 +410,7 @@ func (c *Client) Abandon(ctx context.Context, commitID string) error {
 
 // AbandonArgs returns the CLI args for Abandon so dialogs can show an exact command preview.
 func AbandonArgs(commitID string) []string {
-	return []string{"abandon", commitID}
+	return []string{"abandon", "--", strings.TrimSpace(commitID)}
 }
 
 // Undo undoes the last repository operation.
@@ -448,7 +440,7 @@ func resultError(op string, res RunResult) error {
 		msg = strings.TrimSpace(res.Stdout)
 	}
 	if msg != "" {
-		return fmt.Errorf("%s: %s", op, msg)
+		return fmt.Errorf("%s: %s", op, RedactRemoteURLs(msg))
 	}
 	return fmt.Errorf("%s: %w", op, res.Err)
 }
@@ -458,6 +450,78 @@ func normalizeRepoPath(p string) string {
 	p = strings.ReplaceAll(p, `\`, `/`)
 	p = strings.TrimPrefix(p, "./")
 	return p
+}
+
+// filesetPath quotes a repo-relative path as a literal JJ root-file fileset expression
+// so fileset operators (~, &, |, (), etc.) in filenames are never evaluated.
+func filesetPath(path string) string {
+	return "root-file:" + quoteJJString(path)
+}
+
+func quoteJJString(value string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(value)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func normalizeFilesetPaths(paths []string) []string {
+	clean := normalizeRepoPaths(paths)
+	if len(clean) == 0 {
+		return nil
+	}
+	out := make([]string, len(clean))
+	for i, p := range clean {
+		out[i] = filesetPath(p)
+	}
+	return out
+}
+
+func cappedStdoutLimit(maxBytes int64) int {
+	if maxBytes <= 0 {
+		return 0
+	}
+	if maxBytes >= int64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(maxBytes + 1)
+}
+
+func clampSizeInt(n int64) int {
+	if n < 0 {
+		return 0
+	}
+	if n > int64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(n)
+}
+
+func buildDiffResult(normPath string, res RunResult, maxBytes int64) DiffResult {
+	sizeBytes := int64(len(res.Stdout))
+	if res.StdoutTotal > sizeBytes {
+		sizeBytes = res.StdoutTotal
+	}
+	out := DiffResult{
+		Path:      normPath,
+		SizeBytes: clampSizeInt(sizeBytes),
+	}
+	if isBinaryGitPatch(res.Stdout) {
+		out.Binary = true
+		if res.StdoutTruncated || (maxBytes > 0 && sizeBytes > maxBytes) {
+			out.Truncated = true
+		} else {
+			out.Patch = res.Stdout
+		}
+		return out
+	}
+	if res.StdoutTruncated || (maxBytes > 0 && sizeBytes > maxBytes) {
+		out.Truncated = true
+		return out
+	}
+	out.Patch = res.Stdout
+	return out
 }
 
 func parseDiffSummary(out string) []ChangedFile {

@@ -44,7 +44,10 @@ func (a *App) confirmDiscardFork(p *ProjectUIState, keep, drop jj.Revision) {
 	target := fmt.Sprintf("exactly(commit_id(%s) & change_id(%s) & divergent() & visible(), 1)", drop.CommitID, keep.ChangeID)
 	op := p.OpID
 	stale := a.tr.T("div.stale")
-	a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("div.drop"), Message: a.tr.T("dialog.danger.abandon_msg"), Affected: []string{a.tr.Tf("div.keep", keep.DisplayChangeID(), keep.ShortCommitID()) + " — " + keep.Summary(), a.tr.Tf("div.peer", drop.DisplayChangeID(), drop.ShortCommitID()) + " — " + drop.Summary()}, CommandPreview: jj.FormatCommandPreview(jj.AbandonArgs(target)...), OnConfirm: func() {
+	a.confirmDlg = ConfirmDialogState{Open: true, ProjectID: p.ID, Title: a.tr.T("div.drop"), Message: a.tr.T("dialog.danger.abandon_msg"), Affected: []string{a.tr.Tf("div.keep", keep.DisplayChangeID(), keep.ShortCommitID()) + " — " + keep.Summary(), a.tr.Tf("div.peer", drop.DisplayChangeID(), drop.ShortCommitID()) + " — " + drop.Summary()}, CommandPreview: jj.FormatCommandPreview(jj.AbandonArgs(target)...), OnConfirm: func() {
+		if a.projects[p.ID] != p {
+			return
+		}
 		a.runWriteOp(p, "toast.abandoned", func(ctx context.Context, cl *jj.Client) error {
 			current, err := cl.CurrentOpID(ctx, true)
 			if err != nil {

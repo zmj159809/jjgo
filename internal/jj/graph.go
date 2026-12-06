@@ -165,6 +165,13 @@ func BuildGraph(revs []Revision) []GraphRow {
 			}
 		}
 
+		// Elided edges end on this row and never become pass-through lanes.
+		for _, edge := range row.OutEdges {
+			maxCols = max(maxCols, edge.ToCol+1)
+			if edge.Elided {
+				lanes[edge.ToCol] = activeLane{}
+			}
+		}
 		// Trim trailing free lanes so MaxCols shrinks back after merges.
 		for len(lanes) > 0 && lanes[len(lanes)-1].commitID == "" {
 			lanes = lanes[:len(lanes)-1]

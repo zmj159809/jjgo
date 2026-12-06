@@ -39,6 +39,10 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	if err := SetJJConfig(ctx, runner, dir, "repo", "ui.merge-editor", "meld"); err != nil {
 		t.Fatalf("SetJJConfig ui.merge-editor: %v", err)
 	}
+	const diffEditor = `["C:\\Program Files\\Tool\\diff.exe","--new window","quote\"argument"]`
+	if err := SetJJConfig(ctx, runner, dir, "repo", "ui.diff-editor", diffEditor); err != nil {
+		t.Fatalf("SetJJConfig ui.diff-editor: %v", err)
+	}
 
 	snap, err := ReadJJConfig(ctx, runner, dir)
 	if err != nil {
@@ -46,6 +50,9 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	}
 	if snap.UserName != "JJ Test User" || snap.UserEmail != "jjtest@example.com" || snap.MergeEditor != "meld" {
 		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+	if snap.DiffEditor != diffEditor {
+		t.Fatalf("editor arguments did not round trip: %q", snap.DiffEditor)
 	}
 	if err := SetJJConfig(ctx, runner, dir, "repo", "invalid.key", "x"); err == nil {
 		t.Fatal("expected error for disallowed config key")

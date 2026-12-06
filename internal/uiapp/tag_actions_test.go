@@ -90,7 +90,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
 		t.Fatalf("click sidebar Delete Tag: %v", err)
 	}
 	tt.Frame()
-	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj tag delete -- v1.0.0") {
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != jj.FormatCommandPreview(jj.TagDeleteArgs("v1.0.0")...) {
 		t.Fatalf("expected tag delete confirmation dialog, dlg=%+v", app.confirmDlg)
 	}
 	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
@@ -131,7 +131,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
 		t.Fatalf("choose Delete Tag from log context menu: %v", err)
 	}
 	tt.Frame()
-	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj tag delete -- v2.0.0") {
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != jj.FormatCommandPreview(jj.TagDeleteArgs("v2.0.0")...) {
 		t.Fatalf("expected delete confirmation for v2.0.0, dlg=%+v", app.confirmDlg)
 	}
 	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
@@ -183,7 +183,7 @@ func TestTagPushToRemoteFromSidebarAndPushDialog(t *testing.T) {
 	waitUntil(t, tt, q, "tag push dry-run completed", func() bool {
 		return app.pushDlg.Open && !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "v1.0.0")
 	})
-	if app.pushDlg.Scope != "tags" || !tt.HasText("-t v1.0.0") {
+	if app.pushDlg.Scope != "tags" || !tt.HasText(jj.FormatCommandPreview(jj.GitPushArgs(app.currentPushOptions(false))...)) {
 		t.Fatalf("unexpected pushDlg state for tag push: %+v, texts=%q", app.pushDlg, tt.Texts())
 	}
 

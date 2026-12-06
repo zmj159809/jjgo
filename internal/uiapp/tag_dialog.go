@@ -40,6 +40,7 @@ func (a *App) promptTagDelete(p *ProjectUIState, tagName string) {
 	}
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.tag.delete_title"),
 		Message:        a.tr.T("dialog.tag.delete_msg"),
 		Affected:       []string{tagName},
@@ -69,9 +70,9 @@ func (a *App) renderTagDialog(c *ui.Context) {
 		components.Text(c, a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(t.TextMuted)
 		components.Text(c, a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
-		p := a.projects[a.tagDlg.ProjectID]
+		p := a.dialogProject(a.tagDlg.ProjectID, &a.tagDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		name := strings.TrimSpace(a.tagDlg.Name)

@@ -28,25 +28,27 @@ const defaultOpLogLimit = 100
 
 // Options configures a new App instance.
 type Options struct {
-	ConfigPath     string
-	ReviewsDir     string
-	Config         config.Config
-	Translator     *i18n.Translator
-	Runner         *jj.ExecRunner
-	WatcherFactory workspace.WatcherFactory
-	PostUI         func(func())
-	OpenDirDialog  func() (string, error)
-	OnLocaleSync   func(locale string)
-	OnThemeSync    func(dark, followSystem bool)
-	OnExit         func()
-	EmbeddedHeader bool
-	AppVersion     string
+	ConfigPath      string
+	ConfigLoadError error
+	ReviewsDir      string
+	Config          config.Config
+	Translator      *i18n.Translator
+	Runner          *jj.ExecRunner
+	WatcherFactory  workspace.WatcherFactory
+	PostUI          func(func())
+	OpenDirDialog   func() (string, error)
+	OnLocaleSync    func(locale string)
+	OnThemeSync     func(dark, followSystem bool)
+	OnExit          func()
+	EmbeddedHeader  bool
+	AppVersion      string
 }
 
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
 type App struct {
 	importUI      githubImportState
 	cfgPath       string
+	dataDir       string
 	reviewsDir    string
 	cfg           config.Config
 	tr            *i18n.Translator
@@ -55,6 +57,7 @@ type App struct {
 	wsMgr         *workspace.Manager
 	postUI        func(func())
 	openDirDialog func() (string, error)
+	launchPath    func(absolute string, directory, edit bool) error
 	onLocaleSync  func(locale string)
 	onThemeSync   func(dark, followSystem bool)
 	onExit        func()
@@ -66,6 +69,12 @@ type App struct {
 	projects        map[string]*ProjectUIState
 	projectOrder    []string
 	activeProjectID string
+	pendingOpens    int
+	restoreOrder    []string
+	restoreActive   string
+
+	pushDryRunSeq    uint64
+	pushDryRunCancel context.CancelFunc
 
 	consoleSplitRatio  float32
 	consoleHeight      float32
@@ -75,11 +84,12 @@ type App struct {
 	consoleSelectedRow int
 	selectedLogID      uint64
 
-	globalLoading bool
-	globalBusyMsg string
-	globalErr     string
-	globalToast   string
-	pendingToasts []ui.Toast
+	globalLoading   bool
+	globalBusyMsg   string
+	globalErr       string
+	configLoadError string
+	globalToast     string
+	pendingToasts   []ui.Toast
 
 	logSearchHandle ui.Handle
 
@@ -88,15 +98,15 @@ type App struct {
 
 	bgWG sync.WaitGroup
 
-	confirmDlg  ConfirmDialogState
-	describeDlg DescribeDialogState
-	colocateDlg ColocateDialogState
-	bookmarkDlg BookmarkDialogState
-	tagDlg      TagDialogState
-	squashDlg   SquashDialogState
-	splitDlg    SplitDialogState
-	rebaseDlg   RebaseDialogState
-	pushDlg     PushDialogState
+	confirmDlg     ConfirmDialogState
+	describeDlg    DescribeDialogState
+	colocateDlg    ColocateDialogState
+	bookmarkDlg    BookmarkDialogState
+	tagDlg         TagDialogState
+	squashDlg      SquashDialogState
+	splitDlg       SplitDialogState
+	rebaseDlg      RebaseDialogState
+	pushDlg        PushDialogState
 	remotesDlg     RemotesDialogState
 	settingsDlg    SettingsDialogState
 	mergeDlg       MergeDialogState
@@ -124,11 +134,18 @@ func NewApp(opts Options) *App {
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
 
 	reviewsDir := strings.TrimSpace(opts.ReviewsDir)
+	dataDir := ""
+	if opts.ConfigPath != "" {
+		dataDir = filepath.Dir(opts.ConfigPath)
+	} else if reviewsDir != "" {
+		dataDir = filepath.Dir(reviewsDir)
+	}
 	if reviewsDir == "" {
 		if opts.ConfigPath != "" {
 			reviewsDir = filepath.Join(filepath.Dir(opts.ConfigPath), "reviews")
 		} else if paths, err := config.ResolvePortablePaths(); err == nil {
 			reviewsDir = paths.ReviewsDir
+			dataDir = paths.DataDir
 		}
 	}
 
@@ -152,6 +169,7 @@ func NewApp(opts Options) *App {
 
 	a := &App{
 		cfgPath:            opts.ConfigPath,
+		dataDir:            dataDir,
 		reviewsDir:         reviewsDir,
 		cfg:                cfg,
 		tr:                 tr,
@@ -178,15 +196,109 @@ func NewApp(opts Options) *App {
 			a.commandLogs = logs
 		})
 	})
+	if opts.ConfigLoadError != nil {
+		a.cfgPath = ""
+		a.configLoadError = opts.ConfigLoadError.Error()
+		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
+	}
 	return a
 }
 
-// Close releases all background repository watchers.
+// Close releases all background repository watchers and cancels in-flight project jobs.
 func (a *App) Close() {
 	a.cancelGitHubImport()
+	a.cancelPushDryRun()
+	for _, p := range a.projects {
+		p.cancelJobs()
+	}
 	if a.wsMgr != nil {
 		a.wsMgr.CloseAll()
 	}
+}
+
+func (a *App) cancelPushDryRun() {
+	if a.pushDryRunCancel != nil {
+		a.pushDryRunCancel()
+		a.pushDryRunCancel = nil
+	}
+}
+
+func (a *App) isProjectClosed(p *ProjectUIState) bool {
+	if p == nil {
+		return true
+	}
+	if p.bgContext().Err() != nil {
+		return true
+	}
+	if p.ID != "" && a.projects[p.ID] != p {
+		return true
+	}
+	return false
+}
+
+func (a *App) dialogProject(projectID string, open *bool) *ProjectUIState {
+	if projectID != "" {
+		p := a.projects[projectID]
+		if p == nil && open != nil {
+			*open = false
+		}
+		return p
+	}
+	return a.activeProject()
+}
+
+func (a *App) closeProjectDialogs(id string) {
+	if id == "" {
+		return
+	}
+	if a.confirmDlg.ProjectID == id {
+		a.confirmDlg = ConfirmDialogState{}
+	}
+	if a.describeDlg.ProjectID == id {
+		a.describeDlg.Open = false
+	}
+	if a.bookmarkDlg.ProjectID == id {
+		a.bookmarkDlg.Open = false
+	}
+	if a.tagDlg.ProjectID == id {
+		a.tagDlg.Open = false
+	}
+	if a.squashDlg.ProjectID == id {
+		a.squashDlg.Open = false
+	}
+	if a.splitDlg.ProjectID == id {
+		a.splitDlg.Open = false
+	}
+	if a.rebaseDlg.ProjectID == id {
+		a.rebaseDlg.Open = false
+	}
+	if a.pushDlg.ProjectID == id {
+		a.pushDlg.Open = false
+		a.cancelPushDryRun()
+	}
+	if a.remotesDlg.ProjectID == id {
+		a.remotesDlg.Open = false
+	}
+	if a.mergeDlg.ProjectID == id {
+		a.mergeDlg.Open = false
+	}
+	if a.dropDlg.ProjectID == id {
+		a.dropDlg.Open = false
+	}
+	if a.guardDlg.ProjectID == id {
+		a.guardDlg.Open = false
+	}
+	if a.wsCreateDlg.ProjectID == id {
+		a.wsCreateDlg.Open = false
+	}
+}
+
+func (a *App) blockIfDirtyDraft(p *ProjectUIState) bool {
+	if p == nil || !hasNodeActionDraft(p) {
+		return false
+	}
+	p.StatusErr = a.tr.T("node.dirty")
+	return true
 }
 
 // SetPostUI installs the main-thread UI callback dispatcher (typically win.Update).
@@ -199,6 +311,13 @@ func (a *App) SetPostUI(fn func(func())) {
 // WaitIdle blocks until all background goroutines spawned by App have finished.
 func (a *App) WaitIdle() {
 	a.bgWG.Wait()
+}
+
+func (a *App) execLaunchPath(absolute string, directory, edit bool) error {
+	if a != nil && a.launchPath != nil {
+		return a.launchPath(absolute, directory, edit)
+	}
+	return launchWorkspacePath(absolute, directory, edit)
 }
 
 func (a *App) goBG(fn func()) {
@@ -314,13 +433,13 @@ func (a *App) ViewContent(c *ui.Context) {
 }
 
 func (a *App) installShortcuts(c *ui.Context) {
-	c.OnShortcut(ui.Ctrl, ui.KeyComma, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyComma, func() {
 		a.openSettingsDialog(SettingsTabAppearance)
 	})
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyA, func() {
+	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyA, func() {
 		a.openCommandPalette()
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyP, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyP, func() {
 		a.openCommandPalette()
 	})
 
@@ -328,31 +447,28 @@ func (a *App) installShortcuts(c *ui.Context) {
 	if p == nil {
 		return
 	}
-	c.OnShortcut(ui.Alt, ui.Key1, func() { a.setActiveView(p, ViewLog) })
-	c.OnShortcut(ui.Alt, ui.Key2, func() { a.setActiveView(p, ViewWorkingCopy) })
-	c.OnShortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
-	c.OnShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
-	c.OnShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
-	c.OnShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
-	c.OnShortcut(ui.Ctrl, ui.KeyF, func() {
+	c.OnWindowShortcut(ui.Alt, ui.Key1, func() { a.setActiveView(p, ViewLog) })
+	c.OnWindowShortcut(ui.Alt, ui.Key2, func() { a.setActiveView(p, ViewWorkingCopy) })
+	c.OnWindowShortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
+	c.OnWindowShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
+	c.OnWindowShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyF, func() {
 		if p.ActiveView == ViewLog {
 			a.logSearchHandle.Focus(c)
 			a.logSearchHandle.SelectAll(c)
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyS, func() {
-		if p.ActiveView == ViewFiles && p.FileActivePath != "" {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyS, func() {
+		if p.ActiveView == ViewFiles && p.FileActivePath != "" && !p.FileEditorBusy {
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil && !doc.Editor.ReadOnly && doc.Editor.Buffer.Modified() {
-				if err := a.saveWorkspaceFile(p, p.FileActivePath); err != nil {
-					p.FileEditorErr = err.Error()
-				} else {
-					p.FileEditorErr = ""
+				a.saveWorkspaceFile(p, p.FileActivePath, func() {
 					a.pushToast(components.ToastSuccess, a.tr.T("files.save"))
-				}
+				})
 			}
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyM, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyM, func() {
 		if p.ActiveView == ViewLog && !p.Loading {
 			if chosen := p.selectedRevisionsOldestFirst(); len(chosen) >= 2 {
 				ids := make([]string, len(chosen))
@@ -363,7 +479,7 @@ func (a *App) installShortcuts(c *ui.Context) {
 			}
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyD, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyD, func() {
 		if fromRev, toRev, ok := p.selectedCompareRevisions(); ok {
 			p.LogSelection.Clear()
 			a.openCompare(p, fromRev.CommitID, toRev.CommitID)
@@ -371,37 +487,37 @@ func (a *App) installShortcuts(c *ui.Context) {
 			a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyT, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyT, func() {
 		if !p.Loading {
 			a.execFetch(p, "", true)
 		}
 	})
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyK, func() {
+	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyK, func() {
 		if !p.Loading {
 			a.openPushDialog(p, "")
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyN, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyN, func() {
 		if !p.Loading {
 			a.execNew(p, p.SelectedCommitID)
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyZ, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyZ, func() {
 		if !p.Loading {
 			a.execUndo(p)
 		}
 	})
-	c.OnShortcut(ui.Ctrl, ui.KeyY, func() {
+	c.OnWindowShortcut(ui.Ctrl, ui.KeyY, func() {
 		if !p.Loading {
 			a.execRedo(p)
 		}
 	})
-	c.OnShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
+	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
 		if !p.Loading {
 			a.execRedo(p)
 		}
 	})
-	c.OnShortcut(0, ui.KeyF5, func() {
+	c.OnWindowShortcut(0, ui.KeyF5, func() {
 		if !p.Loading {
 			a.RefreshProject(p, true)
 		}
@@ -427,6 +543,8 @@ func (a *App) ReopenLastProjects() {
 		ids = []string{a.cfg.ActiveProjectID}
 	}
 	targetActive := a.cfg.ActiveProjectID
+	var validIDs []string
+	var validPaths []string
 	for _, id := range ids {
 		entry, ok := a.cfg.FindProject(id)
 		if !ok || entry.Path == "" {
@@ -435,10 +553,16 @@ func (a *App) ReopenLastProjects() {
 		if info, err := os.Stat(entry.Path); err != nil || !info.IsDir() {
 			continue
 		}
-		a.OpenDirectory(entry.Path)
+		validIDs = append(validIDs, entry.ID)
+		validPaths = append(validPaths, entry.Path)
 	}
-	if targetActive != "" {
-		a.switchProject(targetActive)
+	if len(validPaths) == 0 {
+		return
+	}
+	a.restoreOrder = validIDs
+	a.restoreActive = targetActive
+	for _, path := range validPaths {
+		a.openDirectoryInternal(path, true)
 	}
 }
 
@@ -459,51 +583,114 @@ func (a *App) promptOpenDirectory() {
 
 // OpenDirectory inspects dir and opens it as a JJ repo (in a new or existing tab) or prompts for Git colocate init.
 func (a *App) OpenDirectory(dir string) {
+	a.openDirectoryInternal(dir, false)
+}
+
+func (a *App) openDirectoryInternal(dir string, restoring bool) {
 	clean := filepath.Clean(dir)
+	a.pendingOpens++
 	a.globalLoading = true
 	a.globalBusyMsg = a.tr.T("status.loading")
-	a.globalErr = ""
-	a.globalToast = ""
+	if !restoring {
+		a.globalErr = ""
+		a.globalToast = ""
+	}
 
 	a.goBG(func() {
 		kind, root, err := jj.DetectRepo(context.Background(), a.runner, clean)
 		a.postUI(func() {
-			a.globalLoading = false
-			a.globalBusyMsg = ""
-			if err != nil {
-				a.setError(a.tr.Tf("err.open_dir", err))
-				return
+			if a.pendingOpens > 0 {
+				a.pendingOpens--
 			}
-			switch kind {
-			case jj.RepoKindJJ:
-				a.activateRepo(root)
-			case jj.RepoKindGit:
-				a.colocateDlg = ColocateDialogState{
-					Open: true,
-					Dir:  root,
+			if a.pendingOpens == 0 {
+				a.globalLoading = false
+				a.globalBusyMsg = ""
+			}
+			if err != nil {
+				if !restoring {
+					a.setError(a.tr.Tf("err.open_dir", err))
 				}
-			default:
-				a.setError(a.tr.T("err.not_a_repo"))
+			} else {
+				switch kind {
+				case jj.RepoKindJJ:
+					a.activateRepoInternal(root, restoring)
+				case jj.RepoKindGit:
+					if !restoring && !a.colocateDlg.Open {
+						a.colocateDlg = ColocateDialogState{
+							Open: true,
+							Dir:  root,
+						}
+					}
+				default:
+					if !restoring {
+						a.setError(a.tr.T("err.not_a_repo"))
+					}
+				}
+			}
+			if restoring && a.pendingOpens == 0 {
+				if a.restoreActive != "" && a.projects[a.restoreActive] != nil {
+					a.activeProjectID = a.restoreActive
+					a.wsMgr.SetActive(a.restoreActive)
+				}
+				a.restoreOrder = nil
+				a.restoreActive = ""
 			}
 		})
 	})
 }
 
-func (a *App) activateRepo(root string) {
-	entry := a.cfg.UpsertProject(root, time.Now())
-	a.saveConfigQuietly()
+func (a *App) insertRestoredProjectOrder(id string) {
+	if slices.Contains(a.projectOrder, id) {
+		return
+	}
+	wantPos := slices.Index(a.restoreOrder, id)
+	if wantPos < 0 {
+		a.projectOrder = append(a.projectOrder, id)
+		return
+	}
+	insertAt := len(a.projectOrder)
+	for i, existingID := range a.projectOrder {
+		existingPos := slices.Index(a.restoreOrder, existingID)
+		if existingPos < 0 || existingPos > wantPos {
+			insertAt = i
+			break
+		}
+	}
+	a.projectOrder = slices.Insert(a.projectOrder, insertAt, id)
+}
 
-	proj, added := a.wsMgr.Open(entry, a.runner, func(projectID, newOpID string) {
+func (a *App) activateRepo(root string) {
+	a.activateRepoInternal(root, false)
+}
+
+func (a *App) activateRepoInternal(root string, restoring bool) {
+	var entry config.ProjectEntry
+	if restoring {
+		savedOpen := slices.Clone(a.cfg.OpenProjectIDs)
+		savedActive := a.cfg.ActiveProjectID
+		entry = a.cfg.UpsertProject(root, time.Now())
+		a.cfg.OpenProjectIDs = savedOpen
+		if savedActive != "" {
+			a.cfg.ActiveProjectID = savedActive
+		}
+	} else {
+		entry = a.cfg.UpsertProject(root, time.Now())
+		a.saveConfigQuietly()
+	}
+
+	proj, added := a.wsMgr.Open(entry, a.runner, func(observed *workspace.Project, newOpID string) {
 		a.postUI(func() {
-			if p := a.projects[projectID]; p != nil {
+			if p := a.projects[observed.ID]; p != nil && p.Project == observed {
 				a.refreshProjectAtOp(p, newOpID)
 			}
 		})
 	})
 
 	if existing, ok := a.projects[entry.ID]; ok && !added {
-		a.activeProjectID = existing.ID
-		a.wsMgr.SetActive(existing.ID)
+		if !restoring {
+			a.activeProjectID = existing.ID
+			a.wsMgr.SetActive(existing.ID)
+		}
 		a.RefreshProject(existing, true)
 		return
 	}
@@ -525,13 +712,22 @@ func (a *App) activateRepo(root string) {
 	}
 
 	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
-	if !slices.Contains(a.projectOrder, p.ID) {
+	if restoring {
+		a.insertRestoredProjectOrder(p.ID)
+	} else if !slices.Contains(a.projectOrder, p.ID) {
 		a.projectOrder = append(a.projectOrder, p.ID)
 	}
 	a.projects[p.ID] = p
 	a.initGitRefBackend(p)
 	a.checkDoctor(p)
-	a.activeProjectID = p.ID
+	if restoring {
+		if a.restoreActive == p.ID || a.activeProjectID == "" {
+			a.activeProjectID = p.ID
+			a.wsMgr.SetActive(p.ID)
+		}
+	} else {
+		a.activeProjectID = p.ID
+	}
 	a.RefreshProject(p, true)
 }
 
@@ -545,32 +741,31 @@ func (a *App) switchProject(id string) {
 	a.saveConfigQuietly()
 }
 
-func (a *App) closeProject(id string) {
+func (a *App) closeProject(id string) bool {
 	p := a.projects[id]
 	if p == nil {
-		return
+		return true
 	}
-	// A merge draft belongs to this workspace: don't silently lose it or detach
-	// a running merge from its repository tab.
 	if p.ConflictUI.busy || p.ConflictUI.doc.dirty() {
 		a.switchProject(id)
 		p.ActiveView = ViewConflict
 		if !p.ConflictUI.busy {
 			p.ConflictUI.err = a.tr.T("conflict.draft")
 		}
-		return
+		return false
 	}
-	// Keep the repository open while an editor buffer still needs a decision.
 	for _, path := range p.FileTabs {
 		if doc := p.FileDocuments[path]; doc != nil && doc.Editor.Buffer != nil && doc.Editor.Buffer.Modified() {
 			a.switchProject(id)
 			a.setActiveView(p, ViewFiles)
 			p.FileActivePath = path
 			a.closeWorkspaceFileTab(p, path)
-			return
+			return false
 		}
 	}
+	p.cancelJobs()
 	p.resetDiffAnnotations()
+	a.closeProjectDialogs(id)
 	nextID := a.wsMgr.Close(id)
 	delete(a.projects, id)
 	if idx := slices.Index(a.projectOrder, id); idx >= 0 {
@@ -579,6 +774,7 @@ func (a *App) closeProject(id string) {
 	a.activeProjectID = nextID
 	a.cfg.RemoveOpenProject(id)
 	a.saveConfigQuietly()
+	return true
 }
 
 // Refresh refreshes the active project (kept for convenience).
@@ -601,12 +797,11 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	aliases := slices.Clone(a.cfg.SelfEmailAliases)
 	proj := p.Project
 
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
+	p.beginRefresh(a.tr.T("status.loading"), true)
 	p.StatusErr = ""
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		ctx := context.Background()
 		snap, err := proj.FetchSnapshot(ctx, revset, limit, defaultOpLogLimit, snapshot)
 		var fetched map[string]string
 		if err == nil {
@@ -616,8 +811,10 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endRefresh()
+			if a.isProjectClosed(p) {
+				return
+			}
 			if err != nil {
 				p.StatusErr = err.Error()
 				return
@@ -639,11 +836,14 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	cacheCopy := p.cloneFingerprintCache()
 	aliases := slices.Clone(a.cfg.SelfEmailAliases)
 	proj := p.Project
+	ctx := p.bgContext()
+	p.beginRefresh(a.tr.T("status.loading"), true)
 
-	p.StatusErr = ""
+	if !p.writing {
+		p.StatusErr = ""
+	}
 
 	a.goBG(func() {
-		ctx := context.Background()
 		snap, err := proj.FetchSnapshotAtOp(ctx, opID, revset, limit, defaultOpLogLimit)
 		var fetched map[string]string
 		if err == nil {
@@ -653,8 +853,10 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endRefresh()
+			if a.isProjectClosed(p) {
+				return
+			}
 			if err != nil {
 				p.StatusErr = err.Error()
 				return
@@ -674,6 +876,10 @@ func (a *App) RefreshLogOnly(p *ProjectUIState) {
 		a.RefreshProject(p, false)
 		return
 	}
+	if latest := p.Project.LastOpID(); latest != "" && latest != p.OpID {
+		a.refreshProjectAtOp(p, latest)
+		return
+	}
 	p.RefreshGen++
 	gen := p.RefreshGen
 	opID := p.OpID
@@ -682,13 +888,14 @@ func (a *App) RefreshLogOnly(p *ProjectUIState) {
 	cacheCopy := p.cloneFingerprintCache()
 	aliases := slices.Clone(a.cfg.SelfEmailAliases)
 	client := p.Project.Client
+	ctx := p.bgContext()
 
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
-	p.StatusErr = ""
+	p.beginRefresh(a.tr.T("status.loading"), true)
+	if !p.writing {
+		p.StatusErr = ""
+	}
 
 	a.goBG(func() {
-		ctx := context.Background()
 		revs, err := client.LogLite(ctx, opID, revset, limit)
 		var fetched map[string]string
 		var graphRows []jj.GraphRow
@@ -700,8 +907,10 @@ func (a *App) RefreshLogOnly(p *ProjectUIState) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endRefresh()
+			if a.isProjectClosed(p) {
+				return
+			}
 			if err != nil {
 				p.StatusErr = err.Error()
 				return
@@ -729,11 +938,12 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 	}
 	client := p.Project.Client
 	gen := p.RefreshGen
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		files, err := client.RevisionFiles(context.Background(), opID, commitID)
+		files, err := client.RevisionFiles(ctx, opID, commitID)
 		a.postUI(func() {
-			if gen != p.RefreshGen || p.SelectedCommitID != commitID {
+			if a.isProjectClosed(p) || gen != p.RefreshGen || p.SelectedCommitID != commitID {
 				return
 			}
 			if err != nil {
@@ -817,9 +1027,8 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	if p == nil || p.Project == nil || p.OpID == "" || commitID == "" || filePath == "" {
 		return
 	}
-	p.DiffGen++
+	p.clearLoadedDiff()
 	gen := p.DiffGen
-	p.resetDiffAnnotations()
 	p.DiffLoading = true
 	p.DiffErr = ""
 
@@ -829,16 +1038,17 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	}
 	client := p.Project.Client
 	opID := p.OpID
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, err := client.DiffSingleFileGit(context.Background(), opID, commitID, filePath, maxBytes)
+		res, err := client.DiffSingleFileGit(ctx, opID, commitID, filePath, maxBytes)
 		var parsed []editor.FilePatch
 		var parseErr error
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
 			parsed, parseErr = editor.ParsePatch(res.Patch)
 		}
 		a.postUI(func() {
-			if gen != p.DiffGen {
+			if a.isProjectClosed(p) || gen != p.DiffGen {
 				return
 			}
 			p.DiffLoading = false
@@ -865,9 +1075,8 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 	if p == nil || p.Project == nil || p.OpID == "" || fromRev == "" || toRev == "" || filePath == "" {
 		return
 	}
-	p.DiffGen++
+	p.clearLoadedDiff()
 	gen := p.DiffGen
-	p.resetDiffAnnotations()
 	p.DiffLoading = true
 	p.DiffErr = ""
 
@@ -877,16 +1086,17 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 	}
 	client := p.Project.Client
 	opID := p.OpID
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, err := client.DiffRangeSingleFileGit(context.Background(), opID, fromRev, toRev, filePath, maxBytes)
+		res, err := client.DiffRangeSingleFileGit(ctx, opID, fromRev, toRev, filePath, maxBytes)
 		var parsed []editor.FilePatch
 		var parseErr error
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
 			parsed, parseErr = editor.ParsePatch(res.Patch)
 		}
 		a.postUI(func() {
-			if gen != p.DiffGen {
+			if a.isProjectClosed(p) || gen != p.DiffGen {
 				return
 			}
 			p.DiffLoading = false
@@ -918,11 +1128,12 @@ func (a *App) loadOpShow(p *ProjectUIState, opID, targetOpID string) {
 	p.OpShowLoading = true
 	p.OpShowErr = ""
 	client := p.Project.Client
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		out, err := client.OpShow(context.Background(), opID, targetOpID)
+		out, err := client.OpShow(ctx, opID, targetOpID)
 		a.postUI(func() {
-			if gen != p.OpShowGen || p.SelectedOpID != targetOpID {
+			if a.isProjectClosed(p) || gen != p.OpShowGen || p.SelectedOpID != targetOpID {
 				return
 			}
 			p.OpShowLoading = false
@@ -937,23 +1148,29 @@ func (a *App) loadOpShow(p *ProjectUIState, opID, targetOpID string) {
 }
 
 func (a *App) runWriteOp(p *ProjectUIState, toastKey string, fn func(context.Context, *jj.Client) error) {
-	if p == nil || p.Project == nil || p.Loading {
+	a.runWriteOpInternal(p, toastKey, false, fn)
+}
+
+func (a *App) runWriteOpInternal(p *ProjectUIState, toastKey string, clearWCDesc bool, fn func(context.Context, *jj.Client) error) {
+	if !p.beginWrite(a.tr.T("status.loading")) {
 		return
 	}
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
-	p.StatusErr = ""
-	p.ToastMsg = ""
 	client := p.Project.Client
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		err := fn(context.Background(), client)
+		err := fn(ctx, client)
 		a.postUI(func() {
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endWrite()
+			if a.isProjectClosed(p) {
+				return
+			}
 			if err != nil {
 				p.StatusErr = a.localizeRemoteError(err)
 				return
+			}
+			if clearWCDesc {
+				p.WCDescDirty = false
 			}
 			if toastKey != "" {
 				msg := a.tr.T(toastKey)
@@ -980,24 +1197,24 @@ func (a *App) execDescribe(p *ProjectUIState, commitID, msg string) {
 	if commitID == "" {
 		return
 	}
-	p.WCDescDirty = false
 	revision := p.changeTarget(commitID)
-	a.runWriteOp(p, "toast.described", func(ctx context.Context, client *jj.Client) error {
+	a.runWriteOpInternal(p, "toast.described", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Describe(ctx, revision, msg)
 	})
 }
 
 func (a *App) execCommit(p *ProjectUIState, msg string) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.committed", func(ctx context.Context, client *jj.Client) error {
+	a.runWriteOpInternal(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Commit(ctx, msg)
 	})
 }
 
 func (a *App) execNew(p *ProjectUIState, target string) {
-	p.WCDescDirty = false
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
 	target = p.changeTarget(target)
-	a.runWriteOp(p, "toast.new_created", func(ctx context.Context, client *jj.Client) error {
+	a.runWriteOpInternal(p, "toast.new_created", true, func(ctx context.Context, client *jj.Client) error {
 		if target == "" {
 			return client.New(ctx)
 		}
@@ -1006,33 +1223,38 @@ func (a *App) execNew(p *ProjectUIState, target string) {
 }
 
 func (a *App) execMerge(p *ProjectUIState, parents []string, description string) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.merged", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.merged", true, func(ctx context.Context, client *jj.Client) error {
 		return client.MergeParents(ctx, parents, description)
 	})
 }
 
 func (a *App) execEdit(p *ProjectUIState, commitID string) {
-	if commitID == "" {
+	if commitID == "" || a.blockIfDirtyDraft(p) {
 		return
 	}
-	p.WCDescDirty = false
 	revision := p.changeTarget(commitID)
-	a.runWriteOp(p, "toast.edited", func(ctx context.Context, client *jj.Client) error {
+	a.runWriteOpInternal(p, "toast.edited", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Edit(ctx, revision)
 	})
 }
 
 func (a *App) execUndo(p *ProjectUIState) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.undone", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.undone", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Undo(ctx)
 	})
 }
 
 func (a *App) execRedo(p *ProjectUIState) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.redone", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.redone", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Redo(ctx)
 	})
 }
@@ -1045,22 +1267,28 @@ func (a *App) execFetch(p *ProjectUIState, remote string, allRemotes bool) {
 }
 
 func (a *App) execSquash(p *ProjectUIState, opts jj.SquashOptions) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.squashed", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.squashed", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Squash(ctx, opts)
 	})
 }
 
 func (a *App) execSplit(p *ProjectUIState, opts jj.SplitOptions) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.split", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.split", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Split(ctx, opts)
 	})
 }
 
 func (a *App) execRebase(p *ProjectUIState, opts jj.RebaseOptions) {
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.rebased", func(ctx context.Context, client *jj.Client) error {
+	if a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOpInternal(p, "toast.rebased", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Rebase(ctx, opts)
 	})
 }
@@ -1076,11 +1304,10 @@ func (a *App) execDuplicate(p *ProjectUIState, commitID string) {
 }
 
 func (a *App) execAbsorb(p *ProjectUIState, fromCommitID string, paths ...string) {
-	if fromCommitID == "" {
+	if fromCommitID == "" || a.blockIfDirtyDraft(p) {
 		return
 	}
-	p.WCDescDirty = false
-	a.runWriteOp(p, "toast.absorbed", func(ctx context.Context, client *jj.Client) error {
+	a.runWriteOpInternal(p, "toast.absorbed", true, func(ctx context.Context, client *jj.Client) error {
 		return client.Absorb(ctx, fromCommitID, paths...)
 	})
 }
@@ -1181,6 +1408,9 @@ func (a *App) openDescribeDialog(p *ProjectUIState, rev jj.Revision) {
 }
 
 func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
+	if p == nil || a.blockIfDirtyDraft(p) {
+		return
+	}
 	summary := rev.Summary()
 	if summary == "" {
 		summary = a.tr.T("log.no_description")
@@ -1188,13 +1418,16 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 	target := fmt.Sprintf("%s (%s) — %s", rev.DisplayChangeID(), rev.ShortCommitID(), summary)
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.abandon_title"),
 		Message:        a.tr.T("dialog.danger.abandon_msg"),
 		Affected:       []string{target},
 		CommandPreview: jj.FormatCommandPreview(jj.AbandonArgs(rev.CommitID)...),
 		OnConfirm: func() {
-			p.WCDescDirty = false
-			a.runWriteOp(p, "toast.abandoned", func(ctx context.Context, client *jj.Client) error {
+			if a.projects[p.ID] != p || a.blockIfDirtyDraft(p) {
+				return
+			}
+			a.runWriteOpInternal(p, "toast.abandoned", true, func(ctx context.Context, client *jj.Client) error {
 				return client.Abandon(ctx, rev.CommitID)
 			})
 		},
@@ -1202,6 +1435,9 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 }
 
 func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string) {
+	if p == nil || a.blockIfDirtyDraft(p) {
+		return
+	}
 	title := a.tr.T("dialog.danger.restore_all_title")
 	msg := a.tr.T("dialog.danger.restore_all_msg")
 	affected := []string{fmt.Sprintf("%s (%s)", rev.DisplayChangeID(), rev.ShortCommitID())}
@@ -1214,11 +1450,15 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 	}
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          title,
 		Message:        msg,
 		Affected:       affected,
 		CommandPreview: jj.FormatCommandPreview(jj.RestoreArgs(rev.CommitID, paths...)...),
 		OnConfirm: func() {
+			if a.projects[p.ID] != p || a.blockIfDirtyDraft(p) {
+				return
+			}
 			a.runWriteOp(p, "toast.restored", func(ctx context.Context, client *jj.Client) error {
 				return client.Restore(ctx, rev.CommitID, paths...)
 			})
@@ -1227,13 +1467,20 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 }
 
 func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
+	if p == nil {
+		return
+	}
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.bookmark_delete_title"),
 		Message:        a.tr.T("dialog.danger.bookmark_delete_msg"),
 		Affected:       []string{bm.FullName()},
 		CommandPreview: jj.FormatCommandPreview(jj.BookmarkDeleteArgs(bm.Name)...),
 		OnConfirm: func() {
+			if a.projects[p.ID] != p {
+				return
+			}
 			a.runWriteOp(p, "toast.bookmark_deleted", func(ctx context.Context, client *jj.Client) error {
 				return client.BookmarkDelete(ctx, bm.Name)
 			})
@@ -1242,13 +1489,20 @@ func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
 }
 
 func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
+	if p == nil {
+		return
+	}
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.bookmark_forget_title"),
 		Message:        a.tr.T("dialog.danger.bookmark_forget_msg"),
 		Affected:       []string{bm.FullName()},
 		CommandPreview: jj.FormatCommandPreview(jj.BookmarkForgetArgs(bm.Name, false)...),
 		OnConfirm: func() {
+			if a.projects[p.ID] != p {
+				return
+			}
 			a.runWriteOp(p, "toast.bookmark_forgotten", func(ctx context.Context, client *jj.Client) error {
 				return client.BookmarkForget(ctx, bm.Name, false)
 			})
@@ -1422,12 +1676,16 @@ func (a *App) cycleTheme() {
 }
 
 func (a *App) setLocale(locale string) {
-	a.tr.SetLocale(locale)
-	a.cfg.Locale = a.tr.Locale()
+	if locale == "" {
+		a.cfg.Locale = ""
+		a.tr.SetLocale(i18n.ResolveLocale("", mygo.App.PreferredLanguages()))
+	} else {
+		a.tr.SetLocale(locale)
+		a.cfg.Locale = a.tr.Locale()
+	}
 	if a.onLocaleSync != nil {
 		a.onLocaleSync(a.cfg.Locale)
 	}
-	a.saveConfigQuietly()
 }
 
 func (a *App) saveConfigQuietly() {

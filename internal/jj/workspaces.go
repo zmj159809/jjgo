@@ -68,7 +68,7 @@ func WorkspaceAddArgs(dest, name, revision string) []string {
 		args = append(args, "-r", rev)
 	}
 	if cleanDest := strings.TrimSpace(dest); cleanDest != "" {
-		args = append(args, filepath.Clean(cleanDest))
+		args = append(args, "--", filepath.Clean(cleanDest))
 	}
 	return args
 }

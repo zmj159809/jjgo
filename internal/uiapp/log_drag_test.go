@@ -96,7 +96,7 @@ func TestDropActionArgs(t *testing.T) {
 		{
 			name: "merge target first and sources oldest-first",
 			st:   DropActionDialogState{SourceIDs: []string{"newer", "older"}, TargetID: "t1", Action: dropMerge, MergeDesc: "octopus"},
-			want: []string{"new", "-m", "octopus", "t1", "older", "newer"},
+			want: []string{"new", "-m", "octopus", "--", "t1", "older", "newer"},
 		},
 	}
 	for _, tc := range cases {

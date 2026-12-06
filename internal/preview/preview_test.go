@@ -1,6 +1,9 @@
 package preview
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -48,6 +51,10 @@ func TestResolveMarkdownAssetPath(t *testing.T) {
 		{"docs/intro.md", "https://example.com/a.png", "", false},
 		{"docs/intro.md", "data:image/png;base64,AAA", "", false},
 		{"docs/intro.md", "#section-1", "", false},
+		{"docs/intro.md", `\\host\share\logo.png`, "", false},
+		{"docs/intro.md", `C:\assets\logo.png`, "", false},
+		{"docs/intro.md", "file:logo.png", "", false},
+		{"docs/intro.md", "ftp://host/logo.png", "", false},
 	}
 	for _, tc := range cases {
 		got, ok := ResolveMarkdownAssetPath(tc.md, tc.url)
@@ -81,5 +88,81 @@ func TestFormatStructuredAndByteSize(t *testing.T) {
 	}
 	if got := FormatByteSize(2 * 1024 * 1024); got != "2.00 MB" {
 		t.Fatalf("FormatByteSize(2MB) = %q", got)
+	}
+}
+
+func TestFormatStructuredJSONMatchesStdlibIndent(t *testing.T) {
+	samples := []string{
+		`{}`,
+		`[]`,
+		`[{}]`,
+		`[[]]`,
+		`{"b":2,"a":1}`,
+		`{"nested":{"emptyObj":{},"emptyArr":[],"list":[1,true,false,null,-3.14e+2]},"text":"quote:\" slash:\\ braces:{[}],: <tag>"}`,
+		" \t\r\n { \"k\" : [ 1 , \n { \"x\" : \"y\" } ] } \r\n ",
+		`"plain string"`,
+		`12345`,
+	}
+	for _, sample := range samples {
+		var wantBuf bytes.Buffer
+		if err := json.Indent(&wantBuf, []byte(sample), "", "  "); err != nil {
+			t.Fatalf("stdlib json.Indent failed on %q: %v", sample, err)
+		}
+		got, lang := FormatStructured("sample.json", []byte(sample))
+		if lang != "json" {
+			t.Fatalf("FormatStructured(%q) lang = %q, want json", sample, lang)
+		}
+		want := strings.TrimSpace(wantBuf.String())
+		if got != want {
+			t.Fatalf("FormatStructured(%q) mismatch:\ngot:\n%s\nwant:\n%s", sample, got, want)
+		}
+		if strings.Contains(got, "\r") {
+			t.Fatalf("FormatStructured(%q) leaked CR in output: %q", sample, got)
+		}
+	}
+}
+
+func TestFormatStructuredJSONAmplificationBombFallsBackSafely(t *testing.T) {
+	// 2000 nested arrays wrapping 1000 elements is ~6 KB raw valid JSON,
+	// yet naive 2-space indentation amplifies it to >12 MiB (past both 1 MiB and 8 MiB caps).
+	const depth = 2000
+	const elems = 1000
+	var b strings.Builder
+	b.Grow(depth*2 + elems*2 + 16)
+	for range depth {
+		b.WriteByte('[')
+	}
+	for i := range elems {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('1')
+	}
+	for range depth {
+		b.WriteByte(']')
+	}
+	payload := []byte(b.String())
+	if !json.Valid(payload) {
+		t.Fatal("crafted bomb payload must be valid JSON")
+	}
+
+	out, lang := FormatStructured("bomb.json", payload)
+	if lang != "json" {
+		t.Fatalf("FormatStructured bomb lang = %q, want json", lang)
+	}
+	if out != string(payload) {
+		t.Fatalf("expected raw fallback for amplification bomb, got len=%d (raw len=%d)", len(out), len(payload))
+	}
+
+	// Verify CRLF line endings are normalized in fallback output when cap is exceeded.
+	crlfPayload := append([]byte("\r\n"), payload...)
+	crlfOut, crlfLang := FormatStructured("bomb-crlf.json", crlfPayload)
+	if crlfLang != "json" || strings.Contains(crlfOut, "\r") || crlfOut != "\n"+string(payload) {
+		t.Fatalf("expected CRLF-normalized fallback for bomb, got lang=%q len=%d", crlfLang, len(crlfOut))
+	}
+
+	// Verify cappedBuffer rejects output exceeding a small explicit cap immediately.
+	if _, err := indentJSONBounded([]byte(`{"a":1,"b":2}`), 8); !errors.Is(err, errFormattedTooLarge) {
+		t.Fatalf("indentJSONBounded with small cap err = %v, want %v", err, errFormattedTooLarge)
 	}
 }

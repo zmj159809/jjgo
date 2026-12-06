@@ -1,14 +1,18 @@
 package jj
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type jjFixtureTemplate struct {
@@ -24,7 +28,66 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	if code, handled := maybeRunTestHelper(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	os.Exit(runJJTestMain(m))
+}
+
+func maybeRunTestHelper(args []string) (int, bool) {
+	for i, arg := range args {
+		switch arg {
+		case "__jjgo_test_helper_sleep_child__":
+			time.Sleep(60 * time.Second)
+			return 0, true
+		case "__jjgo_test_helper_sleep_tree__":
+			if i+1 >= len(args) {
+				return 2, true
+			}
+			pidFile := args[i+1]
+			exe, err := os.Executable()
+			if err != nil {
+				return 3, true
+			}
+			child := exec.Command(exe, "__jjgo_test_helper_sleep_child__")
+			child.Stdout = os.Stdout
+			child.Stderr = os.Stderr
+			if err := child.Start(); err != nil {
+				return 4, true
+			}
+			tmp := pidFile + ".tmp"
+			if err := os.WriteFile(tmp, []byte(strconv.Itoa(child.Process.Pid)), 0o644); err != nil {
+				_ = child.Process.Kill()
+				return 5, true
+			}
+			if err := os.Rename(tmp, pidFile); err != nil {
+				_ = child.Process.Kill()
+				return 6, true
+			}
+			_, _ = fmt.Fprintln(os.Stdout, "READY")
+			time.Sleep(60 * time.Second)
+			_ = child.Wait()
+			return 0, true
+		case "__jjgo_test_helper_emit_stdout__":
+			if i+1 >= len(args) {
+				return 2, true
+			}
+			total, err := strconv.Atoi(args[i+1])
+			if err != nil || total < 0 {
+				return 3, true
+			}
+			chunk := bytes.Repeat([]byte("x"), 32*1024)
+			for rem := total; rem > 0; {
+				n := min(rem, len(chunk))
+				if _, werr := os.Stdout.Write(chunk[:n]); werr != nil {
+					return 4, true
+				}
+				rem -= n
+			}
+			return 0, true
+		}
+	}
+	return 0, false
 }
 
 func runJJTestMain(m *testing.M) int {

@@ -182,7 +182,7 @@ func TestOpRevertConsole(t *testing.T) {
 		t.Fatalf("revert did not preserve later bookmark: %v", bookmarks)
 	}
 	logs := runner.Logs()
-	want := []string{"jj bookmark create first -r " + revs[0].CommitID[:12], "jj bookmark create later -r " + revs[0].CommitID[:12], "jj op revert " + target[:12]}
+	want := []string{"jj bookmark create -r " + revs[0].CommitID[:12] + " -- first", "jj bookmark create -r " + revs[0].CommitID[:12] + " -- later", "jj op revert -- " + target[:12]}
 	if calls != 3 || len(logs) != len(want) {
 		t.Fatalf("query was logged or mutation missing: %v (callbacks: %d)", logs, calls)
 	}

@@ -2,10 +2,13 @@ package uiapp
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,78 +23,55 @@ func isRepoMetadata(name string) bool {
 	return strings.EqualFold(name, ".jj") || strings.EqualFold(name, ".git")
 }
 
-func listWorkspaceFiles(root string) (fileTreeData, error) {
+func listWorkspaceFiles(root, parent string) (fileTreeData, error) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return fileTreeData{}, err
+	}
+	defer r.Close()
+	dir, err := openWorkspaceActionDir(r, parent)
+	if err != nil {
+		return fileTreeData{}, err
+	}
+	defer dir.Close()
+	entries, err := fs.ReadDir(dir.FS(), ".")
+	if err != nil {
+		return fileTreeData{}, err
+	}
 	data := fileTreeData{
+		roots:    []string{},
 		children: make(map[string][]string),
 		byPath:   make(map[string]jj.ChangedFile),
 	}
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if path == root {
-			return nil
-		}
+	for _, entry := range entries {
 		if isRepoMetadata(entry.Name()) {
-			if entry.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
+			continue
 		}
 		if !entry.IsDir() && !entry.Type().IsRegular() {
-			return nil
+			continue
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
+		rel := path.Join(parent, entry.Name())
 		if entry.IsDir() {
 			data.dirs = append(data.dirs, rel)
 			data.children[rel] = nil
 		} else {
 			data.byPath[rel] = jj.ChangedFile{Path: rel}
 		}
-		parent := filepath.ToSlash(filepath.Dir(rel))
-		if parent == "." {
-			data.roots = append(data.roots, rel)
-		} else {
-			data.children[parent] = append(data.children[parent], rel)
-		}
-		return nil
-	})
-	if err != nil {
-		return fileTreeData{}, err
+		data.roots = append(data.roots, rel)
 	}
-	dirsFirst := func(items []string) {
-		sort.SliceStable(items, func(i, j int) bool { return data.isDir(items[i]) && !data.isDir(items[j]) })
-	}
-	dirsFirst(data.roots)
-	for _, children := range data.children {
-		dirsFirst(children)
-	}
+	sort.SliceStable(data.roots, func(i, j int) bool { return data.isDir(data.roots[i]) && !data.isDir(data.roots[j]) })
 	return data, nil
 }
 
-// Open through a rooted handle. Validate the opened object as well as its path;
-// saving must never create a deleted file or truncate before validation.
-func openWorkspaceFileHandle(root, rel string, flags int) (*os.File, error) {
-	rel, err := filepath.Localize(rel)
-	if err != nil || rel == "." {
-		return nil, errors.New("invalid workspace-relative file path")
-	}
-	r, err := os.OpenRoot(root)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
+func validateWorkspaceRegularFile(r *os.Root, localRel string) (fs.FileInfo, error) {
 	prefix := ""
 	var last fs.FileInfo
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for _, part := range strings.Split(localRel, string(filepath.Separator)) {
 		if isRepoMetadata(part) {
 			return nil, errors.New("repository metadata is not editable")
 		}
 		prefix = filepath.Join(prefix, part)
+		var err error
 		last, err = r.Lstat(prefix)
 		if err != nil {
 			return nil, err
@@ -103,6 +83,23 @@ func openWorkspaceFileHandle(root, rel string, flags int) (*os.File, error) {
 	if last == nil || !last.Mode().IsRegular() {
 		return nil, errors.New("not a regular file")
 	}
+	return last, nil
+}
+
+func openWorkspaceFileHandle(root, rel string, flags int) (*os.File, error) {
+	rel, err := filepath.Localize(rel)
+	if err != nil || rel == "." {
+		return nil, errors.New("invalid workspace-relative file path")
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	last, err := validateWorkspaceRegularFile(r, rel)
+	if err != nil {
+		return nil, err
+	}
 	f, err := r.OpenFile(rel, flags, 0)
 	if err != nil {
 		return nil, err
@@ -113,6 +110,31 @@ func openWorkspaceFileHandle(root, rel string, flags int) (*os.File, error) {
 		return nil, errors.New("file changed while opening")
 	}
 	return f, nil
+}
+
+func createRootTempFile(r *os.Root, dir string, perm fs.FileMode) (string, *os.File, error) {
+	if perm == 0 {
+		perm = 0o600
+	}
+	var suffix [8]byte
+	for range 16 {
+		if _, err := rand.Read(suffix[:]); err != nil {
+			return "", nil, err
+		}
+		name := ".jjgo-tmp-" + hex.EncodeToString(suffix[:])
+		rel := name
+		if dir != "" && dir != "." {
+			rel = filepath.Join(dir, name)
+		}
+		f, err := r.OpenFile(rel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+		if err == nil {
+			return rel, f, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", nil, err
+		}
+	}
+	return "", nil, errors.New("could not allocate temporary file")
 }
 
 func readWorkspaceBytes(f *os.File) ([]byte, string, error) {
@@ -128,6 +150,7 @@ func readWorkspaceBytes(f *os.File) ([]byte, string, error) {
 	}
 	return b, "", nil
 }
+
 func readWorkspaceTextFile(root, rel string) (string, string, error) {
 	f, err := openWorkspaceFileHandle(root, rel, os.O_RDONLY)
 	if err != nil {
@@ -137,17 +160,35 @@ func readWorkspaceTextFile(root, rel string) (string, string, error) {
 	b, note, err := readWorkspaceBytes(f)
 	return string(b), note, err
 }
-func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) (err error) {
+
+func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) error {
 	if int64(len(text)) > maxEditableFileBytes || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
 		return errors.New("content exceeds the limit or is not UTF-8 text")
 	}
-	f, err := openWorkspaceFileHandle(root, rel, os.O_RDWR)
+	localRel, err := filepath.Localize(rel)
+	if err != nil || localRel == "." {
+		return errors.New("invalid workspace-relative file path")
+	}
+	r, err := os.OpenRoot(root)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	b, note, err := readWorkspaceBytes(f)
+	defer r.Close()
+	last, err := validateWorkspaceRegularFile(r, localRel)
 	if err != nil {
+		return err
+	}
+	f, err := r.Open(localRel)
+	if err != nil {
+		return err
+	}
+	info, statErr := f.Stat()
+	b, note, readErr := readWorkspaceBytes(f)
+	closeErr := f.Close()
+	if statErr != nil || !os.SameFile(info, last) {
+		return errors.New("file changed while opening")
+	}
+	if err := errors.Join(readErr, closeErr); err != nil {
 		return err
 	}
 	if note != "" {
@@ -156,8 +197,35 @@ func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) (err error
 	if string(b) != expectedOriginal {
 		return errors.New("file changed on disk; unsaved edits were kept")
 	}
-	if _, err = f.WriteAt([]byte(text), 0); err != nil {
+
+	tmpRel, tmp, err := createRootTempFile(r, filepath.Dir(localRel), info.Mode().Perm())
+	if err != nil {
 		return err
 	}
-	return f.Truncate(int64(len(text)))
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = r.Remove(tmpRel)
+		}
+	}()
+	if _, err := tmp.Write([]byte(text)); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	cur, err := r.Lstat(localRel)
+	if err != nil || !os.SameFile(cur, last) {
+		return errors.New("file changed while saving; unsaved edits were kept")
+	}
+	if err := r.Rename(tmpRel, localRel); err != nil {
+		return err
+	}
+	cleanupTmp = false
+	return nil
 }

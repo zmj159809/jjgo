@@ -20,9 +20,15 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	}
 	put("first.txt", "initial\r\n")
 	put("next.txt", "next")
-	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	p := &ProjectUIState{Path: dir, FileSplitRatio: 30, BrowserSelectedRow: -1, FileTreeGen: 1}
+	drain := func() {
+		t.Helper()
+		a.WaitIdle()
+		q.drain(tt)
+	}
 	a.requestWorkspaceFile(p, "first.txt")
+	drain()
 	doc := p.FileDocuments["first.txt"]
 	if doc == nil {
 		t.Fatalf("file failed to open: %s", p.FileEditorErr)
@@ -35,6 +41,8 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	}
 	a.requestWorkspaceFile(p, "next.txt")
 	a.resolveWorkspaceFilePrompt(p, "save")
+	drain()
+	drain()
 	if p.FileActivePath != "next.txt" || p.FileDocuments["next.txt"] == nil || len(p.FileTabs) != 2 {
 		t.Fatalf("didn't open requested file after save: %+v %s", p.FileTabs, p.FileEditorErr)
 	}
@@ -43,8 +51,8 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	}
 	a.requestWorkspaceFile(p, "first.txt")
 	doc.Editor.Insert("more")
-	tt := ui.NewTester(func(c *ui.Context) { a.renderWorkspaceFilesView(c, p) }, 1280, 820)
-	if err := tt.Click("next.txt"); err != nil {
+	filesTT := ui.NewTester(func(c *ui.Context) { a.renderWorkspaceFilesView(c, p) }, 1280, 820)
+	if err := filesTT.Click("next.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if !p.FilePromptOpen || p.FileActivePath != "first.txt" {
@@ -52,10 +60,13 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	}
 	put("first.txt", "external\n")
 	a.resolveWorkspaceFilePrompt(p, "save")
+	drain()
 	if !p.FilePromptOpen || p.FileEditorErr == "" || !doc.Editor.Buffer.Modified() {
 		t.Fatal("stale save did not retain prompt and changes")
 	}
 	a.resolveWorkspaceFilePrompt(p, "discard")
+	drain()
+	drain()
 	if p.FileActivePath != "next.txt" || doc.Original != "external\n" || doc.Editor.Buffer.Modified() {
 		t.Fatal("discard did not reload baseline and continue")
 	}
@@ -63,6 +74,7 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	doc.Editor.Insert("change")
 	a.closeWorkspaceFileTab(p, "first.txt")
 	a.resolveWorkspaceFilePrompt(p, "save")
+	drain()
 	if p.FileActivePath != "next.txt" || len(p.FileTabs) != 1 {
 		t.Fatalf("save-and-close failed: %s", p.FileEditorErr)
 	}

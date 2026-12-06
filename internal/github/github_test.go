@@ -133,6 +133,27 @@ func TestOfflineAuthBrowseSearchClone(t *testing.T) {
 		})
 	}
 }
+
+func TestOptionalAuthFallsBackAfterCredentialFailure(t *testing.T) {
+	svc := Service{
+		ghToken: func(context.Context) string { return "expired" },
+		httpClient: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusUnauthorized, Body: io.NopCloser(strings.NewReader(""))}, nil
+		})},
+	}
+	for _, sealed := range []string{"", "unreadable-saved-credential"} {
+		auth, err := svc.Authenticate(t.Context(), "", sealed, true)
+		if err != nil || auth != (Auth{}) {
+			t.Fatalf("optional authentication failed: %v", err)
+		}
+		if _, err := svc.Authenticate(t.Context(), "", sealed, false); err == nil {
+			t.Fatal("credential failure unexpectedly accepted for required authentication")
+		}
+	}
+	if _, err := svc.Authenticate(t.Context(), "explicit", "", true); err == nil {
+		t.Fatal("a rejected explicit PAT unexpectedly fell back to anonymous authentication")
+	}
+}
 func TestCloneErrorNeverEchoesSecret(t *testing.T) {
 	s := Service{runClone: func(_ context.Context, _, _ string, _, _ []string, w io.Writer) error {
 		fmt.Fprintln(w, "server says: topsecret")

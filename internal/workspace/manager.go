@@ -27,7 +27,7 @@ func NewManager(factory WatcherFactory) *Manager {
 
 // Open registers (or activates if already open) entry and starts its op_heads watcher.
 // It returns the Project and whether it was newly added.
-func (m *Manager) Open(entry config.ProjectEntry, runner jj.Runner, onOpChanged func(projectID, newOpID string)) (*Project, bool) {
+func (m *Manager) Open(entry config.ProjectEntry, runner jj.Runner, onOpChanged func(project *Project, newOpID string)) (*Project, bool) {
 	m.mu.Lock()
 	if existing, ok := m.byID[entry.ID]; ok {
 		m.active = entry.ID
@@ -43,7 +43,14 @@ func (m *Manager) Open(entry config.ProjectEntry, runner jj.Runner, onOpChanged 
 	m.mu.Unlock()
 
 	if factory != nil {
-		_ = proj.StartWatch(factory, onOpChanged)
+		_ = proj.StartWatch(factory, func(id, opID string) {
+			if onOpChanged != nil && m.Get(id) == proj {
+				onOpChanged(proj, opID)
+			}
+		})
+		if m.Get(entry.ID) != proj {
+			proj.StopWatch()
+		}
 	}
 	return proj, true
 }
@@ -76,7 +83,7 @@ func (m *Manager) Close(id string) string {
 	if m.active == id {
 		if len(m.order) == 0 {
 			m.active = ""
-		} else if idx < len(m.order) {
+		} else if idx >= 0 && idx < len(m.order) {
 			m.active = m.order[idx]
 		} else {
 			m.active = m.order[len(m.order)-1]

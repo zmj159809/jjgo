@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"os"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -36,40 +35,44 @@ func main() {
 		mygo.App.SetPath(mygo.PathCache, paths.CacheDir)
 		mygo.App.SetPath(mygo.PathLogs, paths.LogsDir)
 		cfgPath = paths.ConfigPath
+	} else {
+		log.Printf("jjgo: initialize storage paths: %v", err)
+		if fallbackPath, pathErr := config.DefaultPath(); pathErr == nil {
+			cfgPath = fallbackPath
+		}
 	}
 
 	mygo.App.SetLanguages("en", "zh-Hans")
 
-	var cfg config.Config
-	var err error
+	cfg := config.DefaultConfig()
+	var cfgErr error
 	if cfgPath != "" {
-		cfg, err = config.Load(cfgPath)
-	} else {
-		err = os.ErrNotExist
-	}
-	if err != nil {
-		cfg = config.DefaultConfig()
+		if loaded, err := config.Load(cfgPath); err == nil {
+			cfg = loaded
+		} else {
+			cfgErr = err
+			log.Printf("jjgo: %v", err)
+		}
 	}
 
 	resolvedLocale := i18n.ResolveLocale(cfg.Locale, mygo.App.PreferredLanguages())
 	tr := i18n.NewTranslator(resolvedLocale)
-	if cfg.Locale != "" {
-		mygo.App.SetLocale(cfg.Locale)
-	}
+	mygo.App.SetLocale(cfg.Locale)
 
 	runner := jj.NewExecRunner(cfg.JJBinary)
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
 	var winRef *mygo.Window
 	app := uiapp.NewApp(uiapp.Options{
-		AppVersion:     mygo.App.Version(),
-		ConfigPath:     cfgPath,
-		Config:         cfg,
-		Translator:     tr,
-		Runner:         runner,
-		WatcherFactory: workspace.MyGoWatcherFactory(),
-		EmbeddedHeader: true,
-		OnLocaleSync:   func(locale string) { mygo.App.SetLocale(locale) },
-		OnThemeSync:    syncMyGoThemeSource,
+		AppVersion:      mygo.App.Version(),
+		ConfigPath:      cfgPath,
+		ConfigLoadError: cfgErr,
+		Config:          cfg,
+		Translator:      tr,
+		Runner:          runner,
+		WatcherFactory:  workspace.MyGoWatcherFactory(),
+		EmbeddedHeader:  true,
+		OnLocaleSync:    func(locale string) { mygo.App.SetLocale(locale) },
+		OnThemeSync:     syncMyGoThemeSource,
 		OnExit: func() {
 			if winRef != nil {
 				winRef.Close()

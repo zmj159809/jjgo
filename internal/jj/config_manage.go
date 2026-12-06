@@ -2,8 +2,8 @@ package jj
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -54,17 +54,29 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 		return JJConfigSnapshot{}, err
 	}
 	entries, err := parseJSONLines[struct {
-		Name  string `json:"name"`
-		Value any    `json:"value"`
+		Name  string          `json:"name"`
+		Value json.RawMessage `json:"value"`
 	}](res.Stdout, "jj config")
 	if err != nil {
 		return JJConfigSnapshot{}, err
 	}
 	var snap JJConfigSnapshot
 	for _, e := range entries {
-		val := strings.TrimSpace(fmt.Sprint(e.Value))
-		if e.Value == nil {
-			val = ""
+		var val string
+		if len(e.Value) > 0 && e.Value[0] == '[' && isEditorConfigKey(e.Name) {
+			var args []string
+			if err := json.Unmarshal(e.Value, &args); err != nil {
+				return JJConfigSnapshot{}, fmt.Errorf("read %s: %w", e.Name, err)
+			}
+			encoded, _ := json.Marshal(args)
+			val = string(encoded)
+		} else if err := json.Unmarshal(e.Value, &val); err != nil {
+			return JJConfigSnapshot{}, fmt.Errorf("read %s: %w", e.Name, err)
+		} else if isEditorConfigKey(e.Name) {
+			trimmed := strings.TrimSpace(val)
+			if strings.HasPrefix(trimmed, "[") || strings.HasPrefix(trimmed, `"`) {
+				val = tomlConfigString(val)
+			}
 		}
 		switch e.Name {
 		case "user.name":
@@ -125,15 +137,43 @@ func SetJJConfig(ctx context.Context, runner Runner, dir, scope, key, value stri
 		}
 		return resultError("jj config unset", res)
 	}
-	if strings.ContainsAny(trimmed, "\x00\r\n") {
+	if strings.ContainsAny(value, "\x00\r\n") {
 		return fmt.Errorf("jj config value must be a single-line string")
+	}
+	encoded := tomlConfigString(value)
+	if isEditorConfigKey(key) {
+		switch trimmed[0] {
+		case '[':
+			var args []string
+			if err := json.Unmarshal([]byte(trimmed), &args); err != nil || len(args) == 0 {
+				return fmt.Errorf("%s expects a nonempty JSON array of strings", key)
+			}
+			for i, arg := range args {
+				args[i] = tomlConfigString(arg)
+			}
+			encoded = "[" + strings.Join(args, ", ") + "]"
+		case '"':
+			var text string
+			if json.Unmarshal([]byte(trimmed), &text) == nil {
+				encoded = tomlConfigString(text)
+			}
+		}
 	}
 	res := runner.Run(ctx, RunRequest{
 		Dir:        dir,
 		UseDirOnly: useDirOnly,
-		Args:       []string{"config", "set", scopeFlag, key, strconv.Quote(trimmed)},
+		Args:       []string{"config", "set", scopeFlag, "--", key, encoded},
 	})
 	return resultError("jj config set", res)
+}
+
+func isEditorConfigKey(key string) bool {
+	return key == "ui.diff-editor" || key == "ui.merge-editor"
+}
+
+func tomlConfigString(s string) string {
+	quoted, _ := json.Marshal(s)
+	return strings.ReplaceAll(string(quoted), "\x7f", `\u007f`)
 }
 
 // InitGitRepo initializes a new colocated Jujutsu repository in dir.

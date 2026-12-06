@@ -26,10 +26,8 @@ func TestWorkspaceEditorSaveVisibleInJJDiff(t *testing.T) {
 	if err := tt.Click("hello.txt"); err != nil {
 		t.Fatal(err)
 	}
+	waitUntil(t, tt, q, "hello.txt opened", func() bool { return p.FileDocuments["hello.txt"] != nil })
 	d := p.FileDocuments["hello.txt"]
-	if d == nil {
-		t.Fatalf("open: %s", p.FileEditorErr)
-	}
 	d.Editor.Buffer.Edit(editor.Edit{Start: 0, End: d.Editor.Buffer.Len(), Text: "written in jjgo\n"})
 	tt.Frame()
 	if err := tt.Click("Bookmarks"); err != nil {

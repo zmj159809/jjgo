@@ -167,7 +167,7 @@ func (c *Client) OpShow(ctx context.Context, opID, targetOpID string) (string, e
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: []string{"op", "show", "--at-op=" + opID, "--no-graph", targetOpID},
+		Args: []string{"op", "show", "--at-op=" + opID, "--no-graph", "--", strings.TrimSpace(targetOpID)},
 	})
 	if err := resultError("jj op show", res); err != nil {
 		return "", err
@@ -187,7 +187,7 @@ func (c *Client) BookmarkCreate(ctx context.Context, name, commitID string) erro
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: []string{"bookmark", "create", name, "-r", commitID},
+		Args: []string{"bookmark", "create", "-r", commitID, "--", literalRefName(name)},
 	})
 	return resultError("jj bookmark create", res)
 }
@@ -202,10 +202,11 @@ func (c *Client) BookmarkSet(ctx context.Context, name, commitID string, allowBa
 	if commitID == "" {
 		return errors.New("commitID is required")
 	}
-	args := []string{"bookmark", "set", name, "-r", commitID}
+	args := []string{"bookmark", "set", "-r", commitID}
 	if allowBackwards {
 		args = append(args, "-B")
 	}
+	args = append(args, "--", literalRefName(name))
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
 		Args: args,
@@ -219,10 +220,18 @@ func (c *Client) BookmarkAdvance(ctx context.Context, names []string, toCommitID
 	if strings.TrimSpace(toCommitID) != "" {
 		args = append(args, "--to", strings.TrimSpace(toCommitID))
 	}
+	var cleanNames []string
 	for _, n := range names {
 		if trimmed := strings.TrimSpace(n); trimmed != "" {
-			args = append(args, trimmed)
+			cleanNames = append(cleanNames, exactPattern(trimmed))
 		}
+	}
+	if len(names) > 0 && len(cleanNames) == 0 {
+		return errors.New("at least one bookmark name is required")
+	}
+	if len(cleanNames) > 0 {
+		args = append(args, "--")
+		args = append(args, cleanNames...)
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -240,40 +249,24 @@ func (c *Client) BookmarkRename(ctx context.Context, oldName, newName string) er
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
-		Args: []string{"bookmark", "rename", oldName, newName},
+		Args: []string{"bookmark", "rename", "--", literalRefName(oldName), literalRefName(newName)},
 	})
 	return resultError("jj bookmark rename", res)
 }
 
 // BookmarkTrack starts tracking name@remote.
 func (c *Client) BookmarkTrack(ctx context.Context, name, remote string) error {
-	sym, err := formatRemoteBookmarkSymbol(name, remote)
-	if err != nil {
-		return err
-	}
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"bookmark", "track", sym},
-	})
-	return resultError("jj bookmark track", res)
+	return c.trackRemoteRef(ctx, "bookmark", "track", name, remote)
 }
 
 // BookmarkUntrack stops tracking name@remote.
 func (c *Client) BookmarkUntrack(ctx context.Context, name, remote string) error {
-	sym, err := formatRemoteBookmarkSymbol(name, remote)
-	if err != nil {
-		return err
-	}
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"bookmark", "untrack", sym},
-	})
-	return resultError("jj bookmark untrack", res)
+	return c.trackRemoteRef(ctx, "bookmark", "untrack", name, remote)
 }
 
 // BookmarkDeleteArgs returns CLI args for jj bookmark delete.
 func BookmarkDeleteArgs(name string) []string {
-	return []string{"bookmark", "delete", strings.TrimSpace(name)}
+	return []string{"bookmark", "delete", "--", exactPattern(name)}
 }
 
 // BookmarkDelete deletes a bookmark (propagating deletion to remotes on next push).
@@ -294,7 +287,7 @@ func BookmarkForgetArgs(name string, includeRemotes bool) []string {
 	if includeRemotes {
 		args = append(args, "--include-remotes")
 	}
-	return append(args, strings.TrimSpace(name))
+	return append(args, "--", exactPattern(name))
 }
 
 // BookmarkForget forgets a local bookmark without marking it for remote deletion.
@@ -315,7 +308,7 @@ func TagSetArgs(name, commitID string, allowMove bool) []string {
 	if allowMove {
 		args = append(args, "--allow-move")
 	}
-	return append(args, "--", strings.TrimSpace(name))
+	return append(args, "--", literalRefName(strings.TrimSpace(name)))
 }
 
 // TagSet creates or moves a local tag pointing to commitID.
@@ -337,7 +330,7 @@ func (c *Client) TagSet(ctx context.Context, name, commitID string, allowMove bo
 
 // TagDeleteArgs returns CLI args for jj tag delete.
 func TagDeleteArgs(name string) []string {
-	return []string{"tag", "delete", "--", strings.TrimSpace(name)}
+	return []string{"tag", "delete", "--", exactPattern(name)}
 }
 
 // TagDelete deletes an existing local tag.
@@ -355,28 +348,12 @@ func (c *Client) TagDelete(ctx context.Context, name string) error {
 
 // TagTrack starts tracking remote tag name@remote.
 func (c *Client) TagTrack(ctx context.Context, name, remote string) error {
-	sym, err := formatRemoteBookmarkSymbol(name, remote)
-	if err != nil {
-		return err
-	}
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"tag", "track", sym},
-	})
-	return resultError("jj tag track", res)
+	return c.trackRemoteRef(ctx, "tag", "track", name, remote)
 }
 
 // TagUntrack stops tracking remote tag name@remote.
 func (c *Client) TagUntrack(ctx context.Context, name, remote string) error {
-	sym, err := formatRemoteBookmarkSymbol(name, remote)
-	if err != nil {
-		return err
-	}
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"tag", "untrack", sym},
-	})
-	return resultError("jj tag untrack", res)
+	return c.trackRemoteRef(ctx, "tag", "untrack", name, remote)
 }
 
 // GitFetchArgs returns CLI args for jj git fetch.
@@ -385,7 +362,7 @@ func GitFetchArgs(remote string, allRemotes bool) []string {
 	if allRemotes {
 		args = append(args, "--all-remotes")
 	} else if r := strings.TrimSpace(remote); r != "" {
-		args = append(args, "--remote", r)
+		args = append(args, "--remote", exactPattern(r))
 	}
 	return args
 }
@@ -407,7 +384,7 @@ func (c *Client) GitFetch(ctx context.Context, remote string, allRemotes bool) (
 func GitPushArgs(opts GitPushOptions) []string {
 	args := []string{"git", "push"}
 	if r := strings.TrimSpace(opts.Remote); r != "" {
-		args = append(args, "--remote", r)
+		args = append(args, "--remote", exactPattern(r))
 	}
 	if opts.All {
 		args = append(args, "--all")
@@ -420,16 +397,12 @@ func GitPushArgs(opts GitPushOptions) []string {
 	}
 	for _, bm := range opts.Bookmarks {
 		if trimmed := strings.TrimSpace(bm); trimmed != "" {
-			args = append(args, "-b", trimmed)
+			args = append(args, "-b", exactPattern(trimmed))
 		}
 	}
 	for _, tg := range opts.Tags {
 		if trimmed := strings.TrimSpace(tg); trimmed != "" {
-			arg := trimmed
-			if strings.ContainsAny(trimmed, "*?[") {
-				arg = "exact:" + trimmed
-			}
-			args = append(args, "-t", arg)
+			args = append(args, "-t", exactPattern(trimmed))
 		}
 	}
 	if opts.AllowEmptyDescription {
@@ -475,13 +448,13 @@ func SquashArgs(opts SquashOptions) []string {
 	}
 	if opts.UseDestMessage {
 		args = append(args, "-u")
-	} else if opts.Message != "" {
+	} else {
 		args = append(args, "-m", opts.Message)
 	}
 	if opts.KeepEmptied {
 		args = append(args, "-k")
 	}
-	cleanPaths := normalizeRepoPaths(opts.Paths)
+	cleanPaths := normalizeFilesetPaths(opts.Paths)
 	if len(cleanPaths) > 0 {
 		args = append(args, "--")
 		args = append(args, cleanPaths...)
@@ -493,6 +466,9 @@ func SquashArgs(opts SquashOptions) []string {
 func (c *Client) Squash(ctx context.Context, opts SquashOptions) error {
 	if strings.TrimSpace(opts.FromCommitID) == "" {
 		return errors.New("FromCommitID is required")
+	}
+	if len(opts.Paths) > 0 && len(normalizeRepoPaths(opts.Paths)) == 0 {
+		return errors.New("at least one valid file path is required when paths are specified")
 	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -520,7 +496,7 @@ func SplitArgs(opts SplitOptions) []string {
 	if before := strings.TrimSpace(opts.InsertBefore); before != "" {
 		args = append(args, "-B", before)
 	}
-	cleanPaths := normalizeRepoPaths(opts.Paths)
+	cleanPaths := normalizeFilesetPaths(opts.Paths)
 	if len(cleanPaths) > 0 {
 		args = append(args, "--")
 		args = append(args, cleanPaths...)
@@ -604,7 +580,7 @@ func DuplicateArgs(commitID, destMode, destRev string) []string {
 		}
 	}
 	if cid := strings.TrimSpace(commitID); cid != "" {
-		args = append(args, cid)
+		args = append(args, "--", cid)
 	}
 	return args
 }
@@ -627,7 +603,7 @@ func AbsorbArgs(fromCommitID string, paths ...string) []string {
 	if from := strings.TrimSpace(fromCommitID); from != "" {
 		args = append(args, "--from", from)
 	}
-	cleanPaths := normalizeRepoPaths(paths)
+	cleanPaths := normalizeFilesetPaths(paths)
 	if len(cleanPaths) > 0 {
 		args = append(args, "--")
 		args = append(args, cleanPaths...)
@@ -640,6 +616,9 @@ func (c *Client) Absorb(ctx context.Context, fromCommitID string, paths ...strin
 	if strings.TrimSpace(fromCommitID) == "" {
 		return errors.New("fromCommitID is required")
 	}
+	if len(paths) > 0 && len(normalizeRepoPaths(paths)) == 0 {
+		return errors.New("at least one valid file path is required when paths are specified")
+	}
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
 		Args: AbsorbArgs(fromCommitID, paths...),
@@ -649,7 +628,7 @@ func (c *Client) Absorb(ctx context.Context, fromCommitID string, paths ...strin
 
 // OpRestoreArgs returns CLI args for jj op restore.
 func OpRestoreArgs(targetOpID string) []string {
-	return []string{"op", "restore", strings.TrimSpace(targetOpID)}
+	return []string{"op", "restore", "--", strings.TrimSpace(targetOpID)}
 }
 
 // OpRestore restores repository state to targetOpID.
@@ -667,7 +646,7 @@ func (c *Client) OpRestore(ctx context.Context, targetOpID string) error {
 
 // OpRevertArgs returns CLI args for jj op revert.
 func OpRevertArgs(targetOpID string) []string {
-	return []string{"op", "revert", strings.TrimSpace(targetOpID)}
+	return []string{"op", "revert", "--", strings.TrimSpace(targetOpID)}
 }
 
 // OpRevert applies the inverse of a single operation to the current repo.
@@ -718,19 +697,31 @@ func parseJSONLines[T any](out, label string) ([]T, error) {
 	return items, nil
 }
 
-func formatRemoteBookmarkSymbol(name, remote string) (string, error) {
+func exactPattern(value string) string {
+	return "exact:" + quoteJJString(strings.TrimSpace(value))
+}
+
+func literalRefName(name string) string {
+	if strings.ContainsAny(name, "@:*?[]{}\"'\\()|&~ \t\r\n%!=<>") {
+		return quoteJJString(name)
+	}
+	return name
+}
+
+func (c *Client) trackRemoteRef(ctx context.Context, kind, action, name, remote string) error {
 	name = strings.TrimSpace(name)
 	remote = strings.TrimSpace(remote)
 	if name == "" {
-		return "", errors.New("bookmark name is required")
-	}
-	if strings.Contains(name, "@") && remote == "" {
-		return name, nil
+		return fmt.Errorf("%s name is required", kind)
 	}
 	if remote == "" {
-		return "", errors.New("remote name is required")
+		return errors.New("remote name is required")
 	}
-	return name + "@" + remote, nil
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{kind, action, "--remote", exactPattern(remote), "--", exactPattern(name)},
+	})
+	return resultError("jj "+kind+" "+action, res)
 }
 
 func normalizeRepoPaths(paths []string) []string {
@@ -744,8 +735,8 @@ func normalizeRepoPaths(paths []string) []string {
 }
 
 func combineCommandOutput(res RunResult) string {
-	out := strings.TrimSpace(res.Stdout)
-	errOut := strings.TrimSpace(res.Stderr)
+	out := strings.TrimSpace(RedactRemoteURLs(res.Stdout))
+	errOut := strings.TrimSpace(RedactRemoteURLs(res.Stderr))
 	switch {
 	case out != "" && errOut != "":
 		return out + "\n" + errOut

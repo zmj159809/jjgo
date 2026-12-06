@@ -73,3 +73,28 @@ func TestCancelRealJJTransfer(t *testing.T) {
 		t.Fatal("transfer helper outlived cancellation")
 	}
 }
+
+func TestRunCloneProcessFastExitAndPreCancelled(t *testing.T) {
+	bin, err := exec.LookPath("jj")
+	if err != nil {
+		t.Skip("jj unavailable")
+	}
+
+	// Repeated fast-exiting commands verify CREATE_SUSPENDED + Job Object assignment
+	// never races with process exit before AssignProcessToJobObject / resume.
+	for i := 0; i < 15; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := execClone(ctx, bin, t.TempDir(), []string{"--version"}, os.Environ(), io.Discard)
+		cancel()
+		if err != nil {
+			t.Fatalf("iter %d fast-exit execClone failed: %v", i, err)
+		}
+	}
+
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = execClone(cancelledCtx, bin, t.TempDir(), []string{"--version"}, os.Environ(), io.Discard)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled on pre-cancelled ctx, got %v", err)
+	}
+}

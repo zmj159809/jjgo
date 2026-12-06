@@ -56,10 +56,10 @@ type SettingsDialogState struct {
 	AnnotateShowAuthor   bool
 	AnnotateShowTime     bool
 	JJBinary             string
-	DefaultCloneDir  string
-	LogLimitText     string
-	RemoteTimeoutTxt string
-	MaxPreviewMBText string
+	DefaultCloneDir      string
+	LogLimitText         string
+	RemoteTimeoutTxt     string
+	MaxPreviewMBText     string
 
 	ReviewGuardEnabled bool
 	SelfAliasesText    string
@@ -67,11 +67,11 @@ type SettingsDialogState struct {
 	ShortcutQuery string
 
 	// Rollback snapshot taken when opening Settings for Cancel/Escape reversion.
-	OrigThemeID        string
-	OrigUIFontFamily   string
-	OrigUIFontSize     float32
-	OrigMonoFontFamily string
-	OrigMonoFontSize   float32
+	OrigThemeID              string
+	OrigUIFontFamily         string
+	OrigUIFontSize           float32
+	OrigMonoFontFamily       string
+	OrigMonoFontSize         float32
 	OrigUIZoom               float32
 	OrigRowDensity           string
 	OrigHideGitTrackingRefs  bool
@@ -87,6 +87,7 @@ type SettingsDialogState struct {
 	JJUserEmail      string
 	JJDiffEditor     string
 	JJMergeEditor    string
+	JJLoaded         jj.JJConfigSnapshot
 	JJUserConfigPath string
 	JJLoading        bool
 	JJStatusMsg      string
@@ -95,6 +96,7 @@ type SettingsDialogState struct {
 	GHChecking bool
 	GHLogin    string
 	GHErr      string
+	ClearPAT   bool
 }
 
 func (a *App) openSettingsDialog(tabs ...SettingsTab) {
@@ -116,36 +118,36 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	}
 	nextGen := a.settingsDlg.LoadGen + 1
 	a.settingsDlg = SettingsDialogState{
-		Open:                true,
-		WasOpen:             true,
-		Saved:               false,
-		Tab:                 tab,
-		ThemeID:             a.cfg.ThemeID,
-		Locale:              loc,
-		UIFontFamily:        a.cfg.UIFontFamily,
-		UIFontSize:          a.cfg.UIFontSize,
-		MonoFontFamily:      a.cfg.MonoFontFamily,
-		MonoFontSize:        a.cfg.MonoFontSize,
-		UIZoom:              a.cfg.UIZoom,
-		RowDensity:          a.cfg.RowDensity,
-		DefaultDiffLayout:   a.cfg.DefaultDiffLayout,
-		BookmarkMode:         a.cfg.BookmarkSwitchMode,
-		HideGitTrackingRefs:  a.cfg.HideGitTrackingRefs,
-		AnnotateShowChangeID: a.cfg.AnnotateShowChangeID,
-		AnnotateShowAuthor:   a.cfg.AnnotateShowAuthor,
-		AnnotateShowTime:     a.cfg.AnnotateShowTime,
-		JJBinary:             a.cfg.JJBinary,
-		DefaultCloneDir:     a.cfg.DefaultCloneDir,
-		LogLimitText:        strconv.Itoa(a.cfg.LogLimit),
-		RemoteTimeoutTxt:    strconv.Itoa(a.cfg.RemoteTimeoutSec),
-		MaxPreviewMBText:    strconv.FormatFloat(maxMB, 'f', 1, 64),
-		ReviewGuardEnabled: a.cfg.ReviewGuardEnabled,
-		SelfAliasesText:    formatAliasesCSV(a.cfg.SelfEmailAliases),
-		OrigThemeID:         a.cfg.ThemeID,
-		OrigUIFontFamily:    a.cfg.UIFontFamily,
-		OrigUIFontSize:      a.cfg.UIFontSize,
-		OrigMonoFontFamily:  a.cfg.MonoFontFamily,
-		OrigMonoFontSize:    a.cfg.MonoFontSize,
+		Open:                     true,
+		WasOpen:                  true,
+		Saved:                    false,
+		Tab:                      tab,
+		ThemeID:                  a.cfg.ThemeID,
+		Locale:                   loc,
+		UIFontFamily:             a.cfg.UIFontFamily,
+		UIFontSize:               a.cfg.UIFontSize,
+		MonoFontFamily:           a.cfg.MonoFontFamily,
+		MonoFontSize:             a.cfg.MonoFontSize,
+		UIZoom:                   a.cfg.UIZoom,
+		RowDensity:               a.cfg.RowDensity,
+		DefaultDiffLayout:        a.cfg.DefaultDiffLayout,
+		BookmarkMode:             a.cfg.BookmarkSwitchMode,
+		HideGitTrackingRefs:      a.cfg.HideGitTrackingRefs,
+		AnnotateShowChangeID:     a.cfg.AnnotateShowChangeID,
+		AnnotateShowAuthor:       a.cfg.AnnotateShowAuthor,
+		AnnotateShowTime:         a.cfg.AnnotateShowTime,
+		JJBinary:                 a.cfg.JJBinary,
+		DefaultCloneDir:          a.cfg.DefaultCloneDir,
+		LogLimitText:             strconv.Itoa(a.cfg.LogLimit),
+		RemoteTimeoutTxt:         strconv.Itoa(a.cfg.RemoteTimeoutSec),
+		MaxPreviewMBText:         strconv.FormatFloat(maxMB, 'f', 1, 64),
+		ReviewGuardEnabled:       a.cfg.ReviewGuardEnabled,
+		SelfAliasesText:          formatAliasesCSV(a.cfg.SelfEmailAliases),
+		OrigThemeID:              a.cfg.ThemeID,
+		OrigUIFontFamily:         a.cfg.UIFontFamily,
+		OrigUIFontSize:           a.cfg.UIFontSize,
+		OrigMonoFontFamily:       a.cfg.MonoFontFamily,
+		OrigMonoFontSize:         a.cfg.MonoFontSize,
 		OrigUIZoom:               a.cfg.UIZoom,
 		OrigRowDensity:           a.cfg.RowDensity,
 		OrigHideGitTrackingRefs:  a.cfg.HideGitTrackingRefs,
@@ -153,7 +155,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		OrigAnnotateShowAuthor:   a.cfg.AnnotateShowAuthor,
 		OrigAnnotateShowTime:     a.cfg.AnnotateShowTime,
 		LoadGen:                  nextGen,
-		JJConfigScope:       scope,
+		JJConfigScope:            scope,
 	}
 	a.loadSettingsDiagnostics()
 }
@@ -191,11 +193,14 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJVersion = ver
 			}
 			if cfgErr == nil {
+				a.settingsDlg.JJLoaded = snap
 				a.settingsDlg.JJUserName = snap.UserName
 				a.settingsDlg.JJUserEmail = snap.UserEmail
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJUserConfigPath = snap.UserConfigPath
+			} else if verErr == nil {
+				a.settingsDlg.JJErr = cfgErr.Error()
 			}
 		})
 	})
@@ -291,15 +296,24 @@ func (a *App) applySettings() {
 	a.cfg.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
 	a.cfg.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
 
-	if a.settingsDlg.Locale == "" {
-		a.cfg.Locale = ""
-		a.tr.SetLocale(i18n.ResolveLocale("", nil))
-	} else {
-		a.setLocale(a.settingsDlg.Locale)
-	}
+	a.setLocale(a.settingsDlg.Locale)
 
 	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
-	a.saveConfigQuietly()
+	if a.configLoadError != "" {
+		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
+		return
+	}
+	saved := a.cfg
+	if a.settingsDlg.ClearPAT {
+		saved.EncryptedGitHubPAT = ""
+	}
+	if a.cfgPath != "" {
+		if err := config.Save(a.cfgPath, saved); err != nil {
+			a.pushToast(components.ToastError, err.Error())
+			return
+		}
+	}
+	a.cfg.EncryptedGitHubPAT = saved.EncryptedGitHubPAT
 
 	msg := a.tr.T("toast.settings_saved")
 	if p := a.activeProject(); p != nil {
@@ -327,11 +341,12 @@ func (a *App) applyJJConfigFromSettings() {
 	if bin == "" {
 		bin = a.cfg.JJBinary
 	}
-	values := [][2]string{
-		{"user.name", a.settingsDlg.JJUserName},
-		{"user.email", a.settingsDlg.JJUserEmail},
-		{"ui.diff-editor", a.settingsDlg.JJDiffEditor},
-		{"ui.merge-editor", a.settingsDlg.JJMergeEditor},
+	loaded := a.settingsDlg.JJLoaded
+	values := [][3]string{
+		{"user.name", a.settingsDlg.JJUserName, loaded.UserName},
+		{"user.email", a.settingsDlg.JJUserEmail, loaded.UserEmail},
+		{"ui.diff-editor", a.settingsDlg.JJDiffEditor, loaded.DiffEditor},
+		{"ui.merge-editor", a.settingsDlg.JJMergeEditor, loaded.MergeEditor},
 	}
 	a.settingsDlg.JJLoading = true
 	a.settingsDlg.JJErr = ""
@@ -342,6 +357,9 @@ func (a *App) applyJJConfigFromSettings() {
 		defer cancel()
 		var err error
 		for _, kv := range values {
+			if kv[1] == kv[2] {
+				continue
+			}
 			if e := jj.SetJJConfig(ctx, runner, repoDir, scope, kv[0], kv[1]); e != nil {
 				err = e
 				break
@@ -357,6 +375,10 @@ func (a *App) applyJJConfigFromSettings() {
 				return
 			}
 			msg := a.tr.T("toast.jj_config_saved")
+			a.settingsDlg.JJLoaded.UserName = values[0][1]
+			a.settingsDlg.JJLoaded.UserEmail = values[1][1]
+			a.settingsDlg.JJLoaded.DiffEditor = values[2][1]
+			a.settingsDlg.JJLoaded.MergeEditor = values[3][1]
 			a.settingsDlg.JJStatusMsg = msg
 			a.pushToast(components.ToastSuccess, msg)
 			if p := a.activeProject(); p != nil {
@@ -940,7 +962,7 @@ func (a *App) renderSettingsIntegrationsTab(c *ui.Context) {
 		} else {
 			components.Text(c, a.tr.T("settings.int.gh_unavailable")).FontSize(12).TextColor(t.TextMuted)
 		}
-		if a.cfg.EncryptedGitHubPAT != "" {
+		if a.cfg.EncryptedGitHubPAT != "" && !a.settingsDlg.ClearPAT {
 			components.Text(c, a.tr.T("settings.int.pat_saved")).FontSize(12).TextColor(t.Success)
 		} else {
 			components.Text(c, a.tr.T("settings.int.pat_empty")).FontSize(12).TextColor(t.TextMuted)
@@ -950,11 +972,9 @@ func (a *App) renderSettingsIntegrationsTab(c *ui.Context) {
 				a.settingsDlg.Open = false
 				a.importUI.open = true
 			}
-			if a.cfg.EncryptedGitHubPAT != "" {
+			if a.cfg.EncryptedGitHubPAT != "" && !a.settingsDlg.ClearPAT {
 				if components.Button(c.Key("settings-clear-pat"), a.tr.T("settings.int.clear_pat"), components.ButtonOutline).TextColor(t.Danger).Clicked() {
-					a.cfg.EncryptedGitHubPAT = ""
-					a.saveConfigQuietly()
-					a.pushToast(components.ToastInfo, a.tr.T("toast.pat_cleared"))
+					a.settingsDlg.ClearPAT = true
 				}
 			}
 		})
@@ -1058,10 +1078,7 @@ func (a *App) renderSettingsAboutTab(c *ui.Context) {
 		})
 	})
 
-	dataDir := ""
-	if paths, err := config.ResolvePortablePaths(); err == nil {
-		dataDir = paths.DataDir
-	}
+	dataDir := a.dataDir
 	jjVer := a.settingsDlg.JJVersion
 	if jjVer == "" {
 		jjVer = a.cfg.JJBinary

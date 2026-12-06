@@ -8,10 +8,29 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 )
+
+func TestCorruptConfigRemainsUntouched(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	const broken = "{invalid json"
+	if err := os.WriteFile(path, []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, loadErr := config.Load(path)
+	app := NewApp(Options{ConfigPath: path, ConfigLoadError: loadErr, Config: config.DefaultConfig()})
+	tt := ui.NewTester(app.View, 1280, 820)
+	if !tt.HasText("Settings are read-only this session") {
+		t.Fatalf("expected a visible configuration error: %q", tt.Texts())
+	}
+	app.setTheme(theme.ThemeSystem)
+	if data, err := os.ReadFile(path); err != nil || string(data) != broken {
+		t.Fatalf("corrupt config was replaced: %q, %v", data, err)
+	}
+}
 
 func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	t.Parallel()
@@ -152,10 +171,10 @@ func TestCtrlDCompareAndCtrlSSaveFile(t *testing.T) {
 	if err := tt.Click("hello.txt"); err != nil {
 		t.Fatalf("click hello.txt: %v", err)
 	}
+	waitUntil(t, tt, q, "hello.txt opened", func() bool {
+		return p.FileDocuments["hello.txt"] != nil
+	})
 	doc := p.FileDocuments["hello.txt"]
-	if doc == nil {
-		t.Fatal("expected hello.txt opened")
-	}
 	doc.Editor.Buffer.Edit(editor.Edit{Start: 0, End: doc.Editor.Buffer.Len(), Text: "saved via ctrl+s\n"})
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyS)

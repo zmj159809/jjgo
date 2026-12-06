@@ -61,6 +61,25 @@ type diffAnnotationState struct {
 	mergedParent   bool
 	err            error
 	lines          diffAnnotationLines
+	widths         annotationWidths
+}
+
+type annotationWidths struct {
+	fields              diffAnnotationFields
+	before, after, both float32
+	valid               bool
+}
+
+func (s *diffAnnotationState) columnWidths(fields diffAnnotationFields) annotationWidths {
+	if !s.widths.valid || s.widths.fields != fields {
+		s.widths = annotationWidths{
+			fields: fields, valid: true,
+			before: annotationColumnWidth(s.lines.before, fields),
+			after:  annotationColumnWidth(s.lines.after, fields),
+			both:   annotationColumnWidth(s.lines.unified, fields),
+		}
+	}
+	return s.widths
 }
 
 func (p *ProjectUIState) resetDiffAnnotations() {
@@ -74,6 +93,7 @@ func (p *ProjectUIState) resetDiffAnnotations() {
 func (p *ProjectUIState) clearLoadedDiff() {
 	p.DiffGen++
 	p.DiffLoading, p.DiffResult, p.DiffErr = false, nil, ""
+	p.DiffState.SetPatch(editor.FilePatch{})
 	p.resetDiffAnnotations()
 }
 
@@ -88,6 +108,7 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 			s.cancel()
 		}
 		s.cancel, s.err, s.lines = nil, nil, diffAnnotationLines{}
+		s.widths.valid = false
 		s.shown, s.loading, s.mergedParent = false, false, false
 		return
 	}
@@ -105,6 +126,7 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 			s.cancel, s.loading = nil, false
 			s.err, s.mergedParent = err, mergedParent
 			s.lines = annotations
+			s.widths.valid = false
 		})
 	})
 }
@@ -315,8 +337,7 @@ func (a *App) renderDiffAnnotations(c *ui.Context, p *ProjectUIState) {
 	}
 	t := c.Theme()
 	fields := a.annotateFields()
-	beforeW := annotationColumnWidth(s.lines.before, fields)
-	afterW := annotationColumnWidth(s.lines.after, fields)
+	widths := s.columnWidths(fields)
 
 	header := ui.Row(c.Key("diff-annotation-header")).FillWidth().Gap(0).Direction(ui.LeftToRight).AlignItems(ui.Center)
 	a.attachDiffAnnotationsMenu(header, p)
@@ -326,8 +347,8 @@ func (a *App) renderDiffAnnotations(c *ui.Context, p *ProjectUIState) {
 				key   string
 				width float32
 			}{
-				{"diff.annotate.old_column", beforeW},
-				{"diff.annotate.new_column", afterW},
+				{"diff.annotate.old_column", widths.before},
+				{"diff.annotate.new_column", widths.after},
 			} {
 				if pane.width > 0 {
 					ui.Box(c.Key(pane.key)).Width(pane.width).Clip().Padding(0, 6).Children(func() {
@@ -372,15 +393,13 @@ func (a *App) renderAnnotatedDiff(c *ui.Context, p *ProjectUIState) {
 	d := &p.DiffState
 	lines := &p.DiffAnnotations.lines
 	fields := a.annotateFields()
+	widths := p.DiffAnnotations.columnWidths(fields)
 	ui.Row(c.Key("annotated-diff")).Fill().Gap(0).Direction(ui.LeftToRight).Children(func() {
 		if p.DiffLayout == editor.DiffUnified {
-			w := annotationColumnWidth(lines.unified, fields)
-			a.renderDiffAnnotationColumn(c.Key("unified-change-ids"), p, w, lines.unified, fields)
+			a.renderDiffAnnotationColumn(c.Key("unified-change-ids"), p, widths.both, lines.unified, fields)
 		} else {
-			bw := annotationColumnWidth(lines.before, fields)
-			aw := annotationColumnWidth(lines.after, fields)
-			a.renderDiffAnnotationColumn(c.Key("before-change-ids"), p, bw, lines.before, fields)
-			a.renderDiffAnnotationColumn(c.Key("after-change-ids"), p, aw, lines.after, fields)
+			a.renderDiffAnnotationColumn(c.Key("before-change-ids"), p, widths.before, lines.before, fields)
+			a.renderDiffAnnotationColumn(c.Key("after-change-ids"), p, widths.after, lines.after, fields)
 		}
 		editor.DiffView(c.Key("diff-editor"), d).Fill()
 	})

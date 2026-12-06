@@ -134,16 +134,23 @@ func (s Service) Authenticate(ctx context.Context, manual, sealed string, option
 	}
 	if sealed != "" {
 		t, err := Unseal(sealed)
-		if err != nil {
-			return Auth{}, err
+		if err == nil {
+			var a Auth
+			a, err = try(t)
+			if err == nil {
+				return a, nil
+			}
 		}
-		return try(t)
+		ghErr = err
 	}
-	if ghErr != nil {
-		return Auth{}, ghErr
+	if err := ctx.Err(); err != nil {
+		return Auth{}, err
 	}
 	if optional {
 		return Auth{}, nil
+	}
+	if ghErr != nil {
+		return Auth{}, ghErr
 	}
 	return Auth{}, errors.New("sign in with gh or enter a GitHub PAT")
 }

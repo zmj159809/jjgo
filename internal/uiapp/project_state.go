@@ -1,6 +1,7 @@
 package uiapp
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -57,6 +58,7 @@ type ProjectUIState struct {
 	LogSearchRegex, LogSearchCase bool
 	RevsetPreset                  string
 	ReviewFilter                  string // "", "others", "unreviewed", "pending", "confirmed"
+	reviewGraph                   reviewGraphCache
 	TrackedGraphBookmarks         map[string]string // bookmark full name → exact JJ revset term
 	CollapsedBookmarkFolders      map[string]bool
 
@@ -93,22 +95,25 @@ type ProjectUIState struct {
 	WCDescDirty       bool
 	wcCheckPtrs       map[string]*bool
 
-	BrowserTree          ui.OutlineState[string]
-	BrowserTreeData      fileTreeData
-	BrowserSelectedRow   int
-	FileTreeLoading      bool
-	FileTreeErr          string
-	FileTreeGen          uint64
-	FileActions          workspaceFileActions
-	FileSplitRatio       float32
-	FileDocuments        map[string]*workspaceFileDocument
-	FileTabs             []string
-	FileActivePath       string
-	FileEditorErr        string
-	FilePromptOpen       bool
-	FilePromptTarget     string
-	FilePendingPath      string
-	FileCloseAfterPrompt bool
+	BrowserTree           ui.OutlineState[string]
+	BrowserTreeData       fileTreeData
+	BrowserSelectedRow    int
+	FileTreeLoading       bool
+	FileTreeFolderLoading bool
+	FileTreeErr           string
+	FileTreeGen           uint64
+	FileActions           workspaceFileActions
+	FileSplitRatio        float32
+	FileDocuments         map[string]*workspaceFileDocument
+	FileTabs              []string
+	FileActivePath        string
+	FileEditorErr         string
+	FileEditorBusy        bool
+	FileEditorGen         uint64
+	FilePromptOpen        bool
+	FilePromptTarget      string
+	FilePendingPath       string
+	FileCloseAfterPrompt  bool
 
 	CompareFromInput       string
 	CompareToInput         string
@@ -134,6 +139,9 @@ type ProjectUIState struct {
 	CompareLoading         bool
 	CompareErr             string
 	CompareGen             uint64
+	comparePickerKey       comparePickerCacheKey
+	comparePickerItems     []command.Item
+	comparePickerLookup    map[string]string
 
 	OpList           ui.ListState
 	OpSelectedRow    int
@@ -164,23 +172,129 @@ type ProjectUIState struct {
 	TagsExpanded       bool
 
 	Loading    bool
+	writing    bool
+	refreshing bool
+	guardOps   int
 	BusyMsg    string
 	StatusErr  string
 	ToastMsg   string
 	RefreshGen uint64
 	DiffGen    uint64
 	OpShowGen  uint64
+	ctx        context.Context
+	cancel     context.CancelFunc
+}
+
+type comparePickerCacheKey struct {
+	opID     string
+	revs     int
+	allRevs  int
+	bms      int
+	tags     int
+	hideGit  bool
+	locale   string
+	wcCommit string
+}
+
+func (p *ProjectUIState) bgContext() context.Context {
+	if p != nil && p.ctx != nil {
+		return p.ctx
+	}
+	return context.Background()
+}
+
+func (p *ProjectUIState) cancelJobs() {
+	if p != nil && p.cancel != nil {
+		p.cancel()
+	}
+}
+
+func (p *ProjectUIState) syncLoading(busyMsg string) {
+	p.Loading = p.writing || p.refreshing || p.guardOps > 0
+	if !p.Loading {
+		p.BusyMsg = ""
+	} else if p.BusyMsg == "" && busyMsg != "" {
+		p.BusyMsg = busyMsg
+	}
+}
+
+func (p *ProjectUIState) beginWrite(busyMsg string) bool {
+	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 || p.Loading {
+		return false
+	}
+	p.writing = true
+	p.StatusErr = ""
+	p.ToastMsg = ""
+	p.syncLoading(busyMsg)
+	return true
+}
+
+func (p *ProjectUIState) beginConflictWrite(busyMsg string) bool {
+	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 {
+		return false
+	}
+	p.writing = true
+	p.syncLoading(busyMsg)
+	return true
+}
+
+func (p *ProjectUIState) endWrite() {
+	if p == nil {
+		return
+	}
+	p.writing = false
+	p.syncLoading("")
+}
+
+func (p *ProjectUIState) beginRefresh(busyMsg string, showLoading bool) {
+	if p == nil {
+		return
+	}
+	if showLoading && !p.writing && p.guardOps == 0 {
+		p.refreshing = true
+		p.syncLoading(busyMsg)
+	}
+}
+
+func (p *ProjectUIState) endRefresh() {
+	if p == nil {
+		return
+	}
+	p.refreshing = false
+	p.syncLoading("")
+}
+
+func (p *ProjectUIState) beginGuard(busyMsg string) bool {
+	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 || p.Loading {
+		return false
+	}
+	p.guardOps++
+	p.syncLoading(busyMsg)
+	return true
+}
+
+func (p *ProjectUIState) endGuard() {
+	if p == nil {
+		return
+	}
+	if p.guardOps > 0 {
+		p.guardOps--
+	}
+	p.syncLoading("")
 }
 
 func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout editor.DiffLayout, activeView ViewKind, revsetPreset string) *ProjectUIState {
 	if revsetPreset == "" {
 		revsetPreset = "default"
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	return &ProjectUIState{
 		ID:                     proj.ID,
 		Name:                   proj.Name,
 		Path:                   proj.Path,
 		Project:                proj,
+		ctx:                    ctx,
+		cancel:                 cancel,
 		ReviewStore:            store,
 		ActiveView:             activeView,
 		RevsetPreset:           revsetPreset,
@@ -256,9 +370,26 @@ func (p *ProjectUIState) selectedRevision() *jj.Revision {
 	return nil
 }
 
+type reviewGraphCache struct {
+	filter  string
+	aliases []string
+	store   *review.Store
+	source  []jj.Revision
+	revs    []jj.Revision
+	rows    []jj.GraphRow
+}
+
 func (p *ProjectUIState) visibleLogRevisions(aliases []string) ([]jj.Revision, []jj.GraphRow) {
 	if p.ReviewFilter == "" || p.ReviewFilter == "all" {
 		return p.Revisions, p.GraphRows
+	}
+	if len(p.Revisions) == 0 {
+		return nil, nil
+	}
+	cached := &p.reviewGraph
+	if cached.filter == p.ReviewFilter && cached.store == p.ReviewStore && len(cached.source) == len(p.Revisions) &&
+		&cached.source[0] == &p.Revisions[0] && slices.Equal(cached.aliases, aliases) {
+		return cached.revs, cached.rows
 	}
 	var filtered []jj.Revision
 	for _, r := range p.Revisions {
@@ -283,7 +414,9 @@ func (p *ProjectUIState) visibleLogRevisions(aliases []string) ([]jj.Revision, [
 			}
 		}
 	}
-	return filtered, jj.BuildGraph(filtered)
+	*cached = reviewGraphCache{filter: p.ReviewFilter, aliases: slices.Clone(aliases), store: p.ReviewStore,
+		source: p.Revisions, revs: filtered, rows: jj.BuildGraph(filtered)}
+	return cached.revs, cached.rows
 }
 
 func (p *ProjectUIState) evaluateReview(rev jj.Revision, aliases []string) (bool, review.EffectiveStatus) {
@@ -704,6 +837,7 @@ func (p *ProjectUIState) mergeFingerprintCache(fetched map[string]string) {
 		if p.Revisions[i].ContentFingerprint == "" {
 			if fp := p.FingerprintCache[p.Revisions[i].CommitID]; fp != "" {
 				p.Revisions[i].ContentFingerprint = fp
+				p.reviewGraph = reviewGraphCache{}
 			}
 		}
 	}
@@ -711,7 +845,9 @@ func (p *ProjectUIState) mergeFingerprintCache(fetched map[string]string) {
 
 func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revision, graphRows []jj.GraphRow, a *App) {
 	p.Revisions = revs
+	p.reviewGraph = reviewGraphCache{}
 	p.GraphRows = graphRows
+	a.hydrateProjectReviewFingerprints(p)
 
 	visRevs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 	rowIdx := p.resolveSelectionRow(visRevs)

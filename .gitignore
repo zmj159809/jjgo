@@ -2,5 +2,7 @@
 /data/
 /.mygo/
 /.idea/
-/test-repos/
+/test-repos/*
+!/test-repos/go.mod
 mygo_windows_*.syso
+/dev-docs/

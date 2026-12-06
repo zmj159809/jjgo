@@ -9,6 +9,7 @@ import (
 // ConfirmDialogState describes a dangerous operation requiring explicit user confirmation.
 type ConfirmDialogState struct {
 	Open           bool
+	ProjectID      string
 	Title          string
 	Message        string
 	Affected       []string
@@ -56,6 +57,8 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 	panel := components.Dialog(c.Key("danger-confirm-dialog"), &a.confirmDlg.Open, components.DialogOptions{
 		Label: a.confirmDlg.Title,
 	}, func(_ ui.Element) {
+		p := a.projects[a.confirmDlg.ProjectID]
+		blocked := a.confirmDlg.ProjectID != "" && (p == nil || p.Loading)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.TriangleAlert()).Size(18, 18).TextColor(t.Danger)
 			components.Text(c, a.confirmDlg.Title).Bold().FontSize(15)
@@ -84,8 +87,8 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 				a.confirmDlg.Open = false
 			}
 			confirmBtn := components.Button(c, a.tr.T("dialog.confirm"), components.ButtonPrimary).
-				Background(t.Danger).TextColor(t.AccentText)
-			if confirmBtn.Clicked() {
+				Background(t.Danger).TextColor(t.AccentText).Disabled(blocked)
+			if confirmBtn.Clicked() && !blocked {
 				fn := a.confirmDlg.OnConfirm
 				a.confirmDlg.Open = false
 				if fn != nil {
@@ -122,11 +125,9 @@ func (a *App) renderDescribeDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.describeDlg.Open = false
 			}
-			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
-				p := a.projects[a.describeDlg.ProjectID]
-				if p == nil {
-					p = a.activeProject()
-				}
+			p := a.dialogProject(a.describeDlg.ProjectID, &a.describeDlg.Open)
+			blocked := p == nil || p.Loading
+			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Disabled(blocked).Clicked() && !blocked {
 				commitID := a.describeDlg.CommitID
 				msg := a.describeDlg.Message
 				a.describeDlg.Open = false

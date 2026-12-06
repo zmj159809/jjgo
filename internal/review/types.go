@@ -61,9 +61,10 @@ type MergeCheckResult struct {
 	Truncated bool
 }
 
-// HasBlocking reports whether any non-self revision is unreviewed, pending, or stale.
+// HasBlocking reports whether any non-self revision is unreviewed, pending, or stale,
+// or whether the candidate scan was truncated and may have missed blocking revisions.
 func (r MergeCheckResult) HasBlocking() bool {
-	return len(r.Issues) > 0
+	return len(r.Issues) > 0 || r.Truncated
 }
 
 // IsSelf reports whether rev is authored by the current user (via jj mine() or configured SelfEmailAliases).
@@ -100,7 +101,9 @@ func Evaluate(rev jj.Revision, rec *Record, aliases []string) (bool, EffectiveSt
 			return true, EffectiveConfirmed
 		}
 		// Legacy records without a content fingerprint fall back to CommitID comparison.
-		if rec.ReviewedCommitID != "" && rec.ReviewedCommitID != rev.CommitID {
+		// Require a non-empty ReviewedCommitID matching rev.CommitID so an unbound record
+		// with neither fingerprint nor commit binding cannot confirm arbitrary revisions.
+		if rec.ReviewedCommitID == "" || rec.ReviewedCommitID != rev.CommitID {
 			return true, EffectiveStale
 		}
 		return true, EffectiveConfirmed

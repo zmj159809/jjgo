@@ -17,8 +17,8 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 	timeout := time.Duration(a.cfg.RemoteTimeoutSec) * time.Second
 	reviewsDir := a.reviewsDir
 	p.ReviewBusy = true
+	ctx := p.bgContext()
 	a.goBG(func() {
-		ctx := context.Background()
 		gitDir, err := client.GitRoot(ctx)
 		var backend *review.GitRefBackend
 		var records []review.Record
@@ -41,22 +41,23 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 				return
 			}
 			p.GitRefBackend = backend
-			p.setReviewRecords(records)
+			a.setProjectReviewRecords(p, records)
 			if migrationErr != nil {
 				p.ReviewStoreErr = migrationErr.Error()
 			}
-			a.hydrateProjectReviewFingerprints(p)
 		})
 	})
 }
 
-// setReviewRecords replaces the UI-only snapshot with data read from Git.
-func (p *ProjectUIState) setReviewRecords(records []review.Record) {
+// setProjectReviewRecords replaces the UI-only snapshot with data read from Git.
+func (a *App) setProjectReviewRecords(p *ProjectUIState, records []review.Record) {
 	store := review.EmptyStore(p.Project.Path)
 	_, _ = store.MergeRecords(records)
 	p.ReviewStore = store
+	p.reviewGraph = reviewGraphCache{}
 	p.invalidateReviewCheckboxes()
 	p.syncReviewNoteFromStore(p.selectedRevision())
+	a.hydrateProjectReviewFingerprints(p)
 }
 
 func hydrateReviewFingerprints(
@@ -110,14 +111,11 @@ func (a *App) hydrateProjectReviewFingerprints(p *ProjectUIState) {
 	if len(confirmedByChange) == 0 {
 		return
 	}
-	cacheCopy := p.cloneFingerprintCache()
+	p.mergeFingerprintCache(p.FingerprintCache)
 	aliases := slices.Clone(a.cfg.SelfEmailAliases)
 	var missing []string
 	for _, rev := range p.Revisions {
 		if rev.ContentFingerprint != "" {
-			continue
-		}
-		if fp := cacheCopy[rev.CommitID]; fp != "" {
 			continue
 		}
 		if review.IsSelf(rev, aliases) {
@@ -128,17 +126,17 @@ func (a *App) hydrateProjectReviewFingerprints(p *ProjectUIState) {
 		}
 	}
 	if len(missing) == 0 {
-		p.mergeFingerprintCache(cacheCopy)
 		return
 	}
 	client, opID, id := p.Project.Client, p.OpID, p.ID
+	ctx := p.bgContext()
 	a.goBG(func() {
-		fetched, err := client.ContentFingerprints(context.Background(), opID, missing)
+		fetched, err := client.ContentFingerprints(ctx, opID, missing)
 		if err != nil || len(fetched) == 0 {
 			return
 		}
 		a.postUI(func() {
-			if a.projects[id] != p {
+			if a.projects[id] != p || p.OpID != opID {
 				return
 			}
 			p.mergeFingerprintCache(fetched)
@@ -185,7 +183,7 @@ func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*
 				p.StatusErr = err.Error()
 				return
 			}
-			p.setReviewRecords(records)
+			a.setProjectReviewRecords(p, records)
 			if onSaved != nil {
 				onSaved()
 			}
@@ -219,7 +217,7 @@ func (a *App) saveReview(p *ProjectUIState, edit func(*review.Store) error, onSa
 				p.StatusErr = err.Error()
 				return
 			}
-			p.setReviewRecords(records)
+			a.setProjectReviewRecords(p, records)
 			if onSaved != nil {
 				onSaved()
 			}
@@ -256,7 +254,7 @@ func (a *App) pushReviewRecords(p *ProjectUIState) {
 				return
 			}
 			p.ReviewBusy = false
-			p.finishReviewPush(records, migrationErr)
+			a.finishReviewPush(p, records, migrationErr)
 			if err != nil {
 				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
 				return
@@ -277,32 +275,31 @@ func pushGitReviews(ctx context.Context, backend *review.GitRefBackend, reviewsD
 	return records, nil, err
 }
 
-func (p *ProjectUIState) finishReviewPush(records []review.Record, migrationErr error) {
+func (a *App) finishReviewPush(p *ProjectUIState, records []review.Record, migrationErr error) {
 	p.ReviewStoreErr = ""
 	if migrationErr != nil {
 		p.ReviewStoreErr = migrationErr.Error()
 	}
 	if records != nil {
-		p.setReviewRecords(records)
+		a.setProjectReviewRecords(p, records)
 	}
 }
 
 func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bool) {
-	if p == nil || p.Project == nil || p.Loading || p.ReviewBusy {
+	if p == nil || p.Project == nil || p.ReviewBusy {
 		return
 	}
 	if syncReviews && strings.TrimSpace(opts.Remote) == "" {
 		return // A combined push must use the same explicit remote for both refs.
 	}
+	if !p.beginWrite(a.tr.T("status.loading")) {
+		return
+	}
 	opts.DryRun = false
-	p.Loading = true
 	p.ReviewBusy = syncReviews
-	p.BusyMsg = a.tr.T("status.loading")
-	p.StatusErr, p.ToastMsg = "", ""
 	reviewUnavailable := a.tr.T("err.review_store_unavailable")
-	client, id, backend, root, reviewsDir := p.Project.Client, p.ID, p.GitRefBackend, p.Project.Path, a.reviewsDir
+	client, id, backend, root, reviewsDir, ctx := p.Project.Client, p.ID, p.GitRefBackend, p.Project.Path, a.reviewsDir, p.bgContext()
 	a.goBG(func() {
-		ctx := context.Background()
 		_, codeErr := client.GitPush(ctx, opts)
 		var records []review.Record
 		var migrationErr, reviewErr error
@@ -314,17 +311,17 @@ func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bo
 			}
 		}
 		a.postUI(func() {
+			p.ReviewBusy = false
+			p.endWrite()
 			if a.projects[id] != p {
 				return
 			}
-			p.Loading, p.ReviewBusy = false, false
-			p.BusyMsg = ""
 			if codeErr != nil {
 				p.StatusErr = a.localizeRemoteError(codeErr)
 				return
 			}
 			if syncReviews && backend != nil {
-				p.finishReviewPush(records, migrationErr)
+				a.finishReviewPush(p, records, migrationErr)
 			}
 			a.RefreshProject(p, true)
 			if reviewErr != nil {

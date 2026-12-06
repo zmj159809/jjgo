@@ -1,7 +1,6 @@
 package uiapp
 
 import (
-	"context"
 	"fmt"
 	"strings"
 
@@ -44,14 +43,16 @@ func (a *App) ensureCompareAllRevisions(p *ProjectUIState) {
 	gen := p.CompareAllRevsGen
 	opID := p.OpID
 	client := p.Project.Client
+	id, ctx := p.ID, p.bgContext()
+	limit := max(a.cfg.LogLimit*4, 1000)
 	p.CompareAllRevsLoading = true
 	p.CompareAllRevsErr = ""
 	p.CompareAllRevsOpID = opID
 
 	a.goBG(func() {
-		revs, err := client.LogLite(context.Background(), opID, "all()", 0)
+		revs, err := client.LogLite(ctx, opID, "all()", limit)
 		a.postUI(func() {
-			if a.projects[p.ID] != p || gen != p.CompareAllRevsGen {
+			if a.projects[id] != p || gen != p.CompareAllRevsGen {
 				return
 			}
 			p.CompareAllRevsLoading = false
@@ -69,26 +70,17 @@ func (a *App) openCompare(p *ProjectUIState, fromRev, toRev string) {
 	if p == nil {
 		return
 	}
-	fromRev = strings.TrimSpace(fromRev)
-	toRev = strings.TrimSpace(toRev)
 	p.ActiveView = ViewCompare
-	p.CompareFromRev = fromRev
-	p.CompareToRev = toRev
-	p.CompareFromInput = formatCompareInput(fromRev, p.findRevisionByExpr(fromRev))
-	p.CompareToInput = formatCompareInput(toRev, p.findRevisionByExpr(toRev))
 	a.ensureCompareAllRevisions(p)
-	a.runCompare(p, p.CompareFromRev, p.CompareToRev)
+	a.runCompare(p, fromRev, toRev)
 }
 
 func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
-	if p == nil || p.Project == nil || p.OpID == "" {
+	if p == nil {
 		return
 	}
 	fromRev = strings.TrimSpace(fromRev)
 	toRev = strings.TrimSpace(toRev)
-	if fromRev == "" || toRev == "" {
-		return
-	}
 
 	p.CompareGen++
 	gen := p.CompareGen
@@ -101,13 +93,22 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 	p.CompareFromMeta = fromMeta
 	p.CompareToMeta = toMeta
 	p.clearLoadedDiff()
-	p.CompareLoading = true
+	p.Preview.resetContent()
+	p.CompareFiles = nil
+	p.CompareFileTreeData = buildFileTree(nil)
+	p.CompareFileSelectedRow = -1
+	p.CompareLoading = false
 	p.CompareErr = ""
+	if fromRev == "" || toRev == "" || p.Project == nil || p.OpID == "" {
+		p.CompareSelectedFile = ""
+		return
+	}
+	p.CompareLoading = true
 	client := p.Project.Client
 	opID := p.OpID
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		ctx := context.Background()
 		files, err := client.DiffRangeFiles(ctx, opID, fromRev, toRev)
 		if err == nil {
 			if fromMeta == nil {
@@ -124,7 +125,7 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 			}
 		}
 		a.postUI(func() {
-			if gen != p.CompareGen {
+			if a.isProjectClosed(p) || gen != p.CompareGen || opID != p.OpID {
 				return
 			}
 			p.CompareLoading = false
@@ -293,21 +294,15 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 			})
 			a.renderComparePickerMenu(c, p, "cmp-pick-from", a.tr.T("compare.pick_from"),
 				&p.CompareFromPickerOpen, &p.CompareToPickerOpen, &p.CompareFromPickerState, func(rev string) {
-					p.CompareFromInput = formatCompareInput(rev, p.findRevisionByExpr(rev))
-					if toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta); toTarget != "" {
-						a.runCompare(p, rev, toTarget)
-					}
+					toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
+					a.runCompare(p, rev, toTarget)
 				})
 
 			if components.Button(c.Key("cmp-swap-btn"), a.tr.T("compare.swap"), components.ButtonOutline).
 				Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
 				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
-				p.CompareFromInput, p.CompareToInput = p.CompareToInput, p.CompareFromInput
-				p.CompareFromMeta, p.CompareToMeta = p.CompareToMeta, p.CompareFromMeta
-				if fromTarget != "" && toTarget != "" {
-					a.runCompare(p, toTarget, fromTarget)
-				}
+				a.runCompare(p, toTarget, fromTarget)
 			}
 
 			components.Text(c, a.tr.T("compare.to")).Bold().FontSize(12)
@@ -322,10 +317,8 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 			})
 			a.renderComparePickerMenu(c, p, "cmp-pick-to", a.tr.T("compare.pick_to"),
 				&p.CompareToPickerOpen, &p.CompareFromPickerOpen, &p.CompareToPickerState, func(rev string) {
-					p.CompareToInput = formatCompareInput(rev, p.findRevisionByExpr(rev))
-					if fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta); fromTarget != "" {
-						a.runCompare(p, fromTarget, rev)
-					}
+					fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+					a.runCompare(p, fromTarget, rev)
 				})
 
 			if components.Button(c.Key("cmp-run-btn"), a.tr.T("compare.run"), components.ButtonPrimary).
@@ -477,6 +470,44 @@ func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key, lab
 }
 
 func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[string]string) {
+	wcCommit := ""
+	if p.WorkingCopy != nil {
+		wcCommit = p.WorkingCopy.CommitID
+	}
+	cacheKey := comparePickerCacheKey{
+		opID:     p.OpID,
+		revs:     len(p.Revisions),
+		allRevs:  len(p.CompareAllRevs),
+		bms:      len(p.Bookmarks),
+		tags:     len(p.Tags),
+		hideGit:  a.cfg.HideGitTrackingRefs,
+		locale:   a.tr.Locale(),
+		wcCommit: wcCommit,
+	}
+	if p.comparePickerItems != nil && p.comparePickerKey == cacheKey {
+		return p.comparePickerItems, p.comparePickerLookup
+	}
+
+	revByCommit := make(map[string]jj.Revision, len(p.CompareAllRevs)+len(p.Revisions)+len(p.Divergent))
+	for _, r := range p.CompareAllRevs {
+		revByCommit[r.CommitID] = r
+	}
+	for _, r := range p.Divergent {
+		revByCommit[r.CommitID] = r
+	}
+	for _, r := range p.Revisions {
+		revByCommit[r.CommitID] = r
+	}
+	lookupRev := func(commitID string) *jj.Revision {
+		if commitID == "" {
+			return nil
+		}
+		if r, ok := revByCommit[commitID]; ok {
+			return &r
+		}
+		return nil
+	}
+
 	items := make([]command.Item, 0, len(p.CompareAllRevs)+len(p.Bookmarks)+len(p.Tags)+2)
 	lookup := make(map[string]string)
 	addItem := func(item command.Item, target string) {
@@ -541,7 +572,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 		}
 		var desc, shortcut string
 		keywords := []string{bm.Name, full, bm.Remote, bm.TargetCommitID}
-		if rev := p.findCompareRevisionByCommitID(bm.TargetCommitID); rev != nil {
+		if rev := lookupRev(bm.TargetCommitID); rev != nil {
 			shortcut = rev.DisplayChangeID()
 			desc = rev.Summary()
 			keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.ShortCommitID(), rev.Description)
@@ -575,7 +606,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 		}
 		var desc, shortcut string
 		keywords := []string{tg.Name, full, tg.TargetCommitID}
-		if rev := p.findCompareRevisionByCommitID(tg.TargetCommitID); rev != nil {
+		if rev := lookupRev(tg.TargetCommitID); rev != nil {
 			shortcut = rev.DisplayChangeID()
 			desc = rev.Summary()
 			keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.ShortCommitID(), rev.Description)
@@ -650,5 +681,8 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 			Keywords:    keywords,
 		}, rev.CommitID)
 	}
+	p.comparePickerKey = cacheKey
+	p.comparePickerItems = items
+	p.comparePickerLookup = lookup
 	return items, lookup
 }
