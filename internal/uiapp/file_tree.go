@@ -28,21 +28,16 @@ func buildFileTree(files []jj.ChangedFile) fileTreeData {
 	dirSet := make(map[string]bool)
 	childrenSet := make(map[string]map[string]bool)
 	addChild := func(parent, child string) {
-		if parent == "" {
-			for _, r := range data.roots {
-				if r == child {
-					return
-				}
-			}
-			data.roots = append(data.roots, child)
-			return
-		}
 		if childrenSet[parent] == nil {
 			childrenSet[parent] = make(map[string]bool)
 		}
 		if !childrenSet[parent][child] {
 			childrenSet[parent][child] = true
-			data.children[parent] = append(data.children[parent], child)
+			if parent == "" {
+				data.roots = append(data.roots, child)
+			} else {
+				data.children[parent] = append(data.children[parent], child)
+			}
 		}
 	}
 

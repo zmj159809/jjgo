@@ -27,17 +27,24 @@ func TestWorkspaceFilesTreeAndMetadataExclusion(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tree, err := listWorkspaceFiles(root)
+	tree, err := listWorkspaceFiles(root, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"src/nested/main.go", ".hidden"} {
+	if !tree.isDir("src") || len(tree.childrenOf("src")) != 0 {
+		t.Fatalf("expected an unopened directory: %+v", tree)
+	}
+	nested, err := listWorkspaceFiles(root, "src/nested")
+	if err != nil || nested.byPath["src/nested/main.go"].Path == "" {
+		t.Fatalf("expected nested file: %+v, %v", nested, err)
+	}
+	for _, path := range []string{".hidden"} {
 		if _, ok := tree.byPath[path]; !ok {
 			t.Errorf("tree is missing %q", path)
 		}
 	}
-	for _, path := range []string{".jj/repo.db", ".git/config"} {
-		if _, ok := tree.byPath[path]; ok {
+	for _, path := range []string{".jj", ".git"} {
+		if tree.isDir(path) {
 			t.Errorf("tree unexpectedly includes metadata path %q", path)
 		}
 	}

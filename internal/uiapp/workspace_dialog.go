@@ -1,30 +1,30 @@
 package uiapp
 
 import (
-	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/config"
 	"jjgo/internal/jj"
 )
 
 // WorkspaceCreateDialogState holds state for creating a new workspace via jj workspace add.
 type WorkspaceCreateDialogState struct {
-	Open         bool
-	ProjectID    string
-	SourceChoice string
-	Revision     string
-	SourceLabel  string
-	Name         string
-	Dest         string
-	DestDirty    bool
-	OpenAfter    bool
+	Open          bool
+	ProjectID     string
+	SourceChoice  string
+	Revision      string
+	SourceLabel   string
+	InitialSource string
+	Name          string
+	Dest          string
+	DestDirty     bool
+	OpenAfter     bool
 }
 
 // WorkspaceForgetNoticeState informs the user to delete a directory manually after jj workspace forget fallback.
@@ -71,12 +71,7 @@ func sameWorkspacePath(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	ca := filepath.Clean(a)
-	cb := filepath.Clean(b)
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
+	return config.SameProjectPath(a, b)
 }
 
 func uniqueWorkspaceName(existing []jj.Workspace, base string) string {
@@ -100,9 +95,9 @@ func uniqueWorkspaceName(existing []jj.Workspace, base string) string {
 	}
 }
 
-func (a *App) closeOtherTabForWorkspaceRoot(root, skipProjectID string) {
+func (a *App) closeOtherTabForWorkspaceRoot(root, skipProjectID string) bool {
 	if strings.TrimSpace(root) == "" {
-		return
+		return true
 	}
 	for _, id := range append([]string(nil), a.projectOrder...) {
 		if id == skipProjectID {
@@ -110,12 +105,15 @@ func (a *App) closeOtherTabForWorkspaceRoot(root, skipProjectID string) {
 		}
 		other := a.projects[id]
 		if other != nil && sameWorkspacePath(other.Path, root) {
-			a.closeProject(id)
+			if !a.closeProject(id) {
+				return false
+			}
 			if skipProjectID != "" && a.projects[skipProjectID] != nil {
 				a.switchProject(skipProjectID)
 			}
 		}
 	}
+	return true
 }
 
 func (a *App) openWorkspaceCreateDialog(p *ProjectUIState, revision, sourceLabel, suggestedName string) {
@@ -125,14 +123,15 @@ func (a *App) openWorkspaceCreateDialog(p *ProjectUIState, revision, sourceLabel
 	revision = strings.TrimSpace(revision)
 	name := uniqueWorkspaceName(p.Workspaces, suggestedName)
 	a.wsCreateDlg = WorkspaceCreateDialogState{
-		Open:         true,
-		ProjectID:    p.ID,
-		SourceChoice: revision,
-		Revision:     revision,
-		SourceLabel:  sourceLabel,
-		Name:         name,
-		Dest:         defaultWorkspaceDest(p.Path, name),
-		OpenAfter:    true,
+		Open:          true,
+		ProjectID:     p.ID,
+		SourceChoice:  revision,
+		Revision:      revision,
+		SourceLabel:   sourceLabel,
+		InitialSource: revision,
+		Name:          name,
+		Dest:          defaultWorkspaceDest(p.Path, name),
+		OpenAfter:     true,
 	}
 }
 
@@ -149,9 +148,9 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
-		p := a.projects[a.wsCreateDlg.ProjectID]
+		p := a.dialogProject(a.wsCreateDlg.ProjectID, &a.wsCreateDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		type sourceOption struct {
@@ -169,12 +168,12 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 			seen[val] = true
 			opts = append(opts, sourceOption{value: val, label: label, suggestedName: suggested})
 		}
-		if a.wsCreateDlg.SourceChoice != "" {
+		if a.wsCreateDlg.InitialSource != "" {
 			lbl := a.wsCreateDlg.SourceLabel
 			if lbl == "" {
-				lbl = a.wsCreateDlg.SourceChoice
+				lbl = a.wsCreateDlg.InitialSource
 			}
-			addOpt(a.wsCreateDlg.SourceChoice, lbl, "")
+			addOpt(a.wsCreateDlg.InitialSource, lbl, "")
 		}
 		if p != nil {
 			for _, bm := range p.localBookmarks() {
@@ -194,7 +193,7 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 				addOpt(p.SelectedCommitID, p.revisionLabel(p.SelectedCommitID), "")
 			}
 		}
-		if !seen[strings.TrimSpace(a.wsCreateDlg.Revision)] {
+		if !seen[strings.TrimSpace(a.wsCreateDlg.Revision)] && !seen[a.wsCreateDlg.SourceChoice] {
 			a.wsCreateDlg.SourceChoice = ""
 		}
 
@@ -266,26 +265,24 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 			if !canCreate {
 				return
 			}
+			if !p.beginWrite(a.tr.T("status.loading")) {
+				return
+			}
 			dlg := a.wsCreateDlg
 			a.wsCreateDlg.Open = false
-			p.Loading = true
-			p.BusyMsg = a.tr.T("status.loading")
-			p.StatusErr = ""
-			p.ToastMsg = ""
 			client := p.Project.Client
-			projID := p.ID
+			projID, ctx := p.ID, p.bgContext()
 			cleanDest := filepath.Clean(strings.TrimSpace(dlg.Dest))
 			cleanName := strings.TrimSpace(dlg.Name)
 			cleanRev := strings.TrimSpace(dlg.Revision)
 
 			a.goBG(func() {
-				err := client.WorkspaceAdd(context.Background(), cleanDest, cleanName, cleanRev)
+				err := client.WorkspaceAdd(ctx, cleanDest, cleanName, cleanRev)
 				a.postUI(func() {
+					p.endWrite()
 					if a.projects[projID] != p {
 						return
 					}
-					p.Loading = false
-					p.BusyMsg = ""
 					if err != nil {
 						p.StatusErr = err.Error()
 						return
@@ -390,32 +387,33 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 	}
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
+		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.workspace.delete_title"),
 		Message:        a.tr.T("dialog.workspace.delete_msg"),
 		Affected:       affected,
 		CommandPreview: jj.FormatCommandPreview(jj.WorkspaceRemoveArgs(ws.Name)...),
 		OnConfirm: func() {
-			if a.projects[p.ID] != p || p.Loading {
+			if a.projects[p.ID] != p {
 				return
 			}
-			a.closeOtherTabForWorkspaceRoot(ws.Root, p.ID)
-			p.Loading = true
-			p.BusyMsg = a.tr.T("status.loading")
-			p.StatusErr = ""
-			p.ToastMsg = ""
+			if !a.closeOtherTabForWorkspaceRoot(ws.Root, p.ID) {
+				return
+			}
+			if !p.beginWrite(a.tr.T("status.loading")) {
+				return
+			}
 			client := p.Project.Client
-			projID := p.ID
+			projID, ctx := p.ID, p.bgContext()
 			wsName := ws.Name
 			wsRoot := ws.Root
 
 			a.goBG(func() {
-				res, err := client.WorkspaceRemove(context.Background(), wsName, wsRoot)
+				res, err := client.WorkspaceRemove(ctx, wsName, wsRoot)
 				a.postUI(func() {
+					p.endWrite()
 					if a.projects[projID] != p {
 						return
 					}
-					p.Loading = false
-					p.BusyMsg = ""
 					if err != nil {
 						p.StatusErr = err.Error()
 						return

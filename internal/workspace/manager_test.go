@@ -14,6 +14,61 @@ import (
 	"jjgo/internal/jj"
 )
 
+type watcherTestRunner func(context.Context, jj.RunRequest) jj.RunResult
+
+func (fn watcherTestRunner) Run(ctx context.Context, req jj.RunRequest) jj.RunResult {
+	return fn(ctx, req)
+}
+
+func TestWatchChecksAgainAfterNotificationDuringQuery(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".jj", "repo", "op_heads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	first := true
+	runner := watcherTestRunner(func(ctx context.Context, _ jj.RunRequest) jj.RunResult {
+		if first {
+			first = false
+			close(started)
+			select {
+			case <-release:
+				return jj.RunResult{Stdout: "initial"}
+			case <-ctx.Done():
+				return jj.RunResult{Err: ctx.Err()}
+			}
+		}
+		return jj.RunResult{Stdout: "latest"}
+	})
+	p := NewProject(config.ProjectEntry{ID: "test", Path: root}, runner)
+	p.lastOpID = "initial"
+	var trigger func()
+	notified := make(chan string, 1)
+	if err := p.StartWatch(func(_ context.Context, _ string, change func()) (func(), error) {
+		trigger = change
+		return nil, nil
+	}, func(_, op string) { notified <- op }); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(p.StopWatch)
+	trigger()
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher did not query the initial operation")
+	}
+	trigger()
+	close(release)
+	select {
+	case op := <-notified:
+		if op != "latest" {
+			t.Fatalf("unexpected operation: %s", op)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("notification during the query was lost")
+	}
+}
+
 func initTestRepo(t *testing.T, name string) (string, *jj.ExecRunner) {
 	t.Helper()
 	if _, err := exec.LookPath("jj"); err != nil {
@@ -69,7 +124,8 @@ func TestMultiProjectManagerAndZeroLoopWatcher(t *testing.T) {
 	var notifyMu sync.Mutex
 	var notifications []string
 	notifyCh := make(chan string, 10)
-	onOp := func(projectID, newOpID string) {
+	onOp := func(project *Project, newOpID string) {
+		projectID := project.ID
 		notifyMu.Lock()
 		notifications = append(notifications, projectID+":"+newOpID)
 		notifyMu.Unlock()

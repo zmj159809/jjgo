@@ -107,6 +107,8 @@ var zhHansMessages = map[string]string{
 	"diff.force_load":                          "强制加载",
 	"diff.empty_patch":                         "该文件没有可显示的文本差异。",
 	"dialog.cancel":                            "取消",
+	"dialog.close":                             "关闭",
+	"status.config_load_failed":                "本次会话无法保存设置。%s",
 	"dialog.confirm":                           "确认执行",
 	"dialog.save":                              "保存",
 	"dialog.danger.title":                      "确认危险操作",

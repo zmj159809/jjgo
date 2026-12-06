@@ -61,7 +61,7 @@ func srcRevset(ids []string) string {
 }
 
 func dropActionEnabled(action dropAction, srcs []jj.Revision, target jj.Revision) bool {
-	if len(srcs) == 0 || strings.TrimSpace(target.CommitID) == "" {
+	if len(srcs) == 0 || target.Root || strings.TrimSpace(target.CommitID) == "" {
 		return false
 	}
 	for _, s := range srcs {
@@ -73,7 +73,7 @@ func dropActionEnabled(action dropAction, srcs []jj.Revision, target jj.Revision
 	case dropRebaseOnto, dropRebaseSource, dropInsertAfter, dropMerge:
 		return true
 	case dropInsertBefore, dropSquash:
-		return !target.Immutable && !target.Root
+		return !target.Immutable
 	default:
 		return false
 	}
@@ -261,9 +261,9 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
-		p := a.projects[a.dropDlg.ProjectID]
+		p := a.dialogProject(a.dropDlg.ProjectID, &a.dropDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		srcs, srcOK := resolveDropSources(p, a.dropDlg.SourceIDs)
@@ -375,6 +375,9 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 func (a *App) executeDropAction(p *ProjectUIState, st DropActionDialogState) {
 	if p == nil || a.activeProject() != p || p.Loading {
 		a.setError(a.tr.T("node.changed"))
+		return
+	}
+	if a.blockIfDirtyDraft(p) {
 		return
 	}
 	srcs, ok := resolveDropSources(p, st.SourceIDs)

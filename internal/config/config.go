@@ -7,29 +7,35 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 )
 
 const (
-	DefaultThemeID         = "system"
-	DefaultJJBinary        = "jj"
-	DefaultBookmarkMode    = "new"
-	DefaultLogLimit        = 200
-	DefaultMaxPreviewBytes = 2 * 1024 * 1024
-	DefaultRemoteTimeout   = 120
-	DefaultDataDirName     = "data"
-	DefaultUIFontSize      = float32(13)
-	DefaultMonoFontSize    = float32(12.5)
-	DefaultUIZoom          = float32(1.0)
-	DefaultRowDensity      = "comfortable"
-	DefaultDiffLayoutName  = "split"
-	maxRecentProjects      = 20
+	DefaultThemeID             = "system"
+	DefaultJJBinary            = "jj"
+	DefaultBookmarkMode        = "new"
+	DefaultLogLimit            = 200
+	MaxAllowedLogLimit         = 10000
+	DefaultMaxPreviewBytes     = 2 * 1024 * 1024
+	MaxAllowedPreviewBytes     = 16 * 1024 * 1024
+	DefaultRemoteTimeout       = 120
+	MaxAllowedRemoteTimeoutSec = 1800
+	DefaultDataDirName         = "data"
+	DefaultUIFontSize          = float32(13)
+	DefaultMonoFontSize        = float32(12.5)
+	DefaultUIZoom              = float32(1.0)
+	DefaultRowDensity          = "comfortable"
+	DefaultDiffLayoutName      = "split"
+	maxRecentProjects          = 20
+	appStorageDirName          = "jjgo"
 )
 
-// PortablePaths holds all application storage paths rooted next to the executable.
+// PortablePaths holds all application storage paths for portable or installed runs.
 // ReviewsDir names the legacy JSON storage location for migration only.
 type PortablePaths struct {
 	BaseDir    string
@@ -55,9 +61,9 @@ type ProjectEntry struct {
 
 // Config holds persisted user preferences and opened projects.
 type Config struct {
-	Projects           []ProjectEntry `json:"projects"`
-	OpenProjectIDs     []string       `json:"open_project_ids,omitempty"`
-	ActiveProjectID    string         `json:"active_project_id,omitempty"`
+	Projects             []ProjectEntry `json:"projects"`
+	OpenProjectIDs       []string       `json:"open_project_ids,omitempty"`
+	ActiveProjectID      string         `json:"active_project_id,omitempty"`
 	ThemeID              string         `json:"theme_id"`
 	Locale               string         `json:"locale,omitempty"`
 	UIFontFamily         string         `json:"ui_font_family,omitempty"`
@@ -75,45 +81,83 @@ type Config struct {
 	AnnotateShowAuthor   bool           `json:"annotate_show_author"`
 	AnnotateShowTime     bool           `json:"annotate_show_time"`
 	LogLimit             int            `json:"log_limit"`
-	ReviewGuardEnabled  bool           `json:"review_guard_enabled"`
-	SelfEmailAliases    []string       `json:"self_email_aliases,omitempty"`
-	MaxPreviewBytes    int64          `json:"max_preview_bytes"`
-	RemoteTimeoutSec   int            `json:"remote_timeout_sec"`
-	EncryptedGitHubPAT string         `json:"encrypted_github_pat,omitempty"`
+	ReviewGuardEnabled   bool           `json:"review_guard_enabled"`
+	SelfEmailAliases     []string       `json:"self_email_aliases,omitempty"`
+	MaxPreviewBytes      int64          `json:"max_preview_bytes"`
+	RemoteTimeoutSec     int            `json:"remote_timeout_sec"`
+	EncryptedGitHubPAT   string         `json:"encrypted_github_pat,omitempty"`
 }
 
 // DefaultConfig returns a Config populated with application defaults.
 func DefaultConfig() Config {
 	return Config{
-		ThemeID:            DefaultThemeID,
-		UIFontSize:         DefaultUIFontSize,
-		MonoFontSize:       DefaultMonoFontSize,
-		UIZoom:             DefaultUIZoom,
-		RowDensity:         DefaultRowDensity,
-		DefaultDiffLayout:  DefaultDiffLayoutName,
-		JJBinary:            DefaultJJBinary,
+		ThemeID:              DefaultThemeID,
+		UIFontSize:           DefaultUIFontSize,
+		MonoFontSize:         DefaultMonoFontSize,
+		UIZoom:               DefaultUIZoom,
+		RowDensity:           DefaultRowDensity,
+		DefaultDiffLayout:    DefaultDiffLayoutName,
+		JJBinary:             DefaultJJBinary,
 		BookmarkSwitchMode:   DefaultBookmarkMode,
 		HideGitTrackingRefs:  true,
 		AnnotateShowChangeID: true,
 		AnnotateShowAuthor:   true,
 		AnnotateShowTime:     true,
 		LogLimit:             DefaultLogLimit,
-		ReviewGuardEnabled: true,
-		MaxPreviewBytes:    DefaultMaxPreviewBytes,
-		RemoteTimeoutSec:   DefaultRemoteTimeout,
+		ReviewGuardEnabled:   true,
+		MaxPreviewBytes:      DefaultMaxPreviewBytes,
+		RemoteTimeoutSec:     DefaultRemoteTimeout,
 	}
 }
 
-// ResolvePortablePaths resolves the portable data, cache, logs, and config paths
-// inside a "data" directory next to the running executable (or working directory
-// under temporary `go run` / `go test` builds).
+// ResolvePortablePaths resolves application data, cache, logs, and config paths.
+// Portable runs store state in a "data" directory next to the executable (or working
+// directory under temporary `go run` / `go test` builds). Packaged or system-installed
+// binaries resolve directly to OS user config/cache directories.
 func ResolvePortablePaths() (PortablePaths, error) {
+	paths, _, err := resolveCurrentPortablePaths()
+	return paths, err
+}
+
+func resolveCurrentPortablePaths() (PortablePaths, bool, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return PortablePaths{}, fmt.Errorf("resolve executable path: %w", err)
+		if fallback, fbErr := resolveUserFallbackPaths(); fbErr == nil {
+			return fallback, true, nil
+		}
+		return PortablePaths{}, false, fmt.Errorf("resolve executable path: %w", err)
 	}
 	wd, _ := os.Getwd()
-	base := resolveAppBaseDir(exe, wd)
+	return resolvePortablePathsWith(exe, wd, runtime.GOOS, hasNSISUninstaller, resolveUserFallbackPaths)
+}
+
+// EnsurePortablePaths resolves storage paths, creates DataDir/CacheDir/LogsDir,
+// and probes DataDir writability. If a portable directory is unwritable, it falls
+// back automatically to OS user config/cache directories.
+func EnsurePortablePaths() (PortablePaths, error) {
+	return ensurePortablePathsWith(resolveCurrentPortablePaths, resolveUserFallbackPaths, ensureDirsAndProbeWritable)
+}
+
+func resolvePortablePathsWith(
+	exePath string,
+	wd string,
+	goos string,
+	hasUninstaller func(exeDir string) bool,
+	fallback func() (PortablePaths, error),
+) (PortablePaths, bool, error) {
+	resolvedExe := exePath
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil {
+		resolvedExe = resolved
+	}
+	exeDir := filepath.Dir(resolvedExe)
+	if !isGoBuildTempDir(exeDir) {
+		uninstallerPresent := goos == "windows" && hasUninstaller != nil && hasUninstaller(exeDir)
+		if isInstalledExecutablePath(resolvedExe, goos, uninstallerPresent) {
+			paths, err := fallback()
+			return paths, true, err
+		}
+	}
+	base := resolveAppBaseDir(resolvedExe, wd)
 	dataDir := filepath.Join(base, DefaultDataDirName)
 	return PortablePaths{
 		BaseDir:    base,
@@ -122,21 +166,149 @@ func ResolvePortablePaths() (PortablePaths, error) {
 		LogsDir:    filepath.Join(dataDir, "logs"),
 		ReviewsDir: filepath.Join(dataDir, "reviews"),
 		ConfigPath: filepath.Join(dataDir, "config.json"),
+	}, false, nil
+}
+
+func ensurePortablePathsWith(
+	resolve func() (PortablePaths, bool, error),
+	fallback func() (PortablePaths, error),
+	ensureWritable func(PortablePaths) error,
+) (PortablePaths, error) {
+	paths, usedFallback, err := resolve()
+	if err != nil {
+		fbPaths, fbErr := fallback()
+		if fbErr != nil {
+			return PortablePaths{}, err
+		}
+		if ensureErr := ensureWritable(fbPaths); ensureErr != nil {
+			return PortablePaths{}, ensureErr
+		}
+		return fbPaths, nil
+	}
+	if err := ensureWritable(paths); err == nil {
+		return paths, nil
+	} else if usedFallback {
+		return PortablePaths{}, err
+	} else {
+		fbPaths, fbErr := fallback()
+		if fbErr != nil {
+			return PortablePaths{}, fmt.Errorf("%w (fallback unavailable: %v)", err, fbErr)
+		}
+		if ensureErr := ensureWritable(fbPaths); ensureErr != nil {
+			return PortablePaths{}, fmt.Errorf("%w (fallback unusable: %v)", err, ensureErr)
+		}
+		return fbPaths, nil
+	}
+}
+
+func isInstalledExecutablePath(exePath string, goos string, hasUninstaller bool) bool {
+	trimmed := strings.TrimSpace(exePath)
+	if trimmed == "" {
+		return false
+	}
+	norm := strings.ReplaceAll(trimmed, `\`, `/`)
+	if strings.HasPrefix(norm, "//?/") || strings.HasPrefix(norm, "//./") {
+		norm = norm[4:]
+	}
+	norm = path.Clean(norm)
+	lower := strings.ToLower(norm)
+
+	switch goos {
+	case "darwin":
+		return strings.Contains(lower, ".app/contents/macos/") ||
+			hasPOSIXPathPrefix(lower, "/applications") ||
+			hasPOSIXPathPrefix(lower, "/opt") ||
+			hasPOSIXPathPrefix(lower, "/usr") ||
+			hasPOSIXPathPrefix(lower, "/bin")
+	case "windows":
+		if hasUninstaller {
+			return true
+		}
+		withoutDrive := lower
+		if len(withoutDrive) >= 2 && withoutDrive[0] >= 'a' && withoutDrive[0] <= 'z' && withoutDrive[1] == ':' {
+			withoutDrive = withoutDrive[2:]
+		}
+		return hasPOSIXPathPrefix(withoutDrive, "/program files") ||
+			hasPOSIXPathPrefix(withoutDrive, "/program files (x86)")
+	default:
+		return hasPOSIXPathPrefix(norm, "/opt") ||
+			hasPOSIXPathPrefix(norm, "/usr") ||
+			hasPOSIXPathPrefix(norm, "/bin") ||
+			hasPOSIXPathPrefix(norm, "/sbin")
+	}
+}
+
+func hasPOSIXPathPrefix(p, prefix string) bool {
+	return p == prefix || strings.HasPrefix(p, prefix+"/")
+}
+
+func hasNSISUninstaller(exeDir string) bool {
+	if strings.TrimSpace(exeDir) == "" {
+		return false
+	}
+	for _, name := range []string{"uninstall.exe", "Uninstall.exe"} {
+		if info, err := os.Stat(filepath.Join(exeDir, name)); err == nil && !info.IsDir() {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveUserFallbackPaths() (PortablePaths, error) {
+	return resolveUserFallbackPathsWith(os.UserConfigDir, os.UserCacheDir)
+}
+
+func resolveUserFallbackPathsWith(
+	userConfigDir func() (string, error),
+	userCacheDir func() (string, error),
+) (PortablePaths, error) {
+	cfgRoot, err := userConfigDir()
+	if err != nil {
+		return PortablePaths{}, fmt.Errorf("resolve user config dir: %w", err)
+	}
+	cfgRoot = strings.TrimSpace(cfgRoot)
+	if cfgRoot == "" {
+		return PortablePaths{}, errors.New("resolve user config dir: empty path")
+	}
+	dataDir := filepath.Join(filepath.Clean(cfgRoot), appStorageDirName)
+	cacheDir := filepath.Join(dataDir, "cache")
+	if cacheRoot, err := userCacheDir(); err == nil && strings.TrimSpace(cacheRoot) != "" {
+		cacheDir = filepath.Join(filepath.Clean(cacheRoot), appStorageDirName)
+	}
+	return PortablePaths{
+		BaseDir:    dataDir,
+		DataDir:    dataDir,
+		CacheDir:   cacheDir,
+		LogsDir:    filepath.Join(dataDir, "logs"),
+		ReviewsDir: filepath.Join(dataDir, "reviews"),
+		ConfigPath: filepath.Join(dataDir, "config.json"),
 	}, nil
 }
 
-// EnsurePortablePaths resolves portable paths and ensures DataDir, CacheDir, and LogsDir exist.
-func EnsurePortablePaths() (PortablePaths, error) {
-	paths, err := ResolvePortablePaths()
-	if err != nil {
-		return PortablePaths{}, err
-	}
+func ensureDirsAndProbeWritable(paths PortablePaths) error {
 	for _, dir := range []string{paths.DataDir, paths.CacheDir, paths.LogsDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return PortablePaths{}, fmt.Errorf("create portable dir %q: %w", dir, err)
+			return fmt.Errorf("create storage dir %q: %w", dir, err)
 		}
 	}
-	return paths, nil
+	return probeDirWritable(paths.DataDir)
+}
+
+func probeDirWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".jjgo-write-probe-*")
+	if err != nil {
+		return fmt.Errorf("probe writable dir %q: %w", dir, err)
+	}
+	name := f.Name()
+	closeErr := f.Close()
+	removeErr := os.Remove(name)
+	if closeErr != nil {
+		return fmt.Errorf("close write probe %q: %w", name, closeErr)
+	}
+	if removeErr != nil {
+		return fmt.Errorf("remove write probe %q: %w", name, removeErr)
+	}
+	return nil
 }
 
 func resolveAppBaseDir(exePath, wd string) string {
@@ -184,8 +356,8 @@ func Load(path string) (Config, error) {
 		}
 		return Config{}, fmt.Errorf("read config %q: %w", path, err)
 	}
-	if len(strings.TrimSpace(string(data))) == 0 {
-		return cfg, nil
+	if !strings.HasPrefix(strings.TrimSpace(string(data)), "{") {
+		return Config{}, fmt.Errorf("parse config %q: expected a JSON object", path)
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return Config{}, fmt.Errorf("parse config %q: %w", path, err)
@@ -223,6 +395,10 @@ func Save(path string, cfg Config) error {
 		_ = tmp.Close()
 		return fmt.Errorf("write temp config: %w", err)
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("sync temp config: %w", err)
+	}
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp config: %w", err)
 	}
@@ -230,6 +406,16 @@ func Save(path string, cfg Config) error {
 		return fmt.Errorf("replace config %q: %w", path, err)
 	}
 	cleanup = false
+	if runtime.GOOS != "windows" {
+		d, err := os.Open(dir)
+		if err != nil {
+			return fmt.Errorf("open config directory for sync: %w", err)
+		}
+		defer d.Close()
+		if err := d.Sync(); err != nil {
+			return fmt.Errorf("sync config directory: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -246,7 +432,7 @@ func (c *Config) UpsertProject(repoPath string, now time.Time) ProjectEntry {
 	found := false
 	filtered := make([]ProjectEntry, 0, len(c.Projects)+1)
 	for _, p := range c.Projects {
-		if strings.EqualFold(filepath.Clean(p.Path), clean) || p.ID == id {
+		if SameProjectPath(p.Path, clean) {
 			existing = p
 			found = true
 			continue
@@ -261,7 +447,6 @@ func (c *Config) UpsertProject(repoPath string, now time.Time) ProjectEntry {
 			DiffLayout: "split",
 		}
 	}
-	existing.ID = id
 	existing.Name = name
 	existing.Path = clean
 	existing.LastOpened = now.UTC()
@@ -292,7 +477,7 @@ func (c *Config) RemoveOpenProject(id string) {
 	if c.ActiveProjectID == id {
 		if len(c.OpenProjectIDs) == 0 {
 			c.ActiveProjectID = ""
-		} else if idx < len(c.OpenProjectIDs) {
+		} else if idx >= 0 && idx < len(c.OpenProjectIDs) {
 			c.ActiveProjectID = c.OpenProjectIDs[idx]
 		} else {
 			c.ActiveProjectID = c.OpenProjectIDs[len(c.OpenProjectIDs)-1]
@@ -333,12 +518,18 @@ func (c *Config) applyDefaults() {
 	}
 	if c.LogLimit <= 0 {
 		c.LogLimit = DefaultLogLimit
+	} else if c.LogLimit > MaxAllowedLogLimit {
+		c.LogLimit = MaxAllowedLogLimit
 	}
 	if c.MaxPreviewBytes <= 0 {
 		c.MaxPreviewBytes = DefaultMaxPreviewBytes
+	} else if c.MaxPreviewBytes > MaxAllowedPreviewBytes {
+		c.MaxPreviewBytes = MaxAllowedPreviewBytes
 	}
 	if c.RemoteTimeoutSec <= 0 {
 		c.RemoteTimeoutSec = DefaultRemoteTimeout
+	} else if c.RemoteTimeoutSec > MaxAllowedRemoteTimeoutSec {
+		c.RemoteTimeoutSec = MaxAllowedRemoteTimeoutSec
 	}
 	if c.UIFontSize <= 0 {
 		c.UIFontSize = DefaultUIFontSize
@@ -370,7 +561,23 @@ func (c *Config) applyDefaults() {
 }
 
 func projectIDForPath(cleanPath string) string {
-	norm := strings.ToLower(filepath.ToSlash(cleanPath))
-	sum := sha256.Sum256([]byte(norm))
+	sum := sha256.Sum256([]byte("project:" + filepath.ToSlash(cleanPath)))
 	return hex.EncodeToString(sum[:8])
+}
+
+// SameProjectPath handles spelling differences on case-insensitive volumes.
+func SameProjectPath(a, b string) bool {
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	if !strings.EqualFold(a, b) {
+		return false
+	}
+	ai, aErr := os.Stat(a)
+	bi, bErr := os.Stat(b)
+	if aErr == nil && bErr == nil {
+		return os.SameFile(ai, bi)
+	}
+	return runtime.GOOS == "windows" && aErr != nil && bErr != nil
 }

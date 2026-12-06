@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,13 +160,55 @@ func TestOpenProjectTabManagement(t *testing.T) {
 	}
 }
 
+func TestRemoveOpenProjectMissingActiveDoesNotPanic(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.OpenProjectIDs = []string{"p1", "p2"}
+	cfg.ActiveProjectID = "ghost"
+
+	cfg.RemoveOpenProject("ghost")
+	if cfg.ActiveProjectID != "p2" {
+		t.Fatalf("ActiveProjectID = %q, want p2", cfg.ActiveProjectID)
+	}
+	if len(cfg.OpenProjectIDs) != 2 || cfg.OpenProjectIDs[0] != "p1" || cfg.OpenProjectIDs[1] != "p2" {
+		t.Fatalf("OpenProjectIDs = %v, want [p1 p2]", cfg.OpenProjectIDs)
+	}
+
+	cfg.RemoveOpenProject("nonexistent")
+	if cfg.ActiveProjectID != "p2" || len(cfg.OpenProjectIDs) != 2 {
+		t.Fatalf("removing absent non-active ID mutated state: active=%q open=%v", cfg.ActiveProjectID, cfg.OpenProjectIDs)
+	}
+}
+
 func TestLoadCorruptJSONReturnsError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(path, []byte("{bad json"), 0o644); err != nil {
+	for _, data := range []string{"{bad json", "", "null", "[]"} {
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(path); err == nil {
+			t.Fatalf("expected error for config %q", data)
+		}
+	}
+}
+
+func TestProjectIDPreservesExistingEntryAndDistinguishesCase(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "Repo"), filepath.Join(root, "repo")
+	if err := os.Mkdir(a, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil {
-		t.Fatal("expected error for corrupt JSON")
+	cfg := DefaultConfig()
+	cfg.Projects = []ProjectEntry{{ID: "existing-id", Path: a}}
+	if reopened := cfg.UpsertProject(a, time.Now()); reopened.ID != "existing-id" {
+		t.Fatalf("reopened project lost previous ID: %+v", reopened)
+	}
+	err := os.Mkdir(b, 0o755)
+	if err != nil && !os.IsExist(err) {
+		t.Fatal(err)
+	}
+	second := cfg.UpsertProject(b, time.Now())
+	if (second.ID == "existing-id") != os.IsExist(err) {
+		t.Fatalf("unexpected identity on this filesystem: %+v (mkdir: %v)", second, err)
 	}
 }
 
@@ -217,5 +260,277 @@ func TestDefaultPathUsesPortableDataDir(t *testing.T) {
 		if strings.HasPrefix(strings.ToLower(norm), strings.ToLower(filepath.ToSlash(appData))) {
 			t.Fatalf("DefaultPath %q should not be inside OS UserConfigDir %q", got, appData)
 		}
+	}
+}
+
+func TestIsInstalledExecutablePath(t *testing.T) {
+	cases := []struct {
+		name           string
+		exePath        string
+		goos           string
+		hasUninstaller bool
+		want           bool
+	}{
+		{"macos app bundle in Applications", "/Applications/jjgo.app/Contents/MacOS/jjgo", "darwin", false, true},
+		{"macos app bundle in Downloads", "/Users/alice/Downloads/jjgo.app/Contents/MacOS/jjgo", "darwin", false, true},
+		{"macos portable binary", "/Users/alice/tools/jjgo/jjgo", "darwin", false, false},
+		{"linux opt install", "/opt/jjgo/jjgo", "linux", false, true},
+		{"linux usr bin install", "/usr/bin/jjgo", "linux", false, true},
+		{"linux usr local bin install", "/usr/local/bin/jjgo", "linux", false, true},
+		{"linux bin install", "/bin/jjgo", "linux", false, true},
+		{"linux optional prefix non-match", "/optional/jjgo/jjgo", "linux", false, false},
+		{"linux portable binary", "/home/alice/tools/jjgo/jjgo", "linux", false, false},
+		{"windows Program Files", `C:\Program Files\jjgo\jjgo.exe`, "windows", false, true},
+		{"windows Program Files x86", `C:\Program Files (x86)\jjgo\jjgo.exe`, "windows", false, true},
+		{"windows extended path Program Files", `\\?\C:\Program Files\jjgo\jjgo.exe`, "windows", false, true},
+		{"windows NSIS custom dir with uninstaller", `D:\Apps\jjgo\jjgo.exe`, "windows", true, true},
+		{"windows portable folder", `D:\tools\jjgo\jjgo.exe`, "windows", false, false},
+		{"windows non-root Program Files name", `D:\My Program Files\jjgo\jjgo.exe`, "windows", false, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isInstalledExecutablePath(tc.exePath, tc.goos, tc.hasUninstaller); got != tc.want {
+				t.Fatalf("isInstalledExecutablePath(%q, %q, %v) = %v, want %v", tc.exePath, tc.goos, tc.hasUninstaller, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolvePortablePathsInstalledUsesUserDir(t *testing.T) {
+	root := t.TempDir()
+	cfgRoot := filepath.Join(root, "user-config")
+	cacheRoot := filepath.Join(root, "user-cache")
+	fallbackFn := func() (PortablePaths, error) {
+		return resolveUserFallbackPathsWith(
+			func() (string, error) { return cfgRoot, nil },
+			func() (string, error) { return cacheRoot, nil },
+		)
+	}
+	wantDataDir := filepath.Join(cfgRoot, "jjgo")
+	wantCacheDir := filepath.Join(cacheRoot, "jjgo")
+
+	installedCases := []struct {
+		name    string
+		exePath string
+		goos    string
+	}{
+		{"macos app bundle", "/Applications/jjgo.app/Contents/MacOS/jjgo", "darwin"},
+		{"linux opt", "/opt/jjgo/jjgo", "linux"},
+		{"linux usr bin", "/usr/bin/jjgo", "linux"},
+		{"windows Program Files", `C:\Program Files\jjgo\jjgo.exe`, "windows"},
+	}
+	for _, tc := range installedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, usedFallback, err := resolvePortablePathsWith(tc.exePath, root, tc.goos, nil, fallbackFn)
+			if err != nil {
+				t.Fatalf("resolvePortablePathsWith: %v", err)
+			}
+			if !usedFallback {
+				t.Fatalf("expected installed path %q to use user fallback dir", tc.exePath)
+			}
+			if got.DataDir != wantDataDir || got.CacheDir != wantCacheDir || got.ConfigPath != filepath.Join(wantDataDir, "config.json") {
+				t.Fatalf("unexpected fallback paths: %+v", got)
+			}
+		})
+	}
+
+	t.Run("windows NSIS directory with uninstall.exe", func(t *testing.T) {
+		nsisDir := filepath.Join(root, "nsis-install")
+		if err := os.MkdirAll(nsisDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(nsisDir, "uninstall.exe"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(nsisDir, "jjgo.exe")
+		got, usedFallback, err := resolvePortablePathsWith(exePath, root, "windows", hasNSISUninstaller, fallbackFn)
+		if err != nil {
+			t.Fatalf("resolvePortablePathsWith NSIS: %v", err)
+		}
+		if !usedFallback {
+			t.Fatal("expected NSIS install dir with uninstall.exe to use user fallback dir")
+		}
+		if got.DataDir != wantDataDir || got.ConfigPath != filepath.Join(wantDataDir, "config.json") {
+			t.Fatalf("NSIS install resolved to %+v, want DataDir=%q", got, wantDataDir)
+		}
+	})
+
+	t.Run("windows portable directory without uninstall.exe", func(t *testing.T) {
+		portableDir := filepath.Join(root, "portable-zip")
+		if err := os.MkdirAll(portableDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(portableDir, "jjgo.exe")
+		got, usedFallback, err := resolvePortablePathsWith(exePath, root, "windows", hasNSISUninstaller, fallbackFn)
+		if err != nil {
+			t.Fatalf("resolvePortablePathsWith portable: %v", err)
+		}
+		if usedFallback {
+			t.Fatal("expected portable dir without uninstall.exe to stay in portable mode")
+		}
+		wantPortableData := filepath.Join(portableDir, DefaultDataDirName)
+		if got.DataDir != wantPortableData || got.ConfigPath != filepath.Join(wantPortableData, "config.json") {
+			t.Fatalf("portable dir resolved to %+v, want DataDir=%q", got, wantPortableData)
+		}
+	})
+}
+
+func TestResolveUserFallbackPathsCacheFallback(t *testing.T) {
+	cfgRoot := filepath.Join(t.TempDir(), "cfg")
+	got, err := resolveUserFallbackPathsWith(
+		func() (string, error) { return cfgRoot, nil },
+		func() (string, error) { return "", errors.New("cache unavailable") },
+	)
+	if err != nil {
+		t.Fatalf("resolveUserFallbackPathsWith: %v", err)
+	}
+	wantDataDir := filepath.Join(cfgRoot, "jjgo")
+	wantCacheDir := filepath.Join(wantDataDir, "cache")
+	if got.DataDir != wantDataDir || got.CacheDir != wantCacheDir || got.LogsDir != filepath.Join(wantDataDir, "logs") || got.ReviewsDir != filepath.Join(wantDataDir, "reviews") {
+		t.Fatalf("unexpected fallback paths when cache dir unavailable: %+v", got)
+	}
+}
+
+func TestEnsurePortablePathsReadOnlyFallback(t *testing.T) {
+	t.Run("mkdir failure falls back to writable user dir", func(t *testing.T) {
+		root := t.TempDir()
+		portableDir := filepath.Join(root, "readonly-portable")
+		if err := os.MkdirAll(portableDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// Occupying <portable>/data with a regular file forces os.MkdirAll to fail on all OSes.
+		if err := os.WriteFile(filepath.Join(portableDir, DefaultDataDirName), []byte("blocked"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		cfgRoot := filepath.Join(root, "fallback-cfg")
+		cacheRoot := filepath.Join(root, "fallback-cache")
+		fallbackFn := func() (PortablePaths, error) {
+			return resolveUserFallbackPathsWith(
+				func() (string, error) { return cfgRoot, nil },
+				func() (string, error) { return cacheRoot, nil },
+			)
+		}
+		resolveFn := func() (PortablePaths, bool, error) {
+			return resolvePortablePathsWith(filepath.Join(portableDir, "jjgo.exe"), root, "windows", hasNSISUninstaller, fallbackFn)
+		}
+
+		got, err := ensurePortablePathsWith(resolveFn, fallbackFn, ensureDirsAndProbeWritable)
+		if err != nil {
+			t.Fatalf("ensurePortablePathsWith: %v", err)
+		}
+		wantDataDir := filepath.Join(cfgRoot, "jjgo")
+		wantCacheDir := filepath.Join(cacheRoot, "jjgo")
+		if got.DataDir != wantDataDir || got.CacheDir != wantCacheDir {
+			t.Fatalf("got %+v, want DataDir=%q CacheDir=%q", got, wantDataDir, wantCacheDir)
+		}
+		for _, dir := range []string{got.DataDir, got.CacheDir, got.LogsDir} {
+			info, statErr := os.Stat(dir)
+			if statErr != nil || !info.IsDir() {
+				t.Fatalf("expected fallback directory %q to exist: err=%v", dir, statErr)
+			}
+		}
+		entries, err := os.ReadDir(got.DataDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), ".jjgo-write-probe-") {
+				t.Fatalf("write probe file was not cleaned up: %q", e.Name())
+			}
+		}
+	})
+
+	t.Run("writability probe failure falls back to writable user dir", func(t *testing.T) {
+		root := t.TempDir()
+		portableDir := filepath.Join(root, "existing-readonly-data")
+		portableDataDir := filepath.Join(portableDir, DefaultDataDirName)
+		if err := os.MkdirAll(portableDataDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		cfgRoot := filepath.Join(root, "fallback-cfg")
+		cacheRoot := filepath.Join(root, "fallback-cache")
+		fallbackFn := func() (PortablePaths, error) {
+			return resolveUserFallbackPathsWith(
+				func() (string, error) { return cfgRoot, nil },
+				func() (string, error) { return cacheRoot, nil },
+			)
+		}
+		resolveFn := func() (PortablePaths, bool, error) {
+			return resolvePortablePathsWith(filepath.Join(portableDir, "jjgo.exe"), root, "windows", hasNSISUninstaller, fallbackFn)
+		}
+		ensureFn := func(p PortablePaths) error {
+			if p.DataDir == portableDataDir {
+				return os.ErrPermission
+			}
+			return ensureDirsAndProbeWritable(p)
+		}
+
+		got, err := ensurePortablePathsWith(resolveFn, fallbackFn, ensureFn)
+		if err != nil {
+			t.Fatalf("ensurePortablePathsWith probe failure: %v", err)
+		}
+		wantDataDir := filepath.Join(cfgRoot, "jjgo")
+		if got.DataDir != wantDataDir {
+			t.Fatalf("got DataDir=%q, want fallback %q", got.DataDir, wantDataDir)
+		}
+	})
+}
+
+func TestConfigUpperBoundClamping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	raw := `{
+		"log_limit": 9999999,
+		"max_preview_bytes": 1073741824,
+		"remote_timeout_sec": 864000
+	}`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load tampered config: %v", err)
+	}
+	if got.LogLimit != MaxAllowedLogLimit {
+		t.Fatalf("LogLimit = %d, want clamped %d", got.LogLimit, MaxAllowedLogLimit)
+	}
+	if got.MaxPreviewBytes != MaxAllowedPreviewBytes {
+		t.Fatalf("MaxPreviewBytes = %d, want clamped %d", got.MaxPreviewBytes, MaxAllowedPreviewBytes)
+	}
+	if got.RemoteTimeoutSec != MaxAllowedRemoteTimeoutSec {
+		t.Fatalf("RemoteTimeoutSec = %d, want clamped %d", got.RemoteTimeoutSec, MaxAllowedRemoteTimeoutSec)
+	}
+
+	// Verify Save also clamps excessive values and preserves values at the exact upper bound.
+	cfg := DefaultConfig()
+	cfg.LogLimit = MaxAllowedLogLimit + 1
+	cfg.MaxPreviewBytes = MaxAllowedPreviewBytes + 1
+	cfg.RemoteTimeoutSec = MaxAllowedRemoteTimeoutSec + 1
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save excessive config: %v", err)
+	}
+	reloaded, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load after Save: %v", err)
+	}
+	if reloaded.LogLimit != MaxAllowedLogLimit || reloaded.MaxPreviewBytes != MaxAllowedPreviewBytes || reloaded.RemoteTimeoutSec != MaxAllowedRemoteTimeoutSec {
+		t.Fatalf("Save/Load failed to clamp upper bounds: log=%d preview=%d timeout=%d", reloaded.LogLimit, reloaded.MaxPreviewBytes, reloaded.RemoteTimeoutSec)
+	}
+
+	// Verify exact valid values within bounds are preserved.
+	cfg.LogLimit = MaxAllowedLogLimit
+	cfg.MaxPreviewBytes = MaxAllowedPreviewBytes
+	cfg.RemoteTimeoutSec = MaxAllowedRemoteTimeoutSec
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save exact bound config: %v", err)
+	}
+	reloaded, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load exact bound config: %v", err)
+	}
+	if reloaded.LogLimit != MaxAllowedLogLimit || reloaded.MaxPreviewBytes != MaxAllowedPreviewBytes || reloaded.RemoteTimeoutSec != MaxAllowedRemoteTimeoutSec {
+		t.Fatalf("exact upper bounds altered: log=%d preview=%d timeout=%d", reloaded.LogLimit, reloaded.MaxPreviewBytes, reloaded.RemoteTimeoutSec)
 	}
 }

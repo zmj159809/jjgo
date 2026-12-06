@@ -92,22 +92,20 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 		panel.Width(640).Padding(t.Space(3)).Gap(t.Space(2))
 
 		s := &a.remotesDlg
-		p := a.projects[s.ProjectID]
+		p := a.dialogProject(s.ProjectID, &s.Open)
 		if p == nil {
-			p = a.activeProject()
-		}
-		if p == nil {
-			s.Open = false
 			return
 		}
 
 		// Synchronize selection and form inputs with the latest project snapshot.
 		if s.PendingSelect != "" {
-			if rem := findRemote(p.Remotes, s.PendingSelect); rem != nil {
-				s.AddingNew = false
-				s.Selected = rem.Name
+			if !p.Loading {
+				if rem := findRemote(p.Remotes, s.PendingSelect); rem != nil {
+					s.AddingNew = false
+					s.Selected = rem.Name
+					syncRemoteForm(s, rem)
+				}
 				s.PendingSelect = ""
-				syncRemoteForm(s, rem)
 			}
 		} else if !s.AddingNew {
 			rem := findRemote(p.Remotes, s.Selected)

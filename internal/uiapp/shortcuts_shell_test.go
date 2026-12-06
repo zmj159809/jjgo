@@ -1,0 +1,72 @@
+package uiapp
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"jjgo/internal/config"
+	"jjgo/internal/i18n"
+	"jjgo/internal/workspace"
+)
+
+func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
+	t.Parallel()
+	tr := i18n.NewTranslator(i18n.LocaleEn)
+	a := NewApp(Options{
+		Config:         config.DefaultConfig(),
+		Translator:     tr,
+		EmbeddedHeader: true,
+	})
+	t.Cleanup(a.Close)
+
+	entry := config.ProjectEntry{ID: "proj-1", Name: "demo-repo", Path: t.TempDir()}
+	proj := workspace.NewProject(entry, nil)
+	p := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
+	a.projects[p.ID] = p
+	a.projectOrder = []string{p.ID}
+	a.activeProjectID = p.ID
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			ui.Row(c).Key("header").Height(48).Children(func() {
+				a.ViewHeaderLeading(c)
+				a.ViewHeaderActions(c)
+			})
+			ui.Column(c).Key("content").Fill().Children(func() {
+				a.ViewContent(c)
+			})
+		})
+	}, 1280, 800)
+	tt.Frame()
+
+	tt.Key(ui.Ctrl, ui.KeyComma)
+	if !a.settingsDlg.Open {
+		t.Fatalf("Ctrl+, did not open settings when focus is empty inside nested shell layout")
+	}
+	a.settingsDlg.Open = false
+	tt.Frame()
+
+	tt.Key(ui.Alt, ui.Key2)
+	if p.ActiveView != ViewWorkingCopy {
+		t.Fatalf("Alt+2 ActiveView = %v, want ViewWorkingCopy when focus is empty", p.ActiveView)
+	}
+
+	if err := tt.Click("demo-repo"); err != nil {
+		t.Fatalf("click header project tab: %v", err)
+	}
+	tt.Key(ui.Alt, ui.Key3)
+	if p.ActiveView != ViewCompare {
+		t.Fatalf("Alt+3 ActiveView = %v, want ViewCompare when focus is on header tab", p.ActiveView)
+	}
+
+	tt.Key(ui.Ctrl, ui.KeyP)
+	if !a.cmdPaletteOpen {
+		t.Fatalf("Ctrl+P did not open command palette when focus is on header tab")
+	}
+
+	tt.Key(ui.Alt, ui.Key1)
+	if p.ActiveView != ViewCompare {
+		t.Fatalf("Alt+1 fired behind open command palette modal: ActiveView = %v, want ViewCompare", p.ActiveView)
+	}
+}

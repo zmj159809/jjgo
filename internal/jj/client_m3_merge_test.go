@@ -19,18 +19,18 @@ func TestMergeParentsArgs(t *testing.T) {
 		{
 			name:    "two parents",
 			parents: []string{"main", "feat/a"},
-			want:    []string{"new", "main", "feat/a"},
+			want:    []string{"new", "--", "main", "feat/a"},
 		},
 		{
 			name:    "three parents with description",
 			parents: []string{"main", "feat/a", "feat/b"},
 			desc:    "  merge all  ",
-			want:    []string{"new", "-m", "merge all", "main", "feat/a", "feat/b"},
+			want:    []string{"new", "-m", "merge all", "--", "main", "feat/a", "feat/b"},
 		},
 		{
 			name:    "skips blank entries and trims",
 			parents: []string{" a ", "", "   ", "b", " c"},
-			want:    []string{"new", "a", "b", "c"},
+			want:    []string{"new", "--", "a", "b", "c"},
 		},
 	}
 	for _, tc := range cases {

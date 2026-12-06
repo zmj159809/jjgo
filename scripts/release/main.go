@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -43,7 +44,7 @@ func run(args []string) error {
 	versionFlag := fsFlags.String("version", "", "release version (leading v is trimmed; defaults to mygo.json version)")
 	platformFlag := fsFlags.String("platform", "", "comma-separated GOOS/GOARCH targets (defaults to host GOOS/GOARCH)")
 	buildDirFlag := fsFlags.String("build-dir", "build", "intermediate mygo build output directory")
-	outDirFlag := fsFlags.String("out", "build/release", "GitHub Release artifact output directory")
+	outDirFlag := fsFlags.String("out", "", "GitHub Release artifact output directory (defaults to <build-dir>/release)")
 	tagsFlag := fsFlags.String("tags", "mygo_nowebview", "Go build tags merged into GOFLAGS for mygo build")
 	skipInstaller := fsFlags.Bool("skip-installer", false, "skip building the Windows NSIS installer")
 	packageOnly := fsFlags.Bool("package-only", false, "run go tool mygo build only without creating release archives or SHA256SUMS")
@@ -74,33 +75,57 @@ func run(args []string) error {
 		buildDir = "build"
 	}
 
-	if err := runMyGoBuild(ver, platforms, buildDir, strings.TrimSpace(*tagsFlag), *skipInstaller); err != nil {
-		return err
+	targets := splitPlatforms(platforms)
+	windows := false
+	for _, target := range targets {
+		goos, arch, ok := strings.Cut(target, "/")
+		if !ok || goos == "" || arch == "" || strings.ContainsAny(goos+arch, `/\\:.`) ||
+			(!*packageOnly && goos != "windows" && goos != "darwin" && goos != "linux") {
+			return fmt.Errorf("invalid release platform %q", target)
+		}
+		windows = windows || goos == "windows"
 	}
-	if *packageOnly {
-		return nil
+	if len(targets) == 0 {
+		return fmt.Errorf("at least one release platform is required")
+	}
+	if windows && !*skipInstaller && runtime.GOOS != "windows" {
+		if _, err := exec.LookPath("makensis"); err != nil {
+			return fmt.Errorf("Windows installer requires makensis (use -skip-installer for portable packages): %w", err)
+		}
 	}
 
 	outDir := strings.TrimSpace(*outDirFlag)
 	if outDir == "" {
 		outDir = filepath.Join(buildDir, "release")
 	}
-	if err := os.RemoveAll(outDir); err != nil {
-		return fmt.Errorf("clean release dir %s: %w", outDir, err)
+	if !*packageOnly {
+		if err := validateOutputDir(outDir, buildDir, targets); err != nil {
+			return err
+		}
+	}
+	if err := runMyGoBuild(ver, platforms, buildDir, strings.TrimSpace(*tagsFlag), *skipInstaller); err != nil || *packageOnly {
+		return err
+	}
+	if err := validateOutputDir(outDir, buildDir, targets); err != nil {
+		return err
+	}
+	slug := resolveSlug(manifest)
+	if !filepath.IsLocal(slug) || !filepath.IsLocal(ver) || strings.ContainsAny(slug+ver, `/\\`) {
+		return fmt.Errorf("invalid release slug or version")
 	}
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return fmt.Errorf("create release dir %s: %w", outDir, err)
 	}
-
-	slug := resolveSlug(manifest)
+	staging, err := os.MkdirTemp(outDir, ".release-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(staging)
 	var artifacts []string
-	for _, target := range splitPlatforms(platforms) {
-		goos, goarch, ok := strings.Cut(target, "/")
-		if !ok || goos == "" || goarch == "" {
-			return fmt.Errorf("invalid platform %q (expected GOOS/GOARCH)", target)
-		}
+	for _, target := range targets {
+		goos, goarch, _ := strings.Cut(target, "/")
 		stageDir := filepath.Join(buildDir, goos+"-"+goarch)
-		targetArtifacts, err := collectTargetArtifacts(manifest.Name, slug, ver, goos, goarch, stageDir, outDir)
+		targetArtifacts, err := collectTargetArtifacts(manifest.Name, slug, ver, goos, goarch, stageDir, staging, *skipInstaller)
 		if err != nil {
 			return err
 		}
@@ -111,8 +136,13 @@ func run(args []string) error {
 		return fmt.Errorf("no release artifacts were produced in %s", outDir)
 	}
 
-	sumsPath, entries, err := writeSHA256SUMS(outDir, artifacts)
+	slices.Sort(artifacts)
+	artifacts = slices.Compact(artifacts)
+	sumsPath, entries, err := writeSHA256SUMS(staging, artifacts)
 	if err != nil {
+		return err
+	}
+	if err := publishArtifacts(staging, outDir, append(artifacts, sumsPath)); err != nil {
 		return err
 	}
 
@@ -122,6 +152,94 @@ func run(args []string) error {
 	}
 	fmt.Printf("  %-44s checksum manifest\n", filepath.Base(sumsPath))
 	return nil
+}
+
+func publishArtifacts(staging, outDir string, sources []string) error {
+	backups := make(map[string]string, len(sources))
+	for _, src := range sources {
+		name := filepath.Base(src)
+		dst := filepath.Join(outDir, name)
+		info, err := os.Lstat(dst)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return fmt.Errorf("cannot replace release artifact %q", dst)
+		}
+		backup := filepath.Join(staging, "previous-"+name)
+		if err := copyFile(dst, backup, info.Mode().Perm()); err != nil {
+			return fmt.Errorf("preserve previous release artifact %q: %w", dst, err)
+		}
+		backups[dst] = backup
+	}
+	var published []string
+	for _, src := range sources {
+		dst := filepath.Join(outDir, filepath.Base(src))
+		if err := os.Rename(src, dst); err != nil {
+			publishErr := fmt.Errorf("publish release artifact %q: %w", dst, err)
+			for _, replaced := range slices.Backward(published) {
+				if backup := backups[replaced]; backup != "" {
+					publishErr = errors.Join(publishErr, os.Rename(backup, replaced))
+				} else {
+					publishErr = errors.Join(publishErr, os.Remove(replaced))
+				}
+			}
+			return publishErr
+		}
+		published = append(published, dst)
+	}
+	return nil
+}
+
+func validateOutputDir(outDir, buildDir string, targets []string) error {
+	out, err := resolvedPath(outDir)
+	if err != nil {
+		return err
+	}
+	for _, protected := range []string{".", buildDir} {
+		p, err := resolvedPath(protected)
+		if err != nil {
+			return err
+		}
+		if containsPath(out, p) {
+			return fmt.Errorf("release directory %q contains protected directory %q", outDir, protected)
+		}
+	}
+	for _, target := range targets {
+		stage, err := resolvedPath(filepath.Join(buildDir, strings.ReplaceAll(target, "/", "-")))
+		if err != nil {
+			return err
+		}
+		if containsPath(stage, out) || containsPath(out, stage) {
+			return fmt.Errorf("release directory %q overlaps build artifacts %q", outDir, stage)
+		}
+	}
+	return nil
+}
+
+func containsPath(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func resolvedPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err == nil || !os.IsNotExist(err) {
+		return resolved, err
+	}
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return "", err
+	}
+	if _, err := os.Lstat(abs); !os.IsNotExist(err) {
+		return "", fmt.Errorf("cannot resolve output path %q", abs)
+	}
+	resolved, err = resolvedPath(parent)
+	return filepath.Join(resolved, filepath.Base(abs)), err
 }
 
 func readMyGoManifest(path string) (mygoManifest, error) {
@@ -161,40 +279,69 @@ func splitPlatforms(raw string) []string {
 	return out
 }
 
-func mergeGoFlagsTags(existing, tags string) string {
+func mergeGoFlagsTags(existing, tags string) (string, error) {
 	tags = strings.TrimSpace(tags)
 	if tags == "" {
-		return strings.TrimSpace(existing)
+		return strings.TrimSpace(existing), nil
 	}
-	fields := strings.Fields(existing)
+	fields, err := splitGoFlags(existing)
+	if err != nil {
+		return "", err
+	}
 	var out []string
 	merged := false
 	for i := 0; i < len(fields); i++ {
-		f := fields[i]
+		f := fields[i].value
 		if v, ok := strings.CutPrefix(f, "-tags="); ok {
 			out = append(out, "-tags="+combineTagLists(v, tags))
 			merged = true
 			continue
 		}
 		if f == "-tags" && i+1 < len(fields) {
-			out = append(out, "-tags="+combineTagLists(fields[i+1], tags))
+			out = append(out, "-tags="+combineTagLists(fields[i+1].value, tags))
 			i++
 			merged = true
 			continue
 		}
-		out = append(out, f)
+		out = append(out, fields[i].raw)
 	}
 	if !merged {
-		out = append(out, "-tags="+tags)
+		out = append(out, "-tags="+combineTagLists("", tags))
 	}
-	return strings.Join(out, " ")
+	return strings.Join(out, " "), nil
+}
+
+type goFlag struct{ raw, value string }
+
+// Go accepts quotes around an entire GOFLAGS argument, with no escape processing.
+func splitGoFlags(s string) ([]goFlag, error) {
+	const space = " \t\r\n"
+	var flags []goFlag
+	for s = strings.TrimLeft(s, space); s != ""; s = strings.TrimLeft(s, space) {
+		if s[0] == '\'' || s[0] == '"' {
+			end := strings.IndexByte(s[1:], s[0]) + 1
+			if end == 0 {
+				return nil, fmt.Errorf("unterminated quote in GOFLAGS")
+			}
+			flags = append(flags, goFlag{s[:end+1], s[1:end]})
+			s = s[end+1:]
+			continue
+		}
+		end := strings.IndexAny(s, space)
+		if end < 0 {
+			end = len(s)
+		}
+		flags = append(flags, goFlag{s[:end], s[:end]})
+		s = s[end:]
+	}
+	return flags, nil
 }
 
 func combineTagLists(a, b string) string {
 	seen := map[string]struct{}{}
 	var out []string
 	for _, raw := range []string{a, b} {
-		for _, item := range strings.Split(raw, ",") {
+		for _, item := range strings.Fields(strings.ReplaceAll(raw, ",", " ")) {
 			t := strings.TrimSpace(item)
 			if t == "" {
 				continue
@@ -218,7 +365,10 @@ func runMyGoBuild(version, platforms, buildDir, tags string, skipInstaller bool)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 
-	goFlags := mergeGoFlagsTags(os.Getenv("GOFLAGS"), tags)
+	goFlags, err := mergeGoFlagsTags(os.Getenv("GOFLAGS"), tags)
+	if err != nil {
+		return err
+	}
 	env := os.Environ()
 	filtered := make([]string, 0, len(env)+1)
 	for _, kv := range env {
@@ -236,18 +386,16 @@ func runMyGoBuild(version, platforms, buildDir, tags string, skipInstaller bool)
 	return cmd.Run()
 }
 
-func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir string) ([]string, error) {
+func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir string, skipInstaller bool) ([]string, error) {
 	var out []string
 	switch goos {
 	case "windows":
 		setupName := fmt.Sprintf("%s-setup-%s-%s.exe", slug, ver, goarch)
 		setupSrc := filepath.Join(stageDir, setupName)
-		if !fileExists(setupSrc) {
-			if matches, _ := filepath.Glob(filepath.Join(stageDir, "*-setup-*.exe")); len(matches) == 1 {
-				setupSrc = matches[0]
+		if !skipInstaller {
+			if !fileExists(setupSrc) {
+				return nil, fmt.Errorf("missing Windows installer %s: install NSIS (makensis) or use -skip-installer for portable packages", setupSrc)
 			}
-		}
-		if fileExists(setupSrc) {
 			setupDst := filepath.Join(outDir, fmt.Sprintf("%s-%s-windows-%s-setup.exe", slug, ver, goarch))
 			if err := copyFile(setupSrc, setupDst, 0o755); err != nil {
 				return nil, err
@@ -359,7 +507,7 @@ func writeDirZip(zipPath, srcDir, bundleRootName, extraFile string) error {
 }
 
 func addFileToZip(zw *zip.Writer, srcPath, archiveName string) error {
-	info, err := os.Stat(srcPath)
+	info, err := os.Lstat(srcPath)
 	if err != nil {
 		return fmt.Errorf("stat %s: %w", srcPath, err)
 	}
@@ -371,6 +519,14 @@ func addFileToZip(zw *zip.Writer, srcPath, archiveName string) error {
 	hdr.Method = zip.Deflate
 	w, err := zw.CreateHeader(hdr)
 	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(srcPath)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, target)
 		return err
 	}
 	in, err := os.Open(srcPath)

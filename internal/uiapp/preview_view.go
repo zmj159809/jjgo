@@ -2,11 +2,10 @@ package uiapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
@@ -126,9 +125,9 @@ func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePat
 	}
 	client := p.Project.Client
 	opID := p.OpID
+	ctx := p.bgContext()
 
 	a.goBG(func() {
-		ctx := context.Background()
 		afterRes, afterErr := client.FileShowBytes(ctx, opID, afterRev, filePath, maxBytes)
 		var beforeRes jj.FileContentResult
 		var beforeErr error
@@ -199,7 +198,7 @@ func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePat
 		}
 
 		a.postUI(func() {
-			if gen != p.Preview.Gen {
+			if a.isProjectClosed(p) || gen != p.Preview.Gen || opID != p.OpID {
 				return
 			}
 			p.Preview.Loading = false
@@ -363,9 +362,33 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 		if selectedFile != "" {
 			if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
 				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-				absPath := filepath.Join(p.Path, filepath.FromSlash(selectedFile))
-				_ = mygo.Shell.OpenPath(absPath)
+				a.openPreviewFileExternal(p, selectedFile)
 			}
+		}
+	})
+}
+
+func (a *App) openPreviewFileExternal(p *ProjectUIState, rel string) {
+	if p == nil || p.Path == "" || rel == "" {
+		return
+	}
+	root, id := p.Path, p.ID
+	a.goBG(func() {
+		absolute, directory, err := workspaceActionPath(root, rel)
+		if err == nil && directory {
+			err = errors.New("cannot edit a directory")
+		}
+		if err == nil {
+			err = a.execLaunchPath(absolute, false, true)
+		}
+		if err != nil {
+			a.postUI(func() {
+				if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+					return
+				}
+				p.StatusErr = err.Error()
+				a.pushToast(components.ToastError, err.Error())
+			})
 		}
 	})
 }

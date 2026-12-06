@@ -25,7 +25,12 @@ func (a *App) renderConflictView(c *ui.Context, p *ProjectUIState) {
 			components.Text(c, s.err).TextColor(t.Danger)
 		}
 		if s.busy {
-			components.Text(c, a.tr.T("conflict.busy"))
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				components.Text(c, a.tr.T("conflict.busy"))
+				if s.cancel != nil {
+					button("cancel", false, func() { s.cancel() })
+				}
+			})
 			return
 		}
 		if !s.loaded {

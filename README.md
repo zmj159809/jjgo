@@ -73,6 +73,8 @@ make release
 make release-portable
 ```
 
+从使用旧应用标识的 Windows 安装包升级时，先卸载旧安装，再运行新安装包。安装版配置继续使用 `jjgo` 用户配置目录。
+
 ### 运行测试与静态检查
 
 ```powershell
@@ -185,7 +187,8 @@ make check
 ├── Makefile                # 构建、测试与静态检查脚本
 ├── mygo.json               # MyGo 应用打包配置
 ├── resources/              # 专属应用图标（PNG/SVG）与 Go embed 导出
-├── docs/                   # 设计与实现文档
+├── docs/                   # GitHub Pages 官网静态站点
+├── dev-docs/               # 内部设计规划、验收与隐患审计清单
 ├── internal/
 │   ├── config/             # 便携路径与配置持久化
 │   ├── github/             # GitHub 仓库浏览与克隆集成
@@ -196,5 +199,5 @@ make check
 │   ├── theme/              # 主题预设、排版字体与颜色映射
 │   ├── uiapp/              # MyGo + Onevra 界面视图、设置弹窗、命令面板与交互逻辑
 │   └── workspace/          # 多项目状态管理与 op_heads 文件监听
-└── test-repos/             # 本地手工验证用示例仓库（已加入 .gitignore）
+└── test-repos/             # 本地示例仓库与隔离主项目构建的 go.mod
 ```

@@ -99,7 +99,7 @@ func (a *App) launchWorkspaceFile(p *ProjectUIState, item string, edit bool) {
 		if err != nil {
 			return err
 		}
-		return launchWorkspacePath(absolute, directory, edit)
+		return a.execLaunchPath(absolute, directory, edit)
 	}, nil)
 }
 

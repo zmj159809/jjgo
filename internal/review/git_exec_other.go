@@ -1,7 +1,12 @@
-//go:build !windows
+//go:build !windows && !unix
 
 package review
 
-import "os/exec"
+import (
+	"context"
+	"os/exec"
+)
 
-func configureHideWindow(_ *exec.Cmd) {}
+func runGitProcess(_ context.Context, cmd *exec.Cmd) error {
+	return cmd.Run()
+}

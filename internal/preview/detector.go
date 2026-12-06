@@ -66,17 +66,11 @@ func ResolveMarkdownAssetPath(mdFilePath, imgURL string) (string, bool) {
 	if u == "" || strings.HasPrefix(u, "#") {
 		return "", false
 	}
-	lower := strings.ToLower(u)
-	for _, scheme := range []string{"http://", "https://", "data:", "mailto:", "file://", "//"} {
-		if strings.HasPrefix(lower, scheme) {
-			return "", false
-		}
-	}
 	if idx := strings.IndexAny(u, "?#"); idx >= 0 {
 		u = u[:idx]
 	}
 	u = strings.ReplaceAll(strings.TrimSpace(u), `\`, `/`)
-	if u == "" {
+	if u == "" || strings.HasPrefix(u, "//") || strings.ContainsAny(u, ":\x00") {
 		return "", false
 	}
 

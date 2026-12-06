@@ -1,7 +1,6 @@
 package jj
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,28 +15,35 @@ import (
 )
 
 const (
-	defaultCmdTimeout    = 30 * time.Second
-	defaultRemoteTimeout = 120 * time.Second
-	maxLogHistory        = 200
-	maxCapturedBytes     = 2048
+	defaultCmdTimeout     = 30 * time.Second
+	defaultRemoteTimeout  = 120 * time.Second
+	cmdWaitDelay          = 2 * time.Second
+	maxLogHistory         = 200
+	maxCapturedBytes      = 2048
+	defaultMaxStderrBytes = 1 << 20
 )
 
 // RunRequest describes one jj CLI invocation.
 type RunRequest struct {
-	Dir        string
-	Args       []string
-	Timeout    time.Duration
-	Remote     bool
-	UseDirOnly bool
+	Dir            string
+	Args           []string
+	Timeout        time.Duration
+	Remote         bool
+	UseDirOnly     bool
+	MaxStdoutBytes int
+	MaxStderrBytes int
 }
 
 // RunResult holds the output and exit status of a jj invocation.
 type RunResult struct {
-	Stdout   string
-	Stderr   string
-	ExitCode int
-	Duration time.Duration
-	Err      error
+	Stdout          string
+	Stderr          string
+	StdoutTotal     int64
+	StdoutTruncated bool
+	StderrTruncated bool
+	ExitCode        int
+	Duration        time.Duration
+	Err             error
 }
 
 // CommandLogEntry records an executed command for the collapsible JJ console.
@@ -152,7 +158,7 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	var command string
 	var targets map[string]string
 	if logged {
-		command = redactConsoleURLs(strings.ReplaceAll(FormatCommandPreview(req.Args...), "\n", " "))
+		command = RedactRemoteURLs(strings.ReplaceAll(FormatCommandPreview(req.Args...), "\n", " "))
 		targets = r.consoleCommitChanges(ctx, req)
 	}
 
@@ -160,20 +166,26 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	defer cancel()
 
 	cmd := exec.CommandContext(runCtx, binary, args...)
-	configureHideWindow(cmd)
 	if req.Dir != "" {
 		cmd.Dir = req.Dir
 	}
 	if req.Remote {
-		cmd.Env = nonInteractiveEnv(os.Environ())
+		cmd.Env = NonInteractiveGitEnv(os.Environ())
 	}
 
-	var stdout, stderr bytes.Buffer
+	stderrLimit := defaultMaxStderrBytes
+	if req.MaxStderrBytes > 0 {
+		stderrLimit = req.MaxStderrBytes
+	} else if req.MaxStderrBytes < 0 {
+		stderrLimit = 0
+	}
+	stdout := limitedBuffer{limit: req.MaxStdoutBytes}
+	stderr := limitedBuffer{limit: stderrLimit}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	start := time.Now()
-	err := cmd.Run()
+	err := startAndWaitProcess(runCtx, cmd)
 	dur := time.Since(start)
 
 	exitCode := 0
@@ -185,22 +197,31 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 			exitCode = -1
 		}
 		if runCtx.Err() == context.DeadlineExceeded {
-			err = fmt.Errorf("command timed out after %s: %w", timeout, err)
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = fmt.Errorf("command timed out after %s: %w", timeout, err)
+			} else {
+				err = fmt.Errorf("command timed out after %s: %w (%w)", timeout, context.DeadlineExceeded, err)
+			}
+		} else if errors.Is(runCtx.Err(), context.Canceled) && !errors.Is(err, context.Canceled) {
+			err = fmt.Errorf("command canceled: %w (%w)", context.Canceled, err)
 		}
 	}
 
 	res := RunResult{
-		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
-		ExitCode: exitCode,
-		Duration: dur,
-		Err:      err,
+		Stdout:          stdout.String(),
+		Stderr:          stderr.String(),
+		StdoutTotal:     stdout.total,
+		StdoutTruncated: stdout.truncated,
+		StderrTruncated: stderr.truncated,
+		ExitCode:        exitCode,
+		Duration:        dur,
+		Err:             err,
 	}
 
 	if !logged {
 		return res
 	}
-	logOut, logErr := redactConsoleURLs(res.Stdout), redactConsoleURLs(res.Stderr)
+	logOut, logErr := RedactRemoteURLs(res.Stdout), RedactRemoteURLs(res.Stderr)
 	prefixes := r.consoleChangePrefixes(runCtx, req, command, logOut, logErr)
 	entry := CommandLogEntry{
 		ID:            r.nextID.Add(1),
@@ -231,6 +252,46 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	return res
 }
 
+// limitedBuffer captures at most limit bytes (unbounded when limit <= 0) while
+// discarding excess writes cleanly so child processes never fail with EPIPE.
+type limitedBuffer struct {
+	data      []byte
+	limit     int
+	total     int64
+	truncated bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	b.total += int64(n)
+	if b.limit <= 0 {
+		b.data = append(b.data, p...)
+		return n, nil
+	}
+	remain := b.limit - len(b.data)
+	take := min(n, remain)
+	if take > 0 {
+		if len(b.data)+take > cap(b.data) {
+			newCap := max(cap(b.data)*2, len(b.data)+take)
+			if newCap > b.limit {
+				newCap = b.limit
+			}
+			grown := make([]byte, len(b.data), newCap)
+			copy(grown, b.data)
+			b.data = grown
+		}
+		b.data = append(b.data, p[:take]...)
+	}
+	if take < n {
+		b.truncated = true
+	}
+	return n, nil
+}
+
+func (b *limitedBuffer) String() string {
+	return string(b.data)
+}
+
 func buildCLIArgs(req RunRequest) []string {
 	args := make([]string, 0, len(req.Args)+4)
 	args = append(args, "--no-pager", "--color=never")
@@ -258,25 +319,23 @@ func FormatCommandPreview(args ...string) string {
 	return b.String()
 }
 
-func nonInteractiveEnv(base []string) []string {
-	env := make([]string, 0, len(base)+2)
-	hasPrompt := false
+// NonInteractiveGitEnv disables credential prompts for Git transports used by JJ and Git.
+func NonInteractiveGitEnv(base []string) []string {
+	env := make([]string, 0, len(base)+7)
 	hasSSH := false
 	for _, kv := range base {
-		switch {
-		case strings.HasPrefix(strings.ToUpper(kv), "GIT_TERMINAL_PROMPT="):
-			hasPrompt = true
-			env = append(env, "GIT_TERMINAL_PROMPT=0")
-		case strings.HasPrefix(strings.ToUpper(kv), "GIT_SSH_COMMAND="):
+		key, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(key) {
+		case "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "ASKPASS", "GCM_INTERACTIVE":
+			continue
+		case "GIT_SSH_COMMAND":
 			hasSSH = true
 			env = append(env, kv)
 		default:
 			env = append(env, kv)
 		}
 	}
-	if !hasPrompt {
-		env = append(env, "GIT_TERMINAL_PROMPT=0")
-	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "SSH_ASKPASS_REQUIRE=never", "ASKPASS=", "GCM_INTERACTIVE=Never")
 	if !hasSSH {
 		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
@@ -324,7 +383,7 @@ var (
 	consoleFullChangeID = regexp.MustCompile(`\b[k-z]{32}\b`)
 	// JJ's default commit summary prints the 8-character change ID followed by the commit ID.
 	consoleSummaryID = regexp.MustCompile(`\b[k-z]{8}[ \t]+[0-9a-f]{8,64}\b`)
-	consoleURL       = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"'<>]+`)
+	consoleURL       = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"<>]+`)
 )
 
 // consoleChangePrefixes asks JJ to resolve IDs in the repository, not just in
@@ -412,8 +471,11 @@ func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) m
 	if req.Dir == "" || len(req.Args) == 0 {
 		return nil
 	}
+	stopAtDoubleDash := true
 	switch req.Args[0] {
-	case "new", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "duplicate", "absorb", "resolve", "bookmark", "tag":
+	case "new", "describe", "edit", "abandon", "duplicate":
+		stopAtDoubleDash = false
+	case "restore", "rebase", "split", "squash", "absorb", "resolve", "bookmark", "tag":
 	default:
 		return nil
 	}
@@ -421,10 +483,13 @@ func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) m
 	var terms []string
 	seen := make(map[string]bool)
 	for i, arg := range req.Args[1:] {
-		if arg == "--" {
-			break
-		}
 		if req.Args[i] == "-m" || req.Args[i] == "--message" || strings.HasPrefix(arg, "--message=") {
+			continue
+		}
+		if arg == "--" {
+			if stopAtDoubleDash {
+				break
+			}
 			continue
 		}
 		for _, id := range consoleFullCommitID.FindAllString(arg, limit) {
@@ -471,7 +536,8 @@ func consoleChangeLabels(command string, targets map[string]string) string {
 	return strings.Join(labels, ", ")
 }
 
-func redactConsoleURLs(s string) string {
+// RedactRemoteURLs removes URLs that may contain credentials or signed parameters.
+func RedactRemoteURLs(s string) string {
 	return consoleURL.ReplaceAllStringFunc(s, func(raw string) string {
 		if !RemoteURLSafeForLog(raw) {
 			return "[redacted URL]"
@@ -481,7 +547,7 @@ func redactConsoleURLs(s string) string {
 }
 
 func truncateCaptured(s string) string {
-	s = redactConsoleURLs(s)
+	s = RedactRemoteURLs(s)
 	s = consoleCommitOrOpID.ReplaceAllStringFunc(s, func(id string) string { return id[:12] })
 	if len(s) <= maxCapturedBytes {
 		return s

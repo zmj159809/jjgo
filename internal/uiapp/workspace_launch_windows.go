@@ -5,10 +5,27 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
 )
+
+func isWindowsShortcutExt(ext string) bool {
+	return strings.EqualFold(ext, ".lnk") || strings.EqualFold(ext, ".url")
+}
+
+func openWindowsNotepad(absolute string) error {
+	sysdir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(filepath.Join(sysdir, "notepad.exe"), absolute)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
+}
 
 func launchWorkspacePath(absolute string, directory, edit bool) error {
 	if !edit {
@@ -20,20 +37,16 @@ func launchWorkspacePath(absolute string, directory, edit bool) error {
 	if directory {
 		return errors.New("cannot edit a directory")
 	}
-	// Unlike the default "open" verb, "edit" never intentionally runs a
-	// runnable project file (scripts/executables use their open association).
+	if isWindowsShortcutExt(filepath.Ext(absolute)) {
+		return openWindowsNotepad(absolute)
+	}
 	if err := workspaceShellExecute("edit", absolute); err == nil {
 		return nil
 	} else {
-		sysdir, systemErr := windows.GetSystemDirectory()
-		if systemErr != nil {
-			return errors.Join(err, systemErr)
+		if noteErr := openWindowsNotepad(absolute); noteErr != nil {
+			return errors.Join(err, noteErr)
 		}
-		cmd := exec.Command(filepath.Join(sysdir, "notepad.exe"), absolute)
-		if startErr := cmd.Start(); startErr != nil {
-			return errors.Join(err, startErr)
-		}
-		return cmd.Process.Release()
+		return nil
 	}
 }
 

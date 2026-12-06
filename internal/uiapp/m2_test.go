@@ -221,7 +221,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 	// Delete bookmark via unified Danger Confirm Dialog.
 	app.promptBookmarkDelete(p, p.localBookmarks()[0])
 	tt.Frame()
-	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj bookmark delete feat/m2") {
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != jj.FormatCommandPreview(jj.BookmarkDeleteArgs("feat/m2")...) {
 		t.Fatalf("expected danger confirm for bookmark delete, dlg=%+v", app.confirmDlg)
 	}
 	if err := tt.Click("Confirm"); err != nil {
@@ -297,7 +297,7 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 	if err := tt.Click("Revert Operation (jj op revert)"); err != nil {
 		t.Fatalf("click Revert Operation: %v", err)
 	}
-	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != "jj op revert "+aTargetOp {
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != "jj op revert -- "+aTargetOp {
 		t.Fatalf("expected confirmation for selected operation, dlg=%+v", app.confirmDlg)
 	}
 	if err := tt.Click("Cancel"); err != nil {
@@ -309,7 +309,7 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 	if err := tt.Click("Restore to Operation (jj op restore)"); err != nil {
 		t.Fatalf("click Restore to Operation: %v", err)
 	}
-	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj op restore "+aTargetOp) {
+	if !app.confirmDlg.Open || !strings.Contains(app.confirmDlg.CommandPreview, "jj op restore -- "+aTargetOp) {
 		t.Fatalf("expected danger confirm for op restore, dlg=%+v", app.confirmDlg)
 	}
 	if err := tt.Click("Confirm"); err != nil {

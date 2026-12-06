@@ -2,6 +2,16 @@ package jj
 
 import "testing"
 
+func TestBuildGraphElidedLanesDoNotPassThrough(t *testing.T) {
+	rows := BuildGraph([]Revision{
+		{CommitID: "merge", Parents: []string{"missing-one", "missing-two"}},
+		{CommitID: "unrelated"},
+	})
+	if len(rows[0].OutEdges) != 2 || rows[0].MaxCols != 2 || len(rows[1].PassLanes) != 0 || rows[1].MaxCols != 1 {
+		t.Fatalf("elided lanes were not confined to their row: %+v", rows)
+	}
+}
+
 func TestBuildGraphLinear(t *testing.T) {
 	t.Parallel()
 	revs := []Revision{
@@ -65,7 +75,7 @@ func TestBuildGraphElidedParents(t *testing.T) {
 	if !rows[0].OutEdges[0].Elided || !rows[1].OutEdges[0].Elided {
 		t.Fatalf("expected elided outgoing edges: %+v", rows)
 	}
-	if rows[1].Column == rows[0].Column {
-		t.Fatalf("disconnected heads should occupy distinct lanes: row0=%d row1=%d", rows[0].Column, rows[1].Column)
+	if len(rows[1].PassLanes) != 0 {
+		t.Fatalf("the omitted parent of headA passed through headB: %+v", rows[1])
 	}
 }

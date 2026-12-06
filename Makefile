@@ -36,22 +36,22 @@ help:
 	@echo   make clean             Remove build artifacts
 
 build:
-	go build -tags $(BUILD_TAGS) -o $(BINARY) .
+	go build -tags "$(BUILD_TAGS)" -o "$(BINARY)" .
 
 build-gui:
-	go build -tags $(BUILD_TAGS) -ldflags "$(GUI_LDFLAGS)" -o $(BINARY) .
+	go build -tags "$(BUILD_TAGS)" -ldflags "$(GUI_LDFLAGS)" -o "$(BINARY)" .
 
 release:
-	go run ./scripts/release -build-dir $(BUILD_DIR) -out $(RELEASE_DIR) -tags $(BUILD_TAGS) $(if $(VERSION),-version $(VERSION)) $(if $(PLATFORM),-platform $(PLATFORM))
+	go run ./scripts/release -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
 
 release-portable:
-	go run ./scripts/release -skip-installer -build-dir $(BUILD_DIR) -out $(RELEASE_DIR) -tags $(BUILD_TAGS) $(if $(VERSION),-version $(VERSION)) $(if $(PLATFORM),-platform $(PLATFORM))
+	go run ./scripts/release -skip-installer -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
 
 package:
-	go run ./scripts/release -package-only -build-dir $(BUILD_DIR) -tags $(BUILD_TAGS) $(if $(VERSION),-version $(VERSION)) $(if $(PLATFORM),-platform $(PLATFORM))
+	go run ./scripts/release -package-only -build-dir "$(BUILD_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
 
 run:
-	go run -tags $(BUILD_TAGS) .
+	go run -tags "$(BUILD_TAGS)" .
 
 test:
 	go test -v ./...
@@ -74,5 +74,5 @@ clean:
 ifeq ($(OS),Windows_NT)
 	@if exist "$(BUILD_DIR)" rmdir /s /q "$(BUILD_DIR)"
 else
-	rm -rf $(BUILD_DIR)
+	rm -rf -- "$(BUILD_DIR)"
 endif

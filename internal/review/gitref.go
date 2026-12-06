@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"jjgo/internal/jj"
 )
 
 const (
@@ -26,8 +28,9 @@ const (
 	ReviewRef = "refs/jjgo/review"
 
 	reviewRemoteTempRefPrefix = "refs/jjgo/review-sync-tmp-"
-	zeroOID                   = "0000000000000000000000000000000000000000"
+	maxReviewRefAttempts      = 3
 	defaultGitTimeout         = 30 * time.Second
+	defaultGitWaitDelay       = 2 * time.Second
 	defaultRemoteSync         = 120 * time.Second
 
 	// maxReviewBlobBytes caps a single review record blob; maxReviewTotalBytes caps the
@@ -36,6 +39,8 @@ const (
 	maxReviewBlobBytes  = int64(1 << 20)   // 1 MiB
 	maxReviewTotalBytes = int64(100 << 20) // 100 MiB
 )
+
+var errReviewRefChanged = errors.New("review ref changed concurrently")
 
 type treeEntry struct {
 	mode string
@@ -148,6 +153,17 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 		return nil, err
 	}
 
+	var records []Record
+	for range maxReviewRefAttempts {
+		records, err = b.syncFetchedRefLocked(ctx, remote, tempRef, fetched)
+		if !errors.Is(err, errReviewRefChanged) || ctx.Err() != nil {
+			return records, err
+		}
+	}
+	return records, err
+}
+
+func (b *GitRefBackend) syncFetchedRefLocked(ctx context.Context, remote, tempRef string, fetched bool) ([]Record, error) {
 	localCommit, localEntries, localRecs, err := b.loadRefRecordsLocked(ctx, ReviewRef)
 	if err != nil {
 		return nil, err
@@ -195,7 +211,7 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 		}
 		lr, localValid := localRecs[path]
 		rr, remoteValid := remoteRecs[path]
-		if remoteValid && (!localValid || rr.UpdatedAt.After(lr.UpdatedAt)) {
+		if remoteValid && (!localValid || recordWins(rr, lr) || (rr.UpdatedAt.Equal(lr.UpdatedAt) && !recordWins(lr, rr) && rEnt.sha > lEnt.sha)) {
 			mergedEntries[path] = rEnt
 			mergedRecs[path] = rr
 			changedLocal = true
@@ -279,7 +295,7 @@ func (b *GitRefBackend) upsertLocked(ctx context.Context, records []Record, atte
 		return err
 	}
 	if err := b.updateRefCASLocked(ctx, ReviewRef, newCommit, oldCommit); err != nil {
-		if attempt == 0 {
+		if errors.Is(err, errReviewRefChanged) && attempt+1 < maxReviewRefAttempts && ctx.Err() == nil {
 			return b.upsertLocked(ctx, records, attempt+1)
 		}
 		return err
@@ -331,7 +347,9 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 		}
 		ent := treeEntry{mode: meta[0], typ: meta[1], sha: meta[2]}
 		entries[path] = ent
-		if ent.typ != "blob" || !strings.HasSuffix(path, ".json") {
+		reviewer, filename, nested := strings.Cut(path, "/")
+		if ent.typ != "blob" || (ent.mode != "100644" && ent.mode != "100755") || !nested || reviewer == "" ||
+			!strings.HasSuffix(filename, ".json") || !isSafeID(strings.TrimSuffix(filename, ".json")) {
 			continue
 		}
 		if _, seen := shaToPaths[ent.sha]; !seen {
@@ -379,7 +397,9 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 			continue
 		}
 		for _, p := range shaToPaths[sha] {
-			recs[p] = cloneRecord(rec)
+			if isSafeID(rec.ChangeID) && p == reviewerKey(rec.Reviewer)+"/"+rec.ChangeID+".json" {
+				recs[p] = cloneRecord(rec)
+			}
 		}
 	}
 	return commitSHA, entries, recs, nil
@@ -443,13 +463,11 @@ func (b *GitRefBackend) hashObjectLocked(ctx context.Context, content []byte) (s
 
 func (b *GitRefBackend) buildTreeLocked(ctx context.Context, entries map[string]treeEntry) (string, error) {
 	byDir := make(map[string]map[string]treeEntry)
-	var rootDirect []string
 	rootEntries := make(map[string]treeEntry)
 
 	for path, ent := range entries {
 		slash := strings.IndexByte(path, '/')
 		if slash < 0 {
-			rootDirect = append(rootDirect, path)
 			rootEntries[path] = ent
 			continue
 		}
@@ -468,13 +486,15 @@ func (b *GitRefBackend) buildTreeLocked(ctx context.Context, entries map[string]
 	sort.Strings(dirs)
 
 	for _, d := range dirs {
-		subTreeSHA, err := b.mktreeLocked(ctx, byDir[d])
+		if _, conflict := rootEntries[d]; conflict {
+			return "", fmt.Errorf("review tree path %q is both a file and a directory", d)
+		}
+		subTreeSHA, err := b.buildTreeLocked(ctx, byDir[d])
 		if err != nil {
 			return "", err
 		}
 		rootEntries[d] = treeEntry{mode: "040000", typ: "tree", sha: subTreeSHA}
 	}
-	_ = rootDirect
 	return b.mktreeLocked(ctx, rootEntries)
 }
 
@@ -509,7 +529,15 @@ func (b *GitRefBackend) commitTreeLocked(ctx context.Context, treeSHA string, pa
 		}
 	}
 	args = append(args, "-m", msg)
-	stdout, stderr, _, err := b.runGit(ctx, false, nil, args...)
+	stdout, stderr, code, err := b.runGit(ctx, false, nil, args...)
+	if err != nil && code == 128 && ctx.Err() == nil {
+		// Retry with a deterministic fallback author/committer identity for JJ-only
+		// environments (or user.useConfigOnly=true) that lack Git user.name/user.email.
+		fallbackOut, fallbackStderr, _, fallbackErr := b.runGitWithEnv(ctx, false, withFallbackGitIdentityEnv(os.Environ()), nil, args...)
+		if fallbackErr == nil {
+			stdout, stderr, err = fallbackOut, fallbackStderr, nil
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("git commit-tree: %s (%w)", strings.TrimSpace(stderr), err)
 	}
@@ -521,12 +549,21 @@ func (b *GitRefBackend) commitTreeLocked(ctx context.Context, treeSHA string, pa
 }
 
 func (b *GitRefBackend) updateRefCASLocked(ctx context.Context, ref, newCommit, oldCommit string) error {
-	expectedOld := oldCommit
-	if expectedOld == "" {
-		expectedOld = zeroOID
+	args := []string{"update-ref", ref, newCommit, oldCommit}
+	var input []byte
+	if oldCommit == "" {
+		// The create transaction expresses a missing old value in either object format.
+		args = []string{"update-ref", "--stdin"}
+		input = []byte("create " + ref + " " + newCommit + "\n")
 	}
-	_, stderr, _, err := b.runGit(ctx, false, nil, "update-ref", ref, newCommit, expectedOld)
+	_, stderr, _, err := b.runGit(ctx, false, input, args...)
 	if err != nil {
+		if ctx.Err() == nil {
+			current, resolveErr := b.resolveRefLocked(ctx, ref)
+			if resolveErr == nil && current != oldCommit {
+				return fmt.Errorf("%w: git update-ref %s: %s", errReviewRefChanged, ref, strings.TrimSpace(stderr))
+			}
+		}
 		return fmt.Errorf("git update-ref %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
 	}
 	return nil
@@ -549,19 +586,19 @@ func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote, tempRef stri
 		strings.Contains(lower, "does not match any") {
 		return false, nil
 	}
-	return false, fmt.Errorf("git fetch %s %s: %s (%w)", remote, ReviewRef, strings.TrimSpace(stderr), err)
+	return false, fmt.Errorf("git fetch %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
 }
 
 func (b *GitRefBackend) pushRefLocked(ctx context.Context, remote string) error {
 	spec := ReviewRef + ":" + ReviewRef
 	_, stderr, _, err := b.runGit(ctx, true, nil, "push", "--no-follow-tags", "--no-mirror", "--", remote, spec)
 	if err != nil {
-		return fmt.Errorf("git push %s %s: %s (%w)", remote, ReviewRef, strings.TrimSpace(stderr), err)
+		return fmt.Errorf("git push %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
 	}
 	return nil
 }
 
-func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, args ...string) (string, string, int, error) {
+func (b *GitRefBackend) execGit(ctx context.Context, remote bool, env []string, stdin []byte, args ...string) ([]byte, []byte, int, error) {
 	timeout := defaultGitTimeout
 	if remote {
 		timeout = b.remoteTimeout
@@ -577,11 +614,13 @@ func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, a
 	fullArgs = append(fullArgs, args...)
 
 	cmd := exec.CommandContext(runCtx, b.gitBinary, fullArgs...)
-	configureHideWindow(cmd)
+	cmd.WaitDelay = defaultGitWaitDelay
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
-	if remote {
+	if env != nil {
+		cmd.Env = env
+	} else if remote {
 		cmd.Env = nonInteractiveGitEnv(os.Environ())
 	}
 
@@ -589,7 +628,7 @@ func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, a
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
-	err := cmd.Run()
+	err := runGitProcess(runCtx, cmd)
 	exitCode := 0
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -599,62 +638,67 @@ func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, a
 			exitCode = -1
 		}
 	}
-	return stdout.String(), stderr.String(), exitCode, err
+	return stdout.Bytes(), stderr.Bytes(), exitCode, err
+}
+
+func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, args ...string) (string, string, int, error) {
+	return b.runGitWithEnv(ctx, remote, nil, stdin, args...)
+}
+
+func (b *GitRefBackend) runGitWithEnv(ctx context.Context, remote bool, env []string, stdin []byte, args ...string) (string, string, int, error) {
+	stdout, stderr, code, err := b.execGit(ctx, remote, env, stdin, args...)
+	if remote {
+		return jj.RedactRemoteURLs(string(stdout)), jj.RedactRemoteURLs(string(stderr)), code, err
+	}
+	return string(stdout), string(stderr), code, err
 }
 
 func (b *GitRefBackend) runGitRaw(ctx context.Context, remote bool, stdin []byte, args ...string) ([]byte, error) {
-	timeout := defaultGitTimeout
-	if remote {
-		timeout = b.remoteTimeout
+	stdout, stderr, _, err := b.execGit(ctx, remote, nil, stdin, args...)
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %s (%w)", strings.Join(args, " "), strings.TrimSpace(string(stderr)), err)
 	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	return stdout, nil
+}
 
-	fullArgs := make([]string, 0, len(args)+2)
-	fullArgs = append(fullArgs, "--git-dir", b.gitDir)
-	fullArgs = append(fullArgs, args...)
-
-	cmd := exec.CommandContext(runCtx, b.gitBinary, fullArgs...)
-	configureHideWindow(cmd)
-	if stdin != nil {
-		cmd.Stdin = bytes.NewReader(stdin)
+func withFallbackGitIdentityEnv(base []string) []string {
+	defaults := map[string]string{
+		"GIT_AUTHOR_NAME":     "jjgo",
+		"GIT_AUTHOR_EMAIL":    "jjgo@local",
+		"GIT_COMMITTER_NAME":  "jjgo",
+		"GIT_COMMITTER_EMAIL": "jjgo@local",
 	}
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git %s: %s (%w)", strings.Join(args, " "), strings.TrimSpace(stderr.String()), err)
+	present := make(map[string]bool, len(defaults))
+	env := make([]string, 0, len(base)+len(defaults))
+	for _, kv := range base {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok {
+			upperKey := strings.ToUpper(k)
+			if _, managed := defaults[upperKey]; managed {
+				if strings.TrimSpace(v) == "" {
+					continue
+				}
+				present[upperKey] = true
+			}
+		}
+		env = append(env, kv)
 	}
-	return stdout.Bytes(), nil
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		if !present[key] {
+			env = append(env, key+"="+defaults[key])
+		}
+	}
+	return env
 }
 
 func nonInteractiveGitEnv(base []string) []string {
-	env := make([]string, 0, len(base)+2)
-	hasPrompt := false
-	hasSSH := false
+	env := make([]string, 0, len(base))
 	for _, kv := range base {
-		upper := strings.ToUpper(kv)
-		switch {
-		case strings.HasPrefix(upper, "GIT_TERMINAL_PROMPT="):
-			hasPrompt = true
-			env = append(env, "GIT_TERMINAL_PROMPT=0")
-		case strings.HasPrefix(upper, "GIT_SSH_COMMAND="):
-			hasSSH = true
-			env = append(env, kv)
-		case isStripGitEnv(upper):
-			// Drop GIT_CONFIG_*, GIT_TRACE*, GIT_CURL_VERBOSE, and friends so ambient
-			// developer settings cannot change remote plumbing behaviour or leak output.
-		default:
+		if !isStripGitEnv(strings.ToUpper(kv)) {
 			env = append(env, kv)
 		}
 	}
-	if !hasPrompt {
-		env = append(env, "GIT_TERMINAL_PROMPT=0")
-	}
-	if !hasSSH {
-		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
-	}
-	return env
+	return jj.NonInteractiveGitEnv(env)
 }
 
 // isStripGitEnv reports whether an environment variable (already upper-cased, including '=')
@@ -703,9 +747,14 @@ func recordsFromMap(m map[string]Record) []Record {
 	if len(m) == 0 {
 		return nil
 	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	out := make([]Record, 0, len(m))
-	for _, r := range m {
-		out = append(out, cloneRecord(r))
+	for _, k := range keys {
+		out = append(out, cloneRecord(m[k]))
 	}
 	return out
 }

@@ -1,7 +1,6 @@
 package uiapp
 
 import (
-	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -110,9 +109,9 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
-		p := a.projects[a.mergeDlg.ProjectID]
+		p := a.dialogProject(a.mergeDlg.ProjectID, &a.mergeDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		components.Text(c, a.tr.T("dialog.merge.target")).FontSize(12).TextColor(t.TextMuted)
@@ -194,9 +193,9 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.mergeDlg.Open = false
 			}
-			valid := strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != "" && len(parents) >= 2
+			valid := !p.Loading && strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != "" && len(parents) >= 2
 			if components.Button(c.Key("merge-confirm-btn"), a.tr.T("dialog.merge.confirm"), components.ButtonPrimary).
-				Disabled(!valid).Clicked() {
+				Disabled(!valid).Clicked() && valid {
 				desc := a.mergeDlg.Description
 				a.mergeDlg.Open = false
 				if p != nil {
@@ -208,7 +207,7 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 }
 
 func (a *App) runMergeWithGuard(p *ProjectUIState, parents []string, description string) {
-	if p == nil || p.Project == nil {
+	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 || p.Loading {
 		return
 	}
 	cleaned := make([]string, 0, len(parents))
@@ -234,18 +233,22 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, parents []string, description
 		sourceRev = "(" + strings.Join(cleaned[1:], " | ") + ")"
 	}
 
+	if !p.beginGuard(a.tr.T("status.loading")) {
+		return
+	}
 	client := p.Project.Client
 	opID := p.OpID
 	store := p.ReviewStore
 	aliases := append([]string(nil), a.cfg.SelfEmailAliases...)
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
+	id, ctx := p.ID, p.bgContext()
 
 	a.goBG(func() {
-		res, err := review.CheckMerge(context.Background(), client, opID, targetRev, sourceRev, store, aliases)
+		res, err := review.CheckMerge(ctx, client, opID, targetRev, sourceRev, store, aliases)
 		a.postUI(func() {
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endGuard()
+			if a.projects[id] != p {
+				return
+			}
 			if err != nil {
 				p.StatusErr = err.Error()
 				return
@@ -268,7 +271,10 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, parents []string, description
 // unreviewed, pending, or stale. revset selects the affected revisions, e.g. "<target>::" for a
 // rebase (target plus its descendants) or "<from> | <into>" for a squash.
 func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed func()) {
-	if p == nil || p.Project == nil || !a.cfg.ReviewGuardEnabled || p.OpID == "" {
+	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 || p.Loading {
+		return
+	}
+	if !a.cfg.ReviewGuardEnabled || p.OpID == "" {
 		onProceed()
 		return
 	}
@@ -278,19 +284,23 @@ func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed fu
 		return
 	}
 
+	if !p.beginGuard(a.tr.T("status.loading")) {
+		return
+	}
 	client := p.Project.Client
 	opID := p.OpID
 	store := p.ReviewStore
 	aliases := append([]string(nil), a.cfg.SelfEmailAliases...)
+	id, ctx := p.ID, p.bgContext()
 
 	const checkLimit = 500
-	p.Loading = true
-	p.BusyMsg = a.tr.T("status.loading")
 	a.goBG(func() {
-		revs, err := client.Log(context.Background(), opID, revset, checkLimit+1)
+		revs, err := client.Log(ctx, opID, revset, checkLimit+1)
 		a.postUI(func() {
-			p.Loading = false
-			p.BusyMsg = ""
+			p.endGuard()
+			if a.projects[id] != p {
+				return
+			}
 			if err != nil {
 				p.StatusErr = err.Error()
 				return
@@ -383,9 +393,9 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 			components.Text(c, a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(t.Warning)
 		}
 
-		p := a.projects[a.guardDlg.ProjectID]
+		p := a.dialogProject(a.guardDlg.ProjectID, &a.guardDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		ui.Scroll(c).FillWidth().MaxHeight(220).Padding(t.Space(1.5)).Gap(t.Space(1.5)).
@@ -421,7 +431,7 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 				}
 			}
 			if components.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), components.ButtonPrimary).
-				Disabled(p == nil || p.GitRefBackend == nil || p.ReviewBusy).Clicked() {
+				Disabled(p == nil || p.Loading || p.GitRefBackend == nil || p.ReviewBusy).Clicked() {
 				fn := a.guardDlg.OnContinue
 				a.guardDlg.Open = false
 				revs := make([]jj.Revision, 0, len(res.Issues))

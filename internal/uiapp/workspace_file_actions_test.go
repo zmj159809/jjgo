@@ -54,7 +54,7 @@ func TestWorkspaceCreateAndCopy(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "dst", "src", ".jj")); !os.IsNotExist(err) {
 		t.Fatalf("copied metadata: %v", err)
 	}
-	tree, err := listWorkspaceFiles(root)
+	tree, err := listWorkspaceFiles(root, "dst/src")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWorkspaceFileMenuActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, _, q := newTestApp(t, i18n.LocaleEn)
-	tree, err := listWorkspaceFiles(root)
+	tree, err := listWorkspaceFiles(root, ".")
 	if err != nil {
 		t.Fatal(err)
 	}

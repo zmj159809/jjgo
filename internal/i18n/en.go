@@ -107,6 +107,8 @@ var enMessages = map[string]string{
 	"diff.force_load":                          "Force Load",
 	"diff.empty_patch":                         "No textual diff lines for this file.",
 	"dialog.cancel":                            "Cancel",
+	"dialog.close":                             "Close",
+	"status.config_load_failed":                "Settings are read-only this session. %s",
 	"dialog.confirm":                           "Confirm",
 	"dialog.save":                              "Save",
 	"dialog.danger.title":                      "Confirm Dangerous Operation",

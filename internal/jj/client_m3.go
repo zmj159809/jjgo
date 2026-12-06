@@ -56,28 +56,15 @@ func (c *Client) DiffRangeSingleFileGit(ctx context.Context, opID, fromRev, toRe
 	}
 
 	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--git", "--", normPath},
+		Dir:            c.RepoPath,
+		Args:           []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--git", "--", filesetPath(normPath)},
+		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
 	})
 	if err := resultError("jj diff --from --to --git", res); err != nil {
 		return DiffResult{}, err
 	}
 
-	out := DiffResult{
-		Path:      normPath,
-		SizeBytes: len(res.Stdout),
-	}
-	if isBinaryGitPatch(res.Stdout) {
-		out.Binary = true
-		out.Patch = res.Stdout
-		return out, nil
-	}
-	if maxBytes > 0 && int64(len(res.Stdout)) > maxBytes {
-		out.Truncated = true
-		return out, nil
-	}
-	out.Patch = res.Stdout
-	return out, nil
+	return buildDiffResult(normPath, res, maxBytes), nil
 }
 
 // FileShowBytes reads the raw bytes of filePath at rev atomically at opID.
@@ -96,12 +83,12 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 	}
 
 	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"file", "show", "--at-op=" + opID, "-r", rev, "--", normPath},
+		Dir:            c.RepoPath,
+		Args:           []string{"file", "show", "--at-op=" + opID, "--config", `templates.file_show=""`, "-r", rev, "--", filesetPath(normPath)},
+		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
 	})
 	if res.Err != nil {
-		lowerErr := strings.ToLower(res.Stderr + "\n" + res.Err.Error())
-		if strings.Contains(lowerErr, "no such path") || strings.Contains(lowerErr, "not found") {
+		if res.ExitCode == 1 && strings.HasPrefix(strings.TrimSpace(res.Stderr), "Error: No such path: ") {
 			return FileContentResult{
 				Path:    normPath,
 				Missing: true,
@@ -111,11 +98,15 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 	}
 
 	raw := []byte(res.Stdout)
+	sizeBytes := int64(len(raw))
+	if res.StdoutTotal > sizeBytes {
+		sizeBytes = res.StdoutTotal
+	}
 	out := FileContentResult{
 		Path:      normPath,
-		SizeBytes: len(raw),
+		SizeBytes: clampSizeInt(sizeBytes),
 	}
-	if maxBytes > 0 && int64(len(raw)) > maxBytes {
+	if res.StdoutTruncated || (maxBytes > 0 && sizeBytes > maxBytes) {
 		out.Truncated = true
 		return out, nil
 	}
@@ -128,16 +119,21 @@ func MergeArgs(targetRev, sourceRev string) []string {
 	return MergeParentsArgs([]string{targetRev, sourceRev}, "")
 }
 
-// MergeParentsArgs returns CLI args for creating an N-parent merge change (jj new [-m <desc>] <p1> <p2> ...).
+// MergeParentsArgs returns CLI args for creating an N-parent merge change (jj new [-m <desc>] -- <p1> <p2> ...).
 func MergeParentsArgs(parents []string, description string) []string {
 	args := []string{"new"}
 	if desc := strings.TrimSpace(description); desc != "" {
 		args = append(args, "-m", desc)
 	}
+	var clean []string
 	for _, p := range parents {
 		if trimmed := strings.TrimSpace(p); trimmed != "" {
-			args = append(args, trimmed)
+			clean = append(clean, trimmed)
 		}
+	}
+	if len(clean) > 0 {
+		args = append(args, "--")
+		args = append(args, clean...)
 	}
 	return args
 }

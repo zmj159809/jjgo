@@ -16,7 +16,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	a.renderRepositorySidebarLayout(c, p, true, func() {
 		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Background(t.Background).Children(func() {
-				for _, path := range p.FileTabs {
+				for _, path := range append([]string(nil), p.FileTabs...) {
 					doc := p.FileDocuments[path]
 					if doc == nil {
 						continue
@@ -41,12 +41,8 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 				ui.Spacer(c)
 				doc := p.FileDocuments[p.FileActivePath]
 				if doc != nil && components.Button(c.Key("workspace-file-save"), a.tr.T("files.save"), components.ButtonSecondary).
-					Disabled(doc.Editor.ReadOnly || !doc.Editor.Buffer.Modified()).Clicked() {
-					if err := a.saveWorkspaceFile(p, p.FileActivePath); err != nil {
-						p.FileEditorErr = err.Error()
-					} else {
-						p.FileEditorErr = ""
-					}
+					Disabled(p.FileEditorBusy || doc.Editor.ReadOnly || !doc.Editor.Buffer.Modified()).Clicked() {
+					a.saveWorkspaceFile(p, p.FileActivePath, nil)
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
@@ -114,7 +110,12 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 	p.BrowserTree.List.Selected = &p.BrowserSelectedRow
 	p.BrowserTree.List.SelectionColor = t.Selection
 	services := c.Services()
-	out := ui.Outline(c.Key("workspace-file-outline"), &p.BrowserTree, p.BrowserTreeData.roots, p.BrowserTreeData.childrenOf, func(item string) {
+	out := ui.Outline(c.Key("workspace-file-outline"), &p.BrowserTree, p.BrowserTreeData.roots, func(item string) []string {
+		if children, ok := p.BrowserTreeData.children[item]; ok && children == nil {
+			return []string{}
+		}
+		return p.BrowserTreeData.childrenOf(item)
+	}, func(item string) {
 		isDir := p.BrowserTreeData.isDir(item)
 		row := ui.Row(c.Key("workspace-entry-" + item)).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center)
 		a.attachWorkspaceFileMenu(services, row, p, item, isDir)
@@ -127,6 +128,7 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 			components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…")
 		})
 	}).Fill()
+	a.loadWorkspaceFolder(p)
 	if out.Changed() && p.BrowserSelectedRow >= 0 && p.BrowserSelectedRow < p.BrowserTree.Rows() {
 		item := p.BrowserTree.Item(p.BrowserSelectedRow)
 		if !p.BrowserTreeData.isDir(item) {
@@ -141,14 +143,17 @@ func (a *App) renderWorkspaceFilePrompt(c *ui.Context, p *ProjectUIState) {
 		Label: a.tr.T("files.unsaved.title"),
 	}, func(_ ui.Element) {
 		components.Text(c, a.tr.Tf("files.unsaved.message", p.FilePromptTarget)).TextColor(t.TextMuted)
+		if p.FileEditorErr != "" {
+			components.Text(c, p.FileEditorErr).TextColor(t.Danger)
+		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1)).Children(func() {
-			if components.Button(c.Key("workspace-file-cancel"), a.tr.T("files.unsaved.cancel"), components.ButtonSecondary).AutoFocus().Clicked() {
+			if components.Button(c.Key("workspace-file-cancel"), a.tr.T("files.unsaved.cancel"), components.ButtonSecondary).Disabled(p.FileEditorBusy).AutoFocus().Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "cancel")
 			}
-			if components.Button(c.Key("workspace-file-discard"), a.tr.T("files.unsaved.discard"), components.ButtonOutline).Clicked() {
+			if components.Button(c.Key("workspace-file-discard"), a.tr.T("files.unsaved.discard"), components.ButtonOutline).Disabled(p.FileEditorBusy).Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "discard")
 			}
-			if components.Button(c.Key("workspace-file-save-continue"), a.tr.T("files.unsaved.save"), components.ButtonPrimary).Clicked() {
+			if components.Button(c.Key("workspace-file-save-continue"), a.tr.T("files.unsaved.save"), components.ButtonPrimary).Disabled(p.FileEditorBusy).Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "save")
 			}
 		})

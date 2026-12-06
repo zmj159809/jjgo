@@ -121,7 +121,7 @@ func (a *App) renderProjectTabsInline(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).Key("project-tab-bar").Grow(1).MinWidth(0).FillHeight().Gap(t.Space(0.75)).
 		AlignItems(ui.Center).Clip().Children(func() {
-		for _, id := range a.projectOrder {
+		for _, id := range append([]string(nil), a.projectOrder...) {
 			p := a.projects[id]
 			if p == nil {
 				continue

@@ -2,6 +2,10 @@ package review
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +15,64 @@ import (
 
 	"jjgo/internal/jj"
 )
+
+func TestGitRefSHA256DeepTreeAndPathBinding(t *testing.T) {
+	t.Parallel()
+	requireJJAndGit(t)
+	ctx := context.Background()
+	local, remote := newShortTempDir(t), newShortTempDir(t)
+	for _, dir := range []string{local, remote} {
+		if out, err := exec.Command("git", "init", "--bare", "--object-format=sha256", dir).CombinedOutput(); err != nil {
+			t.Fatalf("init SHA-256 fixture: %v: %s", err, out)
+		}
+	}
+	b := NewGitRefBackend(local, 10*time.Second)
+	rec := Record{ChangeID: "valid", Reviewer: "alice@example.com", Status: StatusConfirmed}
+	data, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := b.hashObjectLocked(ctx, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := treeEntry{mode: "100644", typ: "blob", sha: blob}
+	tree, err := b.buildTreeLocked(ctx, map[string]treeEntry{
+		"auxiliary/a/b/c.txt":                     entry,
+		reviewerKey(rec.Reviewer) + "/wrong.json": entry,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit, err := b.commitTreeLocked(ctx, tree, nil, "nested review fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.updateRefCASLocked(ctx, ReviewRef, commit, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.updateRefCASLocked(ctx, ReviewRef, commit, ""); !errors.Is(err, errReviewRefChanged) {
+		t.Fatalf("expected CAS conflict, got %v", err)
+	}
+	if records, err := b.LoadAll(ctx); err != nil || len(records) != 0 {
+		t.Fatalf("record with mismatched path was accepted: %+v, %v", records, err)
+	}
+	if err := b.UpsertRecords(ctx, []Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.PushRemote(ctx, remote); err != nil {
+		t.Fatal(err)
+	}
+	remoteBackend := NewGitRefBackend(remote, 10*time.Second)
+	records, err := remoteBackend.LoadAll(ctx)
+	if err != nil || len(records) != 1 || records[0].ChangeID != rec.ChangeID {
+		t.Fatalf("unexpected records after push: %+v, %v", records, err)
+	}
+	out, _, _, err := remoteBackend.runGit(ctx, false, nil, "ls-tree", "-r", ReviewRef)
+	if err != nil || !strings.Contains(out, "auxiliary/a/b/c.txt") {
+		t.Fatalf("nested entry lost after record edit: %q, %v", out, err)
+	}
+}
 
 func requireJJAndGit(t *testing.T) {
 	t.Helper()
@@ -364,8 +426,8 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
 			bobStored = &all[i]
 		}
 	}
-	if aliceStored == nil || aliceStored.Note != "alice local note" {
-		t.Fatalf("alice record not updated in her own path: %+v", aliceStored)
+	if aliceStored == nil || aliceStored.Note != "alice local note" || aliceStored.Status != StatusPending {
+		t.Fatalf("alice record not updated in her own path or lost her pending status: %+v", aliceStored)
 	}
 	if bobStored == nil || bobStored.Note != "" || bobStored.Status != StatusConfirmed {
 		t.Fatalf("bob record was overwritten by alice's local edit: %+v", bobStored)
@@ -394,5 +456,139 @@ func TestNonInteractiveGitEnvStripsAmbientGitConfig(t *testing.T) {
 		!strings.Contains(joined, "GIT_SSH_COMMAND=ssh -v") ||
 		!strings.Contains(joined, "GIT_TERMINAL_PROMPT=0") {
 		t.Fatalf("expected PATH/SSH to be preserved and prompt disabled, got env:\n%s", joined)
+	}
+}
+
+func TestGitRefBackendUpsertSucceedsWithoutGitIdentity(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found in PATH")
+	}
+	// Isolate Git config completely so no user.name/user.email is configured.
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(key, "")
+		_ = os.Unsetenv(key)
+	}
+
+	ctx := context.Background()
+	backend := newBareReviewBackend(t)
+	if out, err := exec.Command("git", "--git-dir", backend.GitDir(), "config", "user.useConfigOnly", "true").CombinedOutput(); err != nil {
+		t.Fatalf("git config user.useConfigOnly: %v (%s)", err, out)
+	}
+
+	rec := Record{
+		ChangeID:         "no_git_ident_1",
+		ReviewedCommitID: "abc123",
+		Status:           StatusConfirmed,
+		Note:             "saved without git identity",
+		Reviewer:         "jjonly@example.com",
+		UpdatedAt:        time.Now().UTC().Truncate(time.Second),
+	}
+	if err := backend.UpsertRecords(ctx, []Record{rec}); err != nil {
+		t.Fatalf("UpsertRecords without git identity failed: %v", err)
+	}
+
+	loaded, err := backend.LoadAll(ctx)
+	if err != nil || len(loaded) != 1 || loaded[0].ChangeID != rec.ChangeID || loaded[0].Note != rec.Note {
+		t.Fatalf("LoadAll after fallback identity upsert = %+v, err=%v", loaded, err)
+	}
+	identOut, err := exec.Command("git", "--git-dir", backend.GitDir(), "log", "-1", "--format=%an<%ae>|%cn<%ce>", ReviewRef).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git log review ref: %v (%s)", err, identOut)
+	}
+	if got := strings.TrimSpace(string(identOut)); got != "jjgo<jjgo@local>|jjgo<jjgo@local>" {
+		t.Fatalf("unexpected fallback commit identity: %q", got)
+	}
+
+	// When a real Git identity is configured in the repo, UpsertRecords must preserve it.
+	if out, err := exec.Command("git", "--git-dir", backend.GitDir(), "config", "user.name", "Real Dev").CombinedOutput(); err != nil {
+		t.Fatalf("git config user.name: %v (%s)", err, out)
+	}
+	if out, err := exec.Command("git", "--git-dir", backend.GitDir(), "config", "user.email", "real@example.com").CombinedOutput(); err != nil {
+		t.Fatalf("git config user.email: %v (%s)", err, out)
+	}
+	rec2 := rec
+	rec2.ChangeID = "with_git_ident_2"
+	rec2.UpdatedAt = rec.UpdatedAt.Add(time.Second)
+	if err := backend.UpsertRecords(ctx, []Record{rec2}); err != nil {
+		t.Fatalf("UpsertRecords with configured git identity failed: %v", err)
+	}
+	identOut2, err := exec.Command("git", "--git-dir", backend.GitDir(), "log", "-1", "--format=%an<%ae>|%cn<%ce>", ReviewRef).CombinedOutput()
+	if err != nil {
+		t.Fatalf("git log review ref 2: %v (%s)", err, identOut2)
+	}
+	if got := strings.TrimSpace(string(identOut2)); got != "Real Dev<real@example.com>|Real Dev<real@example.com>" {
+		t.Fatalf("configured git identity was overridden: %q", got)
+	}
+}
+
+func TestGitRefBackendCancelTerminatesProcessTreeAndReleasesLock(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git binary not found in PATH")
+	}
+	t.Setenv("NO_PROXY", "127.0.0.1")
+	t.Setenv("no_proxy", "127.0.0.1")
+
+	started := make(chan struct{}, 1)
+	stopped := make(chan struct{}, 1)
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		select {
+		case <-r.Context().Done():
+			select {
+			case stopped <- struct{}{}:
+			default:
+			}
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	backend := newBareReviewBackend(t)
+	if out, err := exec.Command("git", "--git-dir", backend.GitDir(), "remote", "add", "origin", srv.URL+"/review.git").CombinedOutput(); err != nil {
+		t.Fatalf("git remote add: %v (%s)", err, out)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := backend.SyncRemote(ctx, "origin")
+		done <- err
+	}()
+
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("SyncRemote exited before HTTP request arrived: %v", err)
+	case <-ctx.Done():
+		t.Fatalf("timed out waiting for git-remote-http request: %v", ctx.Err())
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected SyncRemote to fail after cancellation")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("SyncRemote did not exit promptly after cancellation")
+	}
+
+	select {
+	case <-stopped:
+	case <-time.After(4 * time.Second):
+		t.Fatal("git-remote-http child outlived cancellation")
+	}
+
+	// Verify backend.mu was released and subsequent commands work cleanly.
+	if _, err := backend.LoadAll(context.Background()); err != nil {
+		t.Fatalf("LoadAll after cancelled SyncRemote failed: %v", err)
 	}
 }

@@ -38,6 +38,9 @@ func MigrateLegacyStore(ctx context.Context, backend *GitRefBackend, reviewsDir,
 	// Move the JSON out of the active filename only once Git has accepted it.
 	// Preserve an earlier backup if an old app later recreates the JSON.
 	path := StorePath(reviewsDir, repoPath)
+	if store.legacyPath != "" {
+		path = store.legacyPath
+	}
 	backup := path + ".migrated"
 	if _, err := os.Lstat(backup); err == nil {
 		return nil

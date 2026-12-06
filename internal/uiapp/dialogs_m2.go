@@ -202,12 +202,9 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.bookmarkDlg.Open = false
 			}
-			valid := strings.TrimSpace(a.bookmarkDlg.Name) != ""
-			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Disabled(!valid).Clicked() {
-				p := a.projects[a.bookmarkDlg.ProjectID]
-				if p == nil {
-					p = a.activeProject()
-				}
+			p := a.dialogProject(a.bookmarkDlg.ProjectID, &a.bookmarkDlg.Open)
+			valid := p != nil && !p.Loading && strings.TrimSpace(a.bookmarkDlg.Name) != ""
+			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Disabled(!valid).Clicked() && valid {
 				dlg := a.bookmarkDlg
 				a.bookmarkDlg.Open = false
 				if p != nil {
@@ -262,9 +259,9 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 		components.Text(c, a.tr.T("dialog.squash.from_label")).FontSize(12).TextColor(t.TextMuted)
 		components.Text(c, a.squashDlg.FromLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
-		p := a.projects[a.squashDlg.ProjectID]
+		p := a.dialogProject(a.squashDlg.ProjectID, &a.squashDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		components.Text(c, a.tr.T("dialog.squash.into_label")).FontSize(12).TextColor(t.TextMuted)
@@ -325,7 +322,8 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.squashDlg.Open = false
 			}
-			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Clicked() {
+			blocked := p == nil || p.Loading
+			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Disabled(blocked).Clicked() && !blocked {
 				a.squashDlg.Open = false
 				if p != nil {
 					a.guardNonSelfRewrite(p, squashAffectedRevset(p, opts.FromCommitID, opts.IntoCommitID), func() {
@@ -452,12 +450,10 @@ func (a *App) renderSplitDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.splitDlg.Open = false
 			}
+			p := a.dialogProject(a.splitDlg.ProjectID, &a.splitDlg.Open)
+			valid := p != nil && !p.Loading && len(selectedPaths) != 0
 			if components.Button(c, a.tr.T("dialog.split.confirm"), components.ButtonPrimary).
-				Disabled(len(selectedPaths) == 0).Clicked() {
-				p := a.projects[a.splitDlg.ProjectID]
-				if p == nil {
-					p = a.activeProject()
-				}
+				Disabled(!valid).Clicked() && valid {
 				a.splitDlg.Open = false
 				if p != nil {
 					a.execSplit(p, opts)
@@ -555,9 +551,9 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 				FillWidth().AutoFocus()
 		})
 
-		p := a.projects[a.rebaseDlg.ProjectID]
+		p := a.dialogProject(a.rebaseDlg.ProjectID, &a.rebaseDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 		if p != nil && len(p.localBookmarks()) > 0 {
 			ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
@@ -593,8 +589,9 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.rebaseDlg.Open = false
 			}
+			valid := p != nil && !p.Loading && strings.TrimSpace(a.rebaseDlg.DestRev) != ""
 			if components.Button(c, a.tr.T("dialog.rebase.confirm"), components.ButtonPrimary).
-				Disabled(strings.TrimSpace(a.rebaseDlg.DestRev) == "").Clicked() {
+				Disabled(!valid).Clicked() && valid {
 				a.rebaseDlg.Open = false
 				if p != nil {
 					a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.DestMode, opts.TargetCommitID, opts.DestRev), func() {
@@ -645,6 +642,7 @@ func (a *App) openPushDialogWith(p *ProjectUIState, bookmarkName, tagName string
 		scope = "bookmarks"
 	}
 
+	a.cancelPushDryRun()
 	a.pushDlg = PushDialogState{
 		Open:        true,
 		ProjectID:   p.ID,
@@ -692,18 +690,23 @@ func (a *App) runPushDryRun(p *ProjectUIState) {
 	if p == nil || p.Project == nil {
 		return
 	}
-	a.pushDlg.DryRunGen++
-	gen := a.pushDlg.DryRunGen
+	a.cancelPushDryRun()
+	a.pushDryRunSeq++
+	gen := a.pushDryRunSeq
+	a.pushDlg.DryRunGen = gen
 	a.pushDlg.DryRunLoading = true
 	a.pushDlg.DryRunErr = ""
 	a.pushDlg.DryRunOut = ""
 	opts := a.currentPushOptions(true)
-	client := p.Project.Client
+	client, id := p.Project.Client, p.ID
+	ctx, cancel := context.WithCancel(p.bgContext())
+	a.pushDryRunCancel = cancel
 
 	a.goBG(func() {
-		out, err := client.GitPush(context.Background(), opts)
+		defer cancel()
+		out, err := client.GitPush(ctx, opts)
 		a.postUI(func() {
-			if gen != a.pushDlg.DryRunGen || !a.pushDlg.Open {
+			if a.projects[id] != p || gen != a.pushDlg.DryRunGen || !a.pushDlg.Open {
 				return
 			}
 			a.pushDlg.DryRunLoading = false
@@ -728,9 +731,9 @@ func (a *App) renderPushDialog(c *ui.Context) {
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
-		p := a.projects[a.pushDlg.ProjectID]
+		p := a.dialogProject(a.pushDlg.ProjectID, &a.pushDlg.Open)
 		if p == nil {
-			p = a.activeProject()
+			return
 		}
 
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -887,8 +890,9 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
 				a.pushDlg.Open = false
+				a.cancelPushDryRun()
 			}
-			canPush := p != nil && !p.Loading && !p.ReviewBusy && !needsReviewRemote && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0) && (a.pushDlg.Scope != "tags" || len(execOpts.Tags) > 0)
+			canPush := p != nil && !p.Loading && !p.ReviewBusy && !a.pushDlg.DryRunLoading && !needsReviewRemote && (a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0) && (a.pushDlg.Scope != "tags" || len(execOpts.Tags) > 0)
 			if components.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), components.ButtonPrimary).
 				Disabled(!canPush).Clicked() && canPush {
 				syncRev := a.pushDlg.SyncReviews
@@ -897,17 +901,23 @@ func (a *App) renderPushDialog(c *ui.Context) {
 					affected := append(append([]string(nil), execOpts.Bookmarks...), execOpts.Tags...)
 					a.confirmDlg = ConfirmDialogState{
 						Open:           true,
+						ProjectID:      p.ID,
 						Title:          a.tr.T("dialog.danger.push_deleted_title"),
 						Message:        a.tr.T("dialog.danger.push_deleted_msg"),
 						Affected:       affected,
 						CommandPreview: cmdPreview,
 						OnConfirm: func() {
 							a.pushDlg.Open = false
+							a.cancelPushDryRun()
+							if a.projects[p.ID] != p {
+								return
+							}
 							a.execPush(p, execOpts, syncRev)
 						},
 					}
 				} else {
 					a.pushDlg.Open = false
+					a.cancelPushDryRun()
 					a.execPush(p, execOpts, syncRev)
 				}
 			}

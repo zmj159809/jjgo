@@ -35,8 +35,9 @@ type Project struct {
 
 	mu        sync.Mutex
 	lastOpID  string
-	checking  bool
+	checkMu   sync.Mutex
 	watchStop func()
+	watchGen  uint64
 }
 
 // NewProject builds a Project from a config entry and jj.Runner.
@@ -58,10 +59,16 @@ func (p *Project) LastOpID() string {
 
 // FetchSnapshot resolves the current op_id (optionally snapshotting @ once) and reads all views atomically.
 func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, opLimit int, snapshot bool) (Snapshot, error) {
+	lastOp := p.LastOpID()
 	opID, err := p.Client.CurrentOpID(ctx, snapshot)
 	if err != nil {
 		return Snapshot{}, err
 	}
+	p.mu.Lock()
+	if p.lastOpID == lastOp && ctx.Err() == nil {
+		p.lastOpID = opID
+	}
+	p.mu.Unlock()
 	return p.FetchSnapshotAtOp(ctx, opID, revset, logLimit, opLimit)
 }
 
@@ -164,10 +171,6 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		workspaces = nil
 	}
 
-	p.mu.Lock()
-	p.lastOpID = opID
-	p.mu.Unlock()
-
 	return Snapshot{
 		OpID:        opID,
 		Divergent:   divergent,
@@ -186,37 +189,28 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 // CheckExternalOpChange queries the latest op_id with --ignore-working-copy (never touching op_heads)
 // and reports changed=true only if it differs from the last known op_id.
 func (p *Project) CheckExternalOpChange(ctx context.Context) (string, bool, error) {
-	p.mu.Lock()
-	if p.checking {
-		p.mu.Unlock()
-		return "", false, nil
-	}
-	p.checking = true
-	prev := p.lastOpID
-	p.mu.Unlock()
-
-	defer func() {
+	p.checkMu.Lock()
+	defer p.checkMu.Unlock()
+	for ctx.Err() == nil {
+		previous := p.LastOpID()
+		current, err := p.Client.CurrentOpID(ctx, false)
+		if err != nil {
+			return "", false, err
+		}
 		p.mu.Lock()
-		p.checking = false
+		if current == p.lastOpID || ctx.Err() != nil {
+			p.mu.Unlock()
+			return current, false, ctx.Err()
+		}
+		if previous != p.lastOpID {
+			p.mu.Unlock()
+			continue
+		}
+		p.lastOpID = current
 		p.mu.Unlock()
-	}()
-
-	cur, err := p.Client.CurrentOpID(ctx, false)
-	if err != nil {
-		return "", false, err
+		return current, true, nil
 	}
-	if cur == "" || cur == prev {
-		return cur, false, nil
-	}
-
-	p.mu.Lock()
-	if cur == p.lastOpID {
-		p.mu.Unlock()
-		return cur, false, nil
-	}
-	p.lastOpID = cur
-	p.mu.Unlock()
-	return cur, true, nil
+	return "", false, ctx.Err()
 }
 
 // StartWatch begins watching .jj/repo/op_heads using factory and calls onOpChanged when an external op change occurs.
@@ -224,35 +218,64 @@ func (p *Project) StartWatch(factory WatcherFactory, onOpChanged func(projectID,
 	if factory == nil {
 		return nil
 	}
-	p.StopWatch()
-
-	dir, err := jj.ResolveOpHeadsDir(p.Path)
-	if err != nil {
-		return err
+	watchCtx, cancel := context.WithCancel(context.Background())
+	p.mu.Lock()
+	previous := p.watchStop
+	p.watchGen++
+	gen := p.watchGen
+	p.watchStop = cancel
+	p.mu.Unlock()
+	if previous != nil {
+		previous()
 	}
 
-	watchCtx, cancel := context.WithCancel(context.Background())
-	stopWatch, err := factory(watchCtx, dir, func() {
-		go func() {
-			newOpID, changed, checkErr := p.CheckExternalOpChange(watchCtx)
-			if checkErr == nil && changed && onOpChanged != nil {
-				onOpChanged(p.ID, newOpID)
-			}
-		}()
-	})
+	dir, err := jj.ResolveOpHeadsDir(p.Path)
 	if err != nil {
 		cancel()
 		return err
 	}
-
-	p.mu.Lock()
-	p.watchStop = func() {
+	if err := watchCtx.Err(); err != nil {
+		return err
+	}
+	pending := make(chan struct{}, 1)
+	stopWatch, err := factory(watchCtx, dir, func() {
+		select {
+		case pending <- struct{}{}:
+		default:
+		}
+	})
+	stop := func() {
 		cancel()
 		if stopWatch != nil {
 			stopWatch()
 		}
 	}
+	if err != nil {
+		stop()
+		return err
+	}
+
+	p.mu.Lock()
+	if p.watchGen != gen {
+		p.mu.Unlock()
+		stop()
+		return context.Canceled
+	}
+	p.watchStop = stop
 	p.mu.Unlock()
+	go func() {
+		for watchCtx.Err() == nil {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-pending:
+				newOpID, changed, err := p.CheckExternalOpChange(watchCtx)
+				if err == nil && changed && onOpChanged != nil && watchCtx.Err() == nil {
+					onOpChanged(p.ID, newOpID)
+				}
+			}
+		}
+	}()
 	return nil
 }
 
@@ -260,6 +283,7 @@ func (p *Project) StartWatch(factory WatcherFactory, onOpChanged func(projectID,
 func (p *Project) StopWatch() {
 	p.mu.Lock()
 	stop := p.watchStop
+	p.watchGen++
 	p.watchStop = nil
 	p.mu.Unlock()
 	if stop != nil {

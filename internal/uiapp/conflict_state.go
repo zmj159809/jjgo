@@ -14,6 +14,7 @@ type conflictUIState struct {
 	block        int
 	doc          *conflictDocument
 	busy, loaded bool
+	cancel       context.CancelFunc
 	err, notice  string
 }
 
@@ -41,21 +42,31 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 		return
 	}
 	*s = conflictUIState{rev: rev, selected: -1, busy: true}
-	c := p.Project.Client
+	c, id, ctx := p.Project.Client, p.ID, p.bgContext()
+	isWorkingCopy := rev.CurrentWorkingCopy || (p.WorkingCopy != nil && rev.CommitID != "" && p.WorkingCopy.CommitID == rev.CommitID)
 	a.goBG(func() {
-		ctx := context.Background()
 		head, err := c.ConflictHead(ctx)
+		targetCommit := rev.CommitID
+		if err == nil && isWorkingCopy && (rev.ChangeID == "" || head.Change == rev.ChangeID) {
+			targetCommit = head.Commit
+		}
 		var files []jj.ConflictEntry
 		if err == nil {
-			files, err = c.ConflictEntries(ctx, rev.CommitID)
+			files, err = c.ConflictEntries(ctx, targetCommit)
 		}
 		a.postUI(func() {
+			if a.projects[id] != p {
+				return
+			}
 			s.busy = false
 			if err != nil {
 				s.err = err.Error()
 				return
 			}
 			s.head = head
+			if targetCommit != "" {
+				s.rev.CommitID = targetCommit
+			}
 			s.files = files
 			s.loaded = true
 			if len(files) > 0 {
@@ -86,12 +97,14 @@ func (a *App) loadConflictFile(p *ProjectUIState, index int) {
 		return
 	}
 	s.busy = true
-	c, root, head := p.Project.Client, p.Path, s.head
+	c, root, head, id, ctx := p.Project.Client, p.Path, s.head, p.ID, p.bgContext()
 	a.goBG(func() {
-		ctx := context.Background()
 		d, err := loadConflictDocument(ctx, c, root, head, f.Path)
 		a.postUI(func() {
 			s.busy = false
+			if a.projects[id] != p {
+				return
+			}
 			if err != nil {
 				s.err = err.Error()
 				return
@@ -129,10 +142,12 @@ func (a *App) editConflictRevision(p *ProjectUIState) {
 	if s.busy || !s.loaded || s.rev.Immutable || s.rev.CommitID == s.head.Commit {
 		return
 	}
-	head, rev, c := s.head, s.rev, p.Project.Client
+	if !p.beginConflictWrite(a.tr.T("status.loading")) {
+		return
+	}
+	head, rev, c, id, ctx := s.head, s.rev, p.Project.Client, p.ID, p.bgContext()
 	s.busy = true
 	a.goBG(func() {
-		ctx := context.Background()
 		err := sameConflictHead(ctx, c, head)
 		if err == nil {
 			err = c.Edit(ctx, rev.CommitID+" & all() & conflicts()")
@@ -146,6 +161,10 @@ func (a *App) editConflictRevision(p *ProjectUIState) {
 		}
 		a.postUI(func() {
 			s.busy = false
+			p.endWrite()
+			if a.projects[id] != p {
+				return
+			}
 			if err != nil {
 				s.err = err.Error()
 				return
@@ -198,16 +217,25 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 		s.err = a.tr.T("conflict.draft")
 		return
 	}
-	c, root, head := p.Project.Client, p.Path, s.head
+	if !p.beginConflictWrite(a.tr.T("status.loading")) {
+		return
+	}
+	c, root, head, id := p.Project.Client, p.Path, s.head, p.ID
 	rev := s.rev
+	ctx, cancel := context.WithCancel(p.bgContext())
 	s.busy = true
+	s.cancel = cancel
 	s.err = ""
 	a.goBG(func() {
-		ctx := context.Background()
+		defer cancel()
 		err := sameConflictHead(ctx, c, head)
+		wroteManual := false
 		if err == nil {
 			if tool == "manual" {
 				err = writeWorkspaceTextFile(root, f.Path, text, original)
+				if err == nil {
+					wroteManual = true
+				}
 			} else {
 				err = c.ResolveConflictFile(ctx, head.Commit, f.Path, tool)
 			}
@@ -218,8 +246,20 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 		}
 		a.postUI(func() {
 			s.busy = false
+			s.cancel = nil
+			p.endWrite()
+			if a.projects[id] != p {
+				return
+			}
 			a.RefreshProject(p, true)
 			if err != nil {
+				if wroteManual && next.Commit != "" && next.Change == head.Change {
+					s.head = next
+					s.rev.CommitID = next.Commit
+					if s.doc != nil {
+						s.doc.original = text
+					}
+				}
 				s.err = err.Error()
 				return
 			}

@@ -7,9 +7,37 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"jjgo/internal/jj"
 )
+
+func TestStoreRollbackOnFailedWriteAndEmptyFingerprintReconfirm(t *testing.T) {
+	s := EmptyStore("repo")
+	rev := jj.Revision{ChangeID: "change", CommitID: "commit1", ContentFingerprint: "previous"}
+	if err := s.SetStatus(rev, StatusConfirmed, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(t.TempDir(), "not-a-directory")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.path = filepath.Join(blocker, "review.json")
+	rev.CommitID, rev.ContentFingerprint = "commit2", ""
+	if err := s.BatchConfirm([]jj.Revision{rev}, "alice"); err == nil {
+		t.Fatal("expected write failure")
+	}
+	if got, _ := s.Get(rev.ChangeID); got.ReviewedCommitID != "commit1" || got.ContentFingerprint != "previous" {
+		t.Fatalf("failed write changed the review: %+v", got)
+	}
+	s.path = filepath.Join(t.TempDir(), "review.json")
+	if err := s.SetStatus(rev, StatusConfirmed, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Get(rev.ChangeID); got.ReviewedCommitID != "commit2" || got.ContentFingerprint != "" {
+		t.Fatalf("new confirmation retained an old fingerprint: %+v", got)
+	}
+}
 
 func initReviewTestRepo(t *testing.T) (string, *jj.ExecRunner, *jj.Client) {
 	t.Helper()
@@ -349,5 +377,207 @@ func TestMergeGuardMultiCommitSourceWithSelfTip(t *testing.T) {
 	}
 	if res.Truncated {
 		t.Fatalf("did not expect truncation, got %+v", res)
+	}
+}
+
+func TestMergeCheckResultTruncatedBlocksWithoutIssues(t *testing.T) {
+	t.Parallel()
+	if (MergeCheckResult{}).HasBlocking() {
+		t.Fatal("empty MergeCheckResult must not block")
+	}
+	if !(MergeCheckResult{Truncated: true}).HasBlocking() {
+		t.Fatal("truncated MergeCheckResult with zero issues must still block")
+	}
+}
+
+func TestEvaluateRejectsUnboundConfirmedRecord(t *testing.T) {
+	t.Parallel()
+	unbound := Record{
+		ChangeID: "chg1",
+		Status:   StatusConfirmed,
+	}
+	for _, rev := range []jj.Revision{
+		{ChangeID: "chg1", CommitID: "c1", ContentFingerprint: "fp1"},
+		{ChangeID: "chg1", CommitID: "c1"},
+		{ChangeID: "chg1"},
+	} {
+		isOther, eff := Evaluate(rev, &unbound, nil)
+		if !isOther || eff == EffectiveConfirmed {
+			t.Fatalf("unbound confirmed record must not evaluate as confirmed for %+v: got (%v, %v)", rev, isOther, eff)
+		}
+		if eff != EffectiveStale {
+			t.Fatalf("expected EffectiveStale for unbound confirmed record on %+v, got %v", rev, eff)
+		}
+	}
+
+	// A fingerprint-only confirmed record confirms when the revision has the matching
+	// fingerprint, but stays stale when the revision lacks a fingerprint to compare against.
+	fpOnly := Record{
+		ChangeID:           "chg1",
+		Status:             StatusConfirmed,
+		ContentFingerprint: "fp1",
+	}
+	if _, eff := Evaluate(jj.Revision{ChangeID: "chg1", CommitID: "c1", ContentFingerprint: "fp1"}, &fpOnly, nil); eff != EffectiveConfirmed {
+		t.Fatalf("matching fingerprint should confirm, got %v", eff)
+	}
+	if _, eff := Evaluate(jj.Revision{ChangeID: "chg1", CommitID: "c1"}, &fpOnly, nil); eff != EffectiveStale {
+		t.Fatalf("fingerprint-only record without rev fingerprint should be stale, got %v", eff)
+	}
+}
+
+func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ(t *testing.T) {
+	t.Parallel()
+	dir, runner, client := initReviewTestRepo(t)
+	ctx := context.Background()
+
+	writeFile := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeAlice := func(rev string) {
+		t.Helper()
+		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"metaedit", "--author", "Alice <alice@example.com>", rev}}); res.Err != nil {
+			t.Fatalf("metaedit author %s: %v (%s)", rev, res.Err, res.Stderr)
+		}
+	}
+	commitAt := func(parent, file, desc string, asAlice bool) jj.Revision {
+		t.Helper()
+		if parent != "" {
+			if err := client.New(ctx, parent); err != nil {
+				t.Fatalf("New(%s): %v", parent, err)
+			}
+		}
+		writeFile(file, desc+"\n")
+		if err := client.Commit(ctx, desc); err != nil {
+			t.Fatalf("Commit(%s): %v", desc, err)
+		}
+		if asAlice {
+			makeAlice("@-")
+		}
+		op, _ := client.CurrentOpID(ctx, false)
+		revs, err := client.Log(ctx, op, "@-", 1)
+		if err != nil || len(revs) != 1 {
+			t.Fatalf("Log(%s): %v (%d)", desc, err, len(revs))
+		}
+		return revs[0]
+	}
+
+	base := commitAt("", "base.txt", "feat: base", false)
+
+	// Target branch has an unreviewed Alice commit that is already part of target.
+	targetAlice := commitAt(base.CommitID, "target_alice.txt", "feat: target alice", true)
+	targetTip := commitAt(targetAlice.CommitID, "target_self.txt", "feat: target self", false)
+
+	// Branch A: unreviewed Alice ancestor topped by a self commit.
+	aliceA := commitAt(base.CommitID, "alice_a.txt", "feat: alice a", true)
+	tipA := commitAt(aliceA.CommitID, "self_a.txt", "feat: self a", false)
+
+	// Branch B: unreviewed Alice ancestor topped by a self commit.
+	aliceB := commitAt(base.CommitID, "alice_b.txt", "feat: alice b", true)
+	tipB := commitAt(aliceB.CommitID, "self_b.txt", "feat: self b", false)
+
+	opID, _ := client.CurrentOpID(ctx, false)
+	store := EmptyStore(dir)
+
+	unionSource := tipA.CommitID + " | " + tipB.CommitID
+	res, err := CheckMerge(ctx, client, opID, targetTip.CommitID, unionSource, store, nil)
+	if err != nil {
+		t.Fatalf("CheckMerge union source: %v", err)
+	}
+	if !res.HasBlocking() || res.UnreviewedCount != 2 {
+		t.Fatalf("expected 2 unreviewed Alice ancestors across union source, got %+v", res)
+	}
+	found := make(map[string]bool, len(res.Issues))
+	for _, issue := range res.Issues {
+		found[issue.Revision.ChangeID] = true
+	}
+	if !found[aliceA.ChangeID] || !found[aliceB.ChangeID] || found[targetAlice.ChangeID] {
+		t.Fatalf("unexpected issues for union source: got %+v, want {%s, %s} without %s", found, aliceA.ChangeID, aliceB.ChangeID, targetAlice.ChangeID)
+	}
+
+	// Union target revset excludes both targetTip and tipA ancestors, leaving only aliceB.
+	unionTarget := targetTip.CommitID + " | " + tipA.CommitID
+	resUnionTarget, err := CheckMerge(ctx, client, opID, unionTarget, unionSource, store, nil)
+	if err != nil {
+		t.Fatalf("CheckMerge union target: %v", err)
+	}
+	if !resUnionTarget.HasBlocking() || resUnionTarget.UnreviewedCount != 1 || resUnionTarget.Issues[0].Revision.ChangeID != aliceB.ChangeID {
+		t.Fatalf("expected only aliceB (%s) unreviewed with union target, got %+v", aliceB.ChangeID, resUnionTarget)
+	}
+
+	// Empty targetRev with union source also inspects ancestors of every branch in the union.
+	resNoTarget, err := CheckMerge(ctx, client, opID, "", unionSource, store, nil)
+	if err != nil {
+		t.Fatalf("CheckMerge union without target: %v", err)
+	}
+	if !resNoTarget.HasBlocking() || resNoTarget.UnreviewedCount != 2 {
+		t.Fatalf("expected 2 unreviewed Alice ancestors with empty target, got %+v", resNoTarget)
+	}
+}
+
+func TestMergeRecordsAndRecordsFromMapDeterministicTieBreak(t *testing.T) {
+	t.Parallel()
+	ts := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	alice := Record{
+		ChangeID:         "chg_tie",
+		ReviewedCommitID: "c1",
+		Status:           StatusPending,
+		Note:             "alice",
+		Reviewer:         "alice@example.com",
+		UpdatedAt:        ts,
+	}
+	bob := Record{
+		ChangeID:         "chg_tie",
+		ReviewedCommitID: "c1",
+		Status:           StatusConfirmed,
+		Note:             "bob",
+		Reviewer:         "bob@example.com",
+		UpdatedAt:        ts,
+	}
+
+	var expected Record
+	for i := 0; i < 20; i++ {
+		storeAB := EmptyStore(t.TempDir())
+		changed, err := storeAB.MergeRecords([]Record{alice, bob})
+		if err != nil || !changed {
+			t.Fatalf("iter %d storeAB MergeRecords: changed=%v err=%v", i, changed, err)
+		}
+		// Re-merging identical records must be a no-op.
+		if changedAgain, err := storeAB.MergeRecords([]Record{alice, bob}); err != nil || changedAgain {
+			t.Fatalf("iter %d repeated MergeRecords: changed=%v err=%v", i, changedAgain, err)
+		}
+
+		storeBA := EmptyStore(t.TempDir())
+		if _, err := storeBA.MergeRecords([]Record{bob, alice}); err != nil {
+			t.Fatalf("iter %d storeBA MergeRecords: %v", i, err)
+		}
+
+		gotAB, okAB := storeAB.Get("chg_tie")
+		gotBA, okBA := storeBA.Get("chg_tie")
+		if !okAB || !okBA {
+			t.Fatalf("iter %d missing chg_tie: okAB=%v okBA=%v", i, okAB, okBA)
+		}
+		if gotAB.Reviewer != gotBA.Reviewer || gotAB.Status != gotBA.Status || gotAB.Note != gotBA.Note {
+			t.Fatalf("iter %d non-deterministic equal-timestamp merge: AB=%+v BA=%+v", i, gotAB, gotBA)
+		}
+		if i == 0 {
+			expected = gotAB
+		} else if gotAB.Reviewer != expected.Reviewer || gotAB.Status != expected.Status {
+			t.Fatalf("iter %d merge winner drifted: got %+v want %+v", i, gotAB, expected)
+		}
+	}
+
+	m := map[string]Record{
+		"c/3.json": {ChangeID: "3", Reviewer: "c@example.com"},
+		"a/1.json": {ChangeID: "1", Reviewer: "a@example.com"},
+		"b/2.json": {ChangeID: "2", Reviewer: "b@example.com"},
+	}
+	for i := 0; i < 20; i++ {
+		got := recordsFromMap(m)
+		if len(got) != 3 || got[0].ChangeID != "1" || got[1].ChangeID != "2" || got[2].ChangeID != "3" {
+			t.Fatalf("iter %d non-deterministic recordsFromMap order: %+v", i, got)
+		}
 	}
 }

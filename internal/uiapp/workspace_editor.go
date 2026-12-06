@@ -2,7 +2,10 @@ package uiapp
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"path/filepath"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -24,12 +27,13 @@ func (a *App) loadWorkspaceFileTree(p *ProjectUIState, force bool) {
 	p.FileTreeGen++
 	gen := p.FileTreeGen
 	p.FileTreeLoading = true
+	p.FileTreeFolderLoading = false
 	p.FileTreeErr = ""
 	root := p.Path
 	a.goBG(func() {
-		tree, err := listWorkspaceFiles(root)
+		tree, err := listWorkspaceFiles(root, ".")
 		a.postUI(func() {
-			if gen != p.FileTreeGen {
+			if gen != p.FileTreeGen || a.isProjectClosed(p) {
 				return
 			}
 			p.FileTreeLoading = false
@@ -39,7 +43,43 @@ func (a *App) loadWorkspaceFileTree(p *ProjectUIState, force bool) {
 			}
 			p.BrowserTreeData = tree
 			p.BrowserSelectedRow = -1
-			openAllTreeDirs(&p.BrowserTree, tree)
+			p.BrowserTree.Generation++
+		})
+	})
+}
+
+func (a *App) loadWorkspaceFolder(p *ProjectUIState) {
+	if p.FileTreeLoading || p.FileTreeFolderLoading {
+		return
+	}
+	var folder string
+	for open := range p.BrowserTree.Open.All() {
+		if children, ok := p.BrowserTreeData.children[open]; ok && children == nil {
+			folder = open
+			break
+		}
+	}
+	if folder == "" {
+		return
+	}
+	p.FileTreeFolderLoading = true
+	gen, root := p.FileTreeGen, p.Path
+	a.goBG(func() {
+		tree, err := listWorkspaceFiles(root, folder)
+		a.postUI(func() {
+			if gen != p.FileTreeGen || a.isProjectClosed(p) {
+				return
+			}
+			p.FileTreeFolderLoading = false
+			if err != nil {
+				p.FileTreeErr = err.Error()
+				tree.roots = []string{}
+			}
+			p.BrowserTreeData.children[folder] = tree.roots
+			maps.Copy(p.BrowserTreeData.children, tree.children)
+			maps.Copy(p.BrowserTreeData.byPath, tree.byPath)
+			p.BrowserTree.Generation++
+			a.loadWorkspaceFolder(p)
 		})
 	})
 }
@@ -49,6 +89,7 @@ func (a *App) requestWorkspaceFile(p *ProjectUIState, rel string) {
 		return
 	}
 	if doc := p.FileDocuments[p.FileActivePath]; doc != nil && doc.Editor.Buffer != nil && doc.Editor.Buffer.Modified() {
+		p.FileEditorErr = ""
 		p.FilePromptTarget = p.FileActivePath
 		p.FilePendingPath = rel
 		p.FileCloseAfterPrompt = false
@@ -59,52 +100,109 @@ func (a *App) requestWorkspaceFile(p *ProjectUIState, rel string) {
 }
 
 func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
+	if p == nil || p.Path == "" || rel == "" {
+		return
+	}
 	rel = filepath.ToSlash(rel)
 	if doc := p.FileDocuments[rel]; doc != nil {
 		p.FileActivePath = rel
 		p.FileEditorErr = ""
 		return
 	}
-	text, readOnlyNote, err := readWorkspaceTextFile(p.Path, rel)
+	p.FileEditorGen++
+	gen := p.FileEditorGen
+	p.FileEditorBusy = true
+	p.FileEditorErr = ""
+	root, id := p.Path, p.ID
+	a.goBG(func() {
+		text, readOnlyNote, err := readWorkspaceTextFile(root, rel)
+		a.postUI(func() {
+			if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+				return
+			}
+			if gen != p.FileEditorGen {
+				return
+			}
+			p.FileEditorBusy = false
+			if err != nil {
+				p.FileEditorErr = err.Error()
+				return
+			}
+			if existing := p.FileDocuments[rel]; existing != nil {
+				p.FileActivePath = rel
+				p.FileEditorErr = ""
+				return
+			}
+			doc := &workspaceFileDocument{ReadOnlyNote: readOnlyNote, Original: text}
+			doc.Editor.Buffer = editor.NewBuffer(text)
+			doc.Editor.ReadOnly = readOnlyNote != ""
+			doc.Editor.LineNumbers = editor.LineNumbersRelative
+			if lang := editor.LanguageFor(rel); lang != nil {
+				doc.Editor.Buffer.SetLanguage(lang)
+			}
+			if p.FileDocuments == nil {
+				p.FileDocuments = make(map[string]*workspaceFileDocument)
+			}
+			p.FileDocuments[rel] = doc
+			p.FileTabs = append(p.FileTabs, rel)
+			p.FileActivePath = rel
+			p.FileEditorErr = ""
+		})
+	})
+}
+
+func workspaceBufferText(buf *editor.Buffer) (string, error) {
+	var out bytes.Buffer
+	if _, err := buf.WriteTo(&out); err != nil {
+		return "", err
+	}
+	return out.String(), nil
+}
+
+func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
+	if p == nil || p.FileEditorBusy {
+		return
+	}
+	doc := p.FileDocuments[rel]
+	if doc == nil || doc.Editor.Buffer == nil {
+		p.FileEditorErr = fmt.Errorf("file is not open").Error()
+		return
+	}
+	if doc.Editor.ReadOnly {
+		p.FileEditorErr = doc.ReadOnlyNote
+		return
+	}
+	text, err := workspaceBufferText(doc.Editor.Buffer)
 	if err != nil {
 		p.FileEditorErr = err.Error()
 		return
 	}
-	doc := &workspaceFileDocument{ReadOnlyNote: readOnlyNote, Original: text}
-	doc.Editor.Buffer = editor.NewBuffer(text)
-	doc.Editor.ReadOnly = readOnlyNote != ""
-	doc.Editor.LineNumbers = editor.LineNumbersRelative
-	if lang := editor.LanguageFor(rel); lang != nil {
-		doc.Editor.Buffer.SetLanguage(lang)
-	}
-	if p.FileDocuments == nil {
-		p.FileDocuments = make(map[string]*workspaceFileDocument)
-	}
-	p.FileDocuments[rel] = doc
-	p.FileTabs = append(p.FileTabs, rel)
-	p.FileActivePath = rel
+	expectedOriginal := doc.Original
+	root, id := p.Path, p.ID
+	p.FileEditorBusy = true
 	p.FileEditorErr = ""
-}
-
-func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string) error {
-	doc := p.FileDocuments[rel]
-	if doc == nil || doc.Editor.Buffer == nil {
-		return fmt.Errorf("file is not open")
-	}
-	if doc.Editor.ReadOnly {
-		return fmt.Errorf("%s", doc.ReadOnlyNote)
-	}
-	var out bytes.Buffer
-	if _, err := doc.Editor.Buffer.WriteTo(&out); err != nil {
-		return err
-	}
-	if err := writeWorkspaceTextFile(p.Path, rel, out.String(), doc.Original); err != nil {
-		return err
-	}
-	doc.Original = out.String()
-	doc.Editor.Buffer.MarkSaved()
-	a.RefreshProject(p, true)
-	return nil
+	a.goBG(func() {
+		err := writeWorkspaceTextFile(root, rel, text, expectedOriginal)
+		a.postUI(func() {
+			if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+				return
+			}
+			p.FileEditorBusy = false
+			if err != nil {
+				p.FileEditorErr = err.Error()
+				return
+			}
+			doc.Original = text
+			if cur, curErr := workspaceBufferText(doc.Editor.Buffer); curErr == nil && cur == text {
+				doc.Editor.Buffer.MarkSaved()
+			}
+			p.FileEditorErr = ""
+			a.RefreshProject(p, true)
+			if onSaved != nil {
+				onSaved()
+			}
+		})
+	})
 }
 
 func (a *App) closeWorkspaceFileTab(p *ProjectUIState, rel string) {
@@ -113,6 +211,7 @@ func (a *App) closeWorkspaceFileTab(p *ProjectUIState, rel string) {
 	}
 	doc := p.FileDocuments[rel]
 	if doc.Editor.Buffer != nil && doc.Editor.Buffer.Modified() {
+		p.FileEditorErr = ""
 		p.FilePromptTarget = rel
 		p.FilePendingPath = ""
 		if rel == p.FileActivePath {
@@ -146,43 +245,7 @@ func (a *App) removeWorkspaceFileTab(p *ProjectUIState, rel string) {
 	}
 }
 
-func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
-	if p == nil || !p.FilePromptOpen {
-		return
-	}
-	target := p.FilePromptTarget
-	doc := p.FileDocuments[target]
-	switch action {
-	case "cancel":
-		p.BrowserSelectedRow = -1
-		a.selectOutlinePath(&p.BrowserTree, &p.BrowserSelectedRow, p.FileActivePath)
-		p.FilePromptOpen = false
-		p.FilePendingPath = ""
-		p.FilePromptTarget = ""
-		p.FileCloseAfterPrompt = false
-		return
-	case "save":
-		if err := a.saveWorkspaceFile(p, target); err != nil {
-			p.FileEditorErr = err.Error()
-			return
-		}
-	case "discard":
-		if doc != nil && !p.FileCloseAfterPrompt {
-			text, readOnlyNote, err := readWorkspaceTextFile(p.Path, target)
-			if err != nil {
-				p.FileEditorErr = err.Error()
-				return
-			}
-			doc.ReadOnlyNote = readOnlyNote
-			doc.Original = text
-			doc.Editor.ReadOnly = readOnlyNote != ""
-			doc.Editor.Buffer.Reset(text)
-		}
-	default:
-		return
-	}
-	pending := p.FilePendingPath
-	closeTarget := p.FileCloseAfterPrompt
+func (a *App) finishWorkspaceFilePrompt(p *ProjectUIState, target string, doc *workspaceFileDocument, pending string, closeTarget bool) {
 	p.FilePromptOpen = false
 	p.FilePendingPath = ""
 	p.FilePromptTarget = ""
@@ -194,6 +257,66 @@ func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
 		a.openWorkspaceFile(p, pending)
 	} else if !closeTarget && doc != nil {
 		p.FileActivePath = target
+	}
+}
+
+func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
+	if p == nil || !p.FilePromptOpen || p.FileEditorBusy {
+		return
+	}
+	target := p.FilePromptTarget
+	doc := p.FileDocuments[target]
+	pending := p.FilePendingPath
+	closeTarget := p.FileCloseAfterPrompt
+	switch action {
+	case "cancel":
+		p.BrowserSelectedRow = -1
+		a.selectOutlinePath(&p.BrowserTree, &p.BrowserSelectedRow, p.FileActivePath)
+		p.FilePromptOpen = false
+		p.FilePendingPath = ""
+		p.FilePromptTarget = ""
+		p.FileCloseAfterPrompt = false
+		return
+	case "save":
+		a.saveWorkspaceFile(p, target, func() {
+			a.finishWorkspaceFilePrompt(p, target, doc, pending, closeTarget)
+		})
+		return
+	case "discard":
+		if doc != nil && !closeTarget {
+			root, id := p.Path, p.ID
+			p.FileEditorBusy = true
+			p.FileEditorErr = ""
+			a.goBG(func() {
+				text, readOnlyNote, err := readWorkspaceTextFile(root, target)
+				a.postUI(func() {
+					if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+						return
+					}
+					p.FileEditorBusy = false
+					if errors.Is(err, fs.ErrNotExist) {
+						p.FileEditorErr = ""
+						a.finishWorkspaceFilePrompt(p, target, doc, pending, true)
+						return
+					}
+					if err != nil {
+						p.FileEditorErr = err.Error()
+						return
+					}
+					doc.ReadOnlyNote = readOnlyNote
+					doc.Original = text
+					doc.Editor.ReadOnly = readOnlyNote != ""
+					doc.Editor.Buffer.Reset(text)
+					p.FileEditorErr = ""
+					a.finishWorkspaceFilePrompt(p, target, doc, pending, closeTarget)
+				})
+			})
+			return
+		}
+		a.finishWorkspaceFilePrompt(p, target, doc, pending, closeTarget)
+		return
+	default:
+		return
 	}
 }
 

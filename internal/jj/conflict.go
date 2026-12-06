@@ -55,20 +55,12 @@ func (c *Client) ConflictEntries(ctx context.Context, id string) ([]ConflictEntr
 	}
 	return entries, nil
 }
-func conflictFileset(path string) string {
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(path)
-	return "root-file:" + strings.TrimSuffix(b.String(), "\n")
-}
-
 // ConflictSnapshot asks JJ for complete side snapshots regardless of the user's on-disk marker style.
 func (c *Client) ConflictSnapshot(ctx context.Context, id, path string) (string, error) {
 	if !conflictID.MatchString(id) {
 		return "", fmt.Errorf("expected full commit id")
 	}
-	r := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: []string{"--config", `ui.conflict-marker-style="snapshot"`, "--config", `templates.file_show=""`, "file", "show", "--ignore-working-copy", "-r", id, "--", conflictFileset(path)}})
+	r := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: []string{"--config", `ui.conflict-marker-style="snapshot"`, "--config", `templates.file_show=""`, "file", "show", "--ignore-working-copy", "-r", id, "--", filesetPath(path)}})
 	return r.Stdout, resultError("jj file show", r)
 }
 
@@ -85,7 +77,7 @@ func (c *Client) ResolveConflictFile(ctx context.Context, id, path, tool string)
 	default:
 		return fmt.Errorf("unknown conflict tool")
 	}
-	args = append(args, "--", conflictFileset(path))
+	args = append(args, "--", filesetPath(path))
 	r := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args, Timeout: 2 * time.Hour})
 	return resultError("jj resolve", r)
 }
