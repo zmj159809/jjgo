@@ -115,6 +115,9 @@ type App struct {
 	guardDlg       MergeGuardDialogState
 	wsCreateDlg    WorkspaceCreateDialogState
 	wsForgetNotice WorkspaceForgetNoticeState
+	historyDlg     historyDialogState
+	pullDlg        githubPullDialog
+	partialDlg     partialDialog
 }
 
 // NewApp constructs an App with sensible layout defaults.
@@ -207,6 +210,8 @@ func NewApp(opts Options) *App {
 // Close releases all background repository watchers and cancels in-flight project jobs.
 func (a *App) Close() {
 	a.cancelGitHubImport()
+	a.cancelGitHubPullDialog()
+	a.closeHistoryDialog()
 	a.cancelPushDryRun()
 	for _, p := range a.projects {
 		p.cancelJobs()
@@ -250,6 +255,15 @@ func (a *App) dialogProject(projectID string, open *bool) *ProjectUIState {
 func (a *App) closeProjectDialogs(id string) {
 	if id == "" {
 		return
+	}
+	if p := a.projects[id]; p != nil {
+		a.closeHistoryForProject(p)
+	}
+	if a.pullDlg.projectID == id {
+		a.cancelGitHubPullDialog()
+	}
+	if a.partialDlg.projectID == id {
+		a.partialDlg = partialDialog{}
 	}
 	if a.confirmDlg.ProjectID == id {
 		a.confirmDlg = ConfirmDialogState{}

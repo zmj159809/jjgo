@@ -278,6 +278,7 @@ func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
 		a.toolbarIcon(c, "fetch", lucide.CloudDownload(), p.Loading, func() { a.execFetch(p, "", true) })
 		a.toolbarIcon(c, "push", lucide.CloudUpload(), p.Loading, func() { a.openPushDialog(p, "") })
 		a.toolbarIcon(c, "remotes", lucide.Link(), false, func() { a.openRemotesDialog(p) })
+		a.toolbarIcon(c, "pulls", lucide.GitPullRequest(), false, func() { a.openGitHubPullDialog(p) })
 		ui.Box(c).Width(1).Height(16).Background(a.theme.PanelDivider)
 		a.toolbarIcon(c, "undo", lucide.Undo2(), p.Loading, func() { a.execUndo(p) })
 		a.toolbarIcon(c, "redo", lucide.Redo2(), p.Loading, func() { a.execRedo(p) })
