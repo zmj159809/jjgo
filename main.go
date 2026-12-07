@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"os"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -29,6 +30,13 @@ func syncMyGoThemeSource(dark, followSystem bool) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == jj.PartialEditorFlag {
+		if err := jj.RunPartialEditor(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	var cfgPath string
 	if paths, err := config.EnsurePortablePaths(); err == nil {
 		mygo.App.SetPath(mygo.PathUserData, paths.DataDir)

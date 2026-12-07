@@ -35,6 +35,13 @@ func TestMain(m *testing.M) {
 }
 
 func maybeRunTestHelper(args []string) (int, bool) {
+	if len(args) > 0 && args[0] == PartialEditorFlag {
+		if err := RunPartialEditor(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1, true
+		}
+		return 0, true
+	}
 	for i, arg := range args {
 		switch arg {
 		case "__jjgo_test_helper_sleep_child__":

@@ -50,6 +50,10 @@ func (a *App) attachWorkspaceFileMenu(services ui.Services, target ui.Element, p
 		if !isDir && m.Item(a.tr.T("files.action.edit")).Disabled(locked).Chosen() {
 			a.launchWorkspaceFile(p, item, true)
 		}
+		if !isDir && p.WorkingCopy != nil {
+			m.Separator()
+			a.fileHistoryMenu(m, p, p.WorkingCopy.CommitID, item)
+		}
 	})
 }
 

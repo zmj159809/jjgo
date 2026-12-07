@@ -58,6 +58,10 @@ func (a *App) renderDiffBody(c *ui.Context, p *ProjectUIState, beforeRev, afterR
 	p.DiffState.Layout = p.DiffLayout
 	p.DiffState.Theme = a.theme.Editor
 	p.DiffState.Font = a.theme.MonoFont
+	if !isRange && partialRevision(p, afterRev, selectedFile) != nil {
+		components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
+			Disabled(p.Loading).OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
+	}
 	a.renderDiffAnnotations(c, p)
 	a.renderAnnotatedDiff(c, p)
 }

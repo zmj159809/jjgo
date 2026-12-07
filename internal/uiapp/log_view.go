@@ -86,7 +86,7 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 							break
 						}
 						pr := proj
-						ui.Row(c.Key("recent-row-"+pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key("recent-row-" + pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 							rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
 								Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
 								Children(func() {
@@ -432,6 +432,9 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			m.Separator()
 			if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
 				a.openCompare(p, r.Parents[0], r.CommitID)
+			}
+			if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
+				a.openHistoryDialog(p, r.CommitID, "", false)
 			}
 			if m.Item(a.tr.T("compare.set_base")).Chosen() {
 				p.CompareBaseCommitID = r.CommitID
@@ -805,6 +808,8 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, func(path string) {
 					p.SelectedFile = path
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
+				}, func(m *ui.Menu, path string) {
+					a.fileHistoryMenu(m, p, rev.CommitID, path)
 				})
 			}
 		})
@@ -819,7 +824,7 @@ func (a *App) renderChangedFileTree(
 	checkPtr func(path string) *bool,
 	onSelectFile func(string),
 ) {
-	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, onSelectFile)
+	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, onSelectFile, nil)
 }
 
 func (a *App) renderChangedFileTreeWithHook(
@@ -831,6 +836,7 @@ func (a *App) renderChangedFileTreeWithHook(
 	checksDisabled bool,
 	onCheckChanged func(path string, checked bool),
 	onSelectFile func(string),
+	onFileMenu func(*ui.Menu, string),
 ) {
 	t := c.Theme()
 	state.List.RowHeight = 24
@@ -846,7 +852,11 @@ func (a *App) renderChangedFileTreeWithHook(
 		}
 		cf := tree.byPath[item]
 		statusClr := a.statusColor(cf.Status)
-		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		row := ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center)
+		if onFileMenu != nil {
+			row.ContextMenu(func(m *ui.Menu) { onFileMenu(m, item) })
+		}
+		row.Children(func() {
 			if checkPtr != nil {
 				ptr := checkPtr(item)
 				chk := components.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
