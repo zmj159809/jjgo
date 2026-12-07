@@ -74,7 +74,12 @@ func initTestRepo(t *testing.T, name string) (string, *jj.ExecRunner) {
 	if _, err := exec.LookPath("jj"); err != nil {
 		t.Skip("jj binary not found in PATH")
 	}
-	dir := filepath.Join(t.TempDir(), name)
+	base, err := os.MkdirTemp("", "jjgo-ws-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	dir := filepath.Join(base, name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +99,10 @@ func initTestRepo(t *testing.T, name string) (string, *jj.ExecRunner) {
 	return dir, runner
 }
 
-func TestMultiProjectManagerAndZeroLoopWatcher(t *testing.T) {
+func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow integration test (run without -short or via `make test-slow`)")
+	}
 	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
 

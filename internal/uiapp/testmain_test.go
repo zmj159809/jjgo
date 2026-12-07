@@ -10,8 +10,50 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/jj"
+	"jjgo/internal/workspace"
 )
+
+// markSlowTest marks a heavy real-jj/git integration test so `go test -short`
+// skips it and `make test-slow` can run marked `_Slow` tests separately.
+func markSlowTest(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow integration test (run without -short or via `make test-slow`)")
+	}
+}
+
+type noopTestRunner struct{}
+
+func (noopTestRunner) Run(_ context.Context, _ jj.RunRequest) jj.RunResult { return jj.RunResult{} }
+
+func attachTestProject(app *App, id, name, path string, revs []jj.Revision) *ProjectUIState {
+	p := newProjectUIState(&workspace.Project{
+		ID:     id,
+		Name:   name,
+		Path:   path,
+		Client: jj.NewClient(path, noopTestRunner{}),
+	}, nil, editor.DiffSplit, ViewLog, "default")
+	p.Revisions = revs
+	p.GraphRows = jj.BuildGraph(revs)
+	if len(revs) > 0 {
+		for i := range revs {
+			if revs[i].CurrentWorkingCopy {
+				cp := revs[i]
+				p.WorkingCopy = &cp
+				break
+			}
+		}
+		p.SelectedRow = 0
+		p.SelectedCommitID = revs[0].CommitID
+		p.SelectedChangeID = revs[0].ChangeID
+	}
+	app.projects[p.ID] = p
+	app.projectOrder = append(app.projectOrder, p.ID)
+	app.activeProjectID = p.ID
+	return p
+}
 
 type fixtureRepoTemplate struct {
 	once       sync.Once

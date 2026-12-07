@@ -149,7 +149,8 @@ func TestPositionalDoubleDashSeparatorArgs(t *testing.T) {
 	}
 }
 
-func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ(t *testing.T) {
+func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -318,7 +319,8 @@ func changedPathSet(files []ChangedFile) map[string]bool {
 	return out
 }
 
-func TestLeadingDashArgsCannotInjectOptionsWithRealJJ(t *testing.T) {
+func TestLeadingDashArgsCannotInjectOptionsWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -384,7 +386,8 @@ func TestLeadingDashArgsCannotInjectOptionsWithRealJJ(t *testing.T) {
 	}
 }
 
-func TestLiteralBookmarkPatternsWithRealJJ(t *testing.T) {
+func TestLiteralBookmarkPatternsWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	_, _, client := initTestJJRepo(t)
 	ctx := context.Background()

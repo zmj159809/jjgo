@@ -66,7 +66,7 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 			if len(visible) == 0 {
-				ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
 					components.Text(c, a.tr.T("ops.snapshots.all_hidden")).TextColor(t.TextMuted)
 				})
 				return
@@ -137,7 +137,7 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				case 3:
 					components.Text(c, shortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 				}
-			}).Fill()
+			}).FillWidth().Grow(1).MinHeight(0)
 
 			if tbl.Changed() && p.OpSelectedRow >= 0 && p.OpSelectedRow < len(visible) {
 				op := visible[p.OpSelectedRow]
@@ -211,18 +211,18 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		if p.OpShowLoading {
-			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
 				components.Text(c, a.tr.T("ops.loading_detail")).TextColor(t.TextMuted)
 			})
 			return
 		}
 		if p.OpShowErr != "" {
-			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
 				components.Text(c, p.OpShowErr).TextColor(t.Danger)
 			})
 			return
 		}
-		ui.Scroll(c).Fill().Padding(t.Space(2.5)).Background(a.theme.ConsoleBg).Children(func() {
+		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(2.5)).Background(a.theme.ConsoleBg).Children(func() {
 			txt := strings.TrimSpace(p.OpShowText)
 			if txt == "" {
 				txt = op.ID

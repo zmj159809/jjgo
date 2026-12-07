@@ -62,7 +62,8 @@ func TestDiffLineAnnotationsMapPatchCoordinates(t *testing.T) {
 	}, authorTime)
 }
 
-func TestDiffAnnotationContextMenu(t *testing.T) {
+func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := createShortM3Repo(t, "annotation")
 	ctx := context.Background()

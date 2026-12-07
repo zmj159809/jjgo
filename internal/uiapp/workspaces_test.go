@@ -12,13 +12,14 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay(t *testing.T) {
+func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
 	ctx := context.Background()
 
-	ws2Dir := filepath.Join(t.TempDir(), "ws-feature")
+	ws2Dir := filepath.Join(shortTempDir(t, "jjgo-ws-"), "ws-feature")
 	if res := runner.Run(ctx, jj.RunRequest{
 		Dir:  dir,
 		Args: []string{"workspace", "add", ws2Dir, "--name", "ws-feature"},
@@ -112,7 +113,8 @@ func (r *legacyWorkspaceRemoveRunner) Run(ctx context.Context, req jj.RunRequest
 	return r.base.Run(ctx, req)
 }
 
-func TestWorkspaceCreateFromBookmarkAndChangeAndDelete(t *testing.T) {
+func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
@@ -145,7 +147,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete(t *testing.T) {
 	if !app.wsCreateDlg.Open || app.wsCreateDlg.Name != "feat-auth" {
 		t.Fatalf("unexpected wsCreateDlg state from bookmark: %+v", app.wsCreateDlg)
 	}
-	featAuthDest := filepath.Join(t.TempDir(), "feat-auth")
+	featAuthDest := filepath.Join(shortTempDir(t, "jjgo-ws-"), "feat-auth")
 	app.wsCreateDlg.Dest = featAuthDest
 	app.wsCreateDlg.DestDirty = true
 	tt.Frame()
@@ -178,7 +180,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete(t *testing.T) {
 	if !app.wsCreateDlg.Open {
 		t.Fatalf("expected wsCreateDlg open from change context menu")
 	}
-	wsChangeDest := filepath.Join(t.TempDir(), "ws-change")
+	wsChangeDest := filepath.Join(shortTempDir(t, "jjgo-ws-"), "ws-change")
 	app.wsCreateDlg.Name = "ws-change"
 	app.wsCreateDlg.Dest = wsChangeDest
 	app.wsCreateDlg.DestDirty = true

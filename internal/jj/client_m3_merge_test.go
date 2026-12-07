@@ -43,7 +43,8 @@ func TestMergeParentsArgs(t *testing.T) {
 	}
 }
 
-func TestMergeParentsValidationAndThreeWayWithRealJJ(t *testing.T) {
+func TestMergeParentsValidationAndThreeWayWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initShortTestJJRepo(t)
 	ctx := context.Background()

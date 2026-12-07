@@ -76,7 +76,8 @@ func TestWorkspacesListWithRealJJ(t *testing.T) {
 	}
 }
 
-func TestWorkspaceAddAndRemoveWithRealJJ(t *testing.T) {
+func TestWorkspaceAddAndRemoveWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()

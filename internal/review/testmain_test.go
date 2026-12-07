@@ -29,6 +29,25 @@ func TestMain(m *testing.M) {
 	os.Exit(runReviewTestMain(m))
 }
 
+// markSlowTest marks a heavy real-jj/git integration test so `go test -short`
+// skips it and `make test-slow` can run marked `_Slow` tests separately.
+func markSlowTest(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("slow integration test (run without -short or via `make test-slow`)")
+	}
+}
+
+func shortTempDir(t *testing.T, prefix string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", prefix)
+	if err != nil {
+		t.Fatalf("MkdirTemp(%q): %v", prefix, err)
+	}
+	t.Cleanup(func() { removeAllWritable(dir) })
+	return dir
+}
+
 func runReviewTestMain(m *testing.M) int {
 	base, err := os.MkdirTemp("", "jjgo-review-testmain-")
 	if err != nil {

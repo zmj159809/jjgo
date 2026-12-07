@@ -12,7 +12,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestCompareViewDisplaysAndCopiesChangeIDs(t *testing.T) {
+func TestCompareViewDisplaysAndCopiesChangeIDs_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -117,7 +118,8 @@ func TestCompareViewDisplaysAndCopiesChangeIDs(t *testing.T) {
 	}
 }
 
-func TestComparePickerShowsAllRevisionsAndSearch(t *testing.T) {
+func TestComparePickerShowsAllRevisionsAndSearch_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")

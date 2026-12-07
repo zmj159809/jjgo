@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestNodeActionConfirmation(t *testing.T) {
+func TestNodeActionConfirmation_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)

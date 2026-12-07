@@ -135,7 +135,7 @@ func (a *App) renderConsoleDrawer(c *ui.Context) {
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		if len(a.commandLogs) == 0 {
-			ui.Column(c).Fill().Center().Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 				components.Text(c, a.tr.T("console.empty")).TextColor(t.TextMuted)
 			})
 			return
@@ -145,7 +145,7 @@ func (a *App) renderConsoleDrawer(c *ui.Context) {
 			a.renderConsoleList(c)
 		}, func() {
 			a.renderConsoleDetail(c)
-		}).Fill()
+		}).FillWidth().Grow(1).MinHeight(0)
 	})
 }
 

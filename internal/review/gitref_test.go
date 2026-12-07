@@ -16,7 +16,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestGitRefSHA256DeepTreeAndPathBinding(t *testing.T) {
+func TestGitRefSHA256DeepTreeAndPathBinding_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	requireJJAndGit(t)
 	ctx := context.Background()
@@ -94,7 +95,8 @@ func newShortTempDir(t *testing.T) string {
 	return dir
 }
 
-func TestGitRefBackendColocatedAndNonColocated(t *testing.T) {
+func TestGitRefBackendColocatedAndNonColocated_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	requireJJAndGit(t)
 
@@ -236,7 +238,8 @@ func newBareReviewBackend(t *testing.T) *GitRefBackend {
 	return NewGitRefBackend(dir, 0)
 }
 
-func TestGitRefSyncReturnsPersistedRecordsWhenPushFails(t *testing.T) {
+func TestGitRefSyncReturnsPersistedRecordsWhenPushFails_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	ctx := context.Background()
 	local := newBareReviewBackend(t)
@@ -315,7 +318,8 @@ func TestGitRefSyncReturnsPersistedRecordsWhenPushFails(t *testing.T) {
 	}
 }
 
-func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins(t *testing.T) {
+func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	requireJJAndGit(t)
 	ctx := context.Background()

@@ -284,8 +284,9 @@ func (a *App) applySettings() {
 		a.cfg.JJBinary = bin
 	}
 	a.cfg.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
+	prevLogLimit := a.cfg.LogLimit
 	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
-		a.cfg.LogLimit = n
+		a.cfg.LogLimit = min(n, config.MaxAllowedLogLimit)
 	}
 	if sec, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.RemoteTimeoutTxt)); err == nil && sec > 0 {
 		a.cfg.RemoteTimeoutSec = sec
@@ -314,6 +315,15 @@ func (a *App) applySettings() {
 		}
 	}
 	a.cfg.EncryptedGitHubPAT = saved.EncryptedGitHubPAT
+
+	if a.cfg.LogLimit != prevLogLimit {
+		for _, proj := range a.projects {
+			proj.LogLimitOverride = 0
+		}
+		if p := a.activeProject(); p != nil && p.Project != nil {
+			a.RefreshLogOnly(p)
+		}
+	}
 
 	msg := a.tr.T("toast.settings_saved")
 	if p := a.activeProject(); p != nil {

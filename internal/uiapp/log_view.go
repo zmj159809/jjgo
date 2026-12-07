@@ -196,6 +196,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				return
 			}
 			p.TrackedGraphBookmarks = nil
+			p.LogLimitOverride = 0
 			p.RevsetQuery, p.RevsetPreset = query, ""
 			if query == "" {
 				p.RevsetPreset = "default"
@@ -230,6 +231,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				if p.LogSearchText != "" || p.RevsetQuery != "" {
 					if components.Button(c, a.tr.T("log.search_clear"), components.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
 						p.TrackedGraphBookmarks = nil
+						p.LogLimitOverride = 0
 						p.RevsetQuery, p.LogSearchText = "", ""
 						p.RevsetPreset = "default"
 						a.RefreshLogOnly(p)
@@ -262,6 +264,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						}
 						if btn.Clicked() {
 							p.TrackedGraphBookmarks = nil
+							p.LogLimitOverride = 0
 							if active && pr.id != "default" {
 								p.RevsetPreset = "default"
 								p.RevsetQuery = ""
@@ -278,6 +281,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
 							OnClick(func() {
 								p.TrackedGraphBookmarks = nil
+								p.LogLimitOverride = 0
 								a.RefreshLogOnly(p)
 							})
 					}
@@ -421,9 +425,12 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 
 		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 		if len(visRevs) == 0 {
-			ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
 				components.Text(c, a.tr.T("log.empty_revs")).TextColor(t.TextMuted)
 			})
+			if p.LogHasMore {
+				a.renderLogPaginationBar(c, p)
+			}
 			return
 		}
 
@@ -572,10 +579,32 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if d, ok := ui.Drop[*logRowDrag](cell); ok {
 				a.openDropActionDialog(p, d, rev)
 			}
-		}).Fill()
+		}).FillWidth().Grow(1).MinHeight(0)
 
 		if tbl.Changed() && p.SelectedRow >= 0 && p.SelectedRow < len(visRevs) {
 			a.onSelectLogRevision(p, p.SelectedRow, visRevs[p.SelectedRow])
+		}
+		if p.LogHasMore {
+			a.renderLogPaginationBar(c, p)
+		}
+	})
+}
+
+func (a *App) renderLogPaginationBar(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	step := a.logLoadMoreStep()
+	ui.Box(c).FillWidth().Height(1).Background(t.Border)
+	ui.Row(c.Key("log-pagination-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).
+		AlignItems(ui.Center).Background(t.Background).Children(func() {
+		components.Text(c, a.tr.Tf("log.truncated_hint", len(p.Revisions))).
+			FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		if components.Button(c.Key("log-load-more"), a.tr.Tf("log.load_more", step), components.ButtonOutline).
+			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
+			a.loadMoreLogRevisions(p)
+		}
+		if components.Button(c.Key("log-load-all"), a.tr.T("log.load_all"), components.ButtonGhost).
+			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
+			a.loadAllLogRevisions(p)
 		}
 	})
 }
@@ -809,13 +838,13 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 		}
 
 		// Changed files Outline tree
-		ui.Column(c).Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
 				components.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
 			})
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			if len(p.Files) == 0 {
-				ui.Column(c).Fill().Center().Children(func() {
+				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 					components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 				})
 			} else {
@@ -904,7 +933,7 @@ func (a *App) renderChangedFileTreeWithHook(
 				components.Text(c, fmt.Sprintf("-%d", cf.Deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
 			}
 		})
-	}).Fill()
+	}).FillWidth().Grow(1).MinHeight(0)
 
 	if out.Changed() && *selRow >= 0 && *selRow < state.Rows() {
 		item := state.Item(*selRow)

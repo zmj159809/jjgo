@@ -153,7 +153,8 @@ func TestWelcomeThemeAndLocaleSwitch(t *testing.T) {
 	}
 }
 
-func TestOpenRealJJRepoLogAndDiff(t *testing.T) {
+func TestOpenRealJJRepoLogAndDiff_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -190,7 +191,8 @@ func TestOpenRealJJRepoLogAndDiff(t *testing.T) {
 	}
 }
 
-func TestWorkingCopyDescribeAndConsole(t *testing.T) {
+func TestWorkingCopyDescribeAndConsole_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -239,7 +241,8 @@ func TestWorkingCopyDescribeAndConsole(t *testing.T) {
 	}
 }
 
-func TestDangerConfirmDialogCancelAndConfirm(t *testing.T) {
+func TestDangerConfirmDialogCancelAndConfirm_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -368,20 +371,38 @@ func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
 
 func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	t.Parallel()
-	dir := createRealTestRepo(t)
-	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@-"}}); res.Err != nil {
-		t.Fatalf("bookmark create: %v (%s)", res.Err, res.Stderr)
-	}
-
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "repo loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && len(p.Revisions) >= 3 && len(p.localBookmarks()) == 1
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	p := attachTestProject(app, "p-ctx-menu", "ctx-menu", "/tmp/ctx-menu", []jj.Revision{
+		{
+			ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ChangeIDShort:      "aa",
+			CommitID:           "1111111111111111111111111111111111111111",
+			Parents:            []string{"2222222222222222222222222222222222222222"},
+			Description:        "wip: edit hello",
+			CurrentWorkingCopy: true,
+		},
+		{
+			ChangeID:       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			ChangeIDShort:  "bb",
+			CommitID:       "2222222222222222222222222222222222222222",
+			Parents:        []string{"0000000000000000000000000000000000000000"},
+			Description:    "feat: initial file",
+			LocalBookmarks: jj.RefList{"main"},
+		},
+		{
+			ChangeID:      "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+			ChangeIDShort: "zz",
+			CommitID:      "0000000000000000000000000000000000000000",
+			Immutable:     true,
+			Empty:         true,
+			Root:          true,
+		},
 	})
-	p := app.activeProject()
+	p.Bookmarks = []jj.Bookmark{
+		{Name: "main", Present: true, TargetCommitID: "2222222222222222222222222222222222222222", TargetChangeID: "bbbbbbbb"},
+	}
+	tt.Frame()
+	tt.Frame()
 
 	// 1. Right-clicking empty space below the last log row must NOT open any menu.
 	rootRect, ok := tt.Find("(root)")

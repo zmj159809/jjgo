@@ -17,6 +17,7 @@ type Snapshot struct {
 	OpID        string
 	Revisions   []jj.Revision
 	GraphRows   []jj.GraphRow
+	LogHasMore  bool
 	WorkingCopy *jj.Revision
 	WCFiles     []jj.ChangedFile
 	Bookmarks   []jj.Bookmark
@@ -97,6 +98,11 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		wg         sync.WaitGroup
 	)
 
+	queryLimit := logLimit
+	if logLimit > 0 {
+		queryLimit = logLimit + 1
+	}
+
 	var divergent []jj.Revision
 	wg.Add(7)
 	go func() {
@@ -106,7 +112,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}()
 	go func() {
 		defer wg.Done()
-		revs, revsErr = p.Client.LogLite(ctx, opID, revset, logLimit)
+		revs, revsErr = p.Client.LogLite(ctx, opID, revset, queryLimit)
 	}()
 	go func() {
 		defer wg.Done()
@@ -132,6 +138,12 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 
 	if revsErr != nil {
 		return Snapshot{}, revsErr
+	}
+
+	logHasMore := false
+	if logLimit > 0 && len(revs) > logLimit {
+		revs = revs[:logLimit]
+		logHasMore = true
 	}
 
 	var wc *jj.Revision
@@ -176,6 +188,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		Divergent:   divergent,
 		Revisions:   revs,
 		GraphRows:   jj.BuildGraph(revs),
+		LogHasMore:  logHasMore,
 		WorkingCopy: wc,
 		WCFiles:     wcFiles,
 		Bookmarks:   bms,

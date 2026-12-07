@@ -11,7 +11,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestMigrateLegacyStorePreservesNewerGitReview(t *testing.T) {
+func TestMigrateLegacyStorePreservesNewerGitReview_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not available")
@@ -69,7 +70,8 @@ func TestMigrateLegacyStorePreservesNewerGitReview(t *testing.T) {
 	}
 }
 
-func TestEditGitRecordsIsolatesPerReviewerState(t *testing.T) {
+func TestEditGitRecordsIsolatesPerReviewerState_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	ctx := context.Background()
 	backend := newBareReviewBackend(t)

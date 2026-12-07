@@ -10,7 +10,8 @@ import (
 	"testing"
 )
 
-func TestBookmarkRemoteAndOpTimeTravelWithRealJJ(t *testing.T) {
+func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -260,7 +261,8 @@ func TestConsoleFormatting(t *testing.T) {
 	}
 }
 
-func TestHistoryRewritingWithRealJJ(t *testing.T) {
+func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -379,7 +381,8 @@ func TestFormatRemoteErrorClassification(t *testing.T) {
 	}
 }
 
-func TestTagSetAndDelete(t *testing.T) {
+func TestTagSetAndDelete_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	_, _, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -449,7 +452,8 @@ func TestTagSetAndDelete(t *testing.T) {
 	}
 }
 
-func TestTagPushAndTrackWithRealJJ(t *testing.T) {
+func TestTagPushAndTrackWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
@@ -546,7 +550,8 @@ func TestTagPushAndTrackWithRealJJ(t *testing.T) {
 	}
 }
 
-func TestBookmarksListAfterRenamingTrackedBookmarkWithRealJJ(t *testing.T) {
+func TestBookmarksListAfterRenamingTrackedBookmarkWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()

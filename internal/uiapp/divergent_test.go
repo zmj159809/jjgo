@@ -11,7 +11,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestDivergentCompareAndDiscard(t *testing.T) {
+func TestDivergentCompareAndDiscard_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, r, _ := createShortM3Repo(t, "forks")
 	ctx := context.Background()

@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-func TestDoctorMissingIdentityAndRemoteAction(t *testing.T) {
+func TestDoctorMissingIdentityAndRemoteAction_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	res := jj.NewExecRunner("jj").Run(context.Background(), jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", "user.email", `"   "`}})

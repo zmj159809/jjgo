@@ -285,7 +285,9 @@ func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 		a.renderPreviewHeader(c, p, beforeRev, afterRev, selectedFile, mode, canRender)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-		a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
+		})
 	})
 }
 
@@ -435,7 +437,9 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-			a.renderSingleFormatSide(c, p, true, selectedFile)
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+				a.renderSingleFormatSide(c, p, true, selectedFile)
+			})
 		})
 	}, func() {
 		ui.Column(c).Fill().Children(func() {
@@ -446,7 +450,9 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-			a.renderSingleFormatSide(c, p, false, selectedFile)
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+				a.renderSingleFormatSide(c, p, false, selectedFile)
+			})
 		})
 	}).SplitReset(50).Fill()
 }

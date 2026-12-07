@@ -79,7 +79,7 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 			})
 
 			// Changed files card with selection checkboxes + Restore File / Restore All
-			ui.Column(c).Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 				ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 					components.Text(c, a.tr.Tf("wc.files_header", len(p.WCFiles))).Bold().FontSize(12)
 					if len(checked) > 0 {
@@ -115,7 +115,7 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 				})
 				ui.Box(c).FillWidth().Height(1).Background(t.Border)
 				if len(p.WCFiles) == 0 {
-					ui.Column(c).Fill().Center().Children(func() {
+					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 						components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 					})
 				} else {

@@ -414,20 +414,22 @@ func (a *App) ViewContent(c *ui.Context) {
 					if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
 						a.renderDivergentBanner(c, p)
 					}
-					switch p.ActiveView {
-					case ViewConflict:
-						a.renderConflictView(c, p)
-					case ViewWorkingCopy:
-						a.renderWorkingCopyView(c, p)
-					case ViewCompare:
-						a.renderCompareView(c, p)
-					case ViewOperations:
-						a.renderOperationsView(c, p)
-					case ViewFiles:
-						a.renderWorkspaceFilesView(c, p)
-					default:
-						a.renderLogView(c, p)
-					}
+					ui.Column(c.Key("project-view-" + p.ID)).FillWidth().Grow(1).MinHeight(0).Children(func() {
+						switch p.ActiveView {
+						case ViewConflict:
+							a.renderConflictView(c, p)
+						case ViewWorkingCopy:
+							a.renderWorkingCopyView(c, p)
+						case ViewCompare:
+							a.renderCompareView(c, p)
+						case ViewOperations:
+							a.renderOperationsView(c, p)
+						case ViewFiles:
+							a.renderWorkspaceFilesView(c, p)
+						default:
+							a.renderLogView(c, p)
+						}
+					})
 				})
 			})
 		}
@@ -435,9 +437,9 @@ func (a *App) ViewContent(c *ui.Context) {
 		if a.consoleOpen {
 			ui.SplitVertical(c.Key("root-console-split"), &a.consoleHeight, body, func() {
 				a.renderConsoleDrawer(c)
-			}).SplitSecond().SplitReset(180).Fill()
+			}).SplitSecond().SplitReset(180).FillWidth().Grow(1).MinHeight(0)
 		} else {
-			ui.Column(c).Fill().Children(body)
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(body)
 		}
 
 		a.renderStatusBar(c)
@@ -912,7 +914,16 @@ func (a *App) RefreshLogOnly(p *ProjectUIState) {
 	}
 
 	a.goBG(func() {
-		revs, err := client.LogLite(ctx, opID, revset, limit)
+		queryLimit := limit
+		if limit > 0 {
+			queryLimit = limit + 1
+		}
+		revs, err := client.LogLite(ctx, opID, revset, queryLimit)
+		hasMore := false
+		if err == nil && limit > 0 && len(revs) > limit {
+			revs = revs[:limit]
+			hasMore = true
+		}
 		var fetched map[string]string
 		var graphRows []jj.GraphRow
 		if err == nil {
@@ -932,9 +943,37 @@ func (a *App) RefreshLogOnly(p *ProjectUIState) {
 				return
 			}
 			p.mergeFingerprintCache(fetched)
-			p.applyRevisionsAndSelection(opID, revs, graphRows, a)
+			p.applyRevisionsAndSelection(opID, revs, graphRows, hasMore, a)
 		})
 	})
+}
+
+func (a *App) logLoadMoreStep() int {
+	if a.cfg.LogLimit > 0 {
+		return a.cfg.LogLimit
+	}
+	return config.DefaultLogLimit
+}
+
+func (a *App) loadMoreLogRevisions(p *ProjectUIState) {
+	if p == nil || p.Loading {
+		return
+	}
+	step := a.logLoadMoreStep()
+	_, cur := p.graphQuery(step)
+	if cur <= 0 {
+		return
+	}
+	p.LogLimitOverride = max(cur, len(p.Revisions)) + step
+	a.RefreshLogOnly(p)
+}
+
+func (a *App) loadAllLogRevisions(p *ProjectUIState) {
+	if p == nil || p.Loading {
+		return
+	}
+	p.LogLimitOverride = -1
+	a.RefreshLogOnly(p)
 }
 
 func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {

@@ -6,9 +6,11 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
+	"jjgo/internal/jj"
 )
 
-func TestRemotesDialogCRUDCopyAndValidation(t *testing.T) {
+func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -150,21 +152,20 @@ func TestRemotesDialogCRUDCopyAndValidation(t *testing.T) {
 
 func TestRemotesDialogEntryFromPushAndPalette(t *testing.T) {
 	t.Parallel()
-	dir := createRealTestRepo(t)
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "repo loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	attachTestProject(app, "p-remotes-entry", "remotes-entry", "/tmp/remotes-entry", []jj.Revision{
+		{ChangeID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ChangeIDShort: "aa", CommitID: "1111111111111111111111111111111111111111", Description: "wip", CurrentWorkingCopy: true},
 	})
+	tt.Frame()
 
 	// Open Push dialog and jump to Manage Remotes…
 	if err := tt.Click(app.tr.T("toolbar.push")); err != nil {
 		t.Fatalf("click Push: %v", err)
 	}
-	waitUntil(t, tt, q, "push dialog ready", func() bool {
-		return app.pushDlg.Open && !app.pushDlg.DryRunLoading
-	})
+	tt.Frame()
+	if !app.pushDlg.Open {
+		t.Fatalf("expected Push dialog open")
+	}
 	if err := tt.Click(app.tr.T("remotes.manage")); err != nil {
 		t.Fatalf("click Manage Remotes in Push dialog: %v", err)
 	}

@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,7 +110,8 @@ func TestDropActionArgs(t *testing.T) {
 	}
 }
 
-func TestLogDragRebaseAndImmutableGuard(t *testing.T) {
+func TestLogDragRebaseAndImmutableGuard_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, r, client := createShortM3Repo(t, "drag-rebase")
 	ctx := context.Background()
@@ -216,7 +218,8 @@ func TestLogDragRebaseAndImmutableGuard(t *testing.T) {
 	})
 }
 
-func TestMultiSelectionThreeParentMerge(t *testing.T) {
+func TestMultiSelectionThreeParentMerge_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, r, client := createShortM3Repo(t, "merge-3p")
 	ctx := context.Background()
@@ -291,42 +294,30 @@ func TestMultiSelectionThreeParentMerge(t *testing.T) {
 
 func TestLogDragCancelClearsHover(t *testing.T) {
 	t.Parallel()
-	dir, r, client := createShortM3Repo(t, "drag-cancel")
-	ctx := context.Background()
-	run := func(args ...string) {
-		t.Helper()
-		res := r.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
-		if res.Err != nil {
-			t.Fatalf("%v: %v %s", args, res.Err, res.Stderr)
-		}
-	}
-
-	op0, _ := client.CurrentOpID(ctx, false)
-	baseRevs, _ := client.Log(ctx, op0, "@-", 1)
-	baseID := baseRevs[0].CommitID
-
-	run("describe", "-m", "cancel target commit")
-	run("new", baseID, "-m", "cancel source commit")
-
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "drag-cancel repo loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && tt.HasText("cancel source commit") && tt.HasText("cancel target commit")
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	dstID := "2222222222222222222222222222222222222222"
+	p := attachTestProject(app, "p-drag-cancel", "drag-cancel", "/tmp/drag-cancel", []jj.Revision{
+		{
+			ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ChangeIDShort:      "aa",
+			CommitID:           "1111111111111111111111111111111111111111",
+			Description:        "cancel source commit",
+			CurrentWorkingCopy: true,
+		},
+		{
+			ChangeID:      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			ChangeIDShort: "bb",
+			CommitID:      dstID,
+			Description:   "cancel target commit",
+		},
 	})
-	p := app.activeProject()
+	tt.Frame()
+	tt.Frame()
 
-	var dstID string
-	for _, rev := range p.Revisions {
-		if rev.Summary() == "cancel target commit" {
-			dstID = rev.CommitID
-			break
-		}
-	}
 	srcRect, okSrc := tt.Find("cancel source commit")
 	dstRect, okDst := tt.Find("cancel target commit")
-	if !okSrc || !okDst || dstID == "" {
-		t.Fatalf("missing rows: okSrc=%v okDst=%v dstID=%q", okSrc, okDst, dstID)
+	if !okSrc || !okDst {
+		t.Fatalf("missing rows: okSrc=%v okDst=%v", okSrc, okDst)
 	}
 
 	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
@@ -353,39 +344,24 @@ func TestLogDragCancelClearsHover(t *testing.T) {
 
 func TestMergeDialogRemoveExtraSource(t *testing.T) {
 	t.Parallel()
-	dir, r, client := createShortM3Repo(t, "merge-rm-extra")
-	ctx := context.Background()
-	run := func(args ...string) {
-		t.Helper()
-		res := r.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
-		if res.Err != nil {
-			t.Fatalf("%v: %v %s", args, res.Err, res.Stderr)
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	parents := []string{
+		"1111111111111111111111111111111111111111",
+		"2222222222222222222222222222222222222222",
+		"3333333333333333333333333333333333333333",
+		"4444444444444444444444444444444444444444",
+	}
+	revs := make([]jj.Revision, len(parents))
+	for i, id := range parents {
+		revs[i] = jj.Revision{
+			ChangeID:      fmt.Sprintf("ch%06dxxxxxxxxxxxxxxxxxxxxxxxx", i),
+			ChangeIDShort: fmt.Sprintf("ch%02d", i),
+			CommitID:      id,
+			Description:   fmt.Sprintf("extra p%d", i+1),
 		}
 	}
-	op0, _ := client.CurrentOpID(ctx, false)
-	baseRevs, _ := client.Log(ctx, op0, "@-", 1)
-	baseID := baseRevs[0].CommitID
-	for _, msg := range []string{"extra p1", "extra p2", "extra p3", "extra p4"} {
-		run("new", baseID, "-m", msg)
-	}
-
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "merge-rm-extra loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && tt.HasText("extra p4")
-	})
-	p := app.activeProject()
-
-	var parents []string
-	for _, rev := range p.Revisions {
-		if strings.HasPrefix(rev.Summary(), "extra ") {
-			parents = append(parents, rev.CommitID)
-		}
-	}
-	if len(parents) != 4 {
-		t.Fatalf("expected 4 parents, got %d", len(parents))
-	}
+	p := attachTestProject(app, "p-merge-rm", "merge-rm-extra", "/tmp/merge-rm-extra", revs)
+	tt.Frame()
 
 	app.openMergeDialogParents(p, parents)
 	tt.Frame()
@@ -401,7 +377,8 @@ func TestMergeDialogRemoveExtraSource(t *testing.T) {
 	}
 }
 
-func TestDropInsertBeforeTriggersNonSelfReviewGuard(t *testing.T) {
+func TestDropInsertBeforeTriggersNonSelfReviewGuard_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, r, client := createShortM3Repo(t, "drag-guard-before")
 	ctx := context.Background()

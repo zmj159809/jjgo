@@ -78,7 +78,8 @@ func TestCloseOtherTabForWorkspaceRootRefusesDirtyTab(t *testing.T) {
 	}
 }
 
-func TestReopenLastProjectsPreservesOrderAndActiveTab(t *testing.T) {
+func TestReopenLastProjectsPreservesOrderAndActiveTab_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dirAlpha := createNamedTestRepo(t, "alpha-restore", "feat: alpha")
 	dirBeta := createNamedTestRepo(t, "beta-restore", "feat: beta")

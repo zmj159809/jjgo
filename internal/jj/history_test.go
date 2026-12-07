@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-func TestFileHistoryAndBlameAtSnapshot(t *testing.T) {
+func TestFileHistoryAndBlameAtSnapshot_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()

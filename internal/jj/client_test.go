@@ -19,7 +19,7 @@ func requireJJ(t *testing.T) {
 func initTestJJRepo(t *testing.T) (string, *ExecRunner, *Client) {
 	t.Helper()
 	requireJJ(t)
-	dir := t.TempDir()
+	dir := shortTempDir(t, "jjgo-jj-")
 	cachedJJBaseRepo(t, dir)
 	runner := NewExecRunner("jj")
 	return dir, runner, NewClient(dir, runner)
@@ -110,7 +110,8 @@ func TestDetectRepoNestedGitInsideJJ(t *testing.T) {
 	}
 }
 
-func TestClientCoreWorkflowWithRealJJ(t *testing.T) {
+func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()

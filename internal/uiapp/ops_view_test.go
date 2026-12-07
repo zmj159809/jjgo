@@ -1,10 +1,6 @@
 package uiapp
 
 import (
-	"context"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
 	"jjgo/internal/i18n"
@@ -13,42 +9,20 @@ import (
 
 func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 	t.Parallel()
-	dir := createRealTestRepo(t)
-	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	runJJ := func(args ...string) {
-		t.Helper()
-		res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: args})
-		if res.Err != nil {
-			t.Fatalf("jj %v failed: %v (%s)", args, res.Err, res.Stderr)
-		}
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	p := attachTestProject(app, "p-ops-snap", "ops-snap", "/tmp/ops-snap", nil)
+	p.ActiveView = ViewOperations
+	p.Operations = []jj.Operation{
+		{ID: "op-444444444444", Description: "new empty commit", User: "tester", Time: "2026-12-08 00:04", Current: true},
+		{ID: "op-333333333333", Description: "snapshot working copy", User: "tester", Time: "2026-12-08 00:03", Snapshot: true},
+		{ID: "op-222222222222", Description: "snapshot working copy", User: "tester", Time: "2026-12-08 00:02", Snapshot: true},
+		{ID: "op-111111111111", Description: "initialize repo", User: "tester", Time: "2026-12-08 00:01", Root: true},
 	}
-
-	target := filepath.Join(dir, "hello.txt")
-	if err := os.WriteFile(target, []byte("snap 1\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runJJ("status")
-	if err := os.WriteFile(target, []byte("snap 2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	runJJ("status")
-	runJJ("new", "-m", "after-snapshots")
-
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "repo loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && len(p.Operations) >= 4
-	})
-	p := app.activeProject()
-
-	if err := tt.Click(app.tr.T("toolbar.view.ops")); err != nil {
-		t.Fatalf("click Operations: %v", err)
-	}
-	waitUntil(t, tt, q, "operations view loaded", func() bool {
-		return p.ActiveView == ViewOperations && !p.OpShowLoading && strings.TrimSpace(p.OpShowText) != ""
-	})
+	p.OpSelectedRow = p.resolveOpSelectionRow(p.Operations)
+	p.SelectedOpID = p.Operations[p.OpSelectedRow].ID
+	p.OpShowText = "operation op-444444444444 detail"
+	tt.Frame()
+	tt.Frame()
 
 	visible, snapCount := filterVisibleOperations(p.Operations, false)
 	if snapCount < 2 || len(visible) == 0 || len(visible) != len(p.Operations)-snapCount {

@@ -44,7 +44,7 @@ func initReviewTestRepo(t *testing.T) (string, *jj.ExecRunner, *jj.Client) {
 	if _, err := exec.LookPath("jj"); err != nil {
 		t.Skip("jj binary not found in PATH")
 	}
-	dir := filepath.Join(t.TempDir(), "repo")
+	dir := shortTempDir(t, "jjgo-rev-")
 	cachedReviewBaseRepo(t, dir)
 	runner := jj.NewExecRunner("jj")
 	return dir, runner, jj.NewClient(dir, runner)
@@ -186,7 +186,8 @@ func TestParseCatFileBatchSkipsOversizedObjects(t *testing.T) {
 	}
 }
 
-func TestRevisionContentFingerprintWithRealJJ(t *testing.T) {
+func TestRevisionContentFingerprintWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initReviewTestRepo(t)
 	ctx := context.Background()
@@ -241,7 +242,8 @@ func TestRevisionContentFingerprintWithRealJJ(t *testing.T) {
 	}
 }
 
-func TestMergeGuardWithRealJJ(t *testing.T) {
+func TestMergeGuardWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initReviewTestRepo(t)
 	ctx := context.Background()
@@ -306,7 +308,8 @@ func TestMergeGuardWithRealJJ(t *testing.T) {
 // TestMergeGuardMultiCommitSourceWithSelfTip guards against the original revset bug where only
 // the source tip was inspected: a branch with two Alice commits topped by a self commit must
 // still report both Alice commits as blocking.
-func TestMergeGuardMultiCommitSourceWithSelfTip(t *testing.T) {
+func TestMergeGuardMultiCommitSourceWithSelfTip_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initReviewTestRepo(t)
 	ctx := context.Background()
@@ -425,7 +428,8 @@ func TestEvaluateRejectsUnboundConfirmedRecord(t *testing.T) {
 	}
 }
 
-func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ(t *testing.T) {
+func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, runner, client := initReviewTestRepo(t)
 	ctx := context.Background()

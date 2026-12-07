@@ -27,7 +27,8 @@ func TestGraphChangeIDParts(t *testing.T) {
 	}
 }
 
-func TestLogSearchToolbar(t *testing.T) {
+func TestLogSearchToolbar_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)

@@ -8,7 +8,8 @@ import (
 	"testing"
 )
 
-func TestNodeActionTreeAndAncestry(t *testing.T) {
+func TestNodeActionTreeAndAncestry_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	t.Run("rebase", func(t *testing.T) {
 		dir, r, c := initTestJJRepo(t)
@@ -67,7 +68,8 @@ func TestNodeActionTreeAndAncestry(t *testing.T) {
 	})
 }
 
-func TestNodeActionRejectsStaleSources(t *testing.T) {
+func TestNodeActionRejectsStaleSources_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	for _, action := range []NodeAction{RebaseHere} {
 		dir, r, c := initTestJJRepo(t)

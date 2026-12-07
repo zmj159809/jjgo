@@ -11,7 +11,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
+func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -142,7 +143,8 @@ func TestTagCreateAndDeleteFromLogAndSidebar(t *testing.T) {
 	})
 }
 
-func TestTagPushToRemoteFromSidebarAndPushDialog(t *testing.T) {
+func TestTagPushToRemoteFromSidebarAndPushDialog_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	bareDir := filepath.Join(t.TempDir(), "remote.git")
@@ -310,7 +312,8 @@ func TestMergeTagsAndFilter(t *testing.T) {
 	}
 }
 
-func TestMergedTagsDisplayLocalRemoteAndBoth(t *testing.T) {
+func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	bareDir := filepath.Join(t.TempDir(), "remote.git")

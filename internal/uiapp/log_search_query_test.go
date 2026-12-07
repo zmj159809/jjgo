@@ -51,7 +51,8 @@ func TestUniqueCommitIDPrefixExtendsUntilUnique(t *testing.T) {
 	}
 }
 
-func TestLogSearchRealJJ(t *testing.T) {
+func TestLogSearchRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, r, _ := createShortM3Repo(t, "log-search")
 	ctx := context.Background()

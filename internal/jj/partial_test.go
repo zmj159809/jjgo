@@ -10,7 +10,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-func TestApplyPartialChangeWithJJ(t *testing.T) {
+func TestApplyPartialChangeWithJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	for _, action := range []PartialAction{PartialSplit, PartialSquash, PartialRestore} {
 		t.Run(string(action), func(t *testing.T) {
@@ -116,7 +117,8 @@ func TestSelectedPartialPatchAppliesOnlySelectedChangedLines(t *testing.T) {
 	}
 }
 
-func TestApplyPartialChangeRejectsMismatchedPatch(t *testing.T) {
+func TestApplyPartialChangeRejectsMismatchedPatch_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	change, client, original, _, _ := partialFixture(t)
 	change.Patch.Hunks[0].Lines[0] = "-incorrect original content"
@@ -126,7 +128,8 @@ func TestApplyPartialChangeRejectsMismatchedPatch(t *testing.T) {
 	assertPartialText(t, client, "@", change.Path, original)
 }
 
-func TestApplyPartialChangeToVisibleHistoricalRevision(t *testing.T) {
+func TestApplyPartialChangeToVisibleHistoricalRevision_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	change, client, original, _, retained := partialFixture(t)
 	ctx := t.Context()

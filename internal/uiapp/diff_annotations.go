@@ -394,14 +394,14 @@ func (a *App) renderAnnotatedDiff(c *ui.Context, p *ProjectUIState) {
 	lines := &p.DiffAnnotations.lines
 	fields := a.annotateFields()
 	widths := p.DiffAnnotations.columnWidths(fields)
-	ui.Row(c.Key("annotated-diff")).Fill().Gap(0).Direction(ui.LeftToRight).Children(func() {
+	ui.Row(c.Key("annotated-diff")).FillWidth().Grow(1).MinHeight(0).Gap(0).Direction(ui.LeftToRight).Children(func() {
 		if p.DiffLayout == editor.DiffUnified {
 			a.renderDiffAnnotationColumn(c.Key("unified-change-ids"), p, widths.both, lines.unified, fields)
 		} else {
 			a.renderDiffAnnotationColumn(c.Key("before-change-ids"), p, widths.before, lines.before, fields)
 			a.renderDiffAnnotationColumn(c.Key("after-change-ids"), p, widths.after, lines.after, fields)
 		}
-		editor.DiffView(c.Key("diff-editor"), d).Fill()
+		editor.DiffView(c.Key("diff-editor"), d).FillHeight().Grow(1).MinWidth(0)
 	})
 }
 

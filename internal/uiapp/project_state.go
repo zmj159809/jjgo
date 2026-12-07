@@ -42,10 +42,12 @@ type ProjectUIState struct {
 	GitRefBackend  *review.GitRefBackend
 	ReviewBusy     bool
 
-	OpID        string
-	Revisions   []jj.Revision
-	GraphRows   []jj.GraphRow
-	WorkingCopy *jj.Revision
+	OpID             string
+	Revisions        []jj.Revision
+	GraphRows        []jj.GraphRow
+	LogLimitOverride int  // 0 = config default, >0 = expanded limit, <0 = load all
+	LogHasMore       bool // true when last log query had additional revisions beyond limit
+	WorkingCopy      *jj.Revision
 	Bookmarks   []jj.Bookmark
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
@@ -330,7 +332,14 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 // graphQuery temporarily replaces the ordinary log search while bookmarks are selected.
 func (p *ProjectUIState) graphQuery(normalLimit int) (string, int) {
 	if len(p.TrackedGraphBookmarks) == 0 {
-		return p.RevsetQuery, normalLimit
+		switch {
+		case p.LogLimitOverride < 0:
+			return p.RevsetQuery, 0
+		case p.LogLimitOverride > normalLimit:
+			return p.RevsetQuery, p.LogLimitOverride
+		default:
+			return p.RevsetQuery, normalLimit
+		}
 	}
 	terms := make([]string, 0, len(p.TrackedGraphBookmarks))
 	for _, term := range p.TrackedGraphBookmarks {
@@ -843,8 +852,9 @@ func (p *ProjectUIState) mergeFingerprintCache(fetched map[string]string) {
 	}
 }
 
-func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revision, graphRows []jj.GraphRow, a *App) {
+func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revision, graphRows []jj.GraphRow, hasMore bool, a *App) {
 	p.Revisions = revs
+	p.LogHasMore = hasMore
 	p.reviewGraph = reviewGraphCache{}
 	p.GraphRows = graphRows
 	a.hydrateProjectReviewFingerprints(p)
@@ -895,7 +905,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.WCDescText = strings.TrimRight(snap.WorkingCopy.Description, "\r\n")
 	}
 
-	p.applyRevisionsAndSelection(snap.OpID, snap.Revisions, snap.GraphRows, a)
+	p.applyRevisionsAndSelection(snap.OpID, snap.Revisions, snap.GraphRows, snap.LogHasMore, a)
 
 	if p.ActiveView == ViewWorkingCopy && snap.WorkingCopy != nil {
 		a.ensureWorkingCopyDiffSelected(p, snap.WorkingCopy.CommitID)

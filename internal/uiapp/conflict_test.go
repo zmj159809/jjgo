@@ -11,7 +11,9 @@ import (
 	"testing"
 )
 
-func TestConflictRealThreePaneAndTools(t *testing.T) {
+func TestConflictRealThreePaneAndTools_Slow(t *testing.T) {
+	markSlowTest(t)
+	t.Parallel()
 	root := createRealTestRepo(t)
 	c := jj.NewClient(root, jj.NewExecRunner("jj"))
 	ctx := t.Context()
@@ -27,11 +29,10 @@ func TestConflictRealThreePaneAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("JJGO_TEST_CONFLICT_TOOL", "1")
-	run("config", "set", "--repo", "ui.editor", fmt.Sprintf(`[%q,"-test.run=^TestConflictExternalHelper$","--"]`, exe))
+	run("config", "set", "--repo", "ui.editor", fmt.Sprintf(`[%q,"-test.run=^TestConflictExternalHelper$","--","jjgo-conflict-helper"]`, exe))
 	run("config", "set", "--repo", "ui.merge-editor", "jjgo-test-tool")
 	run("config", "set", "--repo", "merge-tools.jjgo-test-tool.program", exe)
-	run("config", "set", "--repo", "merge-tools.jjgo-test-tool.merge-args", `["-test.run=^TestConflictExternalHelper$","--","$output"]`)
+	run("config", "set", "--repo", "merge-tools.jjgo-test-tool.merge-args", `["-test.run=^TestConflictExternalHelper$","--","jjgo-conflict-helper","$output"]`)
 	paths := []string{"1 left & right.txt", "2-ours.txt", "3-theirs.txt", "4-editor.txt", "5-tool.txt"}
 	put := func(s string) {
 		t.Helper()
@@ -144,7 +145,7 @@ func TestConflictRealThreePaneAndTools(t *testing.T) {
 
 // Invoked only by JJ with the temporary merge-output path.
 func TestConflictExternalHelper(t *testing.T) {
-	if os.Getenv("JJGO_TEST_CONFLICT_TOOL") != "1" || len(os.Args) < 3 || os.Args[len(os.Args)-2] != "--" {
+	if len(os.Args) < 4 || os.Args[len(os.Args)-3] != "--" || os.Args[len(os.Args)-2] != "jjgo-conflict-helper" {
 		t.Skip("subprocess helper")
 	}
 	if err := os.WriteFile(os.Args[len(os.Args)-1], []byte("external result\n"), 0600); err != nil {

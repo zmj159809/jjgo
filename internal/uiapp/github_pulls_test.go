@@ -54,7 +54,8 @@ func (f pullFixture) FetchPullHead(ctx context.Context, _ gh.Auth, source gh.Sou
 	return exec.CommandContext(ctx, "git", "--git-dir", gitDir, "update-ref", ref, f.head).Run()
 }
 
-func TestGitHubPullDialogChecksOutTheSelectedCommit(t *testing.T) {
+func TestGitHubPullDialogChecksOutTheSelectedCommit_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not found in PATH")

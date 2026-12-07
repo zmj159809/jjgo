@@ -38,7 +38,8 @@ func TestDoctorEffectiveIdentity(t *testing.T) {
 	check("Inherited Name", "")
 }
 
-func TestDoctorRemoteCRUD(t *testing.T) {
+func TestDoctorRemoteCRUD_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	_, _, c := initTestJJRepo(t)
 	ctx := context.Background()

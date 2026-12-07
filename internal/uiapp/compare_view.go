@@ -332,7 +332,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 		})
 
 		if p.CompareFromRev == "" || p.CompareToRev == "" {
-			ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 				components.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
 			})
 			return
@@ -358,15 +358,15 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 				ui.Box(c).FillWidth().Height(1).Background(t.Border)
 				switch {
 				case p.CompareLoading:
-					ui.Column(c).Fill().Center().Children(func() {
+					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 						components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
 					})
 				case p.CompareErr != "":
-					ui.Column(c).Fill().Center().Padding(t.Space(3)).Children(func() {
+					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(3)).Children(func() {
 						components.Text(c, p.CompareErr).TextColor(t.Danger)
 					})
 				case len(p.CompareFiles) == 0:
-					ui.Column(c).Fill().Center().Children(func() {
+					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 						components.Text(c, a.tr.T("compare.empty")).TextColor(t.TextMuted)
 					})
 				default:
@@ -378,7 +378,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 			})
 		}, func() {
 			a.renderPreviewPane(c, p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, true)
-		}).SplitReset(34).Fill()
+		}).SplitReset(34).FillWidth().Grow(1).MinHeight(0)
 	})
 }
 

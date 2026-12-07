@@ -137,7 +137,8 @@ func TestCommandPaletteFilterAndExecute(t *testing.T) {
 	}
 }
 
-func TestCtrlDCompareAndCtrlSSaveFile(t *testing.T) {
+func TestCtrlDCompareAndCtrlSSaveFile_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -189,21 +190,34 @@ func TestCtrlDCompareAndCtrlSSaveFile(t *testing.T) {
 
 func TestHideGitTrackingRefsPreference(t *testing.T) {
 	t.Parallel()
-	dir := createRealTestRepo(t)
-	runner := jj.NewExecRunner("jj")
-	if res := runner.Run(t.Context(), jj.RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@-"}}); res.Err != nil {
-		t.Fatalf("bookmark create: %v (%s)", res.Err, res.Stderr)
-	}
-
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 	if !app.cfg.HideGitTrackingRefs {
 		t.Fatal("expected HideGitTrackingRefs enabled by default")
 	}
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "repo loaded with bookmark", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && len(p.Bookmarks) > 0
+	p := attachTestProject(app, "p-hide-git", "hide-git", "/tmp/hide-git", []jj.Revision{
+		{
+			ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ChangeIDShort:      "aa",
+			CommitID:           "1111111111111111111111111111111111111111",
+			Parents:            []string{"2222222222222222222222222222222222222222"},
+			Description:        "wip: current",
+			CurrentWorkingCopy: true,
+		},
+		{
+			ChangeID:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+			ChangeIDShort:   "bb",
+			CommitID:        "2222222222222222222222222222222222222222",
+			Description:     "feat: initial file",
+			LocalBookmarks:  jj.RefList{"main"},
+			RemoteBookmarks: jj.RefList{"main@git"},
+		},
 	})
+	p.Bookmarks = []jj.Bookmark{
+		{Name: "main", Present: true, TargetCommitID: "2222222222222222222222222222222222222222", TargetChangeID: "bbbbbbbb"},
+		{Name: "main", Remote: "git", Present: true, Tracked: true, Synced: true, TargetCommitID: "2222222222222222222222222222222222222222", TargetChangeID: "bbbbbbbb"},
+	}
+	tt.Frame()
+	tt.Frame()
 
 	// @git tracking ref must be hidden by default in both Remotes sidebar and Log summary badges.
 	if tt.HasText("main@git") {
@@ -261,14 +275,12 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 
 func TestLogListUsesTranslucentSelectionColor(t *testing.T) {
 	t.Parallel()
-	dir := createRealTestRepo(t)
-	app, tt, q := newTestApp(t, i18n.LocaleEn)
-	app.OpenDirectory(dir)
-	waitUntil(t, tt, q, "repo loaded", func() bool {
-		p := app.activeProject()
-		return p != nil && !p.Loading && len(p.Revisions) >= 2
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	p := attachTestProject(app, "p-sel-color", "sel-color", "/tmp/sel-color", []jj.Revision{
+		{ChangeID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ChangeIDShort: "aa", CommitID: "1111111111111111111111111111111111111111", Description: "wip", CurrentWorkingCopy: true},
+		{ChangeID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ChangeIDShort: "bb", CommitID: "2222222222222222222222222222222222222222", Description: "base"},
 	})
-	p := app.activeProject()
+	tt.Frame()
 	if p.LogList.SelectionColor == ui.Transparent || p.LogList.SelectionColor != app.theme.UI.Selection {
 		t.Fatalf("expected LogList.SelectionColor = theme Selection (%+v), got %+v", app.theme.UI.Selection, p.LogList.SelectionColor)
 	}
@@ -359,7 +371,8 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 	}
 }
 
-func TestAddRepoMenuShowsAndReopensRecentRepo(t *testing.T) {
+func TestAddRepoMenuShowsAndReopensRecentRepo_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir1 := createRealTestRepo(t)
 	dir2 := createRealTestRepo(t)

@@ -54,7 +54,8 @@ func TestSquashAffectedRevset(t *testing.T) {
 	}
 }
 
-func TestReviewFilterAndPresetRepeatClickToggle(t *testing.T) {
+func TestReviewFilterAndPresetRepeatClickToggle_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)

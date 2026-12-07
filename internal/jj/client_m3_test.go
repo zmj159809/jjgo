@@ -16,13 +16,14 @@ const testPNG1x1Base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQV
 func initShortTestJJRepo(t *testing.T) (string, *ExecRunner, *Client) {
 	t.Helper()
 	requireJJ(t)
-	dir := filepath.Join(t.TempDir(), "repo")
+	dir := shortTempDir(t, "jjgo-m3-")
 	cachedJJBaseRepo(t, dir)
 	runner := NewExecRunner("jj")
 	return dir, runner, NewClient(dir, runner)
 }
 
-func TestRangeDiffFileShowAndMergeWithRealJJ(t *testing.T) {
+func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir, _, client := initShortTestJJRepo(t)
 	ctx := context.Background()

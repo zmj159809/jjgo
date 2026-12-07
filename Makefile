@@ -17,7 +17,7 @@ endif
 
 BINARY := $(BUILD_DIR)/jjgo$(EXE)
 
-.PHONY: help build build-gui release release-portable package run test test-core test-jj test-ui vet check clean
+.PHONY: help build build-gui release release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui vet check clean
 
 help:
 	@echo Available targets:
@@ -27,7 +27,12 @@ help:
 	@echo   make release-portable  Build GitHub Release portable archive + SHA256SUMS without Windows NSIS installer
 	@echo   make package           Package raw platform outputs via go tool mygo build (supports VERSION= / PLATFORM=)
 	@echo   make run               Run app in development mode
-	@echo   make test              Run all Go tests
+	@echo   make test              Run all Go tests (fast + slow)
+	@echo   make test-fast         Run fast unit and headless UI tests (skips _Slow integration tests)
+	@echo   make test-slow         Run only marked _Slow integration tests
+	@echo   make test-slow-core    Run marked _Slow tests in review/workspace packages
+	@echo   make test-slow-jj      Run marked _Slow tests in internal/jj
+	@echo   make test-slow-ui      Run marked _Slow tests in internal/uiapp
 	@echo   make test-core         Run core unit tests (config/i18n/theme/preview/review/workspace)
 	@echo   make test-jj           Run Jujutsu CLI integration tests
 	@echo   make test-ui           Run headless UI regression tests
@@ -55,6 +60,21 @@ run:
 
 test:
 	go test -v ./...
+
+test-fast:
+	go test -short ./...
+
+test-slow:
+	go test -v -parallel 8 -timeout 5m -run _Slow ./...
+
+test-slow-core:
+	go test -v -parallel 8 -timeout 3m -run _Slow ./internal/review/... ./internal/workspace/...
+
+test-slow-jj:
+	go test -v -parallel 8 -timeout 3m -run _Slow ./internal/jj/...
+
+test-slow-ui:
+	go test -v -parallel 8 -timeout 5m -run _Slow ./internal/uiapp/...
 
 test-core:
 	go test -v ./internal/config/... ./internal/i18n/... ./internal/theme/... ./internal/preview/... ./internal/review/... ./internal/workspace/...

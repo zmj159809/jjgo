@@ -13,7 +13,7 @@ import (
 
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	ui.Column(c).Key("refs-sidebar").Fill().Background(a.theme.SidebarBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+	ui.Column(c).Key("refs-sidebar").FillWidth().Grow(1).MinHeight(0).Background(a.theme.SidebarBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
 			ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
 				components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
@@ -44,7 +44,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
 		tags := filterMergedTags(mergeTags(p.visibleTags(a.cfg.HideGitTrackingRefs)), query)
 
-		ui.Scroll(c).Fill().Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
+		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
 			a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
 				"refs-create-ws-btn", a.tr.T("refs.workspace_create"), lucide.Plus(), func() {
 					target := p.SelectedCommitID

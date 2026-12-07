@@ -108,7 +108,8 @@ func TestWorkspaceEditorOpenAndSaveRunAsyncOffUIThread(t *testing.T) {
 	}
 }
 
-func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy(t *testing.T) {
+func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	root := createRealTestRepo(t)
 	c := jj.NewClient(root, jj.NewExecRunner("jj"))

@@ -9,7 +9,8 @@ import (
 	"testing"
 )
 
-func TestCheckoutPullHeadUsesFetchedCommitAndCleansRef(t *testing.T) {
+func TestCheckoutPullHeadUsesFetchedCommitAndCleansRef_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not found in PATH")

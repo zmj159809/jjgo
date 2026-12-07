@@ -55,11 +55,11 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 				if doc.ReadOnlyNote != "" {
 					components.Text(c, doc.ReadOnlyNote).TextColor(t.Warning).Padding(t.Space(1), t.Space(2))
 				}
-				ui.Box(c).Fill().Padding(t.Space(1)).Children(func() {
+				ui.Box(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1)).Children(func() {
 					editor.View(c.Key("editor-"+p.FileActivePath), &doc.Editor).Fill()
 				})
 			} else {
-				ui.Column(c).Fill().Center().Children(func() {
+				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 					components.Text(c, a.tr.T("files.select")).TextColor(t.TextMuted)
 				})
 			}
@@ -77,7 +77,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	services := c.Services()
-	pane := ui.Column(c).Key("workspace-files-tree-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip()
+	pane := ui.Column(c).Key("workspace-files-tree-pane").FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip()
 	a.attachWorkspaceFileMenu(services, pane, p, ".", true)
 	pane.Children(func() {
 		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
@@ -127,7 +127,7 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 			}
 			components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…")
 		})
-	}).Fill()
+	}).FillWidth().Grow(1).MinHeight(0)
 	a.loadWorkspaceFolder(p)
 	if out.Changed() && p.BrowserSelectedRow >= 0 && p.BrowserSelectedRow < p.BrowserTree.Rows() {
 		item := p.BrowserTree.Item(p.BrowserSelectedRow)

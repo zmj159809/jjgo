@@ -11,7 +11,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestWriteLockSurvivesConcurrentReadRefreshAndGuard(t *testing.T) {
+func TestWriteLockSurvivesConcurrentReadRefreshAndGuard_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -113,7 +114,8 @@ func TestWriteLockSurvivesConcurrentReadRefreshAndGuard(t *testing.T) {
 	})
 }
 
-func TestGuardLockSurvivesConcurrentRefresh(t *testing.T) {
+func TestGuardLockSurvivesConcurrentRefresh_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)

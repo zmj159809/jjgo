@@ -12,7 +12,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-func TestWorkspaceEditorSaveVisibleInJJDiff(t *testing.T) {
+func TestWorkspaceEditorSaveVisibleInJJDiff_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	root := createRealTestRepo(t)
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -52,7 +53,8 @@ func TestWorkspaceEditorSaveVisibleInJJDiff(t *testing.T) {
 	}
 }
 
-func TestBookmarkAncestors(t *testing.T) {
+func TestBookmarkAncestors_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	root := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")
@@ -134,7 +136,8 @@ func (r *recordingRunner) snapshot() []jj.RunRequest {
 	return slices.Clone(r.reqs)
 }
 
-func TestBookmarkToggleUsesLogOnlyRefresh(t *testing.T) {
+func TestBookmarkToggleUsesLogOnlyRefresh_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	root := createRealTestRepo(t)
 	runner := jj.NewExecRunner("jj")

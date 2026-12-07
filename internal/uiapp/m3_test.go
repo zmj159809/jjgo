@@ -26,7 +26,8 @@ func createShortM3Repo(t *testing.T, name string) (string, *jj.ExecRunner, *jj.C
 	return dir, runner, jj.NewClient(dir, runner)
 }
 
-func TestCompareAndRenderedPreviews(t *testing.T) {
+func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir, _, client := createShortM3Repo(t, "cmp-repo")
@@ -173,7 +174,8 @@ func TestCompareAndRenderedPreviews(t *testing.T) {
 	})
 }
 
-func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
+func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir, runner, client := createShortM3Repo(t, "rev-repo")
@@ -306,7 +308,8 @@ func TestNonSelfReviewLifecycleAndStaleDetection(t *testing.T) {
 	}
 }
 
-func TestMergeGuardInterceptionAndFlows(t *testing.T) {
+func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir, runner, client := createShortM3Repo(t, "guard-repo")
@@ -392,7 +395,8 @@ func TestMergeGuardInterceptionAndFlows(t *testing.T) {
 	}
 }
 
-func TestReviewGitRefSyncAndPush(t *testing.T) {
+func TestReviewGitRefSyncAndPush_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir := createNamedTestRepo(t, "gitref-repo", "feat: local work")

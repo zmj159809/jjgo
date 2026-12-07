@@ -88,14 +88,14 @@ func (a *App) renderConflictView(c *ui.Context, p *ProjectUIState) {
 			button("complete", b.done, func() { b.done = true })
 			button("save", remaining != 0, func() { a.finishConflictFile(p, "manual") })
 		})
-		ui.Row(c).Fill().Gap(6).Children(func() {
+		ui.Row(c).FillWidth().Grow(1).MinHeight(0).Gap(6).Children(func() {
 			pane := func(key string, st *editor.State, accept func()) {
 				ui.Column(c.Key(key)).Width(0).Grow(1).FillHeight().Clip().Gap(4).Children(func() {
 					components.Text(c, a.tr.T("conflict."+key)).Bold()
 					if accept != nil {
 						button("accept"+key, false, accept)
 					}
-					editor.View(c.Key(fmt.Sprintf("%s/%s/%d/%s", s.rev.CommitID, f.Path, n, key)), st).Fill()
+					editor.View(c.Key(fmt.Sprintf("%s/%s/%d/%s", s.rev.CommitID, f.Path, n, key)), st).FillWidth().Grow(1).MinHeight(0)
 				})
 			}
 			pane("left", &b.left, func() { b.accept(&b.left) })

@@ -74,7 +74,8 @@ func createNamedTestRepo(t *testing.T, folderName, desc string) string {
 	return dir
 }
 
-func TestMultiProjectTabsAndExternalWatcherRefresh(t *testing.T) {
+func TestMultiProjectTabsAndExternalWatcherRefresh_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dirAlpha := createNamedTestRepo(t, "alpha-repo", "alpha initial")
@@ -147,7 +148,8 @@ func TestMultiProjectTabsAndExternalWatcherRefresh(t *testing.T) {
 	}
 }
 
-func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
+func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir := createNamedTestRepo(t, "bm-repo", "feat: target commit")
@@ -232,7 +234,8 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm(t *testing.T) {
 	})
 }
 
-func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
+func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir := createNamedTestRepo(t, "hist-repo", "feat: two files")
@@ -336,7 +339,8 @@ func TestHistoryRewriteOperationsAndSettings(t *testing.T) {
 	}
 }
 
-func TestPushDialogDryRunAndDeletedDangerConfirm(t *testing.T) {
+func TestPushDialogDryRunAndDeletedDangerConfirm_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir := createNamedTestRepo(t, "push-repo", "feat: pushable")
@@ -388,7 +392,8 @@ func TestPushDialogDryRunAndDeletedDangerConfirm(t *testing.T) {
 	}
 }
 
-func TestBookmarkRenameTrackedKeepsLocalAndRemoteBookmarksVisible(t *testing.T) {
+func TestBookmarkRenameTrackedKeepsLocalAndRemoteBookmarksVisible_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 
 	dir := createNamedTestRepo(t, "bm-rename-repo", "feat: pushable")

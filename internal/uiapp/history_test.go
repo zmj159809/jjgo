@@ -6,7 +6,8 @@ import (
 	"jjgo/internal/i18n"
 )
 
-func TestHistoryViewsFromLogMenus(t *testing.T) {
+func TestHistoryViewsFromLogMenus_Slow(t *testing.T) {
+	markSlowTest(t)
 	t.Parallel()
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
 	app.OpenDirectory(createRealTestRepo(t))
