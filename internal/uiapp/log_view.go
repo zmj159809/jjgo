@@ -28,32 +28,6 @@ func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
 	return "", id
 }
 
-func uniqueCommitIDPrefix(rev jj.Revision, revisions []jj.Revision) string {
-	commitID := rev.CommitID
-	if commitID == "" {
-		return ""
-	}
-	length := min(8, len(commitID))
-	if strings.HasPrefix(commitID, rev.CommitIDShort) && len(rev.CommitIDShort) > length {
-		length = len(rev.CommitIDShort)
-	}
-	for length < len(commitID) {
-		prefix := commitID[:length]
-		collision := false
-		for _, other := range revisions {
-			if other.CommitID != commitID && strings.HasPrefix(other.CommitID, prefix) {
-				collision = true
-				break
-			}
-		}
-		if !collision {
-			break
-		}
-		length++
-	}
-	return commitID[:length]
-}
-
 func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(6)).Children(func() {
@@ -460,8 +434,8 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
 				a.openDescribeDialog(p, r)
 			}
-			if m.Item(a.tr.T("detail.copy_commit")).Disabled(r.CommitID == "").Chosen() {
-				services.WriteClipboard(uniqueCommitIDPrefix(r, p.Revisions))
+			if m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").Chosen() {
+				services.WriteClipboard(r.DisplayChangeID())
 				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 			}
 			if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
@@ -791,13 +765,6 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_change")).
 					Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
 					services.WriteClipboard(rev.DisplayChangeID())
-					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
-				}
-				components.Text(c, a.tr.T("detail.commit_id")+": "+rev.ShortCommitID()).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
-				if components.Button(c.Key("copy-commit-id"), "", components.ButtonGhost).
-					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_commit")).
-					Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
-					services.WriteClipboard(rev.CommitID)
 					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 				}
 				if rev.CurrentWorkingCopy {

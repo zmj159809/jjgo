@@ -2,12 +2,14 @@ package uiapp
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -426,18 +428,18 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	if p.SelectedRow != 1 {
 		t.Fatalf("expected right-clicked row 1 selected, got %d", p.SelectedRow)
 	}
-	if !slices.Contains(tt.Menu(), app.tr.T("detail.copy_commit")) {
-		t.Fatalf("commit context menu is missing copy action: %q", tt.Menu())
+	if !slices.Contains(tt.Menu(), app.tr.T("detail.copy_change")) {
+		t.Fatalf("change context menu is missing copy action: %q", tt.Menu())
 	}
 	selected := p.selectedRevision()
 	if selected == nil {
 		t.Fatal("right-clicked commit was not selected")
 	}
-	if err := tt.ChooseMenuItem(app.tr.T("detail.copy_commit")); err != nil {
+	if err := tt.ChooseMenuItem(app.tr.T("detail.copy_change")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := tt.Clipboard(), uniqueCommitIDPrefix(*selected, p.Revisions); got != want {
-		t.Fatalf("copied commit ID = %q, want %q", got, want)
+	if got, want := tt.Clipboard(), selected.DisplayChangeID(); got != want {
+		t.Fatalf("copied change ID = %q, want %q", got, want)
 	}
 
 	// 3. Close menu before checking bookmark context menu.
@@ -475,5 +477,57 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	tt.CloseMenu()
 	if m := tt.Menu(); m != nil {
 		t.Fatalf("expected bookmark context menu closed, got %q", m)
+	}
+}
+
+type staleOnceRunner struct {
+	inner    jj.Runner
+	injected atomic.Bool
+}
+
+func (r *staleOnceRunner) Run(ctx context.Context, req jj.RunRequest) jj.RunResult {
+	if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" &&
+		!slices.Contains(req.Args, "--ignore-working-copy") && r.injected.CompareAndSwap(false, true) {
+		return jj.RunResult{
+			Stderr:   "Error: The working copy is stale (not updated since operation ec3dee34dcd1).\n\nHint: Run `jj workspace update-stale` to update it.",
+			ExitCode: 1,
+			Err:      errors.New("exit status 1"),
+		}
+	}
+	return r.inner.Run(ctx, req)
+}
+
+func TestOpeningStaleWorkspaceOffersRepair(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	root := createRealTestRepo(t)
+	p := attachTestProject(app, "stale-open", "stale-open", root, nil)
+	p.OpenErrorDialogOnFailure = true
+	runner := &staleOnceRunner{inner: jj.NewExecRunner("jj")}
+	p.Project.Client = jj.NewClient(root, runner)
+
+	app.RefreshProject(p, true)
+	waitUntil(t, tt, q, "stale workspace error", func() bool {
+		return !p.Loading && p.StatusErr != ""
+	})
+	if !tt.HasText("Could not open repository") {
+		t.Fatalf("stale workspace did not open a repair dialog: %q", tt.Texts())
+	}
+	if !tt.HasText("jj workspace update-stale") {
+		t.Fatalf("stale workspace dialog has no repair action: %q", tt.Texts())
+	}
+	if err := tt.Click("Update Stale Workspace"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "workspace loaded after stale repair", func() bool {
+		return !p.Loading && p.WorkingCopy != nil && len(p.Revisions) != 0
+	})
+	if logs := runner.inner.(*jj.ExecRunner).Logs(); !slices.ContainsFunc(logs, func(entry jj.CommandLogEntry) bool {
+		return strings.Contains(entry.Command, "workspace update-stale") && entry.ExitCode == 0
+	}) {
+		t.Fatalf("stale workspace repair command was not recorded as successful: %+v", logs)
+	}
+	if result := runner.inner.Run(context.Background(), jj.RunRequest{Dir: root, Args: []string{"status"}}); result.Err != nil {
+		t.Fatalf("jj status after repair failed: %v (%s)", result.Err, result.Stderr)
 	}
 }

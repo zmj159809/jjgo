@@ -416,7 +416,6 @@ func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, ro
 			services.WriteClipboard(changeID)
 			a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 		}
-		components.Text(c, rev.ShortCommitID()).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 		summary := rev.Summary()
 		if summary == "" {
 			if rev.Root {
@@ -526,7 +525,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 		wc := p.WorkingCopy
 		wcTitle = fmt.Sprintf("@ — %s (Working Copy)", wc.DisplayChangeID())
 		wcDesc = wc.Summary()
-		wcShortcut = wc.ShortCommitID()
+		wcShortcut = wc.DisplayChangeID()
 		wcKeywords = append(wcKeywords, wc.ChangeID, wc.DisplayChangeID(), wc.CommitID, wc.ShortCommitID(), wc.Description)
 	}
 	addItem(command.Item{
@@ -546,7 +545,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 		if parent := p.findRevisionByExpr("@-"); parent != nil {
 			parentTitle = fmt.Sprintf("@- — %s (Parent of @)", parent.DisplayChangeID())
 			parentDesc = parent.Summary()
-			parentShortcut = parent.ShortCommitID()
+			parentShortcut = parent.DisplayChangeID()
 			parentKeywords = append(parentKeywords, parent.ChangeID, parent.DisplayChangeID(), parent.CommitID, parent.ShortCommitID(), parent.Description)
 		}
 		addItem(command.Item{
@@ -676,7 +675,7 @@ func (a *App) buildComparePickerItems(p *ProjectUIState) ([]command.Item, map[st
 			Title:       fmt.Sprintf("%s  %s", rev.DisplayChangeID(), summary),
 			Description: strings.Join(descParts, " · "),
 			Group:       revGroup,
-			Shortcut:    rev.ShortCommitID(),
+			Shortcut:    rev.DisplayChangeID(),
 			Icon:        icon,
 			Keywords:    keywords,
 		}, rev.CommitID)

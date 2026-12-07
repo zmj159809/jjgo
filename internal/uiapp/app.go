@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -710,6 +711,7 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 			a.activeProjectID = existing.ID
 			a.wsMgr.SetActive(existing.ID)
 		}
+		existing.OpenErrorDialogOnFailure = true
 		a.RefreshProject(existing, true)
 		return
 	}
@@ -731,6 +733,7 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 	}
 
 	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
+	p.OpenErrorDialogOnFailure = true
 	if restoring {
 		a.insertRestoredProjectOrder(p.ID)
 	} else if !slices.Contains(a.projectOrder, p.ID) {
@@ -836,7 +839,7 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 				return
 			}
 			if err != nil {
-				p.StatusErr = err.Error()
+				a.recordProjectOpenError(p, err)
 				return
 			}
 			p.mergeFingerprintCache(fetched)
@@ -879,13 +882,25 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 				return
 			}
 			if err != nil {
-				p.StatusErr = err.Error()
+				a.recordProjectOpenError(p, err)
 				return
 			}
 			p.mergeFingerprintCache(fetched)
 			p.applySnapshot(snap, a)
 		})
 	})
+}
+
+func (a *App) recordProjectOpenError(p *ProjectUIState, err error) {
+	p.StatusErr = err.Error()
+	if !p.OpenErrorDialogOnFailure {
+		return
+	}
+	kind := openRepoIssueError
+	if errors.Is(err, jj.ErrStaleWorkingCopy) {
+		kind = openRepoIssueStaleWorkspace
+	}
+	p.OpenIssue = openRepoIssue{Kind: kind, Message: err.Error(), Open: true}
 }
 
 // RefreshLogOnly refreshes only the commit graph revisions at the cached OpID for filter/bookmark toggles.
@@ -1538,7 +1553,7 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 	if summary == "" {
 		summary = a.tr.T("log.no_description")
 	}
-	target := fmt.Sprintf("%s (%s) — %s", rev.DisplayChangeID(), rev.ShortCommitID(), summary)
+	target := fmt.Sprintf("%s — %s", rev.DisplayChangeID(), summary)
 	a.confirmDlg = ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
@@ -1563,7 +1578,7 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 	}
 	title := a.tr.T("dialog.danger.restore_all_title")
 	msg := a.tr.T("dialog.danger.restore_all_msg")
-	affected := []string{fmt.Sprintf("%s (%s)", rev.DisplayChangeID(), rev.ShortCommitID())}
+	affected := []string{rev.DisplayChangeID()}
 	var paths []string
 	if filePath != "" {
 		title = a.tr.T("dialog.danger.restore_file_title")

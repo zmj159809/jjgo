@@ -81,7 +81,8 @@ func TestEvolutionInterdiffUsesActualPredecessor(t *testing.T) {
 		t.Fatalf("change evolution = %+v, err = %v", entries, err)
 	}
 	if entries[0].CommitID != newer.CommitID || entries[0].ChangeID != older.ChangeID ||
-		!slices.Contains(entries[0].Predecessors, older.CommitID) || entries[0].Operation == "" || entries[0].Time == "" {
+		!slices.Contains(entries[0].Predecessors, older.CommitID) ||
+		!slices.Contains(entries[0].PredecessorChangeIDs, older.ChangeID) || entries[0].Operation == "" || entries[0].Time == "" {
 		t.Fatalf("expected exact predecessor and rewrite metadata, got %+v", entries[0])
 	}
 	diff, err := client.Interdiff(ctx, opID, older.CommitID, newer.CommitID, 1024)

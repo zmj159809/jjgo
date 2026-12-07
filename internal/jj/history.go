@@ -19,13 +19,15 @@ const evolutionTemplate = `"{\"commit_id\":" ++ json(commit.commit_id()) ++ ` +
 	`",\"description\":" ++ json(commit.description()) ++ ` +
 	`",\"operation\":" ++ json(operation.description()) ++ ` +
 	`",\"time\":" ++ json(commit.committer().timestamp().local().format("%Y-%m-%d %H:%M")) ++ ` +
-	`",\"predecessors\":" ++ json(predecessors.map(|p| p.commit_id())) ++ "}\n"`
+	`",\"predecessors\":" ++ json(predecessors.map(|p| p.commit_id())) ++ ` +
+	`",\"predecessor_change_ids\":" ++ json(predecessors.map(|p| p.change_id())) ++ "}\n"`
 
 type EvolutionEntry struct {
 	Revision
-	Operation    string   `json:"operation"`
-	Time         string   `json:"time"`
-	Predecessors []string `json:"predecessors"`
+	Operation            string   `json:"operation"`
+	Time                 string   `json:"time"`
+	Predecessors         []string `json:"predecessors"`
+	PredecessorChangeIDs []string `json:"predecessor_change_ids"`
 }
 
 type AttributedLine struct {

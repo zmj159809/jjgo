@@ -2,12 +2,24 @@ package jj
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestResultErrorClassifiesStaleWorkingCopy(t *testing.T) {
+	err := resultError("jj op log", RunResult{
+		Stderr:   "Error: The working copy is stale (not updated since operation ec3dee34dcd1).",
+		ExitCode: 1,
+		Err:      errors.New("exit status 1"),
+	})
+	if !errors.Is(err, ErrStaleWorkingCopy) {
+		t.Fatalf("stale working-copy error = %v, want ErrStaleWorkingCopy", err)
+	}
+}
 
 func requireJJ(t *testing.T) {
 	t.Helper()

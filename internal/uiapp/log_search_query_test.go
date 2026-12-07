@@ -34,23 +34,6 @@ func TestLogSearchRevset(t *testing.T) {
 	}
 }
 
-func TestUniqueCommitIDPrefixExtendsUntilUnique(t *testing.T) {
-	t.Parallel()
-	first := jj.Revision{CommitID: "12345678abcdef0011223344556677889900aabb", CommitIDShort: "12345678"}
-	second := jj.Revision{CommitID: "12345678bcfedc0011223344556677889900aabb", CommitIDShort: "12345678"}
-	third := jj.Revision{CommitID: "12345678cd12340011223344556677889900aabb", CommitIDShort: "12345678"}
-	if got := uniqueCommitIDPrefix(first, []jj.Revision{first, second, third}); got != "12345678a" {
-		t.Fatalf("commit prefix = %q, want first unique 9-character prefix", got)
-	}
-	first.CommitIDShort = "12345678abcdef0"
-	if got := uniqueCommitIDPrefix(first, []jj.Revision{first, third}); got != "12345678abcdef0" {
-		t.Fatalf("JJ-provided unique prefix = %q, want %q", got, first.CommitIDShort)
-	}
-	if got := uniqueCommitIDPrefix(jj.Revision{}, nil); got != "" {
-		t.Fatalf("empty commit prefix = %q, want empty", got)
-	}
-}
-
 func TestLogSearchRealJJ_Slow(t *testing.T) {
 	markSlowTest(t)
 	t.Parallel()

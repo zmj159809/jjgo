@@ -74,7 +74,6 @@ var zhHansMessages = map[string]string{
 	"badge.immutable":                          "不可变",
 	"badge.divergent":                          "分叉",
 	"detail.change_id":                         "Change ID",
-	"detail.commit_id":                         "Commit ID",
 	"detail.author":                            "作者",
 	"detail.time":                              "时间",
 	"detail.parents":                           "父提交",

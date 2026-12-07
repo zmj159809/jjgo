@@ -2,7 +2,6 @@ package uiapp
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -191,7 +190,7 @@ func (a *App) renderHistoryDialog(c *ui.Context) {
 			components.Text(c, title).Bold().FontSize(16).Shrink(0)
 			target := s.query.filePath
 			if target == "" {
-				target = historyCommitPrefix(s.query.commitID)
+				target = historyChangeLabel(s, s.query.commitID)
 			}
 			components.Text(c, target).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			components.Button(c.Key("history-close"), a.tr.T("dialog.close"), components.ButtonSecondary).OnClick(func() {
@@ -239,7 +238,7 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(0.5), t.Space(1)).Gap(t.Space(0.3)).Children(func() {
 			components.Text(c, summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
-			components.Text(c, fmt.Sprintf("%s  %s  %s", entry.DisplayChangeID(), entry.ShortCommitID(), entry.Time)).
+			components.Text(c, entry.DisplayChangeID()+"  "+entry.Time).
 				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			components.Text(c, historyMetadata(entry)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 		})
@@ -271,7 +270,7 @@ func (a *App) renderHistoryDetail(c *ui.Context, s *historyDialogState) {
 			components.Button(c.Key("history-blame-mode"), a.tr.T("history.blame"), components.ButtonOutline).
 				Disabled(s.blame).OnClick(func() { s.blame = true; a.loadHistoryDetail() })
 			if d != nil {
-				components.Text(c, historyCommitPrefix(d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				components.Text(c, historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			}
 		})
 	} else if s.base != "" {
@@ -309,17 +308,17 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 		components.Text(c, a.tr.T("history.predecessor")).TextColor(t.TextMuted)
 		predecessors := s.rows[s.row].Predecessors
 		if len(predecessors) == 1 {
-			components.Text(c, historyCommitPrefix(s.base)).Font(a.theme.MonoFont.Family)
+			components.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
 			return
 		}
 		picker := components.Select(c.Key("history-predecessor-select"), &s.base)
 		picker.Trigger.Children(func() {
-			components.Text(c, historyCommitPrefix(s.base)).Font(a.theme.MonoFont.Family)
+			components.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
 		})
 		picker.Popup(func(_ ui.Element) {
 			for _, predecessor := range predecessors {
 				picker.Item(predecessor).Children(func() {
-					components.Text(c, historyCommitPrefix(predecessor)).Font(a.theme.MonoFont.Family)
+					components.Text(c, historyChangeLabel(s, predecessor)).Font(a.theme.MonoFont.Family)
 				})
 			}
 		})
@@ -413,6 +412,25 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 	}).Fill().MinHeight(0)
 }
 
-func historyCommitPrefix(id string) string {
-	return id[:min(8, len(id))]
+func historyChangeLabel(s *historyDialogState, commitID string) string {
+	for _, entry := range s.rows {
+		if entry.CommitID == commitID {
+			return entry.DisplayChangeID()
+		}
+		for i, predecessor := range entry.Predecessors {
+			if predecessor == commitID && i < len(entry.PredecessorChangeIDs) {
+				id := entry.PredecessorChangeIDs[i]
+				if len(id) > 8 {
+					id = id[:8]
+				}
+				return id
+			}
+		}
+	}
+	if s.project != nil {
+		if rev := s.project.findRevisionByCommitID(commitID); rev != nil {
+			return rev.DisplayChangeID()
+		}
+	}
+	return ""
 }

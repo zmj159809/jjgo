@@ -22,7 +22,12 @@ func init() {
 
 		// Revision detail & working copy enhancements
 		{"detail.copy_change", "Copy Change ID", "复制 Change ID"},
-		{"detail.copy_commit", "Copy Commit ID", "复制 Commit ID"},
+		{"workspace.open_issue.title", "Could not open repository", "无法打开仓库"},
+		{"workspace.open_issue.message", "The repository could not be loaded. Review the error and apply a suggested repair if available.", "仓库加载失败。请查看错误信息，并执行可用的修复方案。"},
+		{"workspace.open_issue.stale_hint", "Jujutsu reports that this workspace is stale. Updating the stale workspace should allow jjgo to load it.", "Jujutsu 检测到工作区已过期。更新工作区后，jjgo 应可正常加载。"},
+		{"workspace.open_issue.repair", "Update Stale Workspace", "更新过期工作区"},
+		{"workspace.open_issue.repairing", "Updating stale workspace…", "正在更新过期工作区…"},
+		{"workspace.open_issue.close", "Close", "关闭"},
 		{"badge.immutable_hint", "Immutable commit — protected from rewriting", "不可变提交 — 受保护不可直接修改"},
 		{"toast.copied", "Copied to clipboard.", "已复制到剪贴板。"},
 		{"toast.jj_config_saved", "Jujutsu configuration updated.", "Jujutsu 配置已更新。"},

@@ -45,6 +45,17 @@ const (
 		`",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ "}\n"`
 )
 
+// ErrStaleWorkingCopy identifies a Jujutsu error that can be repaired with workspace update-stale.
+var ErrStaleWorkingCopy = errors.New("stale working copy")
+
+type staleWorkingCopyError struct {
+	message string
+}
+
+func (e staleWorkingCopyError) Error() string { return e.message }
+
+func (e staleWorkingCopyError) Unwrap() error { return ErrStaleWorkingCopy }
+
 var (
 	statChangesRe = regexp.MustCompile(`^(.+?)\s+\|\s+(\d+)\s*([+-]*)$`)
 	statBinaryRe  = regexp.MustCompile(`^(.+?)\s+\|\s+\(binary\)`)
@@ -440,6 +451,15 @@ func (c *Client) Redo(ctx context.Context) error {
 	return resultError("jj redo", res)
 }
 
+// UpdateStaleWorkspace asks Jujutsu to reconcile this workspace with the latest operation.
+func (c *Client) UpdateStaleWorkspace(ctx context.Context) error {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"workspace", "update-stale"},
+	})
+	return resultError("jj workspace update-stale", res)
+}
+
 func resultError(op string, res RunResult) error {
 	if res.Err == nil {
 		return nil
@@ -449,7 +469,11 @@ func resultError(op string, res RunResult) error {
 		msg = strings.TrimSpace(res.Stdout)
 	}
 	if msg != "" {
-		return fmt.Errorf("%s: %s", op, RedactRemoteURLs(msg))
+		redacted := RedactRemoteURLs(msg)
+		if strings.Contains(strings.ToLower(msg), "working copy is stale") {
+			return staleWorkingCopyError{message: fmt.Sprintf("%s: %s", op, redacted)}
+		}
+		return fmt.Errorf("%s: %s", op, redacted)
 	}
 	return fmt.Errorf("%s: %w", op, res.Err)
 }

@@ -26,6 +26,20 @@ const (
 	ViewConflict
 )
 
+type openRepoIssueKind uint8
+
+const (
+	openRepoIssueNone openRepoIssueKind = iota
+	openRepoIssueError
+	openRepoIssueStaleWorkspace
+)
+
+type openRepoIssue struct {
+	Kind    openRepoIssueKind
+	Message string
+	Open    bool
+}
+
 // ProjectUIState holds isolated per-repository UI, selection, diff, preview, review, and layout state.
 type ProjectUIState struct {
 	ConflictUI                    conflictUIState
@@ -36,6 +50,8 @@ type ProjectUIState struct {
 	Name                          string
 	Path                          string
 	Project                       *workspace.Project
+	OpenIssue                     openRepoIssue
+	OpenErrorDialogOnFailure      bool
 
 	ReviewStore    *review.Store
 	ReviewStoreErr string
@@ -48,11 +64,11 @@ type ProjectUIState struct {
 	LogLimitOverride int  // 0 = config default, >0 = expanded limit, <0 = load all
 	LogHasMore       bool // true when last log query had additional revisions beyond limit
 	WorkingCopy      *jj.Revision
-	Bookmarks   []jj.Bookmark
-	Tags        []jj.Tag
-	Remotes     []jj.Remote
-	Operations  []jj.Operation
-	Workspaces  []jj.Workspace
+	Bookmarks        []jj.Bookmark
+	Tags             []jj.Tag
+	Remotes          []jj.Remote
+	Operations       []jj.Operation
+	Workspaces       []jj.Workspace
 
 	ActiveView                    ViewKind
 	RevsetQuery                   string // applied JJ expression; never the unsubmitted draft
@@ -771,14 +787,14 @@ func (p *ProjectUIState) revisionLabel(commitID string) string {
 	if rev := p.findRevisionByCommitID(commitID); rev != nil {
 		summary := rev.Summary()
 		if summary == "" {
-			return fmt.Sprintf("%s (%s)", rev.DisplayChangeID(), rev.ShortCommitID())
+			return rev.DisplayChangeID()
 		}
-		return fmt.Sprintf("%s (%s) — %s", rev.DisplayChangeID(), rev.ShortCommitID(), summary)
+		return fmt.Sprintf("%s — %s", rev.DisplayChangeID(), summary)
 	}
-	if len(commitID) > 12 {
-		return commitID[:12]
+	if p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID {
+		return p.WorkingCopy.DisplayChangeID()
 	}
-	return commitID
+	return ""
 }
 
 func (p *ProjectUIState) mutableDestCandidates(excludeCommitID string) []jj.Revision {
@@ -890,6 +906,8 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		a.clearPartialSelections(p.ID)
 	}
 	p.OpID = snap.OpID
+	p.OpenIssue = openRepoIssue{}
+	p.OpenErrorDialogOnFailure = false
 	p.Divergent = snap.Divergent
 	p.WorkingCopy = snap.WorkingCopy
 	p.WCFiles = snap.WCFiles

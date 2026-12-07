@@ -74,7 +74,6 @@ var enMessages = map[string]string{
 	"badge.immutable":                          "immutable",
 	"badge.divergent":                          "divergent",
 	"detail.change_id":                         "Change ID",
-	"detail.commit_id":                         "Commit ID",
 	"detail.author":                            "Author",
 	"detail.time":                              "Time",
 	"detail.parents":                           "Parents",

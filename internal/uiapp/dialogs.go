@@ -53,6 +53,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderMergeGuardDialog(c)
 	a.renderWorkspaceForgetNoticeDialog(c)
 	a.renderDangerConfirmDialog(c)
+	a.renderWorkspaceOpenIssueDialog(c)
 }
 
 func (a *App) renderDangerConfirmDialog(c *ui.Context) {
