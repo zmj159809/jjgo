@@ -29,6 +29,19 @@ func syncMyGoThemeSource(dark, followSystem bool) {
 	mygo.Theme.SetSource(mygo.ThemeLight)
 }
 
+func startupRepoPath(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	if args[0] == "--" {
+		if len(args) < 2 {
+			return ""
+		}
+		return args[1]
+	}
+	return args[0]
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == jj.PartialEditorFlag {
 		if err := jj.RunPartialEditor(os.Args[2:]); err != nil {
@@ -36,6 +49,7 @@ func main() {
 		}
 		return
 	}
+	startupPath := startupRepoPath(os.Args[1:])
 
 	var cfgPath string
 	if paths, err := config.EnsurePortablePaths(); err == nil {
@@ -114,7 +128,11 @@ func main() {
 			app.Close()
 			mygo.App.Quit()
 		})
-		app.ReopenLastProjects()
+		if startupPath != "" {
+			app.OpenDirectory(startupPath)
+		} else {
+			app.ReopenLastProjects()
+		}
 	})
 
 	if err := mygo.App.Run(); err != nil {
