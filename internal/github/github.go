@@ -1,4 +1,4 @@
-// Package github implements GitHub.com import without placing credentials in clone URLs or command logs.
+// Package github integrates with GitHub.com without placing credentials in URLs or command logs.
 package github
 
 import (
@@ -65,13 +65,22 @@ func (b *cappedOutput) ReadFrom(r io.Reader) (int64, error) {
 }
 
 func (s Service) api(ctx context.Context, path string, token string, out any) (http.Header, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com"+path, nil)
+	return s.request(ctx, http.MethodGet, path, token, nil, http.StatusOK, out)
+}
+
+func (s Service) request(ctx context.Context, method, path, token string, body io.Reader, status int, out any) (http.Header, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "https://api.github.com"+path, body)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "jjgo")
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	client := http.Client{Timeout: 25 * time.Second}
 	if s.httpClient != nil {
 		client = *s.httpClient
@@ -85,7 +94,7 @@ func (s Service) api(ctx context.Context, path string, token string, out any) (h
 		return nil, errors.New("GitHub API connection failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != status {
 		return nil, fmt.Errorf("GitHub API: HTTP %d", resp.StatusCode)
 	}
 	const cap = 2 << 20

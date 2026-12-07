@@ -119,9 +119,11 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 						components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 					})
 				} else {
-					a.renderChangedFileTree(c, &p.WCFileTree, &p.WCFileSelectedRow, p.WCFileTreeData, p.wcCheckPtr, func(path string) {
+					a.renderChangedFileTreeWithHook(c, &p.WCFileTree, &p.WCFileSelectedRow, p.WCFileTreeData, p.wcCheckPtr, false, nil, func(path string) {
 						p.WCSelectedFile = path
 						a.loadRevisionPreview(p, wc.CommitID, path, false)
+					}, func(m *ui.Menu, path string) {
+						a.fileHistoryMenu(m, p, wc.CommitID, path)
 					})
 				}
 			})

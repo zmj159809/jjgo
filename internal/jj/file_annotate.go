@@ -33,15 +33,23 @@ func (a FileAnnotation) DisplayAuthor() string {
 // FileAnnotate returns per-line Change ID, author, and modified time for each one-based
 // line of filePath at rev, as seen by the same repository operation as the diff.
 func (c *Client) FileAnnotate(ctx context.Context, opID, rev, filePath string) (map[int]FileAnnotation, error) {
+	return c.fileAnnotate(ctx, opID, rev, filePath, 0)
+}
+
+func (c *Client) fileAnnotate(ctx context.Context, opID, rev, filePath string, maxBytes int) (map[int]FileAnnotation, error) {
 	if opID == "" || rev == "" || filePath == "" {
 		return nil, errors.New("opID, rev and filePath are required for file annotation")
 	}
 	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"file", "annotate", "--at-op=" + opID, "-r", rev, "-T", fileAnnotationJSONLTemplate, "--", filePath},
+		Dir:            c.RepoPath,
+		Args:           []string{"file", "annotate", "--at-op=" + opID, "-r", rev, "-T", fileAnnotationJSONLTemplate, "--", filePath},
+		MaxStdoutBytes: maxBytes,
 	})
 	if err := resultError("jj file annotate", res); err != nil {
 		return nil, err
+	}
+	if res.StdoutTruncated {
+		return nil, errHistoryOutputTooLarge
 	}
 	return parseFileAnnotations(res.Stdout)
 }
