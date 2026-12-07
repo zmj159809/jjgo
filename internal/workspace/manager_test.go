@@ -2,9 +2,14 @@ package workspace
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -218,5 +223,127 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 	nextActive := mgr.Close(entryA.ID)
 	if nextActive != entryB.ID || mgr.Active().ID != entryB.ID || stopped.Load() != 1 {
 		t.Fatalf("unexpected close state: next=%q stopped=%d", nextActive, stopped.Load())
+	}
+}
+
+func TestFetchSnapshotAtOpOpsHasMore(t *testing.T) {
+	allOps := make([]jj.Operation, 5)
+	for i := range allOps {
+		allOps[i] = jj.Operation{
+			ID:          fmt.Sprintf("op-%012d", 5-i),
+			IDShort:     fmt.Sprintf("op-%09d", 5-i),
+			Description: fmt.Sprintf("op %d", 5-i),
+			User:        "tester",
+			Time:        fmt.Sprintf("2026-12-08 00:0%d:00 +0800", 5-i),
+			Current:     i == 0,
+			Root:        i == len(allOps)-1,
+		}
+	}
+
+	makeRunner := func(failOpLog bool) watcherTestRunner {
+		return watcherTestRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+			if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+				if failOpLog {
+					return jj.RunResult{Err: errors.New("op log failed")}
+				}
+				limit := len(allOps)
+				for i := 0; i+1 < len(req.Args); i++ {
+					if req.Args[i] == "-n" {
+						if n, err := strconv.Atoi(req.Args[i+1]); err == nil && n < limit {
+							limit = n
+						}
+					}
+				}
+				var sb strings.Builder
+				for _, op := range allOps[:limit] {
+					b, _ := json.Marshal(op)
+					sb.Write(b)
+					sb.WriteByte('\n')
+				}
+				return jj.RunResult{Stdout: sb.String()}
+			}
+			return jj.RunResult{}
+		})
+	}
+
+	ctx := context.Background()
+	p := NewProject(config.ProjectEntry{ID: "ops-probe", Path: t.TempDir()}, makeRunner(false))
+
+	snapTrunc, err := p.FetchSnapshotAtOp(ctx, "op-head", "", 50, 3)
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(limit=3): %v", err)
+	}
+	if !snapTrunc.OpsHasMore || len(snapTrunc.Operations) != 3 {
+		t.Fatalf("limit=3: OpsHasMore=%v len=%d, want true and 3", snapTrunc.OpsHasMore, len(snapTrunc.Operations))
+	}
+
+	snapExact, err := p.FetchSnapshotAtOp(ctx, "op-head", "", 50, 5)
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(limit=5): %v", err)
+	}
+	if snapExact.OpsHasMore || len(snapExact.Operations) != 5 {
+		t.Fatalf("limit=5: OpsHasMore=%v len=%d, want false and 5", snapExact.OpsHasMore, len(snapExact.Operations))
+	}
+
+	snapOver, err := p.FetchSnapshotAtOp(ctx, "op-head", "", 50, 10)
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(limit=10): %v", err)
+	}
+	if snapOver.OpsHasMore || len(snapOver.Operations) != 5 {
+		t.Fatalf("limit=10: OpsHasMore=%v len=%d, want false and 5", snapOver.OpsHasMore, len(snapOver.Operations))
+	}
+
+	pErr := NewProject(config.ProjectEntry{ID: "ops-err", Path: t.TempDir()}, makeRunner(true))
+	snapErr, err := pErr.FetchSnapshotAtOp(ctx, "op-head", "", 50, 3)
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(opsErr): %v", err)
+	}
+	if snapErr.OpsHasMore || len(snapErr.Operations) != 0 {
+		t.Fatalf("opsErr: OpsHasMore=%v len=%d, want false and 0", snapErr.OpsHasMore, len(snapErr.Operations))
+	}
+}
+
+func TestFetchSnapshotAtOpOpsHasMore_Slow(t *testing.T) {
+	if testing.Short() {
+		t.Skip("slow integration test (run without -short or via `make test-slow`)")
+	}
+	t.Setenv("APPDATA", t.TempDir())
+	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+
+	dir, runner := initTestRepo(t, "repo-ops-limit")
+	p := NewProject(config.ProjectEntry{ID: "ops-real", Path: dir}, runner)
+	ctx := context.Background()
+	for i := 1; i <= 4; i++ {
+		if err := p.Client.Describe(ctx, "@", fmt.Sprintf("step %d", i)); err != nil {
+			t.Fatalf("Describe step %d: %v", i, err)
+		}
+	}
+
+	opID, err := p.Client.CurrentOpID(ctx, false)
+	if err != nil {
+		t.Fatalf("CurrentOpID: %v", err)
+	}
+	allOps, err := p.Client.OpLog(ctx, opID, 0)
+	if err != nil {
+		t.Fatalf("OpLog(0): %v", err)
+	}
+	if len(allOps) < 5 {
+		t.Fatalf("expected at least 5 operations, got %d", len(allOps))
+	}
+
+	snapTrunc, err := p.FetchSnapshotAtOp(ctx, opID, "", 50, 3)
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(limit=3): %v", err)
+	}
+	if !snapTrunc.OpsHasMore || len(snapTrunc.Operations) != 3 {
+		t.Fatalf("real limit=3: OpsHasMore=%v len=%d, want true and 3", snapTrunc.OpsHasMore, len(snapTrunc.Operations))
+	}
+
+	snapExact, err := p.FetchSnapshotAtOp(ctx, opID, "", 50, len(allOps))
+	if err != nil {
+		t.Fatalf("FetchSnapshotAtOp(limit=%d): %v", len(allOps), err)
+	}
+	if snapExact.OpsHasMore || len(snapExact.Operations) != len(allOps) || !snapExact.Operations[len(snapExact.Operations)-1].Root {
+		t.Fatalf("real exact limit=%d: OpsHasMore=%v len=%d lastRoot=%v", len(allOps), snapExact.OpsHasMore, len(snapExact.Operations), len(snapExact.Operations) > 0 && snapExact.Operations[len(snapExact.Operations)-1].Root)
 	}
 }

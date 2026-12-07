@@ -1,10 +1,20 @@
 package uiapp
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/workspace"
 )
 
 func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
@@ -61,3 +71,513 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 		t.Fatalf("expected snapshots hidden again, show=%v texts=%q", p.OpsShowSnapshots, tt.Texts())
 	}
 }
+
+func TestBuildOpsPageViewTimeBucketing(t *testing.T) {
+	t.Parallel()
+	labels := opsBucketLabels{All: "All", Root: "Root", Unknown: "Unknown date"}
+	ops := []jj.Operation{
+		{ID: "op-1", Description: "new year tz", Time: "2026-01-01 00:30:00 -0700"},
+		{ID: "op-2", Description: "prev year same iso week", Time: "2025-12-29 22:15:00 +0800"},
+		{ID: "op-3", Description: "clock skew back to new year", Time: "2026-01-01 00:10:00 -0700"},
+		{ID: "op-4", Description: "snapshot skipped", Time: "2025-11-15 12:00:00 +0000", Snapshot: true},
+		{ID: "op-5", Description: "bad date", Time: "not-a-timestamp"},
+		{ID: "op-6", Description: "dated root", Time: "2025-11-01 09:00:00 +0800", Root: true},
+		{ID: "op-7", Description: "epoch root utc", Time: "1970-01-01 00:00:00 +0000", Root: true},
+		{ID: "op-8", Description: "epoch root neg tz", Time: "1969-12-31 16:00:00 -0800", Root: true},
+	}
+
+	allView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeAll}, labels)
+	if allView.SnapshotCount != 1 || allView.VisibleTotal != 7 {
+		t.Fatalf("all counts: snap=%d visible=%d", allView.SnapshotCount, allView.VisibleTotal)
+	}
+	if len(allView.Buckets) != 1 || allView.Buckets[0].Key != opsBucketAll || allView.Buckets[0].Label != "All" {
+		t.Fatalf("unexpected all buckets: %+v", allView.Buckets)
+	}
+	if allView.PageSize != defaultOpsPageSize || allView.Page != 1 || allView.TotalPages != 1 {
+		t.Fatalf("unexpected default paging: size=%d page=%d total=%d", allView.PageSize, allView.Page, allView.TotalPages)
+	}
+
+	dayView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeDay}, labels)
+	wantDayKeys := []string{"2026-01-01", "2025-12-29", opsBucketUnknown, "2025-11-01", opsBucketRoot}
+	if len(dayView.Buckets) != len(wantDayKeys) {
+		t.Fatalf("day buckets = %d, want %d (%+v)", len(dayView.Buckets), len(wantDayKeys), dayView.Buckets)
+	}
+	for i, wantKey := range wantDayKeys {
+		if dayView.Buckets[i].Key != wantKey {
+			t.Fatalf("day bucket[%d] = %q, want %q", i, dayView.Buckets[i].Key, wantKey)
+		}
+	}
+	if len(dayView.Buckets[0].Operations) != 2 || dayView.Buckets[0].Operations[0].ID != "op-1" || dayView.Buckets[0].Operations[1].ID != "op-3" {
+		t.Fatalf("clock skew day merge failed: %+v", dayView.Buckets[0].Operations)
+	}
+	if len(dayView.Buckets[4].Operations) != 2 || dayView.Buckets[4].Label != "Root" {
+		t.Fatalf("epoch root bucket failed: %+v", dayView.Buckets[4])
+	}
+	if dayView.Buckets[2].Label != "Unknown date" {
+		t.Fatalf("unknown bucket label = %q", dayView.Buckets[2].Label)
+	}
+	if dayView.Buckets[3].Operations[0].ID != "op-6" {
+		t.Fatalf("real-dated root op should stay in its date bucket, got %+v", dayView.Buckets[3])
+	}
+
+	weekView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeWeek}, labels)
+	if len(weekView.Buckets) < 1 || weekView.Buckets[0].Key != "2026-W01" || weekView.Buckets[0].Label != "2025-12-29 ~ 2026-01-04" {
+		t.Fatalf("cross-year week bucket = %+v", weekView.Buckets)
+	}
+	if len(weekView.Buckets[0].Operations) != 3 {
+		t.Fatalf("cross-year week op count = %d, want 3", len(weekView.Buckets[0].Operations))
+	}
+
+	sameYearWeek := buildOpsPageView([]jj.Operation{
+		{ID: "w1", Time: "2026-12-08 10:00:00 +0800"},
+	}, false, opsPaginationState{TimeUnit: opsTimeWeek}, labels)
+	if sameYearWeek.Buckets[0].Key != "2026-W50" || sameYearWeek.Buckets[0].Label != "2026-12-07 ~ 12-13" {
+		t.Fatalf("same-year week bucket = %+v", sameYearWeek.Buckets[0])
+	}
+
+	monthView := buildOpsPageView(ops, true, opsPaginationState{TimeUnit: opsTimeMonth}, labels)
+	wantMonthKeys := []string{"2026-01", "2025-12", "2025-11", opsBucketUnknown, opsBucketRoot}
+	if len(monthView.Buckets) != len(wantMonthKeys) {
+		t.Fatalf("month buckets = %d, want %d", len(monthView.Buckets), len(wantMonthKeys))
+	}
+	for i, wantKey := range wantMonthKeys {
+		if monthView.Buckets[i].Key != wantKey {
+			t.Fatalf("month bucket[%d] = %q, want %q", i, monthView.Buckets[i].Key, wantKey)
+		}
+	}
+	if len(monthView.Buckets[2].Operations) != 2 {
+		t.Fatalf("expected 2025-11 to include snapshot + dated root when showSnapshots=true, got %d", len(monthView.Buckets[2].Operations))
+	}
+}
+
+func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
+	t.Parallel()
+	labels := opsBucketLabels{All: "All", Root: "Root", Unknown: "Unknown date"}
+	ops := []jj.Operation{
+		{ID: "op-6", Time: "2026-12-08 14:30:00 +0800"},
+		{ID: "op-5", Time: "2026-12-08 11:15:00 +0800", Snapshot: true},
+		{ID: "op-4", Time: "2026-12-08 09:05:00 +0800"},
+		{ID: "op-3", Time: "2026-12-05 18:00:00 +0800", Snapshot: true},
+		{ID: "op-2", Time: "2025-12-30 16:40:00 +0800"},
+		{ID: "op-1", Time: "1970-01-01 00:00:00 +0000", Root: true},
+	}
+
+	vShow := buildOpsPageView(ops, true, opsPaginationState{TimeUnit: opsTimeAll, Page: 3, PageSize: 2}, labels)
+	if vShow.Page != 3 || vShow.TotalPages != 3 || vShow.RangeStart != 5 || vShow.RangeEnd != 6 {
+		t.Fatalf("unexpected page 3 metrics: %+v", vShow)
+	}
+	if len(vShow.PageOps) != 2 || vShow.PageOps[0].ID != "op-2" || vShow.PageOps[1].ID != "op-1" {
+		t.Fatalf("unexpected page 3 ops: %+v", vShow.PageOps)
+	}
+	if vShow.PageNewestTime != "2025-12-30 16:40" || vShow.PageOldestTime != "Root" {
+		t.Fatalf("unexpected page 3 endpoints: newest=%q oldest=%q", vShow.PageNewestTime, vShow.PageOldestTime)
+	}
+	if len(vShow.Pages) != 3 || vShow.Pages[0].TimeRange != "12-08 11:15 ~ 14:30" || vShow.Pages[1].TimeRange != "12-05 ~ 12-08" || vShow.Pages[2].TimeRange != "Root ~ 2025-12-30" {
+		t.Fatalf("unexpected page summaries: %+v", vShow.Pages)
+	}
+
+	vHide := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeAll, Page: 3, PageSize: 2}, labels)
+	if vHide.Page != 2 || vHide.TotalPages != 2 || vHide.RangeStart != 3 || vHide.RangeEnd != 4 {
+		t.Fatalf("expected page clamped to 2/2: %+v", vHide)
+	}
+
+	vDay := buildOpsPageView(ops, true, opsPaginationState{
+		TimeUnit:       opsTimeDay,
+		SelectedBucket: "1999-01-01",
+		Page:           99,
+		PageSize:       2,
+	}, labels)
+	if vDay.ActiveBucketIndex != 0 || vDay.ActiveBucket.Key != "2026-12-08" || vDay.Page != 2 || vDay.TotalPages != 2 {
+		t.Fatalf("unexpected day fallback/clamp: idx=%d key=%q page=%d/%d", vDay.ActiveBucketIndex, vDay.ActiveBucket.Key, vDay.Page, vDay.TotalPages)
+	}
+	if len(vDay.Pages) != 2 || vDay.Pages[0].TimeRange != "11:15 ~ 14:30" || vDay.Pages[1].TimeRange != "09:05" {
+		t.Fatalf("unexpected day page summaries: %+v", vDay.Pages)
+	}
+
+	vCrossYear := buildOpsPageView([]jj.Operation{
+		{ID: "c2", Time: "2026-01-05 10:00:00 +0800"},
+		{ID: "c1", Time: "2025-12-28 08:00:00 +0800"},
+	}, false, opsPaginationState{TimeUnit: opsTimeAll, Page: 1, PageSize: 10}, labels)
+	if len(vCrossYear.Pages) != 1 || vCrossYear.Pages[0].TimeRange != "2025-12-28 ~ 2026-01-05" {
+		t.Fatalf("cross-year summary = %+v", vCrossYear.Pages)
+	}
+}
+
+func TestOperationsViewTimeAndPagePagination(t *testing.T) {
+	t.Parallel()
+	q := &uiQueue{notify: make(chan struct{}, 1)}
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+	app := NewApp(Options{
+		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+		Config:     cfg,
+		Translator: i18n.NewTranslator(i18n.LocaleEn),
+		PostUI:     q.post,
+	})
+	const winW, winH = 1280, 600
+	tt := ui.NewTester(app.View, winW, winH)
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+		q.drain(tt)
+	})
+
+	ops := make([]jj.Operation, 0, 65)
+	for i := 0; i < 30; i++ {
+		ops = append(ops, jj.Operation{
+			ID:          fmt.Sprintf("op-dec08-%04d", i),
+			IDShort:     fmt.Sprintf("dec08-%04d", i),
+			Description: fmt.Sprintf("dec08 change %02d", i),
+			User:        "tester",
+			Time:        fmt.Sprintf("2026-12-08 %02d:%02d:00 +0800", 23-i/2, 59-(i%2)*20),
+			Current:     i == 0,
+			Snapshot:    i%10 == 5,
+		})
+	}
+	for i := 0; i < 20; i++ {
+		ops = append(ops, jj.Operation{
+			ID:          fmt.Sprintf("op-dec01-%04d", i),
+			IDShort:     fmt.Sprintf("dec01-%04d", i),
+			Description: fmt.Sprintf("dec01 change %02d", i),
+			User:        "tester",
+			Time:        fmt.Sprintf("2026-12-01 %02d:10:00 +0800", 20-i),
+		})
+	}
+	for i := 0; i < 14; i++ {
+		ops = append(ops, jj.Operation{
+			ID:          fmt.Sprintf("op-nov15-%04d", i),
+			IDShort:     fmt.Sprintf("nov15-%04d", i),
+			Description: fmt.Sprintf("nov15 change %02d", i),
+			User:        "tester",
+			Time:        fmt.Sprintf("2026-11-15 %02d:20:00 +0800", 18-i),
+		})
+	}
+	ops = append(ops, jj.Operation{
+		ID:          "op-root-000000",
+		IDShort:     "root-000000",
+		Description: "root operation init",
+		User:        "tester",
+		Time:        "1970-01-01 00:00:00 +0000",
+		Root:        true,
+	})
+
+	p := attachTestProject(app, "p-ops-page", "ops-page", "/tmp/ops-page-status-marker", nil)
+	p.OpID = "op-dec08-0000"
+	p.ActiveView = ViewOperations
+	p.Operations = ops
+	p.SelectedOpID = ops[0].ID
+	p.OpShowText = "initial op show"
+
+	tt.Frame()
+	tt.Frame()
+
+	assertNoOverflow := func(stage string) {
+		t.Helper()
+		statusRect, ok := tt.Find(p.Path)
+		if !ok {
+			t.Fatalf("%s: status bar missing from frame: %q", stage, tt.Texts())
+		}
+		if statusRect.H <= 0 || statusRect.Y+statusRect.H > winH {
+			t.Fatalf("%s: status bar overflowed %d: rect=%+v", stage, winH, statusRect)
+		}
+		pageBtnRect, ok := tt.Find("Next page")
+		if !ok {
+			t.Fatalf("%s: pagination bar missing Next page button: %q", stage, tt.Texts())
+		}
+		if pageBtnRect.H <= 0 || pageBtnRect.Y+pageBtnRect.H > statusRect.Y {
+			t.Fatalf("%s: pagination bar overflowed status bar (statusY=%.1f): rect=%+v", stage, statusRect.Y, pageBtnRect)
+		}
+	}
+
+	assertNoOverflow("initial all mode")
+	if !tt.HasText("1-50 / 62") || !tt.HasText("1 / 2") {
+		t.Fatalf("expected 1-50 / 62 and 1 / 2 on initial render, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Next page"); err != nil {
+		t.Fatalf("click Next page: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 2 || !tt.HasText("51-62 / 62") || !tt.HasText("2 / 2") {
+		t.Fatalf("expected page 2 (51-62 / 62), page=%d texts=%q", p.OpsPagination.Page, tt.Texts())
+	}
+	if !tt.HasText("root operation init") {
+		t.Fatalf("expected root op visible on page 2, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("nov15 change 05"); err != nil {
+		t.Fatalf("click page 2 op row: %v", err)
+	}
+	tt.Frame()
+	if p.SelectedOpID != "op-nov15-0005" {
+		t.Fatalf("SelectedOpID = %q, want op-nov15-0005", p.SelectedOpID)
+	}
+	if sel := p.selectedOperation(); sel == nil || sel.ID != "op-nov15-0005" {
+		t.Fatalf("selectedOperation() = %+v, want op-nov15-0005", sel)
+	}
+	if !tt.HasText("nov15-0005") {
+		t.Fatalf("expected detail pane to show selected page-2 op, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("First page"); err != nil {
+		t.Fatalf("click First page: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 1 {
+		t.Fatalf("expected page 1 after First page, got %d", p.OpsPagination.Page)
+	}
+	if err := tt.Click("Items per page"); err != nil {
+		t.Fatalf("open page size select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("25 / page"); err != nil {
+		t.Fatalf("choose 25 / page: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.PageSize != 25 || !tt.HasText("1 / 3") {
+		t.Fatalf("expected 25 / page (1 / 3), size=%d texts=%q", p.OpsPagination.PageSize, tt.Texts())
+	}
+	if err := tt.Click("Last page"); err != nil {
+		t.Fatalf("click Last page: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 3 || !tt.HasText("51-62 / 62") {
+		t.Fatalf("expected page 3 after Last page, page=%d texts=%q", p.OpsPagination.Page, tt.Texts())
+	}
+	if err := tt.Click("Previous page"); err != nil {
+		t.Fatalf("click Previous page: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 2 || !tt.HasText("26-50 / 62") {
+		t.Fatalf("expected page 2 after Previous page, page=%d texts=%q", p.OpsPagination.Page, tt.Texts())
+	}
+
+	if err := tt.Click("Select page"); err != nil {
+		t.Fatalf("open page select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("3 · Root ~ 2026-11-15"); err != nil {
+		t.Fatalf("choose page 3 from popup (texts=%q): %v", tt.Texts(), err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 3 || !tt.HasText("51-62 / 62") {
+		t.Fatalf("expected page 3 after page select, page=%d texts=%q", p.OpsPagination.Page, tt.Texts())
+	}
+
+	if err := tt.Click("Day"); err != nil {
+		t.Fatalf("click Day: %v", err)
+	}
+	tt.Frame()
+	assertNoOverflow("day mode")
+	if p.OpsPagination.TimeUnit != opsTimeDay || p.OpsPagination.Page != 1 || !tt.HasText("2026-12-08 (27)") {
+		t.Fatalf("expected Day bucket 2026-12-08 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	if err := tt.Click("Older period"); err != nil {
+		t.Fatalf("click Older period: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != "2026-12-01" || !tt.HasText("2026-12-01 (20)") {
+		t.Fatalf("expected older day bucket 2026-12-01, state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	if err := tt.Click("Newer period"); err != nil {
+		t.Fatalf("click Newer period: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != "2026-12-08" {
+		t.Fatalf("expected newer day bucket 2026-12-08, state=%+v", p.OpsPagination)
+	}
+
+	if err := tt.Click("Week"); err != nil {
+		t.Fatalf("click Week: %v", err)
+	}
+	tt.Frame()
+	assertNoOverflow("week mode")
+	if p.OpsPagination.TimeUnit != opsTimeWeek || !tt.HasText("2026-12-07 ~ 12-13 (27)") {
+		t.Fatalf("expected Week bucket 2026-12-07 ~ 12-13 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	if err := tt.Click("Month"); err != nil {
+		t.Fatalf("click Month: %v", err)
+	}
+	tt.Frame()
+	assertNoOverflow("month mode")
+	if p.OpsPagination.TimeUnit != opsTimeMonth || !tt.HasText("2026-12 (47)") {
+		t.Fatalf("expected Month bucket 2026-12 (47), state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	if err := tt.Click("Older period"); err != nil {
+		t.Fatalf("click Older period to Nov: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Older period"); err != nil {
+		t.Fatalf("click Older period to Root: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != opsBucketRoot || !tt.HasText("Root (1)") || !tt.HasText("root operation init") {
+		t.Fatalf("expected Root bucket, state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+
+	if err := tt.Click("Select time period"); err != nil {
+		t.Fatalf("open period select: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("2026-11 (14)"); err != nil {
+		t.Fatalf("choose 2026-11 from period popup (texts=%q): %v", tt.Texts(), err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != "2026-11" || p.OpsPagination.Page != 1 || !tt.HasText("nov15 change 00") {
+		t.Fatalf("expected 2026-11 bucket after select, state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+
+	p.OpsPagination.PageSize = 10
+	p.OpsPagination.TimeUnit = opsTimeMonth
+	p.OpsPagination.SelectedBucket = "2026-12"
+	p.OpsPagination.Page = 2
+	tt.Frame()
+	if err := tt.Click("Select time period"); err != nil {
+		t.Fatalf("open period select from page 2: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("2026-11 (14)"); err != nil {
+		t.Fatalf("choose multi-page 2026-11 from page 2: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != "2026-11" || p.OpsPagination.Page != 1 || !tt.HasText("1-10 / 14") || !tt.HasText("1 / 2") {
+		t.Fatalf("expected immediate reset to page 1/2 on period select, state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+
+	p.OpSelectedRow = 0
+	p.SelectedOpID = "non-existent-op-id"
+	if sel := p.selectedOperation(); sel != nil {
+		t.Fatalf("expected nil for missing SelectedOpID, got %+v", sel)
+	}
+}
+
+type opsMockRunner func(context.Context, jj.RunRequest) jj.RunResult
+
+func (fn opsMockRunner) Run(ctx context.Context, req jj.RunRequest) jj.RunResult {
+	return fn(ctx, req)
+}
+
+func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+
+	fullOps := []jj.Operation{
+		{ID: "op-4", Description: "latest op", User: "tester", Time: "2026-12-08 04:00:00 +0800", Current: true},
+		{ID: "op-3", Description: "third op", User: "tester", Time: "2026-12-08 03:00:00 +0800"},
+		{ID: "op-2", Description: "second op", User: "tester", Time: "2026-12-08 02:00:00 +0800"},
+		{ID: "op-1", Description: "root op", User: "tester", Time: "1970-01-01 00:00:00 +0000", Root: true},
+	}
+	var failFirst atomic.Bool
+	failFirst.Store(true)
+	runner := opsMockRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			if failFirst.Swap(false) {
+				return jj.RunResult{Err: errors.New("transient op log error")}
+			}
+			var sb strings.Builder
+			for _, op := range fullOps {
+				b, _ := json.Marshal(op)
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+			return jj.RunResult{Stdout: sb.String()}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "show" {
+			return jj.RunResult{Stdout: "op show detail"}
+		}
+		return jj.RunResult{}
+	})
+
+	p := attachTestProject(app, "p-ops-retry", "ops-retry", "/tmp/ops-retry", nil)
+	p.Project.Client = jj.NewClient(p.Path, runner)
+	p.ActiveView = ViewOperations
+
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-4",
+		Operations: fullOps[:2],
+		OpsHasMore: true,
+	}, app)
+	waitUntil(t, tt, q, "initial full-load error", func() bool {
+		return !p.OpsPagination.LoadingAll && p.OpsPagination.LoadErr != ""
+	})
+	if len(p.Operations) != 2 || !p.OpsPagination.HasMore || !tt.HasText("Retry") {
+		t.Fatalf("expected initial 2 ops preserved and Retry button shown, len=%d hasMore=%v err=%q texts=%q",
+			len(p.Operations), p.OpsPagination.HasMore, p.OpsPagination.LoadErr, tt.Texts())
+	}
+
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("click Retry: %v", err)
+	}
+	waitUntil(t, tt, q, "retry succeeds", func() bool {
+		return !p.OpsPagination.LoadingAll && !p.OpsPagination.HasMore && len(p.Operations) == 4
+	})
+	if p.OpsPagination.LoadedOpID != "op-4" || p.OpsPagination.LoadErr != "" {
+		t.Fatalf("unexpected pagination state after retry: %+v", p.OpsPagination)
+	}
+
+	p.SelectedOpID = "op-1"
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-4",
+		Operations: fullOps[:2],
+		OpsHasMore: true,
+	}, app)
+	if len(p.Operations) != 4 || p.OpsPagination.HasMore || p.SelectedOpID != "op-1" {
+		t.Fatalf("same-op snapshot must preserve full ops and selection: len=%d hasMore=%v sel=%q",
+			len(p.Operations), p.OpsPagination.HasMore, p.SelectedOpID)
+	}
+}
+
+func TestOperationsViewAutoLoadsFullHistory_Slow(t *testing.T) {
+	markSlowTest(t)
+	t.Parallel()
+	dir := createRealTestRepo(t)
+	runner := jj.NewExecRunner("jj")
+	for i := 1; i <= 4; i++ {
+		if r := runner.Run(t.Context(), jj.RunRequest{
+			Dir:  dir,
+			Args: []string{"describe", "-m", fmt.Sprintf("ops history step %d", i)},
+		}); r.Err != nil {
+			t.Fatalf("jj describe step %d: %v (%s)", i, r.Err, r.Stderr)
+		}
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.opLogLimit = 3
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "initial truncated log snapshot", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && len(p.Operations) == 3 && p.OpsPagination.HasMore
+	})
+	p := app.activeProject()
+	if p.OpsPagination.LoadingAll || p.OpsPagination.LoadedOpID != "" {
+		t.Fatalf("non-Operations view must not eagerly load full op history: %+v", p.OpsPagination)
+	}
+
+	if err := tt.Click("Operations"); err != nil {
+		t.Fatalf("click Operations: %v", err)
+	}
+	waitUntil(t, tt, q, "full operations history loaded down to root", func() bool {
+		return !p.OpsPagination.LoadingAll && !p.OpsPagination.HasMore &&
+			p.OpsPagination.LoadedOpID == p.OpID &&
+			len(p.Operations) > 3 && p.Operations[len(p.Operations)-1].Root
+	})
+	totalLoaded := len(p.Operations)
+
+	p.OpsPagination.PageSize = 2
+	p.OpsPagination.Page = 1
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("Last page"); err != nil {
+		t.Fatalf("click Last page: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("root") {
+		t.Fatalf("expected root operation visible on last page, texts=%q", tt.Texts())
+	}
+
+	app.refreshProjectAtOp(p, p.OpID)
+	waitUntil(t, tt, q, "same-op refresh preserves full operations", func() bool {
+		return !p.Loading && len(p.Operations) == totalLoaded && !p.OpsPagination.HasMore
+	})
+}
+

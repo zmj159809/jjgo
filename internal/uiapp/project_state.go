@@ -152,6 +152,7 @@ type ProjectUIState struct {
 	OpShowLoading    bool
 	OpShowErr        string
 	OpsShowSnapshots bool
+	OpsPagination    opsPaginationState
 
 	DiffAnnotations diffAnnotationState
 	DiffState       editor.DiffState
@@ -312,6 +313,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		FileSplitRatio:         30,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
+		OpsPagination:          opsPaginationState{Page: 1, PageSize: defaultOpsPageSize},
 		wcCheckPtrs:            make(map[string]*bool),
 		reviewCheckPtrs:        make(map[string]*bool),
 		DiffLayout:             diffLayout,
@@ -482,15 +484,13 @@ func (p *ProjectUIState) selectedRevisionsOldestFirst() []jj.Revision {
 }
 
 func (p *ProjectUIState) selectedOperation() *jj.Operation {
-	if p.SelectedOpID != "" {
-		for i := range p.Operations {
-			if p.Operations[i].ID == p.SelectedOpID {
-				return &p.Operations[i]
-			}
-		}
+	if p.SelectedOpID == "" {
+		return nil
 	}
-	if p.OpSelectedRow >= 0 && p.OpSelectedRow < len(p.Operations) {
-		return &p.Operations[p.OpSelectedRow]
+	for i := range p.Operations {
+		if p.Operations[i].ID == p.SelectedOpID {
+			return &p.Operations[i]
+		}
 	}
 	return nil
 }
@@ -885,6 +885,7 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 }
 
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
+	prevOpID := p.OpID
 	if p.OpID != "" && p.OpID != snap.OpID {
 		a.clearPartialSelections(p.ID)
 	}
@@ -898,7 +899,23 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.Bookmarks = snap.Bookmarks
 	p.Tags = snap.Tags
 	p.Remotes = snap.Remotes
-	p.Operations = snap.Operations
+
+	preserveFullOps := prevOpID == snap.OpID &&
+		p.OpsPagination.LoadedOpID == snap.OpID &&
+		!p.OpsPagination.HasMore &&
+		len(p.Operations) >= len(snap.Operations)
+	if !preserveFullOps {
+		p.Operations = snap.Operations
+		p.OpsPagination.LoadGen++
+		p.OpsPagination.LoadingAll = false
+		p.OpsPagination.LoadErr = ""
+		p.OpsPagination.HasMore = snap.OpsHasMore
+		if !snap.OpsHasMore {
+			p.OpsPagination.LoadedOpID = snap.OpID
+		} else {
+			p.OpsPagination.LoadedOpID = ""
+		}
+	}
 	p.Workspaces = snap.Workspaces
 
 	if snap.WorkingCopy != nil && !p.WCDescDirty {
@@ -918,16 +935,20 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		}
 	}
 
-	opIdx := p.resolveOpSelectionRow(snap.Operations)
-	p.OpSelectedRow = opIdx
-	if opIdx >= 0 && opIdx < len(snap.Operations) {
-		op := snap.Operations[opIdx]
+	opIdx := p.resolveOpSelectionRow(p.Operations)
+	if opIdx >= 0 && opIdx < len(p.Operations) {
+		op := p.Operations[opIdx]
 		p.SelectedOpID = op.ID
 		if p.ActiveView == ViewOperations {
 			a.loadOpShow(p, snap.OpID, op.ID)
 		}
 	} else {
+		p.OpSelectedRow = -1
 		p.SelectedOpID = ""
 		p.OpShowText = ""
+	}
+
+	if p.ActiveView == ViewOperations && p.OpsPagination.HasMore {
+		a.ensureAllOperationsLoaded(p)
 	}
 }

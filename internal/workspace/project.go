@@ -24,6 +24,7 @@ type Snapshot struct {
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
+	OpsHasMore  bool
 	Workspaces  []jj.Workspace
 }
 
@@ -102,6 +103,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	if logLimit > 0 {
 		queryLimit = logLimit + 1
 	}
+	opQueryLimit := opLimit + 1
 
 	var divergent []jj.Revision
 	wg.Add(7)
@@ -128,7 +130,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}()
 	go func() {
 		defer wg.Done()
-		ops, opsErr = p.Client.OpLog(ctx, opID, opLimit)
+		ops, opsErr = p.Client.OpLog(ctx, opID, opQueryLimit)
 	}()
 	go func() {
 		defer wg.Done()
@@ -176,8 +178,12 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	if remErr != nil {
 		remotes = nil
 	}
+	opsHasMore := false
 	if opsErr != nil {
 		ops = nil
+	} else if len(ops) > opLimit {
+		ops = ops[:opLimit]
+		opsHasMore = true
 	}
 	if wsErr != nil {
 		workspaces = nil
@@ -195,6 +201,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		Tags:        tags,
 		Remotes:     remotes,
 		Operations:  ops,
+		OpsHasMore:  opsHasMore,
 		Workspaces:  workspaces,
 	}, nil
 }

@@ -65,6 +65,7 @@ type App struct {
 	appVersion    string
 	appIcon       ui.ImageSource
 	syncedThemeID string
+	opLogLimit    int
 
 	projects        map[string]*ProjectUIState
 	projectOrder    []string
@@ -818,9 +819,10 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	p.beginRefresh(a.tr.T("status.loading"), true)
 	p.StatusErr = ""
 	ctx := p.bgContext()
+	opLimit := a.initialOpLogLimit()
 
 	a.goBG(func() {
-		snap, err := proj.FetchSnapshot(ctx, revset, limit, defaultOpLogLimit, snapshot)
+		snap, err := proj.FetchSnapshot(ctx, revset, limit, opLimit, snapshot)
 		var fetched map[string]string
 		if err == nil {
 			fetched = hydrateReviewFingerprints(ctx, proj.Client, snap.OpID, snap.Revisions, cacheCopy, confirmedByChange, aliases)
@@ -860,9 +862,10 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	if !p.writing {
 		p.StatusErr = ""
 	}
+	opLimit := a.initialOpLogLimit()
 
 	a.goBG(func() {
-		snap, err := proj.FetchSnapshotAtOp(ctx, opID, revset, limit, defaultOpLogLimit)
+		snap, err := proj.FetchSnapshotAtOp(ctx, opID, revset, limit, opLimit)
 		var fetched map[string]string
 		if err == nil {
 			fetched = hydrateReviewFingerprints(ctx, proj.Client, snap.OpID, snap.Revisions, cacheCopy, confirmedByChange, aliases)
@@ -1169,6 +1172,71 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
 				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, beforeRev: fromRev, afterRev: toRev, patch: parsed[0]}
+			}
+		})
+	})
+}
+
+func (a *App) initialOpLogLimit() int {
+	if a.opLogLimit > 0 {
+		return a.opLogLimit
+	}
+	return defaultOpLogLimit
+}
+
+func (a *App) ensureAllOperationsLoaded(p *ProjectUIState) {
+	if p == nil || p.OpsPagination.LoadErr != "" {
+		return
+	}
+	a.loadAllOperations(p)
+}
+
+func (a *App) loadAllOperations(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.OpID == "" {
+		return
+	}
+	if p.OpsPagination.LoadingAll {
+		return
+	}
+	if p.OpsPagination.LoadErr == "" && (!p.OpsPagination.HasMore || p.OpsPagination.LoadedOpID == p.OpID) {
+		return
+	}
+	p.OpsPagination.LoadGen++
+	gen := p.OpsPagination.LoadGen
+	opID := p.OpID
+	client := p.Project.Client
+	ctx := p.bgContext()
+	p.OpsPagination.LoadingAll = true
+	p.OpsPagination.LoadErr = ""
+
+	a.goBG(func() {
+		ops, err := client.OpLog(ctx, opID, 0)
+		a.postUI(func() {
+			if a.isProjectClosed(p) || gen != p.OpsPagination.LoadGen || p.OpID != opID {
+				return
+			}
+			p.OpsPagination.LoadingAll = false
+			if err != nil {
+				p.OpsPagination.LoadErr = err.Error()
+				return
+			}
+			p.Operations = ops
+			p.OpsPagination.HasMore = false
+			p.OpsPagination.LoadedOpID = opID
+			p.OpsPagination.LoadErr = ""
+
+			prevSelected := p.SelectedOpID
+			opIdx := p.resolveOpSelectionRow(p.Operations)
+			if opIdx >= 0 && opIdx < len(p.Operations) {
+				op := p.Operations[opIdx]
+				p.SelectedOpID = op.ID
+				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
+					a.loadOpShow(p, opID, op.ID)
+				}
+			} else {
+				p.SelectedOpID = ""
+				p.OpSelectedRow = -1
+				p.OpShowText = ""
 			}
 		})
 	})
@@ -1641,6 +1709,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 			a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
 		}
 	case ViewOperations:
+		a.ensureAllOperationsLoaded(p)
 		if p.SelectedOpID != "" && p.OpShowText == "" && !p.OpShowLoading {
 			a.loadOpShow(p, p.OpID, p.SelectedOpID)
 		}
