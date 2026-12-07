@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -403,6 +404,19 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	}
 	if p.SelectedRow != 1 {
 		t.Fatalf("expected right-clicked row 1 selected, got %d", p.SelectedRow)
+	}
+	if !slices.Contains(tt.Menu(), app.tr.T("detail.copy_commit")) {
+		t.Fatalf("commit context menu is missing copy action: %q", tt.Menu())
+	}
+	selected := p.selectedRevision()
+	if selected == nil {
+		t.Fatal("right-clicked commit was not selected")
+	}
+	if err := tt.ChooseMenuItem(app.tr.T("detail.copy_commit")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := tt.Clipboard(), uniqueCommitIDPrefix(*selected, p.Revisions); got != want {
+		t.Fatalf("copied commit ID = %q, want %q", got, want)
 	}
 
 	// 3. Close menu before checking bookmark context menu.

@@ -98,26 +98,27 @@ type App struct {
 
 	bgWG sync.WaitGroup
 
-	confirmDlg     ConfirmDialogState
-	describeDlg    DescribeDialogState
-	colocateDlg    ColocateDialogState
-	bookmarkDlg    BookmarkDialogState
-	tagDlg         TagDialogState
-	squashDlg      SquashDialogState
-	splitDlg       SplitDialogState
-	rebaseDlg      RebaseDialogState
-	pushDlg        PushDialogState
-	remotesDlg     RemotesDialogState
-	settingsDlg    SettingsDialogState
-	mergeDlg       MergeDialogState
-	dropDlg        DropActionDialogState
-	lastDropAction dropAction
-	guardDlg       MergeGuardDialogState
-	wsCreateDlg    WorkspaceCreateDialogState
-	wsForgetNotice WorkspaceForgetNoticeState
-	historyDlg     historyDialogState
-	pullDlg        githubPullDialog
-	partialDlg     partialDialog
+	confirmDlg        ConfirmDialogState
+	describeDlg       DescribeDialogState
+	colocateDlg       ColocateDialogState
+	bookmarkDlg       BookmarkDialogState
+	tagDlg            TagDialogState
+	squashDlg         SquashDialogState
+	splitDlg          SplitDialogState
+	rebaseDlg         RebaseDialogState
+	pushDlg           PushDialogState
+	remotesDlg        RemotesDialogState
+	settingsDlg       SettingsDialogState
+	mergeDlg          MergeDialogState
+	dropDlg           DropActionDialogState
+	lastDropAction    dropAction
+	guardDlg          MergeGuardDialogState
+	wsCreateDlg       WorkspaceCreateDialogState
+	wsForgetNotice    WorkspaceForgetNoticeState
+	historyDlg        historyDialogState
+	pullDlg           githubPullDialog
+	partialDlg        partialDialog
+	partialSelections map[string]map[string]jj.PartialChange
 }
 
 // NewApp constructs an App with sensible layout defaults.
@@ -265,6 +266,7 @@ func (a *App) closeProjectDialogs(id string) {
 	if a.partialDlg.projectID == id {
 		a.partialDlg = partialDialog{}
 	}
+	delete(a.partialSelections, id)
 	if a.confirmDlg.ProjectID == id {
 		a.confirmDlg = ConfirmDialogState{}
 	}

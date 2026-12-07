@@ -28,6 +28,32 @@ func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
 	return "", id
 }
 
+func uniqueCommitIDPrefix(rev jj.Revision, revisions []jj.Revision) string {
+	commitID := rev.CommitID
+	if commitID == "" {
+		return ""
+	}
+	length := min(8, len(commitID))
+	if strings.HasPrefix(commitID, rev.CommitIDShort) && len(rev.CommitIDShort) > length {
+		length = len(rev.CommitIDShort)
+	}
+	for length < len(commitID) {
+		prefix := commitID[:length]
+		collision := false
+		for _, other := range revisions {
+			if other.CommitID != commitID && strings.HasPrefix(other.CommitID, prefix) {
+				collision = true
+				break
+			}
+		}
+		if !collision {
+			break
+		}
+		length++
+	}
+	return commitID[:length]
+}
+
 func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(6)).Children(func() {
@@ -409,6 +435,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			return visRevs[row].CommitID
 		}
 		a.configureLogDrag(p, visRevs)
+		services := c.Services()
 		p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
 			if row < 0 || row >= len(visRevs) {
 				return
@@ -425,6 +452,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			}
 			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
 				a.openDescribeDialog(p, r)
+			}
+			if m.Item(a.tr.T("detail.copy_commit")).Disabled(r.CommitID == "").Chosen() {
+				services.WriteClipboard(uniqueCommitIDPrefix(r, p.Revisions))
+				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
 			}
 			if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
 				a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())

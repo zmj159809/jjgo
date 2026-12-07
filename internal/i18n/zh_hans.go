@@ -190,6 +190,8 @@ var zhHansMessages = map[string]string{
 	"action.rebase":                            "变基 (Rebase)...",
 	"action.duplicate":                         "复制 (Duplicate)",
 	"action.absorb":                            "自动吸收 (Absorb)",
+	"action.simplify_parents":                  "简化父节点 (Simplify Parents)",
+	"toast.parents_simplified":                 "已简化冗余父节点。",
 	"wc.select_all":                            "全选",
 	"wc.select_none":                           "清空",
 	"wc.checked_count":                         "已选 %d 个文件",

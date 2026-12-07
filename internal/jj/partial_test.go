@@ -50,6 +50,72 @@ func TestApplyPartialChangeRejectsModifiedWorkingCopy(t *testing.T) {
 	assertPartialText(t, client, "@", change.Path, original+"edited outside app")
 }
 
+func TestApplyPartialChangesAcrossFilesInOneAction(t *testing.T) {
+	t.Parallel()
+	first, client, original, selected, _ := partialFixture(t)
+	ctx := t.Context()
+	secondDiff, err := client.DiffSingleFileGit(ctx, first.OpID, first.CommitID, "unrelated.txt", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondPatches, err := editor.ParsePatch(secondDiff.Patch)
+	if err != nil || len(secondPatches) != 1 || len(secondPatches[0].Hunks) != 1 {
+		t.Fatalf("second file patch = %+v, error %v", secondPatches, err)
+	}
+	first.Action = PartialSplit
+	second := PartialChange{
+		OpID: first.OpID, CommitID: first.CommitID, Path: "unrelated.txt", Patch: secondPatches[0],
+		Selected: []bool{true}, Action: PartialSplit,
+	}
+	if err := client.ApplyPartialChanges(ctx, []PartialChange{first, second}); err != nil {
+		t.Fatal(err)
+	}
+	assertPartialText(t, client, "@", first.Path, original)
+	assertPartialText(t, client, "@-", first.Path, selected)
+	assertPartialText(t, client, "@-", second.Path, "working copy\n")
+}
+
+func TestApplyPartialChangeSelectedLineWithJJ(t *testing.T) {
+	t.Parallel()
+	change, client, original, _, _ := partialFixture(t)
+	change.Action = PartialSplit
+	change.Selected = []bool{false, false}
+	change.SelectedLines = make([][]bool, len(change.Patch.Hunks))
+	for i, hunk := range change.Patch.Hunks {
+		change.SelectedLines[i] = make([]bool, len(hunk.Lines))
+		if i == 0 {
+			for j, line := range hunk.Lines {
+				if strings.HasPrefix(line, "+") {
+					change.SelectedLines[i][j] = true
+				}
+			}
+		}
+	}
+	if err := client.ApplyPartialChange(t.Context(), change); err != nil {
+		t.Fatal(err)
+	}
+	selectedTree := "first\nfirst changed\n" + strings.Repeat("middle\n", 16) + "last\n"
+	assertPartialText(t, client, "@-", change.Path, selectedTree)
+	assertPartialText(t, client, "@", change.Path, original)
+}
+
+func TestSelectedPartialPatchAppliesOnlySelectedChangedLines(t *testing.T) {
+	patches, err := editor.ParsePatch("diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -2 +2 @@\n-old\n+new\n")
+	if err != nil || len(patches) != 1 {
+		t.Fatalf("parse patch: %v, %+v", err, patches)
+	}
+	file := partialEditFile{Path: "file.txt", Patch: patches[0], Selected: []bool{false}, SelectedLines: [][]bool{{false, true}}}
+	got, err := selectedPartialPatch(file, false).Apply("before\nold\nafter\n")
+	if err != nil || got != "before\nold\nnew\nafter\n" {
+		t.Fatalf("selected insertion result = %q, error %v", got, err)
+	}
+	file.SelectedLines[0] = []bool{true, false}
+	got, err = selectedPartialPatch(file, false).Apply("before\nold\nafter\n")
+	if err != nil || got != "before\nafter\n" {
+		t.Fatalf("selected deletion result = %q, error %v", got, err)
+	}
+}
+
 func TestApplyPartialChangeRejectsMismatchedPatch(t *testing.T) {
 	t.Parallel()
 	change, client, original, _, _ := partialFixture(t)

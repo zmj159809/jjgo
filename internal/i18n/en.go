@@ -190,6 +190,8 @@ var enMessages = map[string]string{
 	"action.rebase":                            "Rebase...",
 	"action.duplicate":                         "Duplicate",
 	"action.absorb":                            "Absorb",
+	"action.simplify_parents":                  "Simplify Parents",
+	"toast.parents_simplified":                 "Simplified redundant parent edges.",
 	"wc.select_all":                            "Select All",
 	"wc.select_none":                           "Clear",
 	"wc.checked_count":                         "%d selected",

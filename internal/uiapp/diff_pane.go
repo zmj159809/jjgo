@@ -58,9 +58,15 @@ func (a *App) renderDiffBody(c *ui.Context, p *ProjectUIState, beforeRev, afterR
 	p.DiffState.Layout = p.DiffLayout
 	p.DiffState.Theme = a.theme.Editor
 	p.DiffState.Font = a.theme.MonoFont
-	if !isRange && partialRevision(p, afterRev, selectedFile) != nil {
+	partialEnabled := !isRange && partialRevision(p, afterRev, selectedFile) != nil
+	p.DiffState.LineSelection = partialEnabled
+	if partialEnabled {
 		components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
 			Disabled(p.Loading).OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
+	}
+	if count := a.partialSelectionCount(p.ID); count > 0 {
+		components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.apply_files", count), components.ButtonPrimary).
+			Disabled(p.Loading).OnClick(func() { a.openPartialBatchDialog(p) })
 	}
 	a.renderDiffAnnotations(c, p)
 	a.renderAnnotatedDiff(c, p)

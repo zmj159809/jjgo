@@ -386,6 +386,15 @@ func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) 
 	return resultError("jj restore", res)
 }
 
+// SimplifyParents removes redundant parent edges from commitID.
+func (c *Client) SimplifyParents(ctx context.Context, commitID string) error {
+	if !validHexID(strings.TrimSpace(commitID), 40) && !validHexID(strings.TrimSpace(commitID), 64) {
+		return errors.New("a full commit ID is required")
+	}
+	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: []string{"simplify-parents", "-r", strings.TrimSpace(commitID)}})
+	return resultError("jj simplify-parents", res)
+}
+
 // RestoreArgs returns the CLI args for Restore so dialogs can show an exact command preview.
 func RestoreArgs(commitID string, paths ...string) []string {
 	args := []string{"restore", "--changes-in", strings.TrimSpace(commitID)}

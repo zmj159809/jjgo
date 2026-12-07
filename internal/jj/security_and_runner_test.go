@@ -18,6 +18,24 @@ type recordingRunner struct {
 	res  RunResult
 }
 
+func TestSimplifyParentsArgsAndValidation(t *testing.T) {
+	runner := &recordingRunner{}
+	client := NewClient("repo", runner)
+	commit := strings.Repeat("a", 40)
+	if err := client.SimplifyParents(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.reqs) != 1 || !slices.Equal(runner.reqs[0].Args, []string{"simplify-parents", "-r", commit}) {
+		t.Fatalf("simplify-parents request = %+v", runner.reqs)
+	}
+	if err := client.SimplifyParents(t.Context(), "short"); err == nil {
+		t.Fatal("accepted a non-concrete revision")
+	}
+	if len(runner.reqs) != 1 {
+		t.Fatalf("invalid revision ran a command, requests = %d", len(runner.reqs))
+	}
+}
+
 func (r *recordingRunner) Run(_ context.Context, req RunRequest) RunResult {
 	r.reqs = append(r.reqs, req)
 	return r.res

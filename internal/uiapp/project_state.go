@@ -875,6 +875,9 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 }
 
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
+	if p.OpID != "" && p.OpID != snap.OpID {
+		a.clearPartialSelections(p.ID)
+	}
 	p.OpID = snap.OpID
 	p.Divergent = snap.Divergent
 	p.WorkingCopy = snap.WorkingCopy

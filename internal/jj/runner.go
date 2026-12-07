@@ -374,7 +374,7 @@ func logOperation(args []string) bool {
 	if args[0] == "resolve" {
 		return !slices.Contains(options, "--list") && !slices.Contains(options, "-l")
 	}
-	return slices.Contains([]string{"new", "commit", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "duplicate", "absorb", "undo", "redo"}, args[0])
+	return slices.Contains([]string{"new", "commit", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "simplify-parents", "duplicate", "absorb", "undo", "redo"}, args[0])
 }
 
 var (
@@ -473,7 +473,7 @@ func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) m
 	}
 	stopAtDoubleDash := true
 	switch req.Args[0] {
-	case "new", "describe", "edit", "abandon", "duplicate":
+	case "new", "describe", "edit", "abandon", "duplicate", "simplify-parents":
 		stopAtDoubleDash = false
 	case "restore", "rebase", "split", "squash", "absorb", "resolve", "bookmark", "tag":
 	default:
