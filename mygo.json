@@ -1,7 +1,7 @@
 {
   "name": "jjgo",
   "identifier": "io.github.zmj159809.jjgo",
-  "version": "0.4.0",
+  "version": "0.4.8",
   "icon": "resources/icon.png",
   "out": "build",
   "ios": { "minimumSystemVersion": "17.0" },
