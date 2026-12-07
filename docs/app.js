@@ -77,7 +77,7 @@
       "feat.4.title": "原生代码评审与 refs/jjgo/review 同步",
       "feat.4.desc": "针对他人提交自动展示评审面板，支持未评审/待跟进/已确认三态标记、文件已阅计数、提交变更后过期对比、Markdown 汇总导出，并将记录以 Git 对象存在 refs/jjgo/review 中。",
       "feat.5.title": "操作历史时间旅行 & JJ 控制台",
-      "feat.5.desc": "完整展示 jj op log 与 op show 详情，支持折叠自动快照、Ctrl+Z / Ctrl+Y 撤销重做、jj op restore 时间旅行恢复与 jj op revert 单步反向撤销，底部控制台追踪耗时与退出码。",
+      "feat.5.desc": "进入视图自动加载全部 jj op log 直到根操作，支持按全部、按天、按周、按月时间分页、按页跳转与每页条数切换、折叠自动快照、op show 详情查看，以及 Ctrl+Z / Ctrl+Y、jj op restore 与 jj op revert。",
       "feat.6.title": "工作区管理、合并标签远端同步、冲突解决与命令面板",
       "feat.6.desc": "支持多工作区查看、从书签/变更一键新建（jj workspace add）及删除（自动保护 default 与当前工作区，旧版 jj 自动回退 forget 并引导清理）；标签栏将本地与远程同名标签合并为单行展示并标出 本地 / 远程 / 本地+远程 / 未同步 状态，支持 -t 推送与逐远端跟踪管理；同时集成融合标题栏、op_heads 监听、三栏冲突解决与 6 分页偏好设置。",
       "examples.kicker": "Visual Usage Walkthroughs",
@@ -145,7 +145,7 @@
       "feat.4.title": "Native Code Review Stored in refs/jjgo/review",
       "feat.4.desc": "Automatically shows the review panel for others' commits with Unreviewed / Pending / Confirmed states, per-file read progress, stale-commit diffing, Markdown export, and zero-pollution Git ref storage.",
       "feat.5.title": "Operations Time Travel & JJ Command Console",
-      "feat.5.desc": "Inspect jj op log and op show, fold automatic snapshot entries, undo/redo with Ctrl+Z / Ctrl+Y, restore or revert operations safely, and inspect command durations and exit codes in the collapsible console.",
+      "feat.5.desc": "Loads the full jj op log down to the root operation when you open Operations. Group entries by All, Day, Week, or Month, jump between pages with 25, 50, or 100 items per page, fold automatic snapshots, inspect jj op show details, and run undo, redo, op restore, or op revert.",
       "feat.6.title": "Workspaces, Merged Tag Sync, Conflict Resolver & Command Palette",
       "feat.6.desc": "Create and remove Jujutsu workspaces from bookmarks, changes, or command palette (protecting default & active workspaces, with legacy forget fallback). Merges local and remote tags cleanly with Local / Remote / Local + Remote / unsynced badges, -t remote push, and per-remote tracking, alongside op_heads watching, 3-pane conflict resolution, and 6-tab preferences.",
       "examples.kicker": "Visual Usage Walkthroughs",
@@ -323,9 +323,9 @@
         tab: "5. 操作时间旅行与命令控制台",
         kind: "用法示例",
         title: "操作历史时间旅行 (op restore / revert) 与 JJ 控制台",
-        summary: "Jujutsu 每次本地仓库状态变更都会生成不可变的操作快照。在操作历史视图中可折叠高频自动快照，精确定位并恢复到任意历史状态。",
+        summary: "Jujutsu 每次本地仓库状态变更都会生成不可变的操作记录。在操作历史视图中会自动加载全部历史直到根操作，支持按时间分页、按页跳转并折叠高频自动快照。",
         steps: [
-          "进入操作历史（Alt+4），通过「显示/隐藏自动快照」一键过滤工作副本自动快照记录。",
+          "进入操作历史（Alt+4），自动加载完整历史；在顶部切换全部、按天、按周或按月并过滤自动快照，在底部翻页或调整每页条数（25、50、100）。",
           "选中任意操作查看右侧 jj op show 详细变更，右键执行「恢复到此操作点」或「撤销此操作」。",
           "展开底部 JJ 命令控制台，随时核对关键变更命令、自动标注的 Change ID 前缀、耗时与退出码。"
         ],
@@ -335,9 +335,9 @@
         tab: "5. Ops Time Travel & Console",
         kind: "Usage Example",
         title: "Operation Log Time Travel (op restore / revert) & JJ Console",
-        summary: "Browse every local Jujutsu operation snapshot, fold noisy automatic snapshots, inspect jj op show diffs, and safely restore or revert local repository state.",
+        summary: "Browse the full Jujutsu operation log down to the root operation, paginate by time bucket or page number, fold automatic snapshots, inspect jj op show diffs, and restore or revert local repository state.",
         steps: [
-          "Open Operations (Alt+4) and toggle snapshot visibility to focus on explicit repository actions.",
+          "Open Operations (Alt+4) to load the full history automatically. Switch between All, Day, Week, and Month buckets, toggle snapshot visibility, and navigate pages with 25, 50, or 100 items per page.",
           "Select an operation to inspect jj op show details, or right-click to Restore or Revert.",
           "Expand the bottom JJ Command Console to review executed commands, Change ID hints, latency, and exit codes."
         ],
