@@ -3,6 +3,8 @@ package uiapp
 import (
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -332,6 +334,21 @@ func (a *App) applySettings() {
 		a.globalToast = msg
 	}
 	a.pushToast(components.ToastSuccess, msg)
+}
+
+func (a *App) createJJConfigFile() error {
+	path := strings.TrimSpace(a.settingsDlg.JJConfigPath)
+	if path == "" {
+		return fmt.Errorf("jj config path is unavailable")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		return err
+	}
+	a.settingsDlg.JJConfigPath = path
+	return nil
 }
 
 func (a *App) applyJJConfigFromSettings() {
@@ -892,9 +909,26 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 				Disabled(a.settingsDlg.JJLoading).Clicked() {
 				a.applyJJConfigFromSettings()
 			}
-			if a.settingsDlg.JJConfigPath != "" {
-				if components.Button(c.Key("jj-cfg-open"), a.tr.T("settings.jj.open_config"), components.ButtonOutline).Clicked() {
-					_ = mygo.Shell.OpenPath(a.settingsDlg.JJConfigPath)
+			openLabel := a.tr.T("settings.jj.open_config")
+			if a.settingsDlg.JJConfigPath == "" {
+				openLabel = a.tr.T("settings.jj.create_config")
+			}
+			if components.Button(c.Key("jj-cfg-open"), openLabel, components.ButtonOutline).Clicked() {
+				if a.settingsDlg.JJConfigPath == "" {
+					a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("settings.jj.create_config_title"), Message: a.tr.T("settings.jj.create_config_msg"), OnConfirm: func() {
+						if err := a.createJJConfigFile(); err != nil {
+							a.pushToast(components.ToastError, err.Error())
+						}
+					}}
+					return
+				}
+				if err := mygo.Shell.OpenPath(a.settingsDlg.JJConfigPath); err != nil {
+					if runtime.GOOS == "linux" {
+						err = exec.Command("xdg-open", a.settingsDlg.JJConfigPath).Run()
+					}
+					if err != nil {
+						a.pushToast(components.ToastError, err.Error())
+					}
 				}
 			}
 			if p := a.activeProject(); p != nil {

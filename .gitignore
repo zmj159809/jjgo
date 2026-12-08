@@ -1,4 +1,5 @@
 /build/
+/build-linux/
 /data/
 /.mygo/
 /.idea/
