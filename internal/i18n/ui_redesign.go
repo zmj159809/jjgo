@@ -19,6 +19,8 @@ func init() {
 		{"welcome.quick_links", "Quick Access", "快捷入口"},
 		{"welcome.shortcuts", "Keyboard Shortcuts", "键盘快捷键"},
 		{"welcome.remove_recent", "Remove from recent", "从最近列表移除"},
+		{"welcome.remove_recent_named", "Remove %s from recent repositories", "从最近仓库中移除 %s"},
+		{"welcome.remove_recent_hint", "Removes this history entry without deleting files on disk.", "仅移除这条历史记录，不会删除磁盘上的仓库文件。"},
 
 		// Revision detail & working copy enhancements
 		{"detail.copy_change", "Copy Change ID", "复制 Change ID"},
@@ -32,6 +34,8 @@ func init() {
 		{"toast.copied", "Copied to clipboard.", "已复制到剪贴板。"},
 		{"toast.jj_config_saved", "Jujutsu configuration updated.", "Jujutsu 配置已更新。"},
 		{"toast.repo_initialized", "Initialized Jujutsu repository.", "已初始化 Jujutsu 仓库。"},
+		{"toast.recent_removed", "Removed %s from recent repositories.", "已从最近仓库中移除 %s。"},
+		{"toast.recent_remove_failed", "Could not save recent repositories: %v", "无法保存最近仓库记录：%v"},
 		{"toast.pat_cleared", "Saved GitHub token cleared.", "已清除保存的 GitHub 令牌。"},
 		{"wc.group.primary", "Commit", "提交"},
 		{"wc.group.history", "History", "整理"},

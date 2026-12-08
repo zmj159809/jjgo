@@ -206,6 +206,41 @@ func TestOpenProjectTabManagement(t *testing.T) {
 	}
 }
 
+func TestRemoveProjectDeletesRecentEntryAndOpenState(t *testing.T) {
+	cfg := DefaultConfig()
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	first := cfg.UpsertProject(`D:\repos\first`, now)
+	second := cfg.UpsertProject(`D:\repos\second`, now.Add(time.Minute))
+	cfg.OpenProjectIDs = []string{first.ID, second.ID}
+	cfg.ActiveProjectID = second.ID
+
+	if !cfg.RemoveProject(first.ID) {
+		t.Fatal("RemoveProject returned false for an existing project")
+	}
+	if _, ok := cfg.FindProject(first.ID); ok {
+		t.Fatal("removed project remains in Projects")
+	}
+	if slices.Contains(cfg.OpenProjectIDs, first.ID) {
+		t.Fatalf("removed project remains in OpenProjectIDs: %v", cfg.OpenProjectIDs)
+	}
+	if len(cfg.Projects) != 1 || cfg.Projects[0].ID != second.ID {
+		t.Fatalf("unexpected remaining projects: %+v", cfg.Projects)
+	}
+	if cfg.ActiveProjectID != second.ID {
+		t.Fatalf("ActiveProjectID = %q, want %q", cfg.ActiveProjectID, second.ID)
+	}
+
+	if cfg.RemoveProject("missing") {
+		t.Fatal("RemoveProject returned true for a missing project")
+	}
+	if !cfg.RemoveProject(second.ID) {
+		t.Fatal("RemoveProject returned false for the active project")
+	}
+	if len(cfg.Projects) != 0 || len(cfg.OpenProjectIDs) != 0 || cfg.ActiveProjectID != "" {
+		t.Fatalf("removing the final project left stale state: projects=%+v open=%v active=%q", cfg.Projects, cfg.OpenProjectIDs, cfg.ActiveProjectID)
+	}
+}
+
 func TestRemoveOpenProjectMissingActiveDoesNotPanic(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.OpenProjectIDs = []string{"p1", "p2"}

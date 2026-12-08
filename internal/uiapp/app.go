@@ -803,6 +803,36 @@ func (a *App) closeProject(id string) bool {
 	return true
 }
 
+func (a *App) removeRecentProject(id string) bool {
+	if id == "" || a.projects[id] != nil {
+		return false
+	}
+	entry, ok := a.cfg.FindProject(id)
+	if !ok {
+		return false
+	}
+	name := strings.TrimSpace(entry.Name)
+	if name == "" {
+		name = filepath.Base(entry.Path)
+	}
+
+	next := a.cfg
+	next.Projects = slices.Clone(a.cfg.Projects)
+	next.OpenProjectIDs = slices.Clone(a.cfg.OpenProjectIDs)
+	if !next.RemoveProject(id) {
+		return false
+	}
+	if a.cfgPath != "" {
+		if err := config.Save(a.cfgPath, next); err != nil {
+			a.pushToast(components.ToastError, a.tr.Tf("toast.recent_remove_failed", err))
+			return false
+		}
+	}
+	a.cfg = next
+	a.pushToast(components.ToastSuccess, a.tr.Tf("toast.recent_removed", name))
+	return true
+}
+
 // Refresh refreshes the active project (kept for convenience).
 func (a *App) Refresh(snapshot bool) {
 	if p := a.activeProject(); p != nil {

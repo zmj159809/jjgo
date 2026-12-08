@@ -502,6 +502,19 @@ func (c *Config) FindProject(id string) (ProjectEntry, bool) {
 	return ProjectEntry{}, false
 }
 
+// RemoveProject deletes a recent repository entry and clears stale open-tab state.
+func (c *Config) RemoveProject(id string) bool {
+	idx := slices.IndexFunc(c.Projects, func(project ProjectEntry) bool {
+		return project.ID == id
+	})
+	if idx < 0 {
+		return false
+	}
+	c.Projects = slices.Delete(c.Projects, idx, idx+1)
+	c.RemoveOpenProject(id)
+	return true
+}
+
 // UpdateProject mutates the entry matching id if present.
 func (c *Config) UpdateProject(id string, fn func(*ProjectEntry)) bool {
 	for i := range c.Projects {

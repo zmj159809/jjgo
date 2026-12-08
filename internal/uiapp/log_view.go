@@ -77,6 +77,7 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 
 			components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
+			removeRecentID := ""
 			if len(a.cfg.Projects) == 0 {
 				components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
 			} else {
@@ -99,9 +100,25 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 							if rowBtn.Clicked() {
 								a.OpenDirectory(pr.Path)
 							}
+							if a.projects[pr.ID] == nil {
+								removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
+								removeBtn := components.Button(c.Key("recent-remove-"+pr.ID), "", components.ButtonGhost).
+									Size(34, 34).Padding(0).Center().Radius(t.Radius).
+									Label(removeLabel).
+									Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint"))
+								removeBtn.Children(func() {
+									components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+								})
+								if removeBtn.Clicked() {
+									removeRecentID = pr.ID
+								}
+							}
 						})
 					}
 				})
+			}
+			if removeRecentID != "" {
+				a.removeRecentProject(removeRecentID)
 			}
 
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)

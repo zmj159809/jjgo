@@ -115,6 +115,56 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	}
 }
 
+func TestRemoveRecentRepositoryFromWelcome(t *testing.T) {
+	t.Parallel()
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	alphaDir := t.TempDir()
+	betaDir := t.TempDir()
+	app.cfg.Projects = []config.ProjectEntry{
+		{ID: "recent-alpha", Name: "alpha-recent", Path: alphaDir},
+		{ID: "recent-beta", Name: "beta-recent", Path: betaDir},
+	}
+	tt.Frame()
+
+	removeLabel := app.tr.Tf("welcome.remove_recent_named", "alpha-recent")
+	info, ok := tt.AccessByRole(ui.RoleButton, removeLabel)
+	if !ok {
+		t.Fatalf("missing recent repository remove button %q in %+v", removeLabel, tt.AccessAll())
+	}
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Frame()
+
+	if _, ok := app.cfg.FindProject("recent-alpha"); ok {
+		t.Fatal("removed recent repository remains in app config")
+	}
+	if _, ok := app.cfg.FindProject("recent-beta"); !ok {
+		t.Fatal("unrelated recent repository was removed")
+	}
+	if _, err := os.Stat(alphaDir); err != nil {
+		t.Fatalf("removing history deleted the repository directory: %v", err)
+	}
+	if _, ok := tt.Find("alpha-recent"); ok {
+		t.Fatalf("removed recent repository still appears in welcome list: %q", tt.Texts())
+	}
+	if _, ok := tt.Find("beta-recent"); !ok {
+		t.Fatalf("unexpected welcome history after removal: %q", tt.Texts())
+	}
+	if !tt.HasText(app.tr.Tf("toast.recent_removed", "alpha-recent")) {
+		t.Fatalf("missing removal confirmation in %q", tt.Texts())
+	}
+
+	saved, err := config.Load(app.cfgPath)
+	if err != nil {
+		t.Fatalf("Load saved config: %v", err)
+	}
+	if _, ok := saved.FindProject("recent-alpha"); ok {
+		t.Fatal("recent repository removal was not persisted")
+	}
+	if _, ok := saved.FindProject("recent-beta"); !ok {
+		t.Fatal("persisted config lost the unrelated recent repository")
+	}
+}
+
 func TestCommandPaletteFilterAndExecute(t *testing.T) {
 	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
