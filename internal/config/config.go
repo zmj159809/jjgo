@@ -31,9 +31,7 @@ const (
 	DefaultUIZoom              = float32(1.0)
 	DefaultRowDensity          = "comfortable"
 	DefaultDiffLayoutName      = "split"
-	MaxJJConfigNoteLength      = 2000
 	maxRecentProjects          = 20
-	maxJJConfigNotes           = 2000
 	appStorageDirName          = "jjgo"
 )
 
@@ -70,32 +68,31 @@ type ProjectEntry struct {
 
 // Config holds persisted user preferences and opened projects.
 type Config struct {
-	Projects             []ProjectEntry    `json:"projects"`
-	OpenProjectIDs       []string          `json:"open_project_ids,omitempty"`
-	ActiveProjectID      string            `json:"active_project_id,omitempty"`
-	ThemeID              string            `json:"theme_id"`
-	Locale               string            `json:"locale,omitempty"`
-	UIFontFamily         string            `json:"ui_font_family,omitempty"`
-	UIFontSize           float32           `json:"ui_font_size,omitempty"`
-	MonoFontFamily       string            `json:"mono_font_family,omitempty"`
-	MonoFontSize         float32           `json:"mono_font_size,omitempty"`
-	UIZoom               float32           `json:"ui_zoom,omitempty"`
-	RowDensity           string            `json:"row_density,omitempty"`
-	DefaultDiffLayout    string            `json:"default_diff_layout,omitempty"`
-	JJBinary             string            `json:"jj_binary"`
-	DefaultCloneDir      string            `json:"default_clone_dir,omitempty"`
-	BookmarkSwitchMode   string            `json:"bookmark_switch_mode"`
-	HideGitTrackingRefs  bool              `json:"hide_git_tracking_refs"`
-	AnnotateShowChangeID bool              `json:"annotate_show_change_id"`
-	AnnotateShowAuthor   bool              `json:"annotate_show_author"`
-	AnnotateShowTime     bool              `json:"annotate_show_time"`
-	LogLimit             int               `json:"log_limit"`
-	ReviewGuardEnabled   bool              `json:"review_guard_enabled"`
-	SelfEmailAliases     []string          `json:"self_email_aliases,omitempty"`
-	MaxPreviewBytes      int64             `json:"max_preview_bytes"`
-	RemoteTimeoutSec     int               `json:"remote_timeout_sec"`
-	JJConfigNotes        map[string]string `json:"jj_config_notes,omitempty"`
-	EncryptedGitHubPAT   string            `json:"encrypted_github_pat,omitempty"`
+	Projects             []ProjectEntry `json:"projects"`
+	OpenProjectIDs       []string       `json:"open_project_ids,omitempty"`
+	ActiveProjectID      string         `json:"active_project_id,omitempty"`
+	ThemeID              string         `json:"theme_id"`
+	Locale               string         `json:"locale,omitempty"`
+	UIFontFamily         string         `json:"ui_font_family,omitempty"`
+	UIFontSize           float32        `json:"ui_font_size,omitempty"`
+	MonoFontFamily       string         `json:"mono_font_family,omitempty"`
+	MonoFontSize         float32        `json:"mono_font_size,omitempty"`
+	UIZoom               float32        `json:"ui_zoom,omitempty"`
+	RowDensity           string         `json:"row_density,omitempty"`
+	DefaultDiffLayout    string         `json:"default_diff_layout,omitempty"`
+	JJBinary             string         `json:"jj_binary"`
+	DefaultCloneDir      string         `json:"default_clone_dir,omitempty"`
+	BookmarkSwitchMode   string         `json:"bookmark_switch_mode"`
+	HideGitTrackingRefs  bool           `json:"hide_git_tracking_refs"`
+	AnnotateShowChangeID bool           `json:"annotate_show_change_id"`
+	AnnotateShowAuthor   bool           `json:"annotate_show_author"`
+	AnnotateShowTime     bool           `json:"annotate_show_time"`
+	LogLimit             int            `json:"log_limit"`
+	ReviewGuardEnabled   bool           `json:"review_guard_enabled"`
+	SelfEmailAliases     []string       `json:"self_email_aliases,omitempty"`
+	MaxPreviewBytes      int64          `json:"max_preview_bytes"`
+	RemoteTimeoutSec     int            `json:"remote_timeout_sec"`
+	EncryptedGitHubPAT   string         `json:"encrypted_github_pat,omitempty"`
 }
 
 // DefaultConfig returns a Config populated with application defaults.
@@ -581,38 +578,12 @@ func (c *Config) applyDefaults() {
 	default:
 		c.DefaultDiffLayout = DefaultDiffLayoutName
 	}
-	c.JJConfigNotes = normalizeJJConfigNotes(c.JJConfigNotes)
 	if len(c.Projects) > 0 {
 		c.Projects = slices.Clone(c.Projects)
 		for i := range c.Projects {
 			c.Projects[i].RevsetFavorites = normalizeRevsetFavorites(c.Projects[i].RevsetFavorites)
 		}
 	}
-}
-
-func normalizeJJConfigNotes(notes map[string]string) map[string]string {
-	if len(notes) == 0 {
-		return nil
-	}
-	out := make(map[string]string, min(len(notes), maxJJConfigNotes))
-	for key, note := range notes {
-		key = strings.TrimSpace(key)
-		note = strings.TrimSpace(note)
-		if key == "" || note == "" {
-			continue
-		}
-		if len(note) > MaxJJConfigNoteLength {
-			note = note[:MaxJJConfigNoteLength]
-		}
-		out[key] = note
-		if len(out) >= maxJJConfigNotes {
-			break
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
 }
 
 // SameRevsetFavoriteName compares favorite names with the same trimming and

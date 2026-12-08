@@ -112,6 +112,7 @@ type JJConfigRow struct {
 	Name        string
 	LoadedValue string
 	EditValue   string
+	LoadedNote  string
 	Note        string
 	Source      string
 	Path        string
@@ -228,7 +229,7 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJUserConfigPath = snap.UserConfigPath
-				a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap, a.cfg.JJConfigNotes)
+				a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
 				a.clampJJConfigPage()
 			} else if verErr == nil {
 				a.settingsDlg.JJErr = cfgErr.Error()
@@ -255,22 +256,22 @@ func (a *App) loadSettingsDiagnostics() {
 	})
 }
 
-func jjConfigRowsFromSnapshot(snap jj.JJConfigSnapshot, notes map[string]string) []JJConfigRow {
+func jjConfigRowsFromSnapshot(snap jj.JJConfigSnapshot) []JJConfigRow {
 	rows := make([]JJConfigRow, 0, len(snap.Entries))
 	for _, entry := range snap.Entries {
 		if isDedicatedJJConfigKey(entry.Name) {
 			continue
 		}
+		note := snap.Notes[entry.Name]
 		row := JJConfigRow{
 			Name:        entry.Name,
 			LoadedValue: entry.Value,
 			EditValue:   entry.Value,
+			LoadedNote:  note,
+			Note:        note,
 			Source:      entry.Source,
 			Path:        entry.Path,
 			Overridden:  entry.Overridden,
-		}
-		if note := strings.TrimSpace(notes[entry.Name]); note != "" {
-			row.Note = note
 		}
 		rows = append(rows, row)
 	}
@@ -312,7 +313,8 @@ func filteredJJConfigRows(rows []JJConfigRow, filter, query string) []int {
 }
 
 func jjConfigRowModified(row JJConfigRow) bool {
-	return row.Pending || row.EditValue != row.LoadedValue
+	return row.Pending || row.EditValue != row.LoadedValue ||
+		strings.TrimSpace(row.Note) != strings.TrimSpace(row.LoadedNote)
 }
 
 func (a *App) clampJJConfigPage() {
@@ -374,7 +376,7 @@ func (a *App) setJJConfigSnapshot(snap jj.JJConfigSnapshot) {
 	a.settingsDlg.JJDiffEditor = snap.DiffEditor
 	a.settingsDlg.JJMergeEditor = snap.MergeEditor
 	a.settingsDlg.JJUserConfigPath = snap.UserConfigPath
-	a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap, a.cfg.JJConfigNotes)
+	a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
 	a.clampJJConfigPage()
 }
 
@@ -530,6 +532,10 @@ func (a *App) applyJJConfigFromSettings() {
 		value     string
 		jsonValue bool
 	}
+	type jjConfigNoteChange struct {
+		key  string
+		note string
+	}
 	loaded := a.settingsDlg.JJLoaded
 	changes := []jjConfigChange{
 		{key: "user.name", value: a.settingsDlg.JJUserName},
@@ -537,11 +543,17 @@ func (a *App) applyJJConfigFromSettings() {
 		{key: "ui.diff-editor", value: a.settingsDlg.JJDiffEditor},
 		{key: "ui.merge-editor", value: a.settingsDlg.JJMergeEditor},
 	}
+	noteChanges := []jjConfigNoteChange{}
 	for _, row := range a.settingsDlg.JJConfigRows {
 		if !jjConfigRowModified(row) {
 			continue
 		}
-		changes = append(changes, jjConfigChange{key: row.Name, value: row.EditValue, jsonValue: true})
+		if row.Pending || row.EditValue != row.LoadedValue {
+			changes = append(changes, jjConfigChange{key: row.Name, value: row.EditValue, jsonValue: true})
+		}
+		if note := strings.TrimSpace(row.Note); note != strings.TrimSpace(row.LoadedNote) {
+			noteChanges = append(noteChanges, jjConfigNoteChange{key: row.Name, note: note})
+		}
 	}
 	a.settingsDlg.JJLoading = true
 	a.settingsDlg.JJErr = ""
@@ -566,6 +578,13 @@ func (a *App) applyJJConfigFromSettings() {
 			}
 			wroteAny = true
 		}
+		for _, noteChange := range noteChanges {
+			if e := jj.SetJJConfigNote(ctx, runner, repoDir, scope, noteChange.key, noteChange.note); e != nil {
+				err = e
+				break
+			}
+			wroteAny = true
+		}
 		snap := loaded
 		if wroteAny {
 			refreshed, refreshErr := jj.ReadJJConfig(ctx, runner, repoDir)
@@ -584,22 +603,11 @@ func (a *App) applyJJConfigFromSettings() {
 				return
 			}
 			a.settingsDlg.JJLoading = false
-			notes := make(map[string]string)
-			for _, row := range a.settingsDlg.JJConfigRows {
-				if note := strings.TrimSpace(row.Note); note != "" {
-					notes[row.Name] = note
-				}
-			}
-			a.cfg.JJConfigNotes = notes
 			if wroteAny {
 				a.setJJConfigSnapshot(snap)
 			}
 			if err != nil {
 				a.settingsDlg.JJErr = err.Error()
-				return
-			}
-			if saveErr := config.Save(a.cfgPath, a.cfg); saveErr != nil {
-				a.settingsDlg.JJErr = saveErr.Error()
 				return
 			}
 			msg := a.tr.T("toast.jj_config_saved")

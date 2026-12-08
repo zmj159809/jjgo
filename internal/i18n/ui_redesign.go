@@ -88,7 +88,7 @@ func init() {
 		{"settings.jj.apply_config", "Apply to JJ Config", "写入 JJ 配置"},
 		{"settings.jj.open_config", "Open User Config", "打开配置文件"},
 		{"settings.jj.config_all_section", "Custom Jujutsu Config", "自定义 Jujutsu 配置"},
-		{"settings.jj.config_all_hint", "Only keys explicitly written in config files. Empty value unsets the key.", "仅显示配置文件里显式写入的键。清空值会删除该配置。"},
+		{"settings.jj.config_all_hint", "Only keys explicitly written in config files. Empty value unsets the key. Notes are stored as jjgo-notes.* keys in the same file.", "仅显示配置文件里显式写入的键。清空值会删除该配置；备注会以 jjgo-notes.* 写入同一文件。"},
 		{"settings.jj.config_filter_all", "All", "全部"},
 		{"settings.jj.config_filter_revsets", "Revset Aliases", "Revset 别名"},
 		{"settings.jj.config_filter_aliases", "Command Aliases", "命令别名"},

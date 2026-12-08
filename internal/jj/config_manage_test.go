@@ -51,6 +51,9 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	if err := SetJJConfigJSON(ctx, runner, dir, "repo", "aliases.mine", `["log", "-r", "mine()"]`); err != nil {
 		t.Fatalf("SetJJConfigJSON command alias: %v", err)
 	}
+	if err := SetJJConfigNote(ctx, runner, dir, "repo", `revset-aliases."mine()"`, "Personal revset for reviews"); err != nil {
+		t.Fatalf("SetJJConfigNote: %v", err)
+	}
 
 	snap, err := ReadJJConfig(ctx, runner, dir)
 	if err != nil {
@@ -68,6 +71,9 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	var aliasArgs []string
 	if raw := jjConfigEntryValue(snap.Entries, "aliases.mine"); json.Unmarshal([]byte(raw), &aliasArgs) != nil || !slices.Equal(aliasArgs, []string{"log", "-r", "mine()"}) {
 		t.Fatalf("command alias did not round trip: %q", raw)
+	}
+	if snap.Notes[`revset-aliases."mine()"`] != "Personal revset for reviews" {
+		t.Fatalf("note did not round trip: %+v", snap.Notes)
 	}
 	if len(snap.Entries) == 0 {
 		t.Fatal("expected configuration-file entries")

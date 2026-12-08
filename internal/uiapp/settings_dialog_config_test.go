@@ -11,6 +11,10 @@ func TestJJConfigRowsAndFilters(t *testing.T) {
 
 	snapshot := jj.JJConfigSnapshot{
 		UserName: "JJ User",
+		Notes: map[string]string{
+			`revset-aliases."mine()"`: "Review scope",
+			"aliases.mine":            "Shortcut",
+		},
 		Entries: []jj.JJConfigEntry{
 			{Name: "user.name", Value: `"JJ User"`, Source: "repo"},
 			{Name: `revset-aliases."mine()"`, Value: `"mine()"`, Source: "repo"},
@@ -18,12 +22,7 @@ func TestJJConfigRowsAndFilters(t *testing.T) {
 			{Name: "ui.log-page-size", Value: "100", Source: "default"},
 		},
 	}
-	notes := map[string]string{
-		`revset-aliases."mine()"`: "Review scope",
-		"aliases.mine":            "Shortcut",
-	}
-
-	rows := jjConfigRowsFromSnapshot(snapshot, notes)
+	rows := jjConfigRowsFromSnapshot(snapshot)
 	if len(rows) != 3 {
 		t.Fatalf("row count = %d, want 3", len(rows))
 	}
@@ -47,5 +46,11 @@ func TestJJConfigRowsAndFilters(t *testing.T) {
 	modified := filteredJJConfigRows(rows, jjConfigFilterModified, "")
 	if len(modified) != 1 || rows[modified[0]].Name != "ui.log-page-size" {
 		t.Fatalf("modified filter = %v", modified)
+	}
+
+	rows[0].Note = "Updated review scope"
+	modified = filteredJJConfigRows(rows, jjConfigFilterModified, "")
+	if len(modified) != 2 || rows[modified[0]].Name != `revset-aliases."mine()"` {
+		t.Fatalf("note modification filter = %v", modified)
 	}
 }

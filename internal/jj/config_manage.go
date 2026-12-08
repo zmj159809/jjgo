@@ -17,7 +17,11 @@ type JJConfigSnapshot struct {
 	MergeEditor    string
 	UserConfigPath string
 	Entries        []JJConfigEntry
+	Notes          map[string]string
 }
+
+// JJConfigNotePrefix is the reserved config namespace that stores jjgo notes for other config keys.
+const JJConfigNotePrefix = "jjgo-notes."
 
 // JJConfigEntry is one flattened effective configuration value.
 type JJConfigEntry struct {
@@ -70,6 +74,18 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 	}
 	snap := JJConfigSnapshot{Entries: make([]JJConfigEntry, 0, len(entries))}
 	for _, e := range entries {
+		if strings.HasPrefix(e.Name, JJConfigNotePrefix) {
+			target := strings.TrimPrefix(e.Name, JJConfigNotePrefix)
+			var note string
+			if err := json.Unmarshal(e.Value, &note); err != nil {
+				return JJConfigSnapshot{}, fmt.Errorf("read %s: %w", e.Name, err)
+			}
+			if snap.Notes == nil {
+				snap.Notes = make(map[string]string)
+			}
+			snap.Notes[target] = note
+			continue
+		}
 		var val string
 		if isManagedJJConfigKey(e.Name) {
 			if len(e.Value) > 0 && e.Value[0] == '[' && isEditorConfigKey(e.Name) {
@@ -166,6 +182,12 @@ func SetJJConfigJSON(ctx context.Context, runner Runner, dir, scope, key, value 
 		return fmt.Errorf("invalid JSON value for %s: %w", strings.TrimSpace(key), err)
 	}
 	return setJJConfigEncoded(ctx, runner, dir, scope, key, encoded)
+}
+
+// SetJJConfigNote stores a note for a configuration key inside the same config file.
+// An empty note removes the stored note.
+func SetJJConfigNote(ctx context.Context, runner Runner, dir, scope, key, note string) error {
+	return SetJJConfig(ctx, runner, dir, scope, JJConfigNotePrefix+key, note)
 }
 
 func setJJConfigEncoded(ctx context.Context, runner Runner, dir, scope, key, encoded string) error {
