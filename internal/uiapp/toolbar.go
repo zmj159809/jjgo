@@ -246,7 +246,6 @@ func (a *App) renderToolbar(c *ui.Context) {
 				a.renderToolbarViews(c, p)
 			}
 			ui.Row(c.Key("toolbar-right")).Basis(0).Grow(1).Justify(ui.End).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				a.renderToolbarBookmarkSwitcher(c, p)
 				a.renderDoctor(c, p)
 			})
 		})
@@ -321,50 +320,5 @@ func (a *App) renderToolbarViews(c *ui.Context, p *ProjectUIState) {
 		viewButton("cmp", "compare", lucide.ArrowLeftRight(), ViewCompare)
 		viewButton("ops", "ops", lucide.RotateCcwClock(), ViewOperations)
 		viewButton("files", "files", lucide.FolderTree(), ViewFiles)
-	})
-}
-
-func (a *App) renderToolbarBookmarkSwitcher(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
-	local := p.localBookmarks()
-	current := a.tr.T("toolbar.bm_none")
-	if p.WorkingCopy != nil && len(p.WorkingCopy.LocalBookmarks) > 0 {
-		current = strings.Join(p.WorkingCopy.LocalBookmarks, ", ")
-	} else if len(local) > 0 {
-		current = local[0].Name
-	}
-
-	btn := components.Button(c.Key("toolbar-bm-switcher"), "", components.ButtonGhost).
-		Height(28).Padding(0, t.Space(1.5)).Radius(t.Radius).
-		Border(1, a.theme.SubtleBorder).Background(t.Background).
-		Disabled(p.Loading).
-		Tooltip(a.tr.T("toolbar.bm_switch")).
-		Children(func() {
-			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.Bookmark()).Size(13, 13).TextColor(a.theme.Bookmark)
-				components.Text(c, a.tr.T("toolbar.bm_prefix")+": "+current).FontSize(12).SingleLine().Ellipsis("…").MaxWidth(160)
-				components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
-			})
-		})
-	components.MenuButton(c, btn, func(m *components.Menu) {
-		for _, bm := range local {
-			if !bm.Present {
-				continue
-			}
-			item := bm
-			if m.Item(item.Name).Chosen() {
-				a.execBookmarkSwitch(p, item)
-			}
-		}
-		if len(local) > 0 {
-			m.Separator()
-		}
-		if m.Item(a.tr.T("toolbar.bm_manage")).Chosen() {
-			target := p.SelectedCommitID
-			if target == "" && p.WorkingCopy != nil {
-				target = p.WorkingCopy.CommitID
-			}
-			a.openBookmarkCreateDialog(p, target)
-		}
 	})
 }

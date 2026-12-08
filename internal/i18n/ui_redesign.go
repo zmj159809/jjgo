@@ -8,10 +8,6 @@ func init() {
 		{"toolbar.commands", "Commands", "命令面板"},
 		{"toolbar.init_repo", "Initialize JJ Repository…", "初始化 JJ 仓库…"},
 		{"toolbar.exit", "Exit", "退出"},
-		{"toolbar.bm_switch", "Quick switch bookmark", "快速切换书签"},
-		{"toolbar.bm_prefix", "Bookmark", "书签"},
-		{"toolbar.bm_none", "none", "无"},
-		{"toolbar.bm_manage", "Create Bookmark…", "新建书签…"},
 		{"toolbar.doctor_ok", "Healthy", "状态正常"},
 
 		// Welcome view

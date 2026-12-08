@@ -13,7 +13,9 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	}
 	a.loadWorkspaceFileTree(p, false)
 	t := c.Theme()
-	a.renderRepositorySidebarLayout(c, p, true, func() {
+	ui.SplitPercent(c.Key("workspace-files-split"), &p.RefsSplitRatio, func() {
+		a.renderWorkspaceFileSidebar(c, p)
+	}, func() {
 		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Background(t.Background).Children(func() {
 				for _, path := range append([]string(nil), p.FileTabs...) {
@@ -64,7 +66,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 				})
 			}
 		})
-	})
+	}).SplitReset(25).Fill()
 
 	if p.FilePromptOpen {
 		a.renderWorkspaceFilePrompt(c, p)

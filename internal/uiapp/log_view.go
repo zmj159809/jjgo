@@ -139,41 +139,15 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 }
 
 func (a *App) renderLogView(c *ui.Context, p *ProjectUIState) {
-	a.renderRepositorySidebarLayout(c, p, false, func() {
+	ui.SplitPercent(c.Key("repository-sidebar-split"), &p.RefsSplitRatio, func() {
+		a.renderRefsSidebar(c, p)
+	}, func() {
 		ui.SplitPercent(c.Key("log-main-split"), &p.LogSplitRatio, func() {
 			a.renderLogCenterPane(c, p)
 		}, func() {
 			a.renderLogRightPane(c, p)
 		}).SplitReset(56).Fill()
-	})
-}
-
-func (a *App) renderRepositorySidebarLayout(c *ui.Context, p *ProjectUIState, files bool, main func()) {
-	ui.SplitPercent(c.Key("repository-sidebar-split"), &p.RefsSplitRatio, func() {
-		t := c.Theme()
-		ui.Column(c.Key("repository-sidebar")).Fill().Children(func() {
-			ui.Row(c.Key("repository-sidebar-tabs")).FillWidth().Gap(t.Space(1)).Padding(t.Space(1)).Children(func() {
-				tab := func(key, label string, active bool, view ViewKind) {
-					variant := components.ButtonGhost
-					if active {
-						variant = components.ButtonToolbar
-					}
-					components.Button(c.Key(key), label, variant).Grow(1).OnClick(func() {
-						if !active {
-							a.setActiveView(p, view)
-						}
-					})
-				}
-				tab("repository-files-tab", a.tr.T("toolbar.view.files"), files, ViewFiles)
-				tab("repository-bookmarks-tab", a.tr.T("toolbar.bookmarks"), !files, ViewLog)
-			})
-			if files {
-				a.renderWorkspaceFileSidebar(c, p)
-			} else {
-				a.renderRefsSidebar(c, p)
-			}
-		})
-	}, main).SplitReset(20).Fill()
+	}).SplitReset(20).Fill()
 }
 
 func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {

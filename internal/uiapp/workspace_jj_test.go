@@ -19,6 +19,9 @@ func TestWorkspaceEditorSaveVisibleInJJDiff_Slow(t *testing.T) {
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
 	a.OpenDirectory(root)
 	waitUntil(t, tt, q, "working copy loaded", func() bool { p := a.activeProject(); return p != nil && p.WorkingCopy != nil && !p.Loading })
+	if tt.HasText("Bookmark: none") {
+		t.Fatal("right-side bookmark quick switch should be removed")
+	}
 	if err := tt.Click("Files"); err != nil {
 		t.Fatal(err)
 	}
@@ -31,11 +34,11 @@ func TestWorkspaceEditorSaveVisibleInJJDiff_Slow(t *testing.T) {
 	d := p.FileDocuments["hello.txt"]
 	d.Editor.Buffer.Edit(editor.Edit{Start: 0, End: d.Editor.Buffer.Len(), Text: "written in jjgo\n"})
 	tt.Frame()
-	if err := tt.Click("Bookmarks"); err != nil {
+	if err := tt.Click("Log"); err != nil {
 		t.Fatal(err)
 	}
 	if p.ActiveView != ViewLog || !d.Editor.Buffer.Modified() {
-		t.Fatal("switching to bookmarks must preserve the editor draft")
+		t.Fatal("switching to Log must preserve the editor draft")
 	}
 	if err := tt.Click("Files"); err != nil {
 		t.Fatal(err)
@@ -74,6 +77,11 @@ func TestBookmarkAncestors_Slow(t *testing.T) {
 	a.OpenDirectory(root)
 	waitUntil(t, tt, q, "initial graph", func() bool { p := a.activeProject(); return p != nil && !p.Loading && len(p.Bookmarks) >= 2 })
 	p := a.activeProject()
+	for _, want := range []string{"Workspaces (1)", "Bookmarks (2)", "Tags (0)"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in the Log references panel, texts=%q", want, tt.Texts())
+		}
+	}
 	p.RevsetQuery = `description(substring:"Other route")`
 	p.LogSearchText = "unsubmitted draft"
 	expect := func(click string, n int, first, second, hasRoot bool) {
