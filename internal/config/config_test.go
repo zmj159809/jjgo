@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,6 +123,51 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	}
 	if got.Projects[0].Name != "demo" {
 		t.Fatalf("project Name = %q, want demo", got.Projects[0].Name)
+	}
+}
+
+func TestRevsetFavoritesRoundTripPerProjectAndNormalize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := DefaultConfig()
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	alpha := cfg.UpsertProject(`D:\repos\alpha`, now)
+	beta := cfg.UpsertProject(`D:\repos\beta`, now.Add(time.Minute))
+	rawAlpha := []RevsetFavorite{
+		{Name: "  Current history  ", Expression: "  ::@  "},
+		{Name: "current HISTORY", Expression: "all()"},
+		{Name: "", Expression: "mine()"},
+		{Name: "Empty", Expression: "   "},
+		{Name: "Review queue", Expression: "  mine() | conflicts()  "},
+	}
+	cfg.UpdateProject(alpha.ID, func(entry *ProjectEntry) {
+		entry.RevsetFavorites = append([]RevsetFavorite(nil), rawAlpha...)
+	})
+	cfg.UpdateProject(beta.ID, func(entry *ProjectEntry) {
+		entry.RevsetFavorites = []RevsetFavorite{{Name: "Root", Expression: "root()"}}
+	})
+
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+
+	gotAlpha, ok := got.FindProject(alpha.ID)
+	if !ok {
+		t.Fatalf("alpha project missing after reload")
+	}
+	wantAlpha := []RevsetFavorite{
+		{Name: "Current history", Expression: "::@"},
+		{Name: "Review queue", Expression: "mine() | conflicts()"},
+	}
+	if !slices.Equal(gotAlpha.RevsetFavorites, wantAlpha) {
+		t.Fatalf("alpha favorites = %#v, want %#v", gotAlpha.RevsetFavorites, wantAlpha)
+	}
+	gotBeta, ok := got.FindProject(beta.ID)
+	if !ok || !slices.Equal(gotBeta.RevsetFavorites, []RevsetFavorite{{Name: "Root", Expression: "root()"}}) {
+		t.Fatalf("beta favorites = %#v (found=%v), want root()", gotBeta.RevsetFavorites, ok)
 	}
 }
 

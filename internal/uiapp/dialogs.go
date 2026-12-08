@@ -42,6 +42,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderRebaseDialog(c)
 	a.renderPushDialog(c)
 	a.renderRemotesDialog(c)
+	a.renderRevsetFavoriteDialog(c)
 	a.renderMergeDialog(c)
 	a.renderDropActionDialog(c)
 	a.renderSettingsDialog(c)

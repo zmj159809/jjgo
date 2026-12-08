@@ -251,6 +251,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 							a.RefreshLogOnly(p)
 						}
 					}
+					a.renderSavedRevsetMenu(c, p)
 					if n := len(p.TrackedGraphBookmarks); n != 0 {
 						components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
 							OnClick(func() {

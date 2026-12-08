@@ -46,17 +46,24 @@ type PortablePaths struct {
 	ConfigPath string
 }
 
+// RevsetFavorite is a user-named Revset expression saved for one repository.
+type RevsetFavorite struct {
+	Name       string `json:"name"`
+	Expression string `json:"expression"`
+}
+
 // ProjectEntry stores per-repository preferences and view state.
 type ProjectEntry struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Path         string             `json:"path"`
-	LastOpened   time.Time          `json:"last_opened"`
-	ActiveView   string             `json:"active_view,omitempty"`
-	DiffLayout   string             `json:"diff_layout,omitempty"`
-	PreviewMode  string             `json:"preview_mode,omitempty"`
-	RevsetPreset string             `json:"revset_preset,omitempty"`
-	SplitRatios  map[string]float32 `json:"split_ratios,omitempty"`
+	ID              string             `json:"id"`
+	Name            string             `json:"name"`
+	Path            string             `json:"path"`
+	LastOpened      time.Time          `json:"last_opened"`
+	ActiveView      string             `json:"active_view,omitempty"`
+	DiffLayout      string             `json:"diff_layout,omitempty"`
+	PreviewMode     string             `json:"preview_mode,omitempty"`
+	RevsetPreset    string             `json:"revset_preset,omitempty"`
+	RevsetFavorites []RevsetFavorite   `json:"revset_favorites,omitempty"`
+	SplitRatios     map[string]float32 `json:"split_ratios,omitempty"`
 }
 
 // Config holds persisted user preferences and opened projects.
@@ -558,6 +565,42 @@ func (c *Config) applyDefaults() {
 	default:
 		c.DefaultDiffLayout = DefaultDiffLayoutName
 	}
+	if len(c.Projects) > 0 {
+		c.Projects = slices.Clone(c.Projects)
+		for i := range c.Projects {
+			c.Projects[i].RevsetFavorites = normalizeRevsetFavorites(c.Projects[i].RevsetFavorites)
+		}
+	}
+}
+
+// SameRevsetFavoriteName compares favorite names with the same trimming and
+// case-insensitive rules used when configuration is loaded and saved.
+func SameRevsetFavoriteName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
+func normalizeRevsetFavorites(favorites []RevsetFavorite) []RevsetFavorite {
+	if len(favorites) == 0 {
+		return nil
+	}
+	out := make([]RevsetFavorite, 0, len(favorites))
+	for _, favorite := range favorites {
+		favorite.Name = strings.TrimSpace(favorite.Name)
+		favorite.Expression = strings.TrimSpace(favorite.Expression)
+		if favorite.Name == "" || favorite.Expression == "" {
+			continue
+		}
+		if slices.ContainsFunc(out, func(existing RevsetFavorite) bool {
+			return SameRevsetFavoriteName(existing.Name, favorite.Name)
+		}) {
+			continue
+		}
+		out = append(out, favorite)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 func projectIDForPath(cleanPath string) string {

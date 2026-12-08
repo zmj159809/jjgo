@@ -111,6 +111,7 @@ type App struct {
 	pushDlg           PushDialogState
 	remotesDlg        RemotesDialogState
 	settingsDlg       SettingsDialogState
+	revsetFavDlg      RevsetFavoriteDialogState
 	mergeDlg          MergeDialogState
 	dropDlg           DropActionDialogState
 	lastDropAction    dropAction
@@ -296,6 +297,9 @@ func (a *App) closeProjectDialogs(id string) {
 	}
 	if a.remotesDlg.ProjectID == id {
 		a.remotesDlg.Open = false
+	}
+	if a.revsetFavDlg.ProjectID == id {
+		a.revsetFavDlg.Open = false
 	}
 	if a.mergeDlg.ProjectID == id {
 		a.mergeDlg.Open = false

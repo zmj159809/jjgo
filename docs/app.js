@@ -209,7 +209,7 @@
         title: "提交图谱 DAG、Revset 筛选与节点右键菜单",
         summary: "在主日志视图中一眼看清所有变更拓扑、醒目的「当前工作区」定位、多工作区标签芯片、最短唯一 Change ID 前缀、不可变节点以及本地/远程合并后的书签与标签状态。",
         steps: [
-          "顶部输入关键词或一键切换预设筛选；侧边栏单击书签可复用当前快照快速聚焦祖先提交链。",
+          "顶部输入关键词或一键切换预设筛选，也可命名、编辑并按仓库保存常用 Revset；侧边栏单击书签可复用当前快照快速聚焦祖先提交链。",
           "在「工作区」与「标签」分组中一键增删工作区、分辨本地/远程/未同步标签并直接通过 -t 推送到远端。",
           "右击提交行或拖放节点到目标提交上即可执行 Split、Squash、Rebase、插入前后、多父合并、新建工作区或创建/推送标签。"
         ],
@@ -221,7 +221,7 @@
         title: "Commit Graph DAG, Revset Presets & Node Context Menu",
         summary: "Inspect commit topology, the prominent Current Workspace highlight, workspace chips, shortest Change ID prefixes, immutable markers, and merged local/remote tag sync status in one view.",
         steps: [
-          "Filter with revset presets or click any hierarchical bookmark for fast snapshot-reused ancestor filtering.",
+          "Filter with revset presets, save and edit named Revsets per repository for one-click reuse, or click any hierarchical bookmark for fast snapshot-reused ancestor filtering.",
           "Manage workspaces (add/remove) and inspect Local / Remote / Local + Remote tags with direct -t remote push.",
           "Right-click or drag-and-drop rows onto a target node to run Split, Squash, Rebase, Insert Before/After, N-parent Merge, New Workspace, or Tag actions."
         ],
