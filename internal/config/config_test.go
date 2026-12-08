@@ -126,6 +126,38 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	}
 }
 
+func TestJJConfigNotesRoundTripAndClamping(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := DefaultConfig()
+	longNote := strings.Repeat("n", MaxJJConfigNoteLength+10)
+	cfg.JJConfigNotes = map[string]string{
+		`revset-aliases."mine()"`: "Personal revset for reviews",
+		" aliases.gp ":            "Push without arguments",
+		"":                        "ignored",
+		"empty":                   "   ",
+		"too-long":                longNote,
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.JJConfigNotes[`revset-aliases."mine()"`] != "Personal revset for reviews" {
+		t.Fatalf("revset note did not round trip: %+v", got.JJConfigNotes)
+	}
+	if got.JJConfigNotes["aliases.gp"] != "Push without arguments" {
+		t.Fatalf("alias note did not round trip: %+v", got.JJConfigNotes)
+	}
+	if len(got.JJConfigNotes) != 3 {
+		t.Fatalf("unexpected note count: %d", len(got.JJConfigNotes))
+	}
+	if note := got.JJConfigNotes["too-long"]; len(note) != MaxJJConfigNoteLength {
+		t.Fatalf("long note length = %d, want %d", len(note), MaxJJConfigNoteLength)
+	}
+}
+
 func TestRevsetFavoritesRoundTripPerProjectAndNormalize(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	cfg := DefaultConfig()

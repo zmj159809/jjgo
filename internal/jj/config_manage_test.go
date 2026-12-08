@@ -2,8 +2,10 @@ package jj
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,6 +45,12 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	if err := SetJJConfig(ctx, runner, dir, "repo", "ui.diff-editor", diffEditor); err != nil {
 		t.Fatalf("SetJJConfig ui.diff-editor: %v", err)
 	}
+	if err := SetJJConfigJSON(ctx, runner, dir, "repo", `revset-aliases."mine()"`, `"mine()"`); err != nil {
+		t.Fatalf("SetJJConfigJSON revset alias: %v", err)
+	}
+	if err := SetJJConfigJSON(ctx, runner, dir, "repo", "aliases.mine", `["log", "-r", "mine()"]`); err != nil {
+		t.Fatalf("SetJJConfigJSON command alias: %v", err)
+	}
 
 	snap, err := ReadJJConfig(ctx, runner, dir)
 	if err != nil {
@@ -54,7 +62,29 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	if snap.DiffEditor != diffEditor {
 		t.Fatalf("editor arguments did not round trip: %q", snap.DiffEditor)
 	}
-	if err := SetJJConfig(ctx, runner, dir, "repo", "invalid.key", "x"); err == nil {
-		t.Fatal("expected error for disallowed config key")
+	if got := jjConfigEntryValue(snap.Entries, `revset-aliases."mine()"`); got != `"mine()"` {
+		t.Fatalf("revset alias did not round trip: %q", got)
 	}
+	var aliasArgs []string
+	if raw := jjConfigEntryValue(snap.Entries, "aliases.mine"); json.Unmarshal([]byte(raw), &aliasArgs) != nil || !slices.Equal(aliasArgs, []string{"log", "-r", "mine()"}) {
+		t.Fatalf("command alias did not round trip: %q", raw)
+	}
+	if len(snap.Entries) == 0 {
+		t.Fatal("expected full effective configuration snapshot")
+	}
+	if err := SetJJConfig(ctx, runner, dir, "repo", "bad..key", "x"); err == nil {
+		t.Fatal("expected error for invalid dotted config key")
+	}
+	if err := SetJJConfigJSON(ctx, runner, dir, "repo", "aliases.bad", "not-json"); err == nil {
+		t.Fatal("expected error for invalid JSON value")
+	}
+}
+
+func jjConfigEntryValue(entries []JJConfigEntry, name string) string {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return entry.Value
+		}
+	}
+	return ""
 }
