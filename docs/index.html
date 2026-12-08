@@ -3,359 +3,346 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>jjgo — 原生 Jujutsu (jj) 桌面客户端</title>
-  <meta name="description" content="基于 Go、MyGo 与 Onevra 构建的跨平台原生 Jujutsu (jj) 桌面客户端：可视化 DAG 提交图、多工作区管理、本地/远程合并标签同步、工作副本拆分压缩、任意版本对比与逐行归属、Git Ref 代码评审、操作历史时间旅行。">
+  <title>jjgo — 原生 Jujutsu 桌面客户端</title>
+  <meta name="description" content="jjgo 是基于 Go、MyGo 与 Onevra 构建的原生 Jujutsu 桌面客户端，覆盖提交图、Revset 收藏、工作区、书签与标签、任意版本对比、代码评审、GitHub PR、文件编辑和操作时间旅行。">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="jjgo — 原生 Jujutsu (jj) 桌面客户端">
-  <meta property="og:description" content="将 Jujutsu 的安全变更模型、操作时间旅行与零污染 Git Ref 代码评审带入原生桌面体验。">
-  <meta property="og:image" content="images/screenshot-main.png">
+  <meta property="og:title" content="jjgo — 原生 Jujutsu 桌面客户端">
+  <meta property="og:description" content="把 Jujutsu 的 Change ID、操作时间旅行、工作区和评审工作流变成一套完整、可操作的桌面体验。">
+  <meta property="og:url" content="https://zmj159809.github.io/jjgo/">
+  <meta property="og:image" content="https://zmj159809.github.io/jjgo/images/hero-main.png">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="navbar">
-    <div class="container navbar-inner">
-      <a class="brand" href="#top">
-        <img src="images/icon.svg" alt="jjgo logo">
-        <span>jjgo</span>
-        <span class="brand-version">v0.4.0</span>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="jjgo home">
+        <img src="images/icon.svg" alt="">
+        <span class="brand-name">jjgo</span>
+        <span class="version-pill">v0.4.8</span>
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
-        <a href="#features" data-i18n="nav.features">核心特性</a>
-        <a href="#examples" data-i18n="nav.examples">图片用法示例</a>
-        <a href="#themes" data-i18n="nav.themes">主题与排版</a>
-        <a href="#shortcuts" data-i18n="nav.shortcuts">快捷键</a>
-        <a href="#quickstart" data-i18n="nav.quickstart">快速开始</a>
+        <a href="#capabilities" data-i18n="nav.capabilities">功能全景</a>
+        <a href="#demos" data-i18n="nav.demos">操作动图</a>
+        <a href="#workflows" data-i18n="nav.workflows">工作流</a>
+        <a href="#themes" data-i18n="nav.themes">主题</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">构建</a>
       </nav>
 
-      <div class="nav-actions">
-        <select id="themeSelect" class="select-pill" aria-label="Theme">
+      <div class="header-actions">
+        <select id="themeSelect" class="theme-select" aria-label="Theme">
+          <option value="system">System</option>
           <option value="jetbrains-dark">JetBrains Dark</option>
           <option value="jetbrains-light">JetBrains Light</option>
           <option value="catppuccin-mocha">Catppuccin Mocha</option>
           <option value="tokyo-night">Tokyo Night</option>
           <option value="nord">Nord</option>
         </select>
-        <button id="langToggle" class="btn-ghost" type="button">EN</button>
-        <a class="btn-ghost" href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button id="langToggle" class="icon-button text-button" type="button" aria-label="Switch language">EN</button>
+        <a class="icon-button text-button hide-small" href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </div>
   </header>
 
-  <main id="top">
-    <!-- Hero Section -->
-    <section class="hero">
-      <div class="container">
-        <div class="hero-header">
-          <div class="hero-eyebrow">
-            <span class="hero-dot"></span>
-            <span data-i18n="hero.eyebrow">Go 1.27 + MyGo + Onevra 原生桌面 GUI · 面向 Jujutsu 0.47+</span>
+  <main id="main">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="eyebrow">
+            <span class="pulse-dot"></span>
+            <span data-i18n="hero.eyebrow">Native Jujutsu desktop client · Go + MyGo + Onevra</span>
           </div>
           <h1>
-            <span data-i18n="hero.title1">让 </span><span class="hero-accent">Jujutsu (jj)</span><span data-i18n="hero.title2"> 的现代版本控制工作流直观可见</span>
+            <span data-i18n="hero.title.a">把 Jujutsu 的</span>
+            <span class="gradient-text" data-i18n="hero.title.b">安全变更模型</span>
+            <span data-i18n="hero.title.c">变成可操作的桌面工作台</span>
           </h1>
-          <p class="hero-sub" data-i18n="hero.subtitle">
-            融合提交图 DAG 与当前工作区高亮、多工作区管理、本地与远程合并标签同步、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。
+          <p class="hero-description" data-i18n="hero.description">
+            从 DAG 与 Change ID 到工作区、书签、标签、任意版本对比、代码评审、GitHub PR 和操作时间旅行，jjgo 把分散的 jj 命令组织成清晰、可回滚的桌面流程。
           </p>
-          <div class="hero-ctas">
-            <a class="btn-primary" href="#examples" data-i18n="hero.cta.examples">浏览图片用法示例</a>
-            <a class="btn-secondary" href="#quickstart" data-i18n="hero.cta.start">构建与运行</a>
-            <a class="btn-secondary" href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">查看 GitHub 仓库</a>
-          </div>
-          <div class="hero-badges">
-            <span class="chip" data-i18n="hero.badge.1">Change ID 优先 · 当前工作区高亮</span>
-            <span class="chip" data-i18n="hero.badge.2">多工作区 · 合并标签同步 · op_heads 监听</span>
-            <span class="chip" data-i18n="hero.badge.3">5 套桌面主题 · 实时预览</span>
-            <span class="chip" data-i18n="hero.badge.4">中/英双语界面</span>
-          </div>
-        </div>
 
-        <div class="hero-stage">
-          <div class="stage-topbar">
-            <div class="stage-dots">
-              <span></span><span></span><span></span>
-              <strong class="mono" style="margin-left:6px;">jjgo — repo-main (Real App Screenshot)</strong>
-            </div>
-            <span data-i18n="hero.stage.hint">点击下方 1–5 热点标注或点击图片放大预览</span>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#demos" data-i18n="hero.cta.demo">查看操作动图</a>
+            <a class="button" href="#quickstart" data-i18n="hero.cta.build">构建与运行</a>
+            <a class="button button-quiet" href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer" data-i18n="hero.cta.github">GitHub</a>
           </div>
 
-          <div class="screenshot-wrap">
-            <img id="heroScreenshot" src="images/screenshot-main.png" alt="jjgo 主界面实机截图" data-lightbox-index="0">
-            <button class="hotspot-pin active" type="button" data-hotspot="0" style="top:3.6%;left:15.5%;" aria-label="1">1</button>
-            <button class="hotspot-pin" type="button" data-hotspot="1" style="top:36%;left:10%;" aria-label="2">2</button>
-            <button class="hotspot-pin" type="button" data-hotspot="2" style="top:46%;left:48.5%;" aria-label="3">3</button>
-            <button class="hotspot-pin" type="button" data-hotspot="3" style="top:63%;left:78.5%;" aria-label="4">4</button>
-            <button class="hotspot-pin" type="button" data-hotspot="4" style="top:96.8%;left:93%;" aria-label="5">5</button>
-          </div>
-
-          <div class="hotspot-bar">
-            <div class="hotspot-pills" id="hotspotPills">
-              <button class="hotspot-pill active" type="button" data-hotspot="0">1 · 标题栏与多项目</button>
-              <button class="hotspot-pill" type="button" data-hotspot="1">2 · 工作区、书签与标签</button>
-              <button class="hotspot-pill" type="button" data-hotspot="2">3 · 图谱高亮与右键操作</button>
-              <button class="hotspot-pill" type="button" data-hotspot="3">4 · 对比与逐行归属</button>
-              <button class="hotspot-pill" type="button" data-hotspot="4">5 · 控制台与诊断</button>
-            </div>
-            <div class="hotspot-detail">
-              <h3 id="hotspotTitle"></h3>
-              <p id="hotspotDesc"></p>
-            </div>
-            <button id="heroZoomBtn" class="btn-ghost" type="button" data-i18n="action.zoom">放大原图</button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Core Features Bento -->
-    <section class="section" id="features">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <span class="section-kicker" data-i18n="features.kicker">Core Capabilities</span>
-            <h2 data-i18n="features.title">贴合 Jujutsu 模型打造的全链路功能</h2>
-            <p class="section-desc" data-i18n="features.desc">基于仓库现有实现：每一项视图、快捷键与命令预览都直接面向真实的 jj CLI 工作流。</p>
+          <div class="hero-facts" aria-label="Highlights">
+            <span data-i18n="hero.fact.1">真实 jj CLI</span>
+            <span data-i18n="hero.fact.2">6 个主视图</span>
+            <span data-i18n="hero.fact.3">系统主题 + 5 套配色</span>
+            <span data-i18n="hero.fact.4">中 / 英双语</span>
           </div>
         </div>
 
-        <div class="bento-grid">
-          <article class="bento-card wide">
-            <div class="card-icon">⌥</div>
-            <h3 data-i18n="feat.1.title">可视化提交图 DAG 与 Revset 即时筛选</h3>
-            <p data-i18n="feat.1.desc">以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。支持节点拖放执行 rebase / 插入前后 / squash / 多父合并、选中两个及以上提交按 Ctrl+M 创建 N 父合并，以及 all()、mine()、::@、conflicts() 一键过滤与快速书签图谱切换。</p>
-            <div class="tag-row">
-              <span class="tag">当前工作区高亮</span>
-              <span class="tag">Change ID 最短前缀</span>
-              <span class="tag">immutable 锁定区分</span>
-              <span class="tag">快速书签筛选</span>
+        <div class="hero-visual">
+          <div class="product-frame">
+            <div class="frame-bar">
+              <div class="traffic-lights"><i></i><i></i><i></i></div>
+              <span class="frame-title">jjgo-demo · <span data-i18n="hero.frame.caption">真实应用截图</span></span>
+              <span class="capture-badge">MyGo Native</span>
             </div>
-          </article>
-
-          <article class="bento-card">
-            <div class="card-icon">◫</div>
-            <h3 data-i18n="feat.2.title">工作副本与安全命令预览</h3>
-            <p data-i18n="feat.2.desc">支持 describe、commit、new、edit、squash、按文件勾选 split、rebase、duplicate、absorb、restore 与 abandon。危险操作弹出二次确认框并展示精确 jj 命令预览。</p>
-            <div class="tag-row">
-              <span class="tag">按文件拆分</span>
-              <span class="tag">命令预览确认</span>
-              <span class="tag">Ctrl+M 多父合并</span>
+            <div class="hero-screen">
+              <img id="heroImage" src="images/hero-main.png" width="1440" height="900" alt="jjgo 主界面" role="button" tabindex="0" aria-label="放大查看 jjgo 主界面">
+              <button class="hotspot" type="button" data-hotspot="0" aria-label="Graph and revisions">1</button>
+              <button class="hotspot" type="button" data-hotspot="1" aria-label="Workspaces and refs">2</button>
+              <button class="hotspot" type="button" data-hotspot="2" aria-label="Diff and preview">3</button>
             </div>
-          </article>
-
-          <article class="bento-card">
-            <div class="card-icon">⇄</div>
-            <h3 data-i18n="feat.3.title">任意版本对比、渲染预览与逐行归属</h3>
-            <p data-i18n="feat.3.desc">支持全量搜索 Change ID 选择任意两版对比；提供 Split / Unified Diff 及 Markdown、结构化文本、SVG、位图的渲染预览与并排预览对比，右键即可开启逐行归属信息。</p>
-            <div class="tag-row">
-              <span class="tag">Markdown / SVG / PNG</span>
-              <span class="tag">逐行 Change ID / 作者 / 时间</span>
-            </div>
-          </article>
-
-          <article class="bento-card">
-            <div class="card-icon">✓</div>
-            <h3 data-i18n="feat.4.title">原生代码评审与 refs/jjgo/review 同步</h3>
-            <p data-i18n="feat.4.desc">针对他人提交自动展示评审面板，支持未评审/待跟进/已确认三态标记、文件已阅计数、提交变更后过期对比、Markdown 汇总导出，并将记录以 Git 对象存在 refs/jjgo/review 中。</p>
-            <div class="tag-row">
-              <span class="tag">零工作区污染</span>
-              <span class="tag">MergeGuard 合并</span>
-              <span class="tag">随 Push 或单独推送</span>
-            </div>
-          </article>
-
-          <article class="bento-card">
-            <div class="card-icon">⟲</div>
-            <h3 data-i18n="feat.5.title">操作历史时间旅行 &amp; JJ 控制台</h3>
-            <p data-i18n="feat.5.desc">进入视图自动加载全部 jj op log 直到根操作，支持按全部、按天、按周、按月时间分页、按页跳转与每页条数切换、折叠自动快照、op show 详情查看，以及 Ctrl+Z / Ctrl+Y、jj op restore 与 jj op revert。</p>
-            <div class="tag-row">
-              <span class="tag">按时间分页</span>
-              <span class="tag">隐藏自动快照</span>
-              <span class="tag">op restore / revert</span>
-              <span class="tag">耗时与退出码</span>
-            </div>
-          </article>
-
-          <article class="bento-card wide">
-            <div class="card-icon">⌘</div>
-            <h3 data-i18n="feat.6.title">工作区管理、合并标签远端同步、冲突解决与命令面板</h3>
-            <p data-i18n="feat.6.desc">支持多工作区查看、从书签/变更一键新建（jj workspace add）及删除（自动保护 default 与当前工作区，旧版 jj 自动回退 forget 并引导清理）；标签栏将本地与远程同名标签合并为单行展示并标出 本地 / 远程 / 本地+远程 / 未同步 状态，支持 -t 推送与逐远端跟踪管理；同时集成融合标题栏、op_heads 监听、三栏冲突解决与 6 分页偏好设置。</p>
-            <div class="tag-row">
-              <span class="tag">多工作区增删</span>
-              <span class="tag">本地/远程合并标签</span>
-              <span class="tag">Push -t 标签同步</span>
-              <span class="tag">op_heads 监听</span>
-              <span class="tag">三栏冲突解决</span>
-              <span class="tag">6 分页偏好设置</span>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Picture Usage Examples Theater -->
-    <section class="section" id="examples">
-      <div class="container">
-        <div class="section-head">
-          <div>
-            <span class="section-kicker" data-i18n="examples.kicker">Visual Usage Walkthroughs</span>
-            <h2 data-i18n="examples.title">图片用法示例：6 大核心场景图解</h2>
-            <p class="section-desc" data-i18n="examples.desc">结合实机界面截图与带编号引导的步骤示意图，快速掌握从日常提交拆分到代码评审、冲突解决与时间旅行的完整用法。</p>
-          </div>
-        </div>
-
-        <div class="examples-shell">
-          <div class="example-tabs" id="exampleTabs" role="tablist"></div>
-
-          <div class="example-stage">
-            <div class="example-media">
-              <img id="exampleMainImg" src="images/screenshot-main.png" alt="Usage example preview">
-              <button id="exampleZoomBtn" class="zoom-pill" type="button" data-i18n="action.zoom_hint">点击图片放大查看</button>
-            </div>
-
-            <aside class="example-info">
-              <div class="example-badge-row">
-                <span class="example-kind" id="exampleKind"></span>
-                <span class="mono" id="exampleShortcut" style="font-size:0.8rem;color:var(--text-muted);"></span>
+            <div class="hotspot-panel">
+              <div class="hotspot-index" id="hotspotIndex">01</div>
+              <div>
+                <h3 id="hotspotTitle"></h3>
+                <p id="hotspotDescription"></p>
               </div>
-              <h3 id="exampleTitle"></h3>
-              <p class="example-summary" id="exampleSummary"></p>
-              <ol class="step-list" id="exampleSteps"></ol>
-              <pre class="example-cmd mono" id="exampleCmd"></pre>
-              <div class="example-nav">
-                <button id="prevExample" class="btn-ghost" type="button" data-i18n="nav.prev">← 上一场景</button>
-                <span id="exampleCounter" class="mono" style="font-size:0.82rem;color:var(--text-muted);">1 / 6</span>
-                <button id="nextExample" class="btn-ghost" type="button" data-i18n="nav.next">下一场景 →</button>
+            </div>
+          </div>
+          <p class="capture-note" data-i18n="hero.capture.note">截图与动图均由 ui.Tester 从真实 MyGo 界面录制，不使用概念稿。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="proof-strip" aria-label="Product scope">
+      <div class="container proof-grid" id="proofGrid"></div>
+    </section>
+
+    <section class="section current-section">
+      <div class="container">
+        <div class="section-heading split-heading">
+          <div>
+            <span class="section-kicker" data-i18n="current.kicker">CURRENT BUILD</span>
+            <h2 data-i18n="current.title">这一版真正变了什么</h2>
+          </div>
+          <p data-i18n="current.description">除了长期能力，文档同步覆盖最近加入的交互与安全边界，不再只展示早期功能。</p>
+        </div>
+        <div class="current-grid" id="currentGrid"></div>
+      </div>
+    </section>
+
+    <section class="section demo-section" id="demos">
+      <div class="container">
+        <div class="section-heading split-heading">
+          <div>
+            <span class="section-kicker" data-i18n="demos.kicker">REAL UI DEMOS</span>
+            <h2 data-i18n="demos.title">用动图理解完整操作路径</h2>
+          </div>
+          <p data-i18n="demos.description">每个演示都从当前应用构建中录制，并保留调试指针标记。点击画面可放大查看。</p>
+        </div>
+
+        <div class="demo-workbench">
+          <div class="demo-tabs" id="demoTabs" role="tablist" aria-label="Demos"></div>
+          <div class="demo-stage">
+            <div class="demo-media">
+              <img id="demoImage" src="images/demo-revset.gif" alt="Revset demo" data-lightbox-dynamic>
+              <button class="media-action" id="demoZoom" type="button" data-i18n="action.zoom">放大查看</button>
+              <span class="media-format" id="demoFormat">GIF</span>
+            </div>
+            <aside class="demo-copy">
+              <div class="demo-meta">
+                <span id="demoKind" class="meta-chip"></span>
+                <span id="demoShortcut" class="mono muted"></span>
+              </div>
+              <h3 id="demoTitle"></h3>
+              <p id="demoSummary"></p>
+              <ol class="step-list" id="demoSteps"></ol>
+              <pre class="command-preview mono" id="demoCommand"></pre>
+              <div class="demo-navigation">
+                <button id="demoPrev" class="button button-small" type="button" data-i18n="action.prev">上一项</button>
+                <span id="demoCounter" class="mono muted"></span>
+                <button id="demoNext" class="button button-small" type="button" data-i18n="action.next">下一项</button>
               </div>
             </aside>
           </div>
-
-          <div class="thumb-strip" id="exampleThumbs"></div>
         </div>
       </div>
     </section>
 
-    <!-- Live Themes & Typography -->
-    <section class="section" id="themes">
+    <section class="section capability-section" id="capabilities">
       <div class="container">
-        <div class="section-head">
+        <div class="section-heading split-heading">
           <div>
-            <span class="section-kicker" data-i18n="themes.kicker">5 Built-in Palettes + Typography</span>
-            <h2 data-i18n="themes.title">同步内置 5 套桌面配色，点击即可实时切换本官网</h2>
-            <p class="section-desc" data-i18n="themes.desc">以下配色均直接取自 internal/theme/theme.go 的真实色值定义；应用内还支持跟随系统、界面/等宽字体定制、90%-125% 缩放与列表行高密度，并且修改后实时预览、取消自动回滚。</p>
+            <span class="section-kicker" data-i18n="cap.kicker">COMPLETE FEATURE MAP</span>
+            <h2 data-i18n="cap.title">当前全部功能，按工作流重新组织</h2>
           </div>
+          <p data-i18n="cap.description">不再罗列零散按钮，而是按照提交图、变更整理、工作区与引用、对比、评审、GitHub、文件与诊断分组。</p>
         </div>
 
-        <div class="themes-layout">
-          <div class="theme-cards" id="themeCards"></div>
+        <div class="filter-bar" id="featureFilters" role="group" aria-label="Feature filters"></div>
+        <div class="feature-grid" id="featureGrid"></div>
+      </div>
+    </section>
 
-          <div class="theme-specs">
-            <h3 style="margin:0;" id="activeThemeName">JetBrains Dark</h3>
-            <p style="margin:0;color:var(--text-muted);font-size:0.9rem;" data-i18n="themes.lanes_desc">当前主题对应的 8 条提交图谱泳道色（GraphLanes）：</p>
-            <div class="lane-strip" id="themeLanes"></div>
-            <div class="tag-row" style="padding-top:8px;">
-              <span class="tag" data-i18n="themes.opt1">跟随系统深浅色</span>
-              <span class="tag" data-i18n="themes.opt2">UIFont / MonoFont 独立字号</span>
-              <span class="tag" data-i18n="themes.opt3">紧凑 / 舒适 / 宽松行高</span>
-              <span class="tag" data-i18n="themes.opt4">实时预览 · 取消回滚</span>
+    <section class="section gallery-section">
+      <div class="container">
+        <div class="section-heading split-heading">
+          <div>
+            <span class="section-kicker" data-i18n="gallery.kicker">VIEW GALLERY</span>
+            <h2 data-i18n="gallery.title">每个主视图都值得单独看</h2>
+          </div>
+          <p data-i18n="gallery.description">工作副本、Diff、操作时间旅行、文件编辑与冲突处理都使用同一套原生界面语言。</p>
+        </div>
+        <div class="gallery-grid" id="galleryGrid"></div>
+      </div>
+    </section>
+
+    <section class="section workflow-section" id="workflows">
+      <div class="container">
+        <div class="section-heading split-heading">
+          <div>
+            <span class="section-kicker" data-i18n="workflow.kicker">COMMON RECIPES</span>
+            <h2 data-i18n="workflow.title">从日常操作直接开始</h2>
+          </div>
+          <p data-i18n="workflow.description">每个流程都保留 jj 命令预览、冲突保护和可撤销边界，适合真实仓库使用。</p>
+        </div>
+        <div class="workflow-grid" id="workflowGrid"></div>
+      </div>
+    </section>
+
+    <section class="section theme-section" id="themes">
+      <div class="container">
+        <div class="section-heading split-heading">
+          <div>
+            <span class="section-kicker" data-i18n="themes.kicker">DESKTOP APPEARANCE</span>
+            <h2 data-i18n="themes.title">跟随系统，或者从 5 套配色中选择</h2>
+          </div>
+          <p data-i18n="themes.description">应用内的界面字体、等宽字体、字号、缩放和行高都支持独立调整，并带实时预览与取消回滚。</p>
+        </div>
+        <div class="theme-workbench">
+          <div id="themeCards" class="theme-card-grid"></div>
+          <div class="theme-detail">
+            <div>
+              <span class="section-kicker" data-i18n="themes.live">LIVE ON THIS SITE</span>
+              <h3 id="activeThemeName">JetBrains Dark</h3>
+              <p id="activeThemeDescription"></p>
+            </div>
+            <div class="lane-row" id="themeLanes"></div>
+            <div class="token-row" id="themeTokens"></div>
+            <div class="theme-options">
+              <span data-i18n="themes.opt.system">系统跟随</span>
+              <span data-i18n="themes.opt.fonts">UI / Mono 独立字体</span>
+              <span data-i18n="themes.opt.zoom">80%–150% 缩放</span>
+              <span data-i18n="themes.opt.density">紧凑 / 标准 / 宽松</span>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Keyboard Shortcuts -->
-    <section class="section" id="shortcuts">
+    <section class="section shortcut-section" id="shortcuts">
       <div class="container">
-        <div class="section-head">
+        <div class="section-heading split-heading">
           <div>
-            <span class="section-kicker" data-i18n="shortcuts.kicker">Keyboard First</span>
-            <h2 data-i18n="shortcuts.title">高频快捷键速查</h2>
-            <p class="section-desc" data-i18n="shortcuts.desc">支持在界面内按 Ctrl+Shift+A / Ctrl+P 随时打开全局模糊命令面板，也可通过下方输入框即时筛选。</p>
+            <span class="section-kicker" data-i18n="shortcuts.kicker">KEYBOARD FIRST</span>
+            <h2 data-i18n="shortcuts.title">快捷键与命令面板</h2>
           </div>
+          <p data-i18n="shortcuts.description">在应用内按 Ctrl+Shift+A 或 Ctrl+P 打开模糊命令面板，也可以在下表即时搜索。</p>
         </div>
-
-        <div class="shortcuts-box">
-          <div class="shortcuts-toolbar">
-            <strong data-i18n="shortcuts.table_title">内置快捷键列表（14 组）</strong>
-            <input id="shortcutSearch" class="search-input" type="search" placeholder="筛选快捷键或功能（例如 Alt+4、undo、对比）...">
+        <div class="shortcut-shell">
+          <div class="shortcut-toolbar">
+            <div>
+              <strong data-i18n="shortcuts.title.table">完整快捷键索引</strong>
+              <span id="shortcutCount" class="mono muted"></span>
+            </div>
+            <input id="shortcutSearch" class="search-input" type="search" aria-label="Search shortcuts">
           </div>
-          <div class="shortcuts-grid" id="shortcutsGrid"></div>
+          <div class="shortcut-grid" id="shortcutGrid"></div>
         </div>
       </div>
     </section>
 
-    <!-- Quick Start -->
-    <section class="section" id="quickstart">
+    <section class="section architecture-section">
+      <div class="container architecture-layout">
+        <div>
+          <span class="section-kicker" data-i18n="architecture.kicker">NATIVE ARCHITECTURE</span>
+          <h2 data-i18n="architecture.title">Go 逻辑、原生 GPU 界面与清晰的模块边界</h2>
+          <p data-i18n="architecture.description">所有仓库操作最终落到 jj CLI；UI 只持有状态与交互，不做隐式 Git 写入。应用按项目隔离刷新、后台任务和窗口状态。</p>
+          <div class="architecture-points" id="architecturePoints"></div>
+        </div>
+        <pre class="architecture-tree mono"><code>main.go / mygo.json
+internal/
+  config/       portable config + project history
+  jj/           CLI commands, graph, refs, conflicts
+  workspace/    projects, snapshots, op_heads watcher
+  review/       Git-ref review store + MergeGuard
+  github/       OAuth/PAT, repo import, PRs, checks
+  preview/      file type detection and renderers
+  theme/        system + 5 palettes + typography
+  i18n/         Chinese / English catalogs
+  uiapp/        MyGo + Onevra views and dialogs</code></pre>
+      </div>
+    </section>
+
+    <section class="section quickstart-section" id="quickstart">
       <div class="container">
-        <div class="section-head">
+        <div class="section-heading split-heading">
           <div>
-            <span class="section-kicker" data-i18n="quickstart.kicker">Build &amp; Run</span>
-            <h2 data-i18n="quickstart.title">环境要求与快速开始</h2>
-            <p class="section-desc" data-i18n="quickstart.desc">便携式设计：配置与缓存保存在程序同级 data/ 目录，支持源码直跑、Windows 无控制台 GUI 编译与 MyGo 静态检查。</p>
+            <span class="section-kicker" data-i18n="quickstart.kicker">BUILD &amp; TEST</span>
+            <h2 data-i18n="quickstart.title">源码运行、桌面打包与无头回归测试</h2>
           </div>
+          <p data-i18n="quickstart.description">配置和缓存默认保存在程序旁边的 data/，仓库测试使用隔离的临时 jj 配置。</p>
         </div>
 
-        <div class="quickstart-grid">
-          <div class="req-card">
-            <h3 style="margin:0;" data-i18n="req.title">运行与构建依赖</h3>
-            <ul class="req-list">
-              <li><strong>Go</strong>：<code>1.27+</code>（<span data-i18n="req.go">见 go.mod 声明</span>）</li>
-              <li><strong>Jujutsu (<code>jj</code>)</strong>：<code>0.47+</code>（<span data-i18n="req.jj">位于 PATH 或在设置中指定路径</span>）</li>
-              <li><strong>Git</strong>：<span data-i18n="req.git">用于远端操作、纯 Git 仓库检测与 refs/jjgo/review 存取</span></li>
-            </ul>
-          </div>
+        <div class="requirements-row" id="requirementsRow"></div>
 
-          <div class="code-card">
-            <div class="code-tabs">
-              <div class="code-tab-group" id="codeTabs">
-                <button class="code-tab active" type="button" data-code-tab="run" data-i18n="code.tab.run">开发运行</button>
-                <button class="code-tab" type="button" data-code-tab="build" data-i18n="code.tab.build">构建与打包</button>
-                <button class="code-tab" type="button" data-code-tab="test" data-i18n="code.tab.test">测试与检查</button>
-                <button class="code-tab" type="button" data-code-tab="review" data-i18n="code.tab.review">只读查看评审</button>
-              </div>
-              <button id="copyCodeBtn" class="btn-ghost" type="button" data-i18n="action.copy">复制命令</button>
+        <div class="build-shell">
+          <div class="build-tabs" id="buildTabs" role="tablist"></div>
+          <div class="build-code">
+            <div class="build-code-head">
+              <span id="buildSnippetName" class="mono"></span>
+              <button id="copySnippet" class="button button-small" type="button" data-i18n="action.copy">复制</button>
             </div>
-            <pre class="code-block mono" id="codeBlock"></pre>
+            <pre class="code-block mono"><code id="buildCode"></code></pre>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="section data-section">
+      <div class="container data-layout">
+        <div class="data-callout">
+          <span class="section-kicker" data-i18n="data.kicker">DATA &amp; SAFETY</span>
+          <h2 data-i18n="data.title">评审记录零工作区污染</h2>
+          <p data-i18n="data.description">评审数据存储在 refs/jjgo/review 的 Git 对象中，不会检出到工作区，也不会产生代码改动。</p>
+          <div class="danger-note" data-i18n="data.warning">不要在 JJ 工作副本中执行 git checkout refs/jjgo/review。</div>
+        </div>
+        <div class="data-steps" id="dataSteps"></div>
       </div>
     </section>
   </main>
 
-  <footer class="footer">
+  <footer class="site-footer">
     <div class="container footer-inner">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <img src="images/icon.svg" alt="jjgo" style="width:22px;height:22px;border-radius:5px;">
-        <span><strong>jjgo</strong> — <span data-i18n="footer.desc">基于 Go、MyGo 与 Onevra 构建的 Jujutsu 原生桌面客户端</span></span>
+      <div class="footer-brand">
+        <img src="images/icon.svg" alt="">
+        <span><strong>jjgo</strong> · <span data-i18n="footer.tagline">原生 Jujutsu 桌面客户端</span></span>
       </div>
       <div class="footer-links">
         <a href="https://github.com/zmj159809/jjgo" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/egoist/mygo" target="_blank" rel="noopener noreferrer">MyGo</a>
         <a href="https://github.com/oneo-me/onevra" target="_blank" rel="noopener noreferrer">Onevra</a>
-        <a href="https://jj-vcs.github.io/jj/" target="_blank" rel="noopener noreferrer">Jujutsu (jj)</a>
+        <a href="https://jj-vcs.github.io/jj/" target="_blank" rel="noopener noreferrer">Jujutsu</a>
       </div>
     </div>
   </footer>
 
-  <!-- Full-screen Lightbox -->
   <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-labelledby="lightboxTitle">
-    <div class="lightbox-dialog">
+    <div class="lightbox-panel">
       <div class="lightbox-head">
         <strong id="lightboxTitle"></strong>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button id="lbPrev" class="btn-ghost" type="button">←</button>
-          <span id="lbCounter" class="mono" style="font-size:0.82rem;color:var(--text-muted);">1 / 6</span>
-          <button id="lbNext" class="btn-ghost" type="button">→</button>
-          <button id="lbClose" class="btn-ghost" type="button">✕</button>
+        <div class="lightbox-actions">
+          <button id="lightboxPrev" class="icon-button" type="button" aria-label="Previous image">←</button>
+          <span id="lightboxCounter" class="mono muted"></span>
+          <button id="lightboxNext" class="icon-button" type="button" aria-label="Next image">→</button>
+          <button id="lightboxClose" class="icon-button" type="button" aria-label="Close">✕</button>
         </div>
       </div>
-      <div class="lightbox-body">
-        <img id="lbImg" src="" alt="">
+      <div class="lightbox-image">
+        <img id="lightboxImg" src="" alt="">
       </div>
-      <div class="lightbox-foot">
-        <span id="lbCaption"></span>
-        <span class="mono" style="font-size:0.78rem;">Esc / ← / →</span>
-      </div>
+      <p id="lightboxCaption"></p>
     </div>
   </div>
 

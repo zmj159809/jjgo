@@ -1,712 +1,1024 @@
 (() => {
   const THEMES = {
+    system: {
+      name: "System",
+      descZh: "跟随 Windows 深浅色模式，在 JetBrains Dark / Light 之间自动切换。",
+      descEn: "Follows the Windows light or dark appearance and switches between JetBrains Light and Dark.",
+      bg: "#1e1f22",
+      surface: "#2b2d30",
+      accent: "#3574f0",
+      text: "#dfe1e5",
+      lanes: ["#4C9EFF", "#59C173", "#E5A93C", "#C778DD", "#45B8AC", "#F07178", "#82AAFF", "#FFCB6B"]
+    },
     "jetbrains-dark": {
       name: "JetBrains Dark",
-      bg: "#1E1F22",
-      surface: "#2B2D30",
-      accent: "#3574F0",
-      text: "#DFE1E5",
+      descZh: "高对比的深灰工作台，适合长时间浏览 DAG、Diff 和操作历史。",
+      descEn: "A high-contrast charcoal workbench tuned for long DAG, diff, and operation-history sessions.",
+      bg: "#1e1f22",
+      surface: "#2b2d30",
+      accent: "#3574f0",
+      text: "#dfe1e5",
       lanes: ["#4C9EFF", "#59C173", "#E5A93C", "#C778DD", "#45B8AC", "#F07178", "#82AAFF", "#FFCB6B"]
     },
     "jetbrains-light": {
       name: "JetBrains Light",
-      bg: "#F7F8FA",
-      surface: "#FFFFFF",
-      accent: "#3574F0",
-      text: "#1E2025",
+      descZh: "明亮的 IDE 风格配色，保留清晰的图谱泳道与状态色。",
+      descEn: "A bright IDE-style palette with clear graph lanes and semantic status colors.",
+      bg: "#f7f8fa",
+      surface: "#ffffff",
+      accent: "#3574f0",
+      text: "#1e2025",
       lanes: ["#2864D8", "#258540", "#B86B00", "#8B3FC4", "#0D8A7E", "#C73848", "#3B5BDB", "#9C6F19"]
     },
     "catppuccin-mocha": {
       name: "Catppuccin Mocha",
-      bg: "#1E1E2E",
+      descZh: "柔和低对比的暖色暗主题，适合夜间阅读代码与评审记录。",
+      descEn: "A soft, warm low-contrast dark theme for night-time code and review reading.",
+      bg: "#1e1e2e",
       surface: "#313244",
-      accent: "#89B4FA",
-      text: "#CDD6F4",
+      accent: "#89b4fa",
+      text: "#cdd6f4",
       lanes: ["#89B4FA", "#A6E3A1", "#F9E2AF", "#CBA6F7", "#94E2D5", "#F38BA8", "#FAB387", "#74C7EC"]
     },
     "tokyo-night": {
       name: "Tokyo Night",
-      bg: "#1A1B26",
-      surface: "#24283B",
-      accent: "#7AA2F7",
-      text: "#C0CAF5",
+      descZh: "蓝紫色夜间调色板，强调色和 DAG 泳道都很醒目。",
+      descEn: "A blue-violet night palette with vivid accents and graph lanes.",
+      bg: "#1a1b26",
+      surface: "#24283b",
+      accent: "#7aa2f7",
+      text: "#c0caf5",
       lanes: ["#7AA2F7", "#9ECE6A", "#E0AF68", "#BB9AF7", "#73DACA", "#F7768E", "#2AC3DE", "#FF9E64"]
     },
-    "nord": {
+    nord: {
       name: "Nord",
-      bg: "#2E3440",
-      surface: "#3B4252",
-      accent: "#88C0D0",
-      text: "#ECEFF4",
+      descZh: "冷静的蓝灰色极地风格，适合希望降低视觉刺激的用户。",
+      descEn: "A calm blue-gray polar palette for users who prefer lower visual intensity.",
+      bg: "#2e3440",
+      surface: "#3b4252",
+      accent: "#88c0d0",
+      text: "#eceff4",
       lanes: ["#88C0D0", "#A3BE8C", "#EBCB8B", "#B48EAD", "#8FBCBB", "#BF616A", "#81A1C1", "#D08770"]
     }
   };
 
   const I18N = {
     zh: {
-      "nav.features": "核心特性",
-      "nav.examples": "图片用法示例",
-      "nav.themes": "主题与排版",
-      "nav.shortcuts": "快捷键",
-      "nav.quickstart": "快速开始",
-      "hero.eyebrow": "Go 1.27 + MyGo + Onevra 原生桌面 GUI · 面向 Jujutsu 0.47+",
-      "hero.title1": "让 ",
-      "hero.title2": " 的现代版本控制工作流直观可见",
-      "hero.subtitle": "融合提交图 DAG 与当前工作区高亮、多工作区管理、本地与远程合并标签同步、工作副本勾选拆分、任意版本渲染对比与逐行归属、refs/jjgo/review 原生代码评审，以及可回溯的操作时间旅行。",
-      "hero.cta.examples": "浏览图片用法示例",
-      "hero.cta.start": "构建与运行",
-      "hero.cta.github": "查看 GitHub 仓库",
-      "hero.badge.1": "Change ID 优先 · 当前工作区高亮",
-      "hero.badge.2": "多工作区 · 合并标签同步 · op_heads 监听",
-      "hero.badge.3": "5 套桌面主题 · 实时预览",
-      "hero.badge.4": "中/英双语界面",
-      "hero.stage.hint": "点击下方 1–5 热点标注或点击图片放大预览",
-      "action.zoom": "放大原图",
-      "action.zoom_hint": "点击图片放大查看",
-      "action.copy": "复制命令",
-      "action.copied": "已复制 ✓",
-      "features.kicker": "Core Capabilities",
-      "features.title": "贴合 Jujutsu 模型打造的全链路功能",
-      "features.desc": "基于仓库现有实现：每一项视图、快捷键与命令预览都直接面向真实的 jj CLI 工作流。",
-      "feat.1.title": "可视化提交图 DAG 与 Revset 即时筛选",
-      "feat.1.desc": "以多泳道 DAG 呈现提交拓扑，强调色标出最短唯一 Change ID 前缀，以醒目「当前工作区」徽章、左侧高亮条与节点光环突显 @ 位置，并直观区分不可变提交与工作区标签。支持节点拖放执行 rebase / 插入前后 / squash / 多父合并、选中两个及以上提交按 Ctrl+M 创建 N 父合并，以及 all()、mine()、::@、conflicts() 一键过滤与快速书签图谱切换。",
-      "feat.2.title": "工作副本与安全命令预览",
-      "feat.2.desc": "支持 describe、commit、new、edit、squash、按文件勾选 split、rebase、duplicate、absorb、restore 与 abandon。危险操作弹出二次确认框并展示精确 jj 命令预览。",
-      "feat.3.title": "任意版本对比、渲染预览与逐行归属",
-      "feat.3.desc": "支持全量搜索 Change ID 选择任意两版对比；提供 Split / Unified Diff 及 Markdown、结构化文本、SVG、位图的渲染预览与并排预览对比，右键即可开启逐行归属信息。",
-      "feat.4.title": "原生代码评审与 refs/jjgo/review 同步",
-      "feat.4.desc": "针对他人提交自动展示评审面板，支持未评审/待跟进/已确认三态标记、文件已阅计数、提交变更后过期对比、Markdown 汇总导出，并将记录以 Git 对象存在 refs/jjgo/review 中。",
-      "feat.5.title": "操作历史时间旅行 & JJ 控制台",
-      "feat.5.desc": "进入视图自动加载全部 jj op log 直到根操作，支持按全部、按天、按周、按月时间分页、按页跳转与每页条数切换、折叠自动快照、op show 详情查看，以及 Ctrl+Z / Ctrl+Y、jj op restore 与 jj op revert。",
-      "feat.6.title": "工作区管理、合并标签远端同步、冲突解决与命令面板",
-      "feat.6.desc": "支持多工作区查看、从书签/变更一键新建（jj workspace add）及删除（自动保护 default 与当前工作区，旧版 jj 自动回退 forget 并引导清理）；标签栏将本地与远程同名标签合并为单行展示并标出 本地 / 远程 / 本地+远程 / 未同步 状态，支持 -t 推送与逐远端跟踪管理；同时集成融合标题栏、op_heads 监听、三栏冲突解决与 6 分页偏好设置。",
-      "examples.kicker": "Visual Usage Walkthroughs",
-      "examples.title": "图片用法示例：6 大核心场景图解",
-      "examples.desc": "结合实机界面截图与带编号引导的步骤示意图，快速掌握从日常提交拆分到代码评审、冲突解决与时间旅行的完整用法。",
-      "nav.prev": "← 上一场景",
-      "nav.next": "下一场景 →",
-      "themes.kicker": "5 Built-in Palettes + Typography",
-      "themes.title": "同步内置 5 套桌面配色，点击即可实时切换本官网",
-      "themes.desc": "以下配色均直接取自 internal/theme/theme.go 的真实色值定义；应用内还支持跟随系统、界面/等宽字体定制、90%-125% 缩放与列表行高密度，并且修改后实时预览、取消自动回滚。",
-      "themes.lanes_desc": "当前主题对应的 8 条提交图谱泳道色（GraphLanes）：",
-      "themes.opt1": "跟随系统深浅色",
-      "themes.opt2": "UIFont / MonoFont 独立字号",
-      "themes.opt3": "紧凑 / 舒适 / 宽松行高",
-      "themes.opt4": "实时预览 · 取消回滚",
-      "shortcuts.kicker": "Keyboard First",
-      "shortcuts.title": "高频快捷键速查",
-      "shortcuts.desc": "支持在界面内按 Ctrl+Shift+A / Ctrl+P 随时打开全局模糊命令面板，也可通过下方输入框即时筛选。",
-      "shortcuts.table_title": "内置快捷键列表（14 组）",
-      "shortcuts.placeholder": "筛选快捷键或功能（例如 Alt+4、undo、对比）...",
-      "quickstart.kicker": "Build & Run",
-      "quickstart.title": "环境要求与快速开始",
-      "quickstart.desc": "便携式设计：配置与缓存保存在程序同级 data/ 目录，支持源码直跑、Windows 无控制台 GUI 编译与 MyGo 静态检查。",
-      "req.title": "运行与构建依赖",
-      "req.go": "见 go.mod 声明",
-      "req.jj": "位于 PATH 或在设置中指定路径",
-      "req.git": "用于远端操作、纯 Git 仓库检测与 refs/jjgo/review 存取",
-      "code.tab.run": "开发运行",
-      "code.tab.build": "构建与打包",
-      "code.tab.test": "测试与检查",
-      "code.tab.review": "只读查看评审",
-      "footer.desc": "基于 Go、MyGo 与 Onevra 构建的 Jujutsu 原生桌面客户端"
+      "nav.capabilities": "功能全景",
+      "nav.demos": "操作动图",
+      "nav.workflows": "工作流",
+      "nav.themes": "主题",
+      "nav.quickstart": "构建",
+      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo + Onevra",
+      "hero.title.a": "把 Jujutsu 的",
+      "hero.title.b": "安全变更模型",
+      "hero.title.c": "变成可操作的桌面工作台",
+      "hero.description": "从 DAG 与 Change ID 到工作区、书签、标签、任意版本对比、代码评审、GitHub PR 和操作时间旅行，jjgo 把分散的 jj 命令组织成清晰、可回滚的桌面流程。",
+      "hero.cta.demo": "查看操作动图",
+      "hero.cta.build": "构建与运行",
+      "hero.cta.github": "GitHub",
+      "hero.fact.1": "真实 jj CLI",
+      "hero.fact.2": "6 个主视图",
+      "hero.fact.3": "系统主题 + 5 套配色",
+      "hero.fact.4": "中 / 英双语",
+      "hero.frame.caption": "真实应用截图",
+      "hero.capture.note": "截图与动图均由 ui.Tester 从真实 MyGo 界面录制，不使用概念稿。",
+      "hero.image.caption": "提交图、工作区、书签、标签与差异预览集中在同一工作台。",
+      "current.kicker": "CURRENT BUILD",
+      "current.title": "这一版真正变了什么",
+      "current.description": "除了长期能力，文档同步覆盖最近加入的交互与安全边界，不再只展示早期功能。",
+      "demos.kicker": "REAL UI DEMOS",
+      "demos.title": "用动图理解完整操作路径",
+      "demos.description": "每个演示都从当前应用构建中录制，并保留调试指针标记。点击画面可放大查看。",
+      "cap.kicker": "COMPLETE FEATURE MAP",
+      "cap.title": "当前全部功能，按工作流重新组织",
+      "cap.description": "不再罗列零散按钮，而是按照提交图、变更整理、工作区与引用、对比、评审、GitHub、文件与诊断分组。",
+      "gallery.kicker": "VIEW GALLERY",
+      "gallery.title": "每个主视图都值得单独看",
+      "gallery.description": "工作副本、Diff、操作时间旅行、文件编辑与冲突处理都使用同一套原生界面语言。",
+      "workflow.kicker": "COMMON RECIPES",
+      "workflow.title": "从日常操作直接开始",
+      "workflow.description": "每个流程都保留 jj 命令预览、冲突保护和可撤销边界，适合真实仓库使用。",
+      "themes.kicker": "DESKTOP APPEARANCE",
+      "themes.title": "跟随系统，或者从 5 套配色中选择",
+      "themes.description": "应用内的界面字体、等宽字体、字号、缩放和行高都支持独立调整，并带实时预览与取消回滚。",
+      "themes.live": "LIVE ON THIS SITE",
+      "themes.opt.system": "系统跟随",
+      "themes.opt.fonts": "UI / Mono 独立字体",
+      "themes.opt.zoom": "80%–150% 缩放",
+      "themes.opt.density": "紧凑 / 标准 / 宽松",
+      "shortcuts.kicker": "KEYBOARD FIRST",
+      "shortcuts.title": "快捷键与命令面板",
+      "shortcuts.description": "在应用内按 Ctrl+Shift+A 或 Ctrl+P 打开模糊命令面板，也可以在下表即时搜索。",
+      "shortcuts.title.table": "完整快捷键索引",
+      "architecture.kicker": "NATIVE ARCHITECTURE",
+      "architecture.title": "Go 逻辑、原生 GPU 界面与清晰的模块边界",
+      "architecture.description": "所有仓库操作最终落到 jj CLI；UI 只持有状态与交互，不做隐式 Git 写入。应用按项目隔离刷新、后台任务和窗口状态。",
+      "quickstart.kicker": "BUILD & TEST",
+      "quickstart.title": "源码运行、桌面打包与无头回归测试",
+      "quickstart.description": "配置和缓存默认保存在程序旁边的 data/，仓库测试使用隔离的临时 jj 配置。",
+      "data.kicker": "DATA & SAFETY",
+      "data.title": "评审记录零工作区污染",
+      "data.description": "评审数据存储在 refs/jjgo/review 的 Git 对象中，不会检出到工作区，也不会产生代码改动。",
+      "data.warning": "不要在 JJ 工作副本中执行 git checkout refs/jjgo/review。",
+      "footer.tagline": "原生 Jujutsu 桌面客户端",
+      "action.zoom": "放大查看",
+      "action.prev": "上一项",
+      "action.next": "下一项",
+      "action.copy": "复制",
+      "action.copied": "已复制",
+      "shortcuts.search": "筛选快捷键或功能，例如 Alt+4、undo、compare…"
     },
     en: {
-      "nav.features": "Features",
-      "nav.examples": "Usage Examples",
+      "nav.capabilities": "Capabilities",
+      "nav.demos": "UI Demos",
+      "nav.workflows": "Workflows",
       "nav.themes": "Themes",
-      "nav.shortcuts": "Shortcuts",
-      "nav.quickstart": "Quick Start",
-      "hero.eyebrow": "Go 1.27 + MyGo + Onevra Native Desktop GUI · For Jujutsu 0.47+",
-      "hero.title1": "Make ",
-      "hero.title2": " Workflows Effortlessly Visual",
-      "hero.subtitle": "DAG commit graph with prominent Current Workspace highlight, workspace lifecycle management, merged local/remote tag sync, file-checked working copy splits, arbitrary diff & line attribution, zero-pollution refs/jjgo/review code review, and operation time travel.",
-      "hero.cta.examples": "Explore Visual Examples",
-      "hero.cta.start": "Build & Run",
-      "hero.cta.github": "View on GitHub",
-      "hero.badge.1": "Change ID First · Current Workspace Highlight",
-      "hero.badge.2": "Workspaces · Merged Tag Sync · op_heads Watcher",
-      "hero.badge.3": "5 Themes · Live Preview",
-      "hero.badge.4": "Bilingual EN / 中文",
-      "hero.stage.hint": "Click pins 1–5 below or click the screenshot to zoom",
-      "action.zoom": "Zoom Image",
-      "action.zoom_hint": "Click image to zoom",
-      "action.copy": "Copy Commands",
-      "action.copied": "Copied ✓",
-      "features.kicker": "Core Capabilities",
-      "features.title": "Built Around Jujutsu's Native Mental Model",
-      "features.desc": "Every view, shortcut, and command confirmation preview maps directly to real jj CLI capabilities implemented in jjgo.",
-      "feat.1.title": "Commit Graph DAG & Instant Revset Filters",
-      "feat.1.desc": "Visualizes multi-lane commit topology, highlights shortest unique Change ID prefixes, accents @ with a high-contrast Current Workspace pill and left bar halo, and distinguishes immutable commits. Supports drag-and-drop node actions (rebase, insert before/after, squash, N-parent merge), Ctrl+M multi-parent merges, instant presets, and fast Log-only bookmark filtering.",
-      "feat.2.title": "Working Copy & Command Confirmation Previews",
-      "feat.2.desc": "Run describe, commit, new, edit, squash, file-checked split, rebase, duplicate, absorb, restore, and abandon. Destructive actions preview the exact jj command before execution.",
-      "feat.3.title": "Arbitrary Compare, Rendered Preview & Line Attribution",
-      "feat.3.desc": "Search across all() by Change ID to compare any two revisions. Switch between Split/Unified Diff and rendered Markdown, structured text, SVG, or raster images, and toggle inline Change ID / author / timestamp attribution.",
-      "feat.4.title": "Native Code Review Stored in refs/jjgo/review",
-      "feat.4.desc": "Automatically shows the review panel for others' commits with Unreviewed / Pending / Confirmed states, per-file read progress, stale-commit diffing, Markdown export, and zero-pollution Git ref storage.",
-      "feat.5.title": "Operations Time Travel & JJ Command Console",
-      "feat.5.desc": "Loads the full jj op log down to the root operation when you open Operations. Group entries by All, Day, Week, or Month, jump between pages with 25, 50, or 100 items per page, fold automatic snapshots, inspect jj op show details, and run undo, redo, op restore, or op revert.",
-      "feat.6.title": "Workspaces, Merged Tag Sync, Conflict Resolver & Command Palette",
-      "feat.6.desc": "Create and remove Jujutsu workspaces from bookmarks, changes, or command palette (protecting default & active workspaces, with legacy forget fallback). Merges local and remote tags cleanly with Local / Remote / Local + Remote / unsynced badges, -t remote push, and per-remote tracking, alongside op_heads watching, 3-pane conflict resolution, and 6-tab preferences.",
-      "examples.kicker": "Visual Usage Walkthroughs",
-      "examples.title": "Picture Usage Examples: 6 Core Workflows",
-      "examples.desc": "Inspect real app screenshots and numbered step-by-step UI illustrations covering commit graph actions, file-level split, diff attribution, Git-ref code review, op restore, and conflict resolution.",
-      "nav.prev": "← Previous",
-      "nav.next": "Next →",
-      "themes.kicker": "5 Built-in Palettes + Typography",
-      "themes.title": "5 Real Built-in Themes — Try Them Live on This Site",
-      "themes.desc": "All color tokens match internal/theme/theme.go. Inside the app you can also follow OS theme, customize UI/monospace fonts and scaling (90%–125%), adjust row density, and preview live with Cancel rollback.",
-      "themes.lanes_desc": "8 Commit Graph DAG lane colors (GraphLanes) for the active theme:",
-      "themes.opt1": "Follow System Theme",
-      "themes.opt2": "Independent UI / Mono Fonts",
-      "themes.opt3": "Compact / Comfortable / Spacious",
-      "themes.opt4": "Live Preview & Cancel Rollback",
-      "shortcuts.kicker": "Keyboard First",
-      "shortcuts.title": "Keyboard Shortcuts Reference",
-      "shortcuts.desc": "Press Ctrl+Shift+A or Ctrl+P anytime inside jjgo to launch the global fuzzy command palette, or filter shortcuts below.",
-      "shortcuts.table_title": "Built-in Shortcuts (14)",
-      "shortcuts.placeholder": "Filter shortcuts or actions (e.g. Alt+4, undo, compare)...",
-      "quickstart.kicker": "Build & Run",
-      "quickstart.title": "Requirements & Quick Start",
-      "quickstart.desc": "Portable setup: config and state live in a local data/ directory beside the binary, with Makefile targets for running, packaging, and testing.",
-      "req.title": "Prerequisites",
-      "req.go": "declared in go.mod",
-      "req.jj": "available in PATH or configured in Preferences",
-      "req.git": "used for remotes, Git-only repo detection, and refs/jjgo/review",
-      "code.tab.run": "Dev Run",
-      "code.tab.build": "Build & Package",
-      "code.tab.test": "Tests & Vet",
-      "code.tab.review": "Inspect Reviews",
-      "footer.desc": "Cross-platform native Jujutsu desktop client built with Go, MyGo & Onevra"
+      "nav.quickstart": "Build",
+      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo + Onevra",
+      "hero.title.a": "Turn Jujutsu's",
+      "hero.title.b": "safe change model",
+      "hero.title.c": "into an operable desktop workbench",
+      "hero.description": "From the DAG and Change IDs to workspaces, bookmarks, tags, arbitrary comparisons, code review, GitHub pull requests, and operation time travel, jjgo turns scattered jj commands into clear, recoverable desktop flows.",
+      "hero.cta.demo": "Explore UI demos",
+      "hero.cta.build": "Build & run",
+      "hero.cta.github": "GitHub",
+      "hero.fact.1": "Real jj CLI",
+      "hero.fact.2": "6 primary views",
+      "hero.fact.3": "System + 5 palettes",
+      "hero.fact.4": "English / 中文",
+      "hero.frame.caption": "real app capture",
+      "hero.capture.note": "Screenshots and demos are recorded from the real MyGo interface through ui.Tester, not concept art.",
+      "hero.image.caption": "Commit graph, workspaces, bookmarks, tags, and diff preview in one workbench.",
+      "current.kicker": "CURRENT BUILD",
+      "current.title": "What actually changed in this build",
+      "current.description": "The documentation now covers recently added interactions and safety boundaries, not just the original feature set.",
+      "demos.kicker": "REAL UI DEMOS",
+      "demos.title": "Understand complete flows through animation",
+      "demos.description": "Every demo is captured from the current app build with a debug pointer marker. Click a frame to enlarge it.",
+      "cap.kicker": "COMPLETE FEATURE MAP",
+      "cap.title": "Every current feature, reorganized by workflow",
+      "cap.description": "Instead of scattered buttons, features are grouped around graph navigation, change grooming, workspaces and refs, comparison, review, GitHub, files, and diagnostics.",
+      "gallery.kicker": "VIEW GALLERY",
+      "gallery.title": "Every primary view deserves a closer look",
+      "gallery.description": "Working Copy, Diff, operation time travel, file editing, and conflict handling share one native interface language.",
+      "workflow.kicker": "COMMON RECIPES",
+      "workflow.title": "Start from everyday tasks",
+      "workflow.description": "Each flow includes jj command previews, conflict protection, and clear undo boundaries for real repositories.",
+      "themes.kicker": "DESKTOP APPEARANCE",
+      "themes.title": "Follow the system or choose from five palettes",
+      "themes.description": "UI font, monospace font, sizes, zoom, and row density are independently adjustable with live preview and cancel rollback.",
+      "themes.live": "LIVE ON THIS SITE",
+      "themes.opt.system": "System aware",
+      "themes.opt.fonts": "Independent UI / Mono fonts",
+      "themes.opt.zoom": "80%–150% zoom",
+      "themes.opt.density": "Compact / Comfortable / Spacious",
+      "shortcuts.kicker": "KEYBOARD FIRST",
+      "shortcuts.title": "Shortcuts and command palette",
+      "shortcuts.description": "Press Ctrl+Shift+A or Ctrl+P inside jjgo for the fuzzy command palette, or filter the complete index below.",
+      "shortcuts.title.table": "Complete shortcut index",
+      "architecture.kicker": "NATIVE ARCHITECTURE",
+      "architecture.title": "Go logic, native GPU UI, and clear module boundaries",
+      "architecture.description": "Repository operations ultimately use the jj CLI. The UI owns interaction and state without hidden Git writes, while refreshes and background jobs stay isolated per project.",
+      "quickstart.kicker": "BUILD & TEST",
+      "quickstart.title": "Run from source, package the desktop app, and run headless regressions",
+      "quickstart.description": "Configuration and cache live beside the binary in data/ by default; repository tests use isolated temporary jj configuration.",
+      "data.kicker": "DATA & SAFETY",
+      "data.title": "Zero-pollution review storage",
+      "data.description": "Review records live as Git objects under refs/jjgo/review and are never checked out into the working copy.",
+      "data.warning": "Never run git checkout refs/jjgo/review inside a JJ working copy.",
+      "footer.tagline": "Native Jujutsu desktop client",
+      "action.zoom": "Zoom",
+      "action.prev": "Previous",
+      "action.next": "Next",
+      "action.copy": "Copy",
+      "action.copied": "Copied",
+      "shortcuts.search": "Filter shortcuts or actions, e.g. Alt+4, undo, compare…"
     }
   };
 
-  const HOTSPOTS = {
-    zh: [
-      { pill: "1 · 标题栏与多项目", title: "Windows 融合标题栏 & 多项目标签页", desc: "左上角集成应用菜单与 6 分页偏好设置按钮，支持多仓库标签并行打开、最近仓库列表与 Ctrl+Shift+A 命令面板。" },
-      { pill: "2 · 工作区、书签与标签", title: "工作区管理、分层书签与本地/远程合并标签", desc: "支持从书签或提交快速新建/删除工作区；书签按 / 分组，单击复用快照轻量筛选图谱；同名本地与远程标签合并为单行并清晰标识 本地 / 远程 / 本地+远程 状态，一键推送 -t 到远端。" },
-      { pill: "3 · 图谱高亮与右键操作", title: "当前工作区高亮、提交图谱 & 右键菜单", desc: "以醒目「当前工作区」胶囊、左侧竖条与节点光环突出 @ 所在位置，灰显 immutable 提交；右键可直接新建/变基、创建工作区或管理标签。" },
-      { pill: "4 · 对比与逐行归属", title: "Diff 源码 / 渲染预览 & 逐行归属", desc: "支持并排/单栏源码 Diff、渲染预览与并排预览对比；右键上方提示栏即可在行首查看 Change ID、修改人与时间。" },
-      { pill: "5 · 控制台与诊断", title: "可折叠 JJ 控制台 & 仓库状态栏", desc: "右下角实时展开关键 jj 命令耗时、退出码与简短输出，顶栏右侧提供快速书签切换与 JJ Doctor 诊断。" }
-    ],
-    en: [
-      { pill: "1 · Titlebar & Tabs", title: "Fused Windows Titlebar & Multi-Project Tabs", desc: "Includes app menu, Preferences shortcut, multi-repo tabs with independent view state, recent repos, and Ctrl+Shift+A command palette." },
-      { pill: "2 · Workspaces, Bookmarks & Tags", title: "Workspaces, Hierarchical Bookmarks & Merged Tag Tree", desc: "Create/remove workspaces from bookmarks or changes, filter bookmark ancestry quickly using lightweight snapshot refreshes, and inspect merged local/remote tags with Local / Remote / Local + Remote badges and -t push." },
-      { pill: "3 · Highlight & Context Menu", title: "Current Workspace Highlight & Node Context Actions", desc: "Accent @ with a Current Workspace badge and halo, dim immutable commits, and right-click rows to New, Edit, Split, Squash, Rebase, create workspaces, or manage tags." },
-      { pill: "4 · Diff & Attribution", title: "Source Diff, Rendered Preview & Line Attribution", desc: "Switch between Split/Unified Diff and rendered previews; right-click the annotation bar to show Change ID, author, and time per line." },
-      { pill: "5 · Console & Doctor", title: "Collapsible JJ Command Console & Diagnostics", desc: "Tracks key jj mutations with execution duration and exit codes; top-right bar offers quick bookmark switching and JJ Doctor checks." }
-    ]
-  };
+  const HOTSPOTS = [
+    {
+      zh: ["提交图与 Revset", "最短唯一 Change ID、当前工作区高亮、不可变/分歧标记、节点拖放与多父合并都集中在主日志视图。"],
+      en: ["Graph and Revsets", "Shortest unique Change IDs, Current Workspace highlight, immutable/divergent markers, drag actions, and N-parent merges live in the main Log view."]
+    },
+    {
+      zh: ["工作区、书签与标签", "侧边栏同步展示所有工作区；书签按 / 分层并可轻量过滤祖先链；本地与远程标签合并成单行。"],
+      en: ["Workspaces, Bookmarks & Tags", "The sidebar lists all workspaces, hierarchical bookmarks perform fast ancestor filtering, and local/remote tags merge into one row."]
+    },
+    {
+      zh: ["Diff、预览与归属", "Split / Unified Diff、Markdown/结构化文本/SVG/位图渲染、逐行 Change ID/作者/时间，以及文件历史和变更演化都在这里衔接。"],
+      en: ["Diff, Preview & Attribution", "Split/Unified diffs, Markdown/structured/SVG/image renderers, per-line Change ID/author/time, file history, and change evolution connect here."]
+    }
+  ];
 
-  const EXAMPLES = [
+  const PROOF = [
+    { value: "6", zh: "日志、工作副本、对比、操作、文件、冲突", en: "Log, Working Copy, Compare, Operations, Files, Conflict" },
+    { value: "25+", zh: "变更、引用、评审与远端操作能力", en: "change, ref, review, and remote workflows" },
+    { value: "0", zh: "评审记录检出到工作区的副作用", en: "working-copy side effects from review storage" },
+    { value: "1", zh: "真实 jj CLI，无旁路 Git 写操作", en: "real jj CLI source of truth, no hidden Git writes" }
+  ];
+
+  const CURRENT = [
+    { titleZh: "自定义 Revset 收藏", titleEn: "Named Revset Favorites", descZh: "按仓库命名、保存、编辑和复用常用 Revset，菜单标识当前已应用表达式。", descEn: "Name, save, edit, and reuse repository-specific Revsets, with the applied expression reflected in the menu." },
+    { titleZh: "最近仓库历史可删除", titleEn: "Removable Recent Repositories", descZh: "欢迎页直接移除历史条目，不删除磁盘仓库文件，并原子持久化配置。", descEn: "Remove a recent entry directly from Welcome without deleting files, with atomic config persistence." },
+    { titleZh: "按行选择局部变更", titleEn: "Hunk and Line Selection", descZh: "选择 Diff 中的行或差异块，执行局部 Split、Squash 或 Restore。", descEn: "Select diff lines or hunks and apply partial split, squash, or restore operations." },
+    { titleZh: "冲突与分歧变更处理", titleEn: "Conflict and Divergence Handling", descZh: "三栏冲突解决、逐块接受，以及分歧 Change ID 的保留/放弃/对比流程。", descEn: "Three-pane conflict resolution with block acceptance and keep/drop/compare flows for divergent Change IDs." },
+    { titleZh: "GitHub Pull Requests", titleEn: "GitHub Pull Requests", descZh: "浏览 PR、检查状态、检出 PR head，或先推送书签再创建新 PR。", descEn: "Browse PRs, inspect checks, check out a PR head, or push a bookmark before creating a new PR." },
+    { titleZh: "更完整的桌面流程", titleEn: "More Complete Desktop Flows", descZh: "文件树编辑、工作区目录打开、JJ Doctor、推送 dry-run 与评审 MergeGuard 全部接入。", descEn: "File-tree editing, workspace folder opening, JJ Doctor, push dry runs, and review MergeGuard are integrated." }
+  ];
+
+  const DEMOS = [
     {
-      id: "graph",
-      src: "images/screenshot-main.png",
-      shortcut: "Alt+1 · Ctrl+F",
-      zh: {
-        tab: "1. 提交图谱与右键工作流",
-        kind: "实机截图",
-        title: "提交图谱 DAG、Revset 筛选与节点右键菜单",
-        summary: "在主日志视图中一眼看清所有变更拓扑、醒目的「当前工作区」定位、多工作区标签芯片、最短唯一 Change ID 前缀、不可变节点以及本地/远程合并后的书签与标签状态。",
-        steps: [
-          "顶部输入关键词或一键切换预设筛选，也可命名、编辑并按仓库保存常用 Revset；侧边栏单击书签可复用当前快照快速聚焦祖先提交链。",
-          "在「工作区」与「标签」分组中一键增删工作区、分辨本地/远程/未同步标签并直接通过 -t 推送到远端。",
-          "右击提交行或拖放节点到目标提交上即可执行 Split、Squash、Rebase、插入前后、多父合并、新建工作区或创建/推送标签。"
-        ],
-        cmd: "jj log -r \"all()\"  |  快捷键：Alt+1 切换日志 · Ctrl+F 聚焦筛选 · Ctrl+M 多父合并"
-      },
-      en: {
-        tab: "1. Commit Graph & Context Menu",
-        kind: "Real Screenshot",
-        title: "Commit Graph DAG, Revset Presets & Node Context Menu",
-        summary: "Inspect commit topology, the prominent Current Workspace highlight, workspace chips, shortest Change ID prefixes, immutable markers, and merged local/remote tag sync status in one view.",
-        steps: [
-          "Filter with revset presets, save and edit named Revsets per repository for one-click reuse, or click any hierarchical bookmark for fast snapshot-reused ancestor filtering.",
-          "Manage workspaces (add/remove) and inspect Local / Remote / Local + Remote tags with direct -t remote push.",
-          "Right-click or drag-and-drop rows onto a target node to run Split, Squash, Rebase, Insert Before/After, N-parent Merge, New Workspace, or Tag actions."
-        ],
-        cmd: "jj log -r \"all()\"  |  Shortcuts: Alt+1 Log · Ctrl+F Filter · Ctrl+M N-parent merge"
-      }
+      id: "revset",
+      image: "images/demo-revset.gif",
+      shortcut: "Ctrl+F · Enter",
+      kindZh: "真实动图",
+      kindEn: "Real Capture",
+      titleZh: "即时 Revset 与搜索",
+      titleEn: "Instant Revset and Search",
+      summaryZh: "从完整提交图快速收敛到 root()，保留真实 jj 解析与错误反馈，不把未提交的草稿直接用于刷新。",
+      summaryEn: "Narrow the full graph down to root() while preserving real jj parsing and errors, without applying an unsubmitted draft.",
+      stepsZh: ["按 Ctrl+F 聚焦日志搜索框。", "输入 root() 后按 Enter 提交表达式。", "视图立即切换为真实 jj 查询结果。"],
+      stepsEn: ["Press Ctrl+F to focus the Log search field.", "Type root() and press Enter.", "The graph refreshes with the real jj query result."],
+      command: "jj log -r \"root()\"  |  Alt+1 · Ctrl+F"
     },
     {
-      id: "wc",
-      src: "images/usage-working-copy.svg",
-      shortcut: "Alt+2 · Ctrl+K",
-      zh: {
-        tab: "2. 工作副本勾选拆分与压缩",
-        kind: "用法示例",
-        title: "按文件勾选拆分 (Split)、压缩 (Squash) 与自动吸收 (Absorb)",
-        summary: "无需记住复杂参数，在工作副本视图编辑变更说明并勾选需要处理的改动文件，危险操作前都会清晰预览即将执行的 jj 命令。",
-        steps: [
-          "在下方文件列表中勾选要拆分或压缩的目标文件（如仅勾选 src/app.go 与 docs/notes.md）。",
-          "填写变更说明后点击「提交」「保存说明」，或直接点击「拆分 / 压缩 / 自动吸收」。",
-          "在弹出的二次确认对话框中核对完整 jj 命令预览后确认执行，支持随时 Ctrl+Z 撤销。"
-        ],
-        cmd: "jj split -r qzokvykz src/app.go docs/notes.md"
-      },
-      en: {
-        tab: "2. Working Copy Split & Squash",
-        kind: "Usage Example",
-        title: "File-Checked Split, Squash, Absorb & Command Preview",
-        summary: "Edit your working copy description, check specific changed files to include, and verify the generated jj command in the confirmation modal before mutating history.",
-        steps: [
-          "Select specific modified files in the Working Copy list (leaving scratch files unchecked).",
-          "Write the commit description or trigger Commit, Describe, Split, Squash, or Absorb.",
-          "Review the exact jj command preview in the confirmation dialog before running; Ctrl+Z undoes anytime."
-        ],
-        cmd: "jj split -r qzokvykz src/app.go docs/notes.md"
-      }
+      id: "views",
+      image: "images/demo-views.gif",
+      shortcut: "Alt+1 … Alt+5",
+      kindZh: "真实动图",
+      kindEn: "Real Capture",
+      titleZh: "六个主视图连续切换",
+      titleEn: "Move Across Six Primary Views",
+      summaryZh: "日志、工作副本、任意对比、操作历史和文件树共享项目状态，切换视图不会丢弃未保存的文件草稿。",
+      summaryEn: "Log, Working Copy, Compare, Operations, and Files share project state, and switching views does not discard unsaved file drafts.",
+      stepsZh: ["Alt+1 返回日志图。", "Alt+2 查看工作副本和文件级操作。", "Alt+3/4/5 进入对比、操作历史和工作区文件。"],
+      stepsEn: ["Alt+1 returns to the graph.", "Alt+2 opens Working Copy and file-level actions.", "Alt+3/4/5 opens Compare, Operations, and Workspace Files."],
+      command: "Alt+1 / Alt+2 / Alt+3 / Alt+4 / Alt+5"
     },
     {
-      id: "compare",
-      src: "images/usage-compare-blame.svg",
-      shortcut: "Alt+3 · Ctrl+D",
-      zh: {
-        tab: "3. 任意版本对比与逐行归属",
-        kind: "用法示例",
-        title: "任意提交/书签对比、渲染预览与自定义逐行归属",
-        summary: "通过 all() 全量搜索快速定位任意两条 Change ID 或书签，自由切换 Diff 源码、文档/图片渲染预览与并排预览对比，并按需开启行首归属列。",
-        steps: [
-          "在顶栏输入或搜索 Change ID / 书签 / Revset 选择基准与目标版本，点击 ⇄ 一键对调。",
-          "在右侧工具栏切换 Diff 源码、渲染预览（Markdown / JSON / TOML / SVG / 位图）或并排预览对比。",
-          "右键点击差异顶部注解提示栏，勾选开启「逐行归属信息」并自由开关 Change ID / 修改人 / 时间。"
-        ],
-        cmd: "jj diff --from xpmnkutv --to qzokvykz  |  快捷键：Alt+3 对比视图 · Ctrl+D 对比选中提交"
-      },
-      en: {
-        tab: "3. Compare & Line Attribution",
-        kind: "Usage Example",
-        title: "Arbitrary Revision Compare, Rendered Preview & Line Attribution",
-        summary: "Compare any two revisions, bookmarks, or revsets using all() search, switch between source diff and rendered previews, and inspect per-line blame right beside the code.",
-        steps: [
-          "Pick From/To revisions by Change ID, bookmark, or revset and swap directions with one click.",
-          "Toggle Source Diff, Rendered Preview (Markdown / TOML / SVG / PNG), or Side-by-Side Preview.",
-          "Right-click the annotation bar above the diff to toggle Change ID, Author, and Timestamp columns."
-        ],
-        cmd: "jj diff --from xpmnkutv --to qzokvykz  |  Shortcuts: Alt+3 Compare · Ctrl+D Compare selected"
-      }
+      id: "favorites",
+      image: "images/demo-revset-favorites.gif",
+      shortcut: "Saved revsets",
+      kindZh: "真实动图",
+      kindEn: "Real Capture",
+      titleZh: "保存与复用 Revset 收藏",
+      titleEn: "Save and Reuse Revset Favorites",
+      summaryZh: "按仓库保存常用表达式，菜单可一键应用；管理对话框支持新增、编辑、删除并标识已应用项。",
+      summaryEn: "Store frequently used expressions per repository, apply them from the menu, and manage them in a single dialog.",
+      stepsZh: ["从日志工具栏打开 Saved revsets。", "选择 Manage saved revsets…。", "编辑名称与表达式，或直接应用已有收藏。"],
+      stepsEn: ["Open Saved revsets from the Log toolbar.", "Choose Manage saved revsets….", "Edit names and expressions, or apply an existing favorite."],
+      command: "all() · mine() · conflicts() · ::@ · 自定义表达式"
     },
     {
-      id: "review",
-      src: "images/usage-code-review.svg",
-      shortcut: "refs/jjgo/review",
-      zh: {
-        tab: "4. 原生代码评审与 Git Ref 存储",
-        kind: "用法示例",
-        title: "零工作区污染的代码评审、过期比对与 Markdown 导出",
-        summary: "评审记录以 Git 对象形式存放在 refs/jjgo/review 中，绝不检出到工作区；支持三态评审标记、逐文件已阅勾选、MergeGuard 自动合并同步。",
-        steps: [
-          "使用日志顶部的评审筛选栏按 未评审 / 待跟进 / 已确认 / 已过期 快速过滤他人提交。",
-          "在右侧评审面板标记三态、勾选已阅文件、保存备注；若提交后续更新，可一键「与上次评审版本对比」。",
-          "点击导出图标复制 Markdown 评审汇总，或在 Push 时同步（也可单独点击「推送评审记录」）。"
-        ],
-        cmd: "git ls-tree -r --name-only refs/jjgo/review  |  只读查看评审明文，切勿 checkout 到工作区"
-      },
-      en: {
-        tab: "4. Native Code Review & Git Ref",
-        kind: "Usage Example",
-        title: "Zero-Pollution Git Ref Code Review, Stale Diff & Markdown Export",
-        summary: "Review records live safely inside refs/jjgo/review as Git objects without touching your working copy, supporting MergeGuard auto-merge on sync.",
-        steps: [
-          "Filter non-self commits by Unreviewed, Pending, Confirmed, or Stale directly in the log view.",
-          "Mark overall status, check off reviewed files, save notes, or compare against the last reviewed commit if stale.",
-          "Export a Markdown review summary to clipboard or sync refs/jjgo/review standalone / alongside Push."
-        ],
-        cmd: "git ls-tree -r --name-only refs/jjgo/review  |  Read-only inspection without touching workspace"
-      }
+      id: "palette",
+      image: "images/demo-command-palette.gif",
+      shortcut: "Ctrl+Shift+A · Ctrl+P",
+      kindZh: "真实动图",
+      kindEn: "Real Capture",
+      titleZh: "全局模糊命令面板",
+      titleEn: "Global Fuzzy Command Palette",
+      summaryZh: "搜索视图、仓库、jj 操作、书签和主题，不必记住菜单位置。",
+      summaryEn: "Search views, repositories, jj actions, bookmarks, and themes without remembering menu locations.",
+      stepsZh: ["按 Ctrl+Shift+A 或 Ctrl+P。", "输入 Files、undo、compare 等关键词。", "按 Enter 直接执行结果。"],
+      stepsEn: ["Press Ctrl+Shift+A or Ctrl+P.", "Type keywords such as Files, undo, or compare.", "Press Enter to execute."],
+      command: "Ctrl+Shift+A / Ctrl+P  |  fuzzy search + immediate action"
     },
     {
-      id: "ops",
-      src: "images/usage-ops-timetravel.svg",
-      shortcut: "Alt+4 · Ctrl+Z / Ctrl+Y",
-      zh: {
-        tab: "5. 操作时间旅行与命令控制台",
-        kind: "用法示例",
-        title: "操作历史时间旅行 (op restore / revert) 与 JJ 控制台",
-        summary: "Jujutsu 每次本地仓库状态变更都会生成不可变的操作记录。在操作历史视图中会自动加载全部历史直到根操作，支持按时间分页、按页跳转并折叠高频自动快照。",
-        steps: [
-          "进入操作历史（Alt+4），自动加载完整历史；在顶部切换全部、按天、按周或按月并过滤自动快照，在底部翻页或调整每页条数（25、50、100）。",
-          "选中任意操作查看右侧 jj op show 详细变更，右键执行「恢复到此操作点」或「撤销此操作」。",
-          "展开底部 JJ 命令控制台，随时核对关键变更命令、自动标注的 Change ID 前缀、耗时与退出码。"
-        ],
-        cmd: "jj op restore 7e1b44d0  |  jj op revert 7e1b44d0  |  Ctrl+Z 撤销 / Ctrl+Y 重做"
-      },
-      en: {
-        tab: "5. Ops Time Travel & Console",
-        kind: "Usage Example",
-        title: "Operation Log Time Travel (op restore / revert) & JJ Console",
-        summary: "Browse the full Jujutsu operation log down to the root operation, paginate by time bucket or page number, fold automatic snapshots, inspect jj op show diffs, and restore or revert local repository state.",
-        steps: [
-          "Open Operations (Alt+4) to load the full history automatically. Switch between All, Day, Week, and Month buckets, toggle snapshot visibility, and navigate pages with 25, 50, or 100 items per page.",
-          "Select an operation to inspect jj op show details, or right-click to Restore or Revert.",
-          "Expand the bottom JJ Command Console to review executed commands, Change ID hints, latency, and exit codes."
-        ],
-        cmd: "jj op restore 7e1b44d0  |  jj op revert 7e1b44d0  |  Ctrl+Z Undo / Ctrl+Y Redo"
-      }
+      id: "recent",
+      image: "images/demo-recent-history.gif",
+      shortcut: "Welcome · Recent Repositories",
+      kindZh: "真实动图",
+      kindEn: "Real Capture",
+      titleZh: "清理最近仓库历史",
+      titleEn: "Clean Recent Repository History",
+      summaryZh: "删除按钮只移除最近历史记录，保留磁盘目录和仓库内容。",
+      summaryEn: "The remove action deletes only the history entry and leaves the repository directory on disk untouched.",
+      stepsZh: ["在欢迎页找到最近仓库列表。", "点击目标行右侧的删除图标。", "记录立即消失，其余历史与文件保持不变。"],
+      stepsEn: ["Find Recent Repositories on Welcome.", "Click the trash button to the right of a row.", "The entry disappears while other history and files remain."],
+      command: "history entry removed  |  repository files preserved"
+    }
+  ];
+
+  const FEATURES = [
+    {
+      cat: "graph",
+      icon: "⌁",
+      titleZh: "提交图、Change ID 与 Revset",
+      titleEn: "Commit Graph, Change IDs & Revsets",
+      descZh: "多泳道 DAG、当前工作区高亮、最短唯一 Change ID、不可变与分歧状态，以及搜索/预设/收藏三类筛选。",
+      descEn: "Multi-lane DAG, Current Workspace highlight, shortest unique Change IDs, immutable/divergent states, and search/preset/favorite filters.",
+      bulletsZh: ["all()、mine()、conflicts()、::@ 预设", "命名保存、编辑和复用 Revset 收藏", "节点拖放执行 rebase、插入、squash、合并", "多选 2 个及以上按 Ctrl+M 创建 N 父合并"],
+      bulletsEn: ["all(), mine(), conflicts(), and ::@ presets", "Named, editable, reusable Revset favorites", "Drag nodes for rebase, insert, squash, or merge", "Select 2+ revisions and press Ctrl+M for an N-parent merge"],
+      tags: ["DAG", "Revset", "Ctrl+M"]
     },
     {
-      id: "conflict",
-      src: "images/usage-conflict-palette.svg",
-      shortcut: "Ctrl+Shift+A · Ctrl+,",
-      zh: {
-        tab: "6. 三栏冲突解决与命令面板",
-        kind: "用法示例",
-        title: "三栏逐块冲突解决、全局模糊命令面板与 6 分页偏好设置",
-        summary: "遇到冲突提交时直接进入三栏合并编辑器；日常高频操作可通过 Ctrl+Shift+A 命令面板直达，并在 6 分页设置中实时调校主题与字体。",
-        steps: [
-          "冲突视图支持一键采用己方 (:ours) / 对方 (:theirs) 或外部工具，也可在三栏视图逐块接受并保存。",
-          "随时按 Ctrl+Shift+A 或 Ctrl+P 呼出全局模糊命令面板，模糊搜索视图跳转、仓库切换、书签与主题。",
-          "按 Ctrl+, 打开 6 分页偏好设置，实时预览 5 套主题、字体字号与缩放比例，取消即自动回滚。"
-        ],
-        cmd: "Ctrl+Shift+A / Ctrl+P 命令面板  |  Ctrl+, 偏好设置  |  Ctrl+Shift+K 推送 (--dry-run 预览)"
-      },
-      en: {
-        tab: "6. Conflict Resolver & Palette",
-        kind: "Usage Example",
-        title: "3-Pane Conflict Resolver, Command Palette & 6-Tab Preferences",
-        summary: "Resolve conflicts block by block across Ours / Result / Theirs panes, trigger any action via the fuzzy command palette, and customize themes with live rollback.",
-        steps: [
-          "Resolve conflicts with :ours / :theirs / external tool shortcuts or accept blocks individually in the 3-pane editor.",
-          "Press Ctrl+Shift+A or Ctrl+P for the fuzzy Command Palette across views, repos, jj actions, bookmarks, and themes.",
-          "Open 6-tab Preferences (Ctrl+,) to preview themes, fonts, zoom, and jj config with instant Cancel rollback."
-        ],
-        cmd: "Ctrl+Shift+A / Ctrl+P Command Palette  |  Ctrl+, Preferences  |  Ctrl+Shift+K Push (--dry-run)"
-      }
+      cat: "change",
+      icon: "≡",
+      titleZh: "工作副本与提交整理",
+      titleEn: "Working Copy and Change Grooming",
+      descZh: "从说明、提交、创建、编辑到拆分、压合、吸收和放弃，所有写操作都可配合评审保护与命令预览。",
+      descEn: "Describe, commit, create, edit, split, squash, absorb, and abandon with review guards and command previews.",
+      bulletsZh: ["describe、commit、new、edit、duplicate", "按文件勾选 Split 与 Squash", "选择 Diff 行或 hunk 做局部 Split/Squash/Restore", "危险操作二次确认并显示完整 jj 命令"],
+      bulletsEn: ["describe, commit, new, edit, and duplicate", "File-checked split and squash", "Partial split/squash/restore by line or hunk", "Destructive actions confirm and preview the exact jj command"],
+      tags: ["Split", "Squash", "Absorb"]
+    },
+    {
+      cat: "refs",
+      icon: "⑂",
+      titleZh: "工作区、书签与合并标签",
+      titleEn: "Workspaces, Bookmarks & Merged Tags",
+      descZh: "完整管理 Jujutsu 工作区和引用，侧边栏、提交行徽章、顶栏切换器和底部状态栏保持同步。",
+      descEn: "Manage Jujutsu workspaces and refs with synchronized sidebar, commit badges, toolbar switcher, and status bar.",
+      bulletsZh: ["从书签、提交或命令面板新建工作区", "打开工作区目录；删除时保护 default/当前工作区，旧版自动回退 forget", "书签按 / 分层并轻量过滤祖先链", "本地/远程同名标签合并，支持 -t 推送与逐远端跟踪"],
+      bulletsEn: ["Create workspaces from bookmarks, changes, or the palette", "Open folders; protect default/current workspaces with legacy forget fallback", "Hierarchical bookmark filtering through cached snapshots", "Merged local/remote tags with -t push and per-remote tracking"],
+      tags: ["Workspaces", "Bookmarks", "Tags"]
+    },
+    {
+      cat: "review",
+      icon: "✎",
+      titleZh: "代码评审与 MergeGuard",
+      titleEn: "Code Review and MergeGuard",
+      descZh: "针对他人提交维护未评审、待跟进、已确认和过期状态，记录文件级进度与备注，并以 Git ref 形式安全同步。",
+      descEn: "Track unreviewed, pending, confirmed, and stale states for others' commits, with file progress, notes, and Git-ref storage.",
+      bulletsZh: ["逐文件已阅勾选与审阅备注", "变更后自动检测过期版本并对比", "Markdown 汇总导出到剪贴板", "refs/jjgo/review 同步、随 Push 推送、MergeGuard 拦截"],
+      bulletsEn: ["Per-file reviewed checkboxes and notes", "Stale revision detection and comparison", "Markdown summary export", "refs/jjgo/review sync, optional push, and MergeGuard gating"],
+      tags: ["Review", "MergeGuard", "Git ref"]
+    },
+    {
+      cat: "compare",
+      icon: "↔",
+      titleZh: "任意版本对比、预览与归属",
+      titleEn: "Arbitrary Compare, Preview & Attribution",
+      descZh: "任意两次提交、书签或 Revset 对比，源码 Diff 与渲染预览在同一套面板中切换。",
+      descEn: "Compare any commits, bookmarks, or Revsets, switching between source diff and rendered previews in one panel.",
+      bulletsZh: ["Split / Unified Diff 与全量版本搜索", "Markdown、结构化文本、SVG、位图渲染与并排预览", "逐行 Change ID/作者/时间及可选字段", "文件历史、逐行归属与变更演化"],
+      bulletsEn: ["Split/Unified diffs with full revision search", "Rendered Markdown, structured text, SVG, raster images, and side-by-side preview", "Per-line Change ID/author/time with selectable fields", "File history, blame, and change evolution"],
+      tags: ["Diff", "Preview", "Attribution"]
+    },
+    {
+      cat: "review",
+      icon: "⑃",
+      titleZh: "GitHub 导入、PR 与检查",
+      titleEn: "GitHub Import, Pull Requests & Checks",
+      descZh: "从 GitHub 列表或 URL 克隆仓库，浏览 PR、检查状态、检出 head，以及推送源书签后创建 PR。",
+      descEn: "Clone from a GitHub list or URL, browse PRs and checks, check out a head, and create a PR after pushing a source bookmark.",
+      bulletsZh: ["gh CLI 或加密 PAT 认证", "私有仓库列表搜索与分页", "Open/Closed/All PR 过滤和检查摘要", "检出 PR head 或以 PR 提交为父节点新建工作副本"],
+      bulletsEn: ["gh CLI or encrypted PAT auth", "Private repository search and pagination", "Open/Closed/All PR filters and check summary", "Check out a PR head or create a working-copy child"],
+      tags: ["GitHub", "Pull Requests", "Checks"]
+    },
+    {
+      cat: "files",
+      icon: "▤",
+      titleZh: "文件树、编辑器与全局命令",
+      titleEn: "File Tree, Editor & Global Commands",
+      descZh: "在应用内浏览工作区文件、编辑并保存，同时通过命令面板访问视图、主题、仓库和 JJ 操作。",
+      descEn: "Browse and edit workspace files in-app while the palette reaches views, themes, repositories, and jj actions.",
+      bulletsZh: ["新建文件/文件夹、复制粘贴、重命名与删除", "多标签编辑器与未保存草稿保护", "打开所在目录或系统编辑器", "全局模糊搜索命令、书签、仓库和主题"],
+      bulletsEn: ["Create files/folders, copy, paste, rename, and delete", "Multi-tab editor with unsaved-draft protection", "Open containing folder or system editor", "Fuzzy search commands, bookmarks, repositories, and themes"],
+      tags: ["Files", "Editor", "Palette"]
+    },
+    {
+      cat: "ops",
+      icon: "⟲",
+      titleZh: "操作时间旅行、控制台与诊断",
+      titleEn: "Operation Time Travel, Console & Diagnostics",
+      descZh: "自动加载完整 op log，按时间分组和分页浏览，恢复或撤销操作，并从控制台核对真实 jj 调用。",
+      descEn: "Load the full op log, group and paginate by time, restore or revert operations, and inspect real jj calls in the console.",
+      bulletsZh: ["按天/周/月分组与 25/50/100 分页", "隐藏自动快照、查看 op show 详情", "op restore、op revert、undo、redo", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
+      bulletsEn: ["Day/week/month buckets and 25/50/100 paging", "Hide snapshots and inspect op show details", "op restore, op revert, undo, and redo", "Command duration, exit code, Change ID hints, and JJ Doctor identity/remote diagnostics"],
+      tags: ["Ops", "Console", "Doctor"]
+    },
+    {
+      cat: "platform",
+      icon: "◐",
+      titleZh: "主题、排版、双语文档与桌面集成",
+      titleEn: "Themes, Typography, Bilingual UX & Desktop Integration",
+      descZh: "系统跟随与 5 套主题、独立界面/等宽字体、缩放和行高，以及 Windows 融合标题栏、多项目标签和最近历史管理。",
+      descEn: "System-aware appearance plus five palettes, independent UI/mono typography, zoom and density, fused Windows chrome, project tabs, and recent-history management.",
+      bulletsZh: ["系统深浅色与 5 套配色实时预览", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "6 分页设置：日志上限、远端超时、预览上限、书签切换模式", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
+      bulletsEn: ["System appearance and five live-preview palettes", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Six-tab settings for log limits, remote timeout, preview limits, and bookmark switch mode", "Bilingual catalogs, removable recent history, and op_heads watching"],
+      tags: ["Themes", "Bilingual", "Preferences"]
+    }
+  ];
+
+  const FILTERS = [
+    { id: "all", zh: "全部", en: "All" },
+    { id: "change", zh: "提交与变更", en: "Graph & Changes" },
+    { id: "refs", zh: "工作区与引用", en: "Workspaces & Refs" },
+    { id: "review", zh: "评审与 GitHub", en: "Review & GitHub" },
+    { id: "compare", zh: "对比与预览", en: "Compare & Preview" },
+    { id: "files", zh: "文件与命令", en: "Files & Commands" },
+    { id: "ops", zh: "操作与诊断", en: "Operations & Diagnostics" },
+    { id: "platform", zh: "桌面与外观", en: "Desktop & Appearance" }
+  ];
+
+  const GALLERY = [
+    { image: "images/view-working-copy.png", titleZh: "工作副本", titleEn: "Working Copy", descZh: "说明、提交、Split、Squash、Absorb、Restore 与文件勾选。", descEn: "Description, commit, split, squash, absorb, restore, and file selection." },
+    { image: "images/view-compare.png", titleZh: "任意版本对比", titleEn: "Arbitrary Compare", descZh: "全量版本选择、源码 Diff、渲染预览和逐行归属。", descEn: "Full revision selection, source diff, rendered preview, and attribution." },
+    { image: "images/view-operations.png", titleZh: "操作时间旅行", titleEn: "Operation Time Travel", descZh: "完整 op log、时间分组、分页、快照过滤和 op show。", descEn: "Full op log, time buckets, pagination, snapshot filtering, and op show." },
+    { image: "images/view-files.png", titleZh: "工作区文件", titleEn: "Workspace Files", descZh: "文件树、多标签编辑、未保存保护和系统编辑器。", descEn: "File tree, multi-tab editing, unsaved protection, and system editors." },
+    { image: "images/dialog-revset-favorites.png", titleZh: "Revset 收藏管理", titleEn: "Revset Favorites", descZh: "命令、保存、编辑、删除并按仓库复用表达式。", descEn: "Name, save, edit, delete, and reuse expressions per repository." },
+    { image: "images/dialog-command-palette.png", titleZh: "全局命令面板", titleEn: "Global Command Palette", descZh: "模糊搜索视图、仓库、书签、主题与 JJ 操作。", descEn: "Fuzzy search views, repositories, bookmarks, themes, and jj actions." },
+    { image: "images/welcome-recent.png", titleZh: "欢迎页与最近历史", titleEn: "Welcome and Recent History", descZh: "打开本地仓库、GitHub 导入、初始化仓库与可删除历史。", descEn: "Open local repos, import GitHub, initialize repos, and remove history." },
+    { image: "images/view-code-review.png", titleZh: "代码评审", titleEn: "Code Review", descZh: "三态评审、过期对比、文件进度和 Git-ref 同步。", descEn: "Three review states, stale comparison, file progress, and Git-ref sync." },
+    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "三栏逐块接受、:ours / :theirs / 外部编辑器。", descEn: "Three panes with block acceptance, :ours / :theirs, and external editors." }
+  ];
+
+  const WORKFLOWS = [
+    {
+      titleZh: "评审他人提交",
+      titleEn: "Review someone else's change",
+      descZh: "从评审筛选进入，记录状态和文件进度，变更更新后直接与旧版本对比。",
+      descEn: "Start from review filters, record status and file progress, then compare against the previous reviewed revision.",
+      stepsZh: ["按 Unreviewed / Pending / Confirmed / Stale 筛选", "标记状态并勾选已阅文件", "导出 Markdown 或同步 refs/jjgo/review"],
+      stepsEn: ["Filter by Unreviewed / Pending / Confirmed / Stale", "Set status and check reviewed files", "Export Markdown or sync refs/jjgo/review"]
+    },
+    {
+      titleZh: "整理本地提交",
+      titleEn: "Groom local commits",
+      descZh: "在 DAG 中拖放或右键，选择 rebase、插入、squash 或多父合并，并可先选择具体文件/行。",
+      descEn: "Drag or right-click in the DAG to rebase, insert, squash, or merge, optionally scoped to selected files or lines.",
+      stepsZh: ["选择文件或 Diff hunk", "拖放到目标或打开右键菜单", "核对命令预览并确认，Ctrl+Z 可撤销"],
+      stepsEn: ["Select files or diff hunks", "Drag onto a target or open the context menu", "Verify command preview and confirm; Ctrl+Z can undo"]
+    },
+    {
+      titleZh: "创建并打开工作区",
+      titleEn: "Create and open a workspace",
+      descZh: "从书签、提交、右键菜单或命令面板创建独立工作区，并在新标签打开。",
+      descEn: "Create a dedicated workspace from a bookmark, revision, context menu, or palette, and open it in a new tab.",
+      stepsZh: ["找到目标书签或提交", "执行 Create Workspace…", "选择名称与目录，再在新标签中打开"],
+      stepsEn: ["Find the target bookmark or revision", "Run Create Workspace…", "Choose name and folder, then open it in a new tab"]
+    },
+    {
+      titleZh: "对比代码与渲染页面",
+      titleEn: "Compare code and rendered pages",
+      descZh: "任意两次提交、书签或 Revset 对比，源码与渲染预览同步查看。",
+      descEn: "Compare any commits, bookmarks, or Revsets and inspect source alongside rendered output.",
+      stepsZh: ["Alt+3 打开 Compare", "选择 From / To 或直接使用选中提交", "切换 Diff、Render Preview 或 Side-by-Side"],
+      stepsEn: ["Open Compare with Alt+3", "Choose From / To or use selected revisions", "Switch between Diff, Render Preview, or Side-by-Side"]
+    },
+    {
+      titleZh: "恢复到历史操作点",
+      titleEn: "Recover to an earlier operation",
+      descZh: "操作历史在后台加载完整记录，可从任意 op 恢复或仅撤销该操作。",
+      descEn: "The full operation log loads in the background so you can restore an op point or reverse a single operation.",
+      stepsZh: ["Alt+4 打开 Operations", "按时间或页浏览并查看 op show", "执行 Restore 或 Revert，并核对影响范围"],
+      stepsEn: ["Open Operations with Alt+4", "Browse by time or page and inspect op show", "Restore or revert after reviewing the scope"]
+    },
+    {
+      titleZh: "推送代码、标签与评审",
+      titleEn: "Push code, tags, and reviews",
+      descZh: "Push 对话框内置 dry-run，支持书签、标签模式和同时同步评审记录。",
+      descEn: "The Push dialog includes dry-run preview, bookmark/tag modes, and optional review-record sync.",
+      stepsZh: ["Ctrl+Shift+K 打开 Push", "选择远端、推送范围和 dry-run", "确认后推送；评审失败不会回滚已推送代码"],
+      stepsEn: ["Open Push with Ctrl+Shift+K", "Choose remote, scope, and dry-run", "Confirm; review failure does not roll back pushed code"]
     }
   ];
 
   const SHORTCUTS = [
-    { keys: "Alt+1 / 2 / 3 / 4 / 5", zh: "切换 日志图 / 工作副本 / 对比 / 操作历史 / 工作区文件 视图", en: "Switch Log / Working Copy / Compare / Operations / Workspace Files" },
-    { keys: "Ctrl+Shift+A / Ctrl+P", zh: "打开全局模糊命令面板", en: "Open global fuzzy Command Palette" },
-    { keys: "Ctrl+,", zh: "打开 6 分页偏好设置对话框", en: "Open 6-tab Preferences dialog" },
-    { keys: "Ctrl+F", zh: "在日志视图中聚焦搜索 / Revset 输入框", en: "Focus search / Revset filter in Log view" },
-    { keys: "Ctrl+S", zh: "在工作区文件视图中保存当前编辑文件", en: "Save active file in Workspace Files view" },
-    { keys: "Ctrl+K", zh: "快速切换到工作副本视图", en: "Switch to Working Copy view" },
-    { keys: "Ctrl+N", zh: "基于当前选中提交新建变更 (jj new)", en: "Create new change from selected revision (jj new)" },
-    { keys: "Ctrl+M", zh: "图谱选中两个及以上提交后打开创建多父合并提交对话框", en: "Open N-parent Merge dialog after selecting two or more commits in graph" },
-    { keys: "Ctrl+D", zh: "对比已选中的两条记录或打开对比基准", en: "Compare two selected revisions or open Compare view" },
-    { keys: "Ctrl+T", zh: "抓取全部远端更新 (jj git fetch --all-remotes)", en: "Fetch all remotes (jj git fetch --all-remotes)" },
-    { keys: "Ctrl+Shift+K", zh: "打开推送对话框（含 jj git push --dry-run 预览）", en: "Open Push dialog with jj git push --dry-run preview" },
-    { keys: "Ctrl+Z", zh: "撤销上一步本地操作 (jj undo)", en: "Undo previous local operation (jj undo)" },
-    { keys: "Ctrl+Y / Ctrl+Shift+Z", zh: "重做本地操作 (jj redo)", en: "Redo local operation (jj redo)" },
-    { keys: "F5", zh: "刷新当前仓库状态", en: "Refresh current repository state" }
+    { keys: "Alt+1", zh: "切换到提交日志", en: "Switch to Log" },
+    { keys: "Alt+2", zh: "切换到工作副本", en: "Switch to Working Copy" },
+    { keys: "Alt+3", zh: "切换到任意对比", en: "Switch to Compare" },
+    { keys: "Alt+4", zh: "切换到操作历史", en: "Switch to Operations" },
+    { keys: "Alt+5", zh: "切换到工作区文件", en: "Switch to Workspace Files" },
+    { keys: "Ctrl+Shift+A / Ctrl+P", zh: "打开全局命令面板", en: "Open the global command palette" },
+    { keys: "Ctrl+,", zh: "打开偏好设置", en: "Open Preferences" },
+    { keys: "Ctrl+F", zh: "聚焦日志搜索 / Revset", en: "Focus Log search / Revset" },
+    { keys: "Ctrl+S", zh: "保存当前工作区文件", en: "Save the active workspace file" },
+    { keys: "Ctrl+K", zh: "跳转到工作副本视图", en: "Jump to Working Copy" },
+    { keys: "Ctrl+N", zh: "基于选中提交新建变更", en: "Create a new change from the selection" },
+    { keys: "Ctrl+M", zh: "创建 N 父合并", en: "Create an N-parent merge" },
+    { keys: "Ctrl+D", zh: "对比两条选中记录或基准", en: "Compare two selections or the pinned base" },
+    { keys: "Ctrl+T", zh: "抓取全部远端", en: "Fetch all remotes" },
+    { keys: "Ctrl+Shift+K", zh: "打开推送预览", en: "Open Push preview" },
+    { keys: "Ctrl+Z", zh: "撤销上一步操作", en: "Undo the previous operation" },
+    { keys: "Ctrl+Y / Ctrl+Shift+Z", zh: "重做操作", en: "Redo" },
+    { keys: "F5", zh: "刷新当前仓库", en: "Refresh the current repository" }
   ];
 
-  const CODE_SNIPPETS = {
-    run: `# 开发模式直接运行 (Windows / macOS / Linux)
+  const BUILD_TABS = [
+    {
+      id: "run",
+      zh: "开发运行",
+      en: "Dev Run",
+      body: `# Run from source
 make run
-# 或显式指定 tag：
-go run -tags mygo_nowebview .`,
-    build: `# 构建标准二进制到 build/jjgo(.exe)
+
+# Equivalent with the native GUI build tag
+go run -tags mygo_nowebview .`
+    },
+    {
+      id: "build",
+      zh: "构建与打包",
+      en: "Build & Package",
+      body: `# Standard binary
 make build
 
-# 构建无控制台窗口的 Windows GUI 程序
+# Windows GUI binary without a console window
 make build-gui
 
-# 通过 MyGo 工具链打包桌面应用
-make package`,
-    test: `# 运行全部测试
+# MyGo native platform packages
+make package
+
+# GitHub release artifacts
+make release`
+    },
+    {
+      id: "test",
+      zh: "测试与检查",
+      en: "Test & Vet",
+      body: `# Full test suite
 make test
 
-# 分类测试：核心模块 / jj CLI 集成 / 无头 UI 回归
-make test-core
-make test-jj
-make test-ui
+# Fast parallel suite
+go test -short ./... -parallel 8
 
-# MyGo UI 生命周期静态检查 + 测试 + 构建
-make check`,
-    review: `# 只读查看 refs/jjgo/review 明文（零工作区副作用）
-jj git root
-git ls-tree -r --name-only refs/jjgo/review
-git show refs/jjgo/review:<reviewerKey>/<ChangeID>.json
-git log --stat refs/jjgo/review`
-  };
+# MyGo lifetime / capture checks
+go tool mygo vet .
 
-  let state = {
+# MyGo checks + tests + build
+make check`
+    },
+    {
+      id: "docs",
+      zh: "刷新文档素材",
+      en: "Refresh Docs Assets",
+      body: `# Regenerate real screenshots and GIF demos
+make docs-assets
+
+# The target sets JJGO_CAPTURE_DOCS=1 with the current shell,
+# then runs TestGenerateDocsAssets against ui.Tester.`
+    }
+  ];
+
+  const REQUIREMENTS = [
+    { name: "Go", detailZh: "1.27+，版本以 go.mod 为准", detailEn: "1.27+, as declared in go.mod" },
+    { name: "Jujutsu", detailZh: "jj 0.47+，位于 PATH 或在设置中指定", detailEn: "jj 0.47+ in PATH or configured in Preferences" },
+    { name: "Git", detailZh: "远端操作、Git-only 检测与评审 ref 存储", detailEn: "Remotes, Git-only detection, and review-ref storage" }
+  ];
+
+  const DATA_STEPS = [
+    { titleZh: "查看引用内容", titleEn: "Inspect the ref", descZh: "使用 git ls-tree / git show 读取 refs/jjgo/review，不会改动工作区。", descEn: "Use git ls-tree / git show to read refs/jjgo/review without touching the working copy." },
+    { titleZh: "导出到临时目录", titleEn: "Export to a temporary folder", descZh: "通过 git archive 解压评审 JSON，适合在文件管理器中浏览。", descEn: "Extract review JSON with git archive for browsing in a file manager." },
+    { titleZh: "从界面导出 Markdown", titleEn: "Export Markdown in the app", descZh: "评审面板可复制所有非本人提交的状态、已阅文件数和备注汇总。", descEn: "The review panel copies status, reviewed-file counts, and notes for all non-self commits." }
+  ];
+
+  const ARCHITECTURE_POINTS = [
+    { title: "jj CLI", descZh: "所有写操作都保留真实命令语义、dry-run 与错误输出。", descEn: "All writes preserve real command semantics, dry runs, and error output." },
+    { title: "Project isolation", descZh: "每个项目独立持有刷新代次、后台任务、Diff、选择和窗口状态。", descEn: "Each project owns refresh generations, background jobs, diffs, selection, and window state." },
+    { title: "Native UI", descZh: "MyGo GPU 视图与 Onevra 组件，避免 WebView 包裹整个桌面应用。", descEn: "MyGo GPU views and Onevra components keep the full desktop app out of a WebView." }
+  ];
+
+  const state = {
     lang: "zh",
     theme: "jetbrains-dark",
     hotspot: 0,
-    example: 0,
-    codeTab: "run",
-    lightboxOpen: false,
+    demo: 0,
+    featureFilter: "all",
+    buildTab: "run",
+    lightbox: null,
     lightboxIndex: 0
   };
 
   const $ = (id) => document.getElementById(id);
 
-  function readSavedTheme() {
+  function currentLocale() {
+    return state.lang === "zh" ? "zh" : "en";
+  }
+
+  function readTheme() {
     try {
-      const saved = localStorage.getItem("jjgo_site_theme");
+      const saved = localStorage.getItem("jjgo-docs-theme");
       if (saved && THEMES[saved]) return saved;
     } catch (_) {}
     return "jetbrains-dark";
   }
 
-  function saveTheme(id) {
+  function saveTheme(theme) {
     try {
-      localStorage.setItem("jjgo_site_theme", id);
+      localStorage.setItem("jjgo-docs-theme", theme);
     } catch (_) {}
   }
 
-  function applyTheme(id) {
-    if (!THEMES[id]) return;
-    state.theme = id;
-    document.documentElement.setAttribute("data-theme", id);
-    $("themeSelect").value = id;
-    saveTheme(id);
-    renderThemesSection();
+  function applyTheme(theme) {
+    if (!THEMES[theme]) return;
+    state.theme = theme;
+    document.documentElement.dataset.theme = theme;
+    $("themeSelect").value = theme;
+    saveTheme(theme);
+    renderThemeSection();
   }
 
-  function applyLang(lang) {
+  function applyLanguage(lang) {
     state.lang = lang;
     document.documentElement.lang = lang === "zh" ? "zh-Hans" : "en";
     $("langToggle").textContent = lang === "zh" ? "EN" : "中文";
     const dict = I18N[lang];
-    document.querySelectorAll("[data-i18n]").forEach((el) => {
-      const key = el.getAttribute("data-i18n");
-      if (dict[key] !== undefined) el.textContent = dict[key];
+    document.querySelectorAll("[data-i18n]").forEach((node) => {
+      const key = node.dataset.i18n;
+      if (dict[key]) node.textContent = dict[key];
     });
-    $("shortcutSearch").placeholder = dict["shortcuts.placeholder"];
+    $("shortcutSearch").placeholder = dict["shortcuts.search"];
+    renderAll();
+  }
+
+  function renderAll() {
+    renderProof();
+    renderCurrent();
     renderHotspot(state.hotspot);
-    renderExample(state.example);
+    renderDemos();
+    renderFilters();
+    renderFeatures();
+    renderGallery();
+    renderWorkflows();
+    renderThemeSection();
     renderShortcuts();
+    renderArchitecture();
+    renderRequirements();
+    renderBuild();
+    renderDataSteps();
   }
 
-  function renderHotspot(idx) {
-    state.hotspot = idx;
-    const list = HOTSPOTS[state.lang];
-    const item = list[idx];
-    document.querySelectorAll(".hotspot-pin").forEach((btn) => {
-      btn.classList.toggle("active", Number(btn.dataset.hotspot) === idx);
-    });
-    const pills = $("hotspotPills").querySelectorAll(".hotspot-pill");
-    pills.forEach((pill, i) => {
-      pill.textContent = list[i].pill;
-      pill.classList.toggle("active", i === idx);
-    });
-    $("hotspotTitle").textContent = item.title;
-    $("hotspotDesc").textContent = item.desc;
-  }
-
-  function renderExample(idx) {
-    state.example = (idx + EXAMPLES.length) % EXAMPLES.length;
-    const ex = EXAMPLES[state.example];
-    const copy = ex[state.lang];
-
-    const tabsWrap = $("exampleTabs");
-    tabsWrap.innerHTML = "";
-    EXAMPLES.forEach((item, i) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "example-tab" + (i === state.example ? " active" : "");
-      btn.textContent = item[state.lang].tab;
-      btn.addEventListener("click", () => renderExample(i));
-      tabsWrap.appendChild(btn);
-    });
-
-    const img = $("exampleMainImg");
-    img.src = ex.src;
-    img.alt = copy.title;
-    $("exampleKind").textContent = copy.kind;
-    $("exampleShortcut").textContent = ex.shortcut;
-    $("exampleTitle").textContent = copy.title;
-    $("exampleSummary").textContent = copy.summary;
-    $("exampleCmd").textContent = copy.cmd;
-    $("exampleCounter").textContent = `${state.example + 1} / ${EXAMPLES.length}`;
-
-    const stepsEl = $("exampleSteps");
-    stepsEl.innerHTML = "";
-    copy.steps.forEach((text, i) => {
-      const li = document.createElement("li");
-      const num = document.createElement("span");
-      num.className = "step-num";
-      num.textContent = String(i + 1);
-      const span = document.createElement("span");
-      span.textContent = text;
-      li.append(num, span);
-      stepsEl.appendChild(li);
-    });
-
-    const thumbsWrap = $("exampleThumbs");
-    thumbsWrap.innerHTML = "";
-    EXAMPLES.forEach((item, i) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "thumb-card" + (i === state.example ? " active" : "");
-      const thumbImg = document.createElement("img");
-      thumbImg.src = item.src;
-      thumbImg.alt = item[state.lang].title;
-      thumbImg.loading = "lazy";
-      const label = document.createElement("span");
-      label.textContent = item[state.lang].tab;
-      btn.append(thumbImg, label);
-      btn.addEventListener("click", () => renderExample(i));
-      thumbsWrap.appendChild(btn);
+  function renderProof() {
+    const root = $("proofGrid");
+    root.innerHTML = "";
+    PROOF.forEach((item) => {
+      const div = document.createElement("div");
+      div.className = "proof-item";
+      div.innerHTML = `<strong class="proof-value">${item.value}</strong><span class="proof-label">${item[currentLocale()] || item.zh}</span>`;
+      root.appendChild(div);
     });
   }
 
-  function renderThemesSection() {
-    const cardsWrap = $("themeCards");
-    cardsWrap.innerHTML = "";
-    Object.entries(THEMES).forEach(([id, t]) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "theme-card" + (id === state.theme ? " active" : "");
+  function renderCurrent() {
+    const root = $("currentGrid");
+    root.innerHTML = "";
+    CURRENT.forEach((item, index) => {
+      const article = document.createElement("article");
+      article.className = "current-card";
+      article.innerHTML = `
+        <span class="current-number">0${index + 1}</span>
+        <h3>${state.lang === "zh" ? item.titleZh : item.titleEn}</h3>
+        <p>${state.lang === "zh" ? item.descZh : item.descEn}</p>`;
+      root.appendChild(article);
+    });
+  }
 
-      const preview = document.createElement("div");
-      preview.className = "theme-swatch-preview";
-      preview.style.background = t.bg;
+  function renderHotspot(index) {
+    state.hotspot = index;
+    document.querySelectorAll(".hotspot").forEach((button) => {
+      const active = Number(button.dataset.hotspot) === index;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    const item = HOTSPOTS[index];
+    $("hotspotIndex").textContent = `0${index + 1}`;
+    $("hotspotTitle").textContent = item[state.lang][0];
+    $("hotspotDescription").textContent = item[state.lang][1];
+  }
 
-      const miniCard = document.createElement("span");
-      miniCard.style.cssText = `padding:3px 7px;border-radius:5px;background:${t.surface};color:${t.text};font-size:11px;font-weight:700;`;
-      miniCard.textContent = "Aa";
-
-      const dots = document.createElement("div");
-      dots.className = "swatch-dots";
-      [t.accent, t.lanes[1], t.lanes[2], t.lanes[3]].forEach((hex) => {
-        const dot = document.createElement("i");
-        dot.style.background = hex;
-        dots.appendChild(dot);
+  function renderDemos() {
+    const root = $("demoTabs");
+    root.innerHTML = "";
+    DEMOS.forEach((demo, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.role = "tab";
+      button.setAttribute("aria-selected", String(index === state.demo));
+      button.tabIndex = index === state.demo ? 0 : -1;
+      button.className = "demo-tab" + (index === state.demo ? " active" : "");
+      button.textContent = state.lang === "zh" ? demo.titleZh : demo.titleEn;
+      button.addEventListener("click", () => {
+        state.demo = index;
+        renderDemos();
       });
-
-      preview.append(miniCard, dots);
-
-      const title = document.createElement("strong");
-      title.style.fontSize = "0.9rem";
-      title.textContent = t.name;
-
-      const meta = document.createElement("span");
-      meta.className = "mono";
-      meta.style.cssText = "font-size:0.75rem;color:var(--text-muted);";
-      meta.textContent = `${t.bg} · ${t.accent}`;
-
-      btn.append(preview, title, meta);
-      btn.addEventListener("click", () => applyTheme(id));
-      cardsWrap.appendChild(btn);
+      root.appendChild(button);
     });
-
-    const active = THEMES[state.theme];
-    $("activeThemeName").textContent = active.name;
-    const lanesWrap = $("themeLanes");
-    lanesWrap.innerHTML = "";
-    active.lanes.forEach((hex, idx) => {
-      const chip = document.createElement("span");
-      chip.className = "lane-chip mono";
-      const dot = document.createElement("i");
-      dot.style.background = hex;
-      const text = document.createElement("span");
-      text.textContent = `L${idx + 1} ${hex}`;
-      chip.append(dot, text);
-      lanesWrap.appendChild(chip);
+    const demo = DEMOS[state.demo];
+    $("demoImage").src = demo.image;
+    $("demoImage").alt = state.lang === "zh" ? demo.titleZh : demo.titleEn;
+    $("demoFormat").textContent = demo.image.endsWith(".gif") ? "GIF" : "PNG";
+    $("demoKind").textContent = state.lang === "zh" ? demo.kindZh : demo.kindEn;
+    $("demoShortcut").textContent = demo.shortcut;
+    $("demoTitle").textContent = state.lang === "zh" ? demo.titleZh : demo.titleEn;
+    $("demoSummary").textContent = state.lang === "zh" ? demo.summaryZh : demo.summaryEn;
+    $("demoCommand").textContent = demo.command;
+    $("demoCounter").textContent = `${state.demo + 1} / ${DEMOS.length}`;
+    const steps = $("demoSteps");
+    steps.innerHTML = "";
+    (state.lang === "zh" ? demo.stepsZh : demo.stepsEn).forEach((step, index) => {
+      const li = document.createElement("li");
+      li.innerHTML = `<span class="step-number">${index + 1}</span><span>${step}</span>`;
+      steps.appendChild(li);
     });
+  }
+
+  function renderFilters() {
+    const root = $("featureFilters");
+    root.innerHTML = "";
+    FILTERS.forEach((filter) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "filter-button" + (state.featureFilter === filter.id ? " active" : "");
+      button.textContent = state.lang === "zh" ? filter.zh : filter.en;
+      button.addEventListener("click", () => {
+        state.featureFilter = filter.id;
+        renderFilters();
+        renderFeatures();
+      });
+      root.appendChild(button);
+    });
+  }
+
+  function renderFeatures() {
+    const root = $("featureGrid");
+    root.innerHTML = "";
+    const visible = state.featureFilter === "all"
+      ? FEATURES
+      : FEATURES.filter((feature) => feature.cat === state.featureFilter || (state.featureFilter === "change" && feature.cat === "graph"));
+    visible.forEach((feature) => {
+      const article = document.createElement("article");
+      article.className = "feature-card";
+      const bullets = state.lang === "zh" ? feature.bulletsZh : feature.bulletsEn;
+      article.innerHTML = `
+        <div class="feature-head">
+          <div class="feature-icon">${feature.icon}</div>
+          <h3>${state.lang === "zh" ? feature.titleZh : feature.titleEn}</h3>
+        </div>
+        <p>${state.lang === "zh" ? feature.descZh : feature.descEn}</p>
+        <ul class="feature-list">${bullets.map((item) => `<li>${item}</li>`).join("")}</ul>
+        <div class="tag-row">${feature.tags.map((tag) => `<span class="tag">${tag}</span>`).join("")}</div>`;
+      root.appendChild(article);
+    });
+  }
+
+  function renderGallery() {
+    const root = $("galleryGrid");
+    root.innerHTML = "";
+    GALLERY.forEach((item, index) => {
+      const article = document.createElement("article");
+      article.className = "gallery-card";
+      const media = document.createElement("button");
+      media.type = "button";
+      media.className = "gallery-media";
+      media.setAttribute("aria-label", `${state.lang === "zh" ? "放大查看" : "Zoom"}: ${state.lang === "zh" ? item.titleZh : item.titleEn}`);
+      const image = document.createElement("img");
+      image.src = item.image;
+      image.alt = state.lang === "zh" ? item.titleZh : item.titleEn;
+      image.loading = "lazy";
+      media.addEventListener("click", () => openLightbox(GALLERY, index));
+      media.appendChild(image);
+      const copy = document.createElement("div");
+      copy.className = "gallery-copy";
+      copy.innerHTML = `<h3>${state.lang === "zh" ? item.titleZh : item.titleEn}</h3><p>${state.lang === "zh" ? item.descZh : item.descEn}</p>`;
+      article.append(media, copy);
+      root.appendChild(article);
+    });
+  }
+
+  function renderWorkflows() {
+    const root = $("workflowGrid");
+    root.innerHTML = "";
+    WORKFLOWS.forEach((workflow, index) => {
+      const article = document.createElement("article");
+      article.className = "workflow-card";
+      const steps = state.lang === "zh" ? workflow.stepsZh : workflow.stepsEn;
+      article.innerHTML = `
+        <div class="workflow-card-top">
+          <h3>${state.lang === "zh" ? workflow.titleZh : workflow.titleEn}</h3>
+          <span class="workflow-index">0${index + 1}</span>
+        </div>
+        <p>${state.lang === "zh" ? workflow.descZh : workflow.descEn}</p>
+        <ol class="workflow-steps">${steps.map((step) => `<li>${step}</li>`).join("")}</ol>`;
+      root.appendChild(article);
+    });
+  }
+
+  function resolvedTheme(theme) {
+    if (theme !== "system") return THEMES[theme];
+    const dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
+    return dark ? THEMES["jetbrains-dark"] : THEMES["jetbrains-light"];
+  }
+
+  function renderThemeSection() {
+    const root = $("themeCards");
+    root.innerHTML = "";
+    Object.entries(THEMES).forEach(([id, item]) => {
+      const resolved = resolvedTheme(id);
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "theme-card" + (state.theme === id ? " active" : "");
+      button.innerHTML = `
+        <div class="theme-swatch" style="background:${resolved.bg}">
+          <span class="swatch-label" style="background:${resolved.surface};color:${resolved.text}">Aa</span>
+          <span class="swatch-dots">${[resolved.accent, resolved.lanes[1], resolved.lanes[2], resolved.lanes[3]].map((hex) => `<i style="background:${hex}"></i>`).join("")}</span>
+        </div>
+        <div class="theme-card-copy"><strong>${id === "system" ? (state.lang === "zh" ? "跟随系统" : "System") : item.name}</strong><span>${resolved.bg} · ${resolved.accent}</span></div>`;
+      button.addEventListener("click", () => applyTheme(id));
+      root.appendChild(button);
+    });
+    const selected = THEMES[state.theme];
+    const resolved = resolvedTheme(state.theme);
+    $("activeThemeName").textContent = state.theme === "system" ? (state.lang === "zh" ? "System / 跟随系统" : "System") : selected.name;
+    $("activeThemeDescription").textContent = state.lang === "zh" ? selected.descZh : selected.descEn;
+    $("themeLanes").innerHTML = resolved.lanes.map((hex, index) => `<span class="lane mono"><i style="background:${hex}"></i>L${index + 1} ${hex}</span>`).join("");
+    $("themeTokens").innerHTML = [
+      ["BG", resolved.bg],
+      ["Surface", resolved.surface],
+      ["Accent", resolved.accent],
+      ["Text", resolved.text]
+    ].map(([label, hex]) => `<span class="token mono"><i style="background:${hex}"></i>${label} ${hex}</span>`).join("");
   }
 
   function renderShortcuts() {
+    const root = $("shortcutGrid");
     const query = $("shortcutSearch").value.trim().toLowerCase();
-    const grid = $("shortcutsGrid");
-    grid.innerHTML = "";
-    SHORTCUTS.forEach((sc) => {
-      const desc = sc[state.lang];
-      const match = !query || sc.keys.toLowerCase().includes(query) || desc.toLowerCase().includes(query);
+    let visible = 0;
+    root.innerHTML = "";
+    SHORTCUTS.forEach((shortcut) => {
+      const desc = state.lang === "zh" ? shortcut.zh : shortcut.en;
+      const matches = !query || shortcut.keys.toLowerCase().includes(query) || desc.toLowerCase().includes(query);
       const row = document.createElement("div");
-      row.className = "shortcut-item" + (match ? "" : " hidden");
-      const text = document.createElement("span");
-      text.textContent = desc;
-      const key = document.createElement("kbd");
-      key.textContent = sc.keys;
-      row.append(text, key);
-      grid.appendChild(row);
+      row.className = "shortcut-row" + (matches ? "" : " hidden");
+      row.innerHTML = `<span>${desc}</span><kbd>${shortcut.keys}</kbd>`;
+      root.appendChild(row);
+      if (matches) visible += 1;
+    });
+    $("shortcutCount").textContent = `${visible} / ${SHORTCUTS.length}`;
+  }
+
+  function renderArchitecture() {
+    const root = $("architecturePoints");
+    root.innerHTML = "";
+    ARCHITECTURE_POINTS.forEach((point) => {
+      const div = document.createElement("div");
+      div.className = "architecture-point";
+      div.innerHTML = `<strong>${point.title}</strong> · ${state.lang === "zh" ? point.descZh : point.descEn}`;
+      root.appendChild(div);
     });
   }
 
-  function renderCodeTab(tab) {
-    state.codeTab = tab;
-    document.querySelectorAll("[data-code-tab]").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.codeTab === tab);
+  function renderRequirements() {
+    const root = $("requirementsRow");
+    root.innerHTML = "";
+    REQUIREMENTS.forEach((item) => {
+      const div = document.createElement("div");
+      div.className = "requirement-card";
+      div.innerHTML = `<strong>${item.name}</strong><span>${state.lang === "zh" ? item.detailZh : item.detailEn}</span>`;
+      root.appendChild(div);
     });
-    $("codeBlock").textContent = CODE_SNIPPETS[tab];
   }
 
-  function openLightbox(index) {
-    state.lightboxOpen = true;
-    state.lightboxIndex = (index + EXAMPLES.length) % EXAMPLES.length;
+  function renderBuild() {
+    const tabs = $("buildTabs");
+    tabs.innerHTML = "";
+    BUILD_TABS.forEach((tab) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.role = "tab";
+      button.setAttribute("aria-selected", String(state.buildTab === tab.id));
+      button.tabIndex = state.buildTab === tab.id ? 0 : -1;
+      button.className = "build-tab" + (state.buildTab === tab.id ? " active" : "");
+      button.textContent = state.lang === "zh" ? tab.zh : tab.en;
+      button.addEventListener("click", () => {
+        state.buildTab = tab.id;
+        renderBuild();
+      });
+      tabs.appendChild(button);
+    });
+    const tab = BUILD_TABS.find((item) => item.id === state.buildTab) || BUILD_TABS[0];
+    $("buildSnippetName").textContent = tab.id + ".sh";
+    $("buildCode").textContent = tab.body;
+  }
+
+  function renderDataSteps() {
+    const root = $("dataSteps");
+    root.innerHTML = "";
+    DATA_STEPS.forEach((item, index) => {
+      const div = document.createElement("div");
+      div.className = "data-step";
+      div.innerHTML = `<span class="data-step-index">0${index + 1}</span><div><strong>${state.lang === "zh" ? item.titleZh : item.titleEn}</strong><p>${state.lang === "zh" ? item.descZh : item.descEn}</p></div>`;
+      root.appendChild(div);
+    });
+  }
+
+  function openLightbox(items, index) {
+    state.lightbox = items;
+    state.lightboxIndex = index;
     updateLightbox();
     $("lightbox").classList.add("open");
-    document.body.style.overflow = "hidden";
+    document.body.classList.add("lightbox-open");
   }
 
   function closeLightbox() {
-    state.lightboxOpen = false;
+    state.lightbox = null;
     $("lightbox").classList.remove("open");
-    document.body.style.overflow = "";
+    document.body.classList.remove("lightbox-open");
   }
 
   function updateLightbox() {
-    const ex = EXAMPLES[state.lightboxIndex];
-    const copy = ex[state.lang];
-    $("lbTitle").textContent = copy.title;
-    $("lbImg").src = ex.src;
-    $("lbImg").alt = copy.title;
-    $("lbCaption").textContent = copy.summary;
-    $("lbCounter").textContent = `${state.lightboxIndex + 1} / ${EXAMPLES.length}`;
+    if (!state.lightbox) return;
+    const item = state.lightbox[state.lightboxIndex];
+    const title = item.title || item.titleZh || item.alt || "";
+    const titleText = typeof title === "object" ? (state.lang === "zh" ? title.zh : title.en) : title;
+    const image = item.image || item.src || "";
+    const caption = item.caption || item.descZh || "";
+    const captionText = item.caption
+      ? (state.lang === "zh" ? item.caption.zh : item.caption.en)
+      : (state.lang === "zh" ? caption : item.descEn || caption);
+    $("lightboxTitle").textContent = titleText;
+    $("lightboxImg").src = image;
+    $("lightboxImg").alt = titleText;
+    $("lightboxCaption").textContent = captionText;
+    $("lightboxCounter").textContent = state.lightbox.length > 1 ? `${state.lightboxIndex + 1} / ${state.lightbox.length}` : "";
   }
 
   function init() {
-    applyTheme(readSavedTheme());
-    applyLang("zh");
-    renderCodeTab("run");
+    state.theme = readTheme();
+    applyTheme(state.theme);
+    applyLanguage("zh");
 
-    $("themeSelect").addEventListener("change", (e) => applyTheme(e.target.value));
-    $("langToggle").addEventListener("click", () => applyLang(state.lang === "zh" ? "en" : "zh"));
-
-    document.querySelectorAll("[data-hotspot]").forEach((el) => {
-      el.addEventListener("click", () => renderHotspot(Number(el.dataset.hotspot)));
-    });
-
-    $("prevExample").addEventListener("click", () => renderExample(state.example - 1));
-    $("nextExample").addEventListener("click", () => renderExample(state.example + 1));
-
-    $("heroScreenshot").addEventListener("click", () => openLightbox(0));
-    $("heroZoomBtn").addEventListener("click", () => openLightbox(0));
-    $("exampleMainImg").addEventListener("click", () => openLightbox(state.example));
-    $("exampleZoomBtn").addEventListener("click", () => openLightbox(state.example));
-
-    $("lbClose").addEventListener("click", closeLightbox);
-    $("lbPrev").addEventListener("click", () => {
-      state.lightboxIndex = (state.lightboxIndex - 1 + EXAMPLES.length) % EXAMPLES.length;
-      updateLightbox();
-    });
-    $("lbNext").addEventListener("click", () => {
-      state.lightboxIndex = (state.lightboxIndex + 1) % EXAMPLES.length;
-      updateLightbox();
-    });
-    $("lightbox").addEventListener("click", (e) => {
-      if (e.target === $("lightbox")) closeLightbox();
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (!state.lightboxOpen) return;
-      if (e.key === "Escape") closeLightbox();
-      if (e.key === "ArrowLeft") $("lbPrev").click();
-      if (e.key === "ArrowRight") $("lbNext").click();
-    });
-
+    $("themeSelect").addEventListener("change", (event) => applyTheme(event.target.value));
+    $("langToggle").addEventListener("click", () => applyLanguage(state.lang === "zh" ? "en" : "zh"));
     $("shortcutSearch").addEventListener("input", renderShortcuts);
 
-    document.querySelectorAll("[data-code-tab]").forEach((btn) => {
-      btn.addEventListener("click", () => renderCodeTab(btn.dataset.codeTab));
+    document.querySelectorAll(".hotspot").forEach((button) => {
+      button.addEventListener("click", () => renderHotspot(Number(button.dataset.hotspot)));
     });
 
-    $("copyCodeBtn").addEventListener("click", async () => {
-      const btn = $("copyCodeBtn");
+    $("heroImage").addEventListener("click", () => {
+      openLightbox([{
+        image: "images/hero-main.png",
+        title: { zh: "jjgo 主日志与 Diff", en: "jjgo Log and Diff" },
+        caption: { zh: I18N.zh["hero.image.caption"], en: I18N.en["hero.image.caption"] }
+      }], 0);
+    });
+    $("heroImage").addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        $("heroImage").click();
+      }
+    });
+
+    $("demoPrev").addEventListener("click", () => {
+      state.demo = (state.demo - 1 + DEMOS.length) % DEMOS.length;
+      renderDemos();
+    });
+    $("demoNext").addEventListener("click", () => {
+      state.demo = (state.demo + 1) % DEMOS.length;
+      renderDemos();
+    });
+    $("demoZoom").addEventListener("click", () => {
+      const demo = DEMOS[state.demo];
+      openLightbox([{
+        image: demo.image,
+        title: { zh: demo.titleZh, en: demo.titleEn },
+        caption: { zh: demo.summaryZh, en: demo.summaryEn }
+      }], 0);
+    });
+    $("demoImage").addEventListener("click", () => $("demoZoom").click());
+
+    $("copySnippet").addEventListener("click", async () => {
+      const button = $("copySnippet");
       try {
-        await navigator.clipboard.writeText(CODE_SNIPPETS[state.codeTab]);
-        btn.textContent = I18N[state.lang]["action.copied"];
+        await navigator.clipboard.writeText($("buildCode").textContent);
+        button.textContent = I18N[state.lang]["action.copied"];
         setTimeout(() => {
-          btn.textContent = I18N[state.lang]["action.copy"];
-        }, 1600);
+          button.textContent = I18N[state.lang]["action.copy"];
+        }, 1500);
       } catch (_) {}
     });
+
+    $("lightboxClose").addEventListener("click", closeLightbox);
+    $("lightboxPrev").addEventListener("click", () => {
+      if (!state.lightbox) return;
+      state.lightboxIndex = (state.lightboxIndex - 1 + state.lightbox.length) % state.lightbox.length;
+      updateLightbox();
+    });
+    $("lightboxNext").addEventListener("click", () => {
+      if (!state.lightbox) return;
+      state.lightboxIndex = (state.lightboxIndex + 1) % state.lightbox.length;
+      updateLightbox();
+    });
+    $("lightbox").addEventListener("click", (event) => {
+      if (event.target === $("lightbox")) closeLightbox();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (!state.lightbox) return;
+      if (event.key === "Escape") closeLightbox();
+      if (event.key === "ArrowLeft") $("lightboxPrev").click();
+      if (event.key === "ArrowRight") $("lightboxNext").click();
+    });
+
+    const systemTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+    if (systemTheme && systemTheme.addEventListener) {
+      systemTheme.addEventListener("change", () => {
+        if (state.theme === "system") renderThemeSection();
+      });
+    }
   }
 
   init();

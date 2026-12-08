@@ -1,214 +1,351 @@
-# jjgo
+<p align="center">
+  <img src="resources/icon.svg" width="88" height="88" alt="jjgo icon">
+</p>
 
-基于 Go、[MyGo](https://github.com/egoist/mygo) 与 [Onevra](https://github.com/oneo-me/onevra) 构建的跨平台原生 **Jujutsu (`jj`)** 桌面客户端。
+<h1 align="center">jjgo</h1>
 
-![jjgo 主界面预览](docs/images/screenshot-main.png)
+<p align="center">
+  <strong>基于 Go、MyGo 与 Onevra 构建的原生 Jujutsu 桌面客户端</strong>
+</p>
 
----
+<p align="center">
+  把 DAG、Change ID、工作区、引用、Diff、代码评审、GitHub Pull Requests 和操作时间旅行整合到一个可撤销的桌面工作台。
+</p>
 
-## 核心特性
+<p align="center">
+  <a href="https://github.com/zmj159809/jjgo">GitHub</a> ·
+  <a href="https://zmj159809.github.io/jjgo/">官网文档</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#完整功能">完整功能</a> ·
+  <a href="#快捷键">快捷键</a>
+</p>
 
-- **提交图与 Revset 筛选**
-  - 可视化提交 DAG，展示 Change ID 并以强调色标出最短唯一前缀，同时展示 Commit ID、作者、工作区、书签、标签与冲突/不可变状态；**当前工作区（`@`）**采用高对比度胶囊徽章、左侧强调竖条与节点光环高亮展示，选中行采用半透明柔和底色与高对比文字，不遮挡 DAG 线条与字段信息。
-  - **不可变（`immutable`）与根提交**在图谱中使用锁定方标节点、锁头图标与整行灰化显示，一眼区分只读历史与可编辑变更；详情卡片支持一键复制 Change ID 与 Commit ID。
-  - 内置 `all()`、`mine()`、`conflicts()` 等常用 Revset 预设与即时筛选搜索（`Ctrl+F` 快捷聚焦）；支持为当前表达式命名、保存、编辑，并按仓库管理可一键复用的 Revset 收藏。
-  - 支持在日志图中将节点（或已多选的节点）拖放到另一个节点上，选择执行 `rebase`（`-r` / `-s`）、插入前后（`-A` / `-B`）、`squash` 或多父合并（按 `Esc` 取消）；多选 2 个及以上节点后可通过横幅或 `Ctrl+M` 创建 N 父合并。
-- **多工作区（Workspaces）全生命周期管理**
-  - 侧边栏「工作区」、提交图节点芯片与底部状态栏同步展示仓库所有 `jj` 工作区；支持直接从工具栏、任意书签右键菜单、提交图节点右键菜单或全局命令面板新建工作区（`jj workspace add`）。
-  - 支持在独立标签页打开工作区目录、跳转到对应工作副本提交，以及删除非默认工作区（严格禁止删除 `default` 与当前正在浏览的工作区）；遇到旧版 `jj` 缺少 `workspace remove` 时自动回退执行 `jj workspace forget` 并弹窗引导手动清理磁盘目录。
-- **工作副本与变更操作**
-  - 支持 `describe`、`commit`、`new`、`edit`、`squash`、`split`（支持按文件勾选拆分）、`rebase`、`duplicate`、`absorb`、`restore`、`abandon`。
-  - 危险操作统一弹出二次确认框并展示将执行的 `jj` 命令预览。
-- **书签、合并标签管理、远端同步与操作时间旅行**
-  - 左侧书签栏按 `/` 分层展示（如 `feat/ui/...`），支持展开/折叠目录、单击轻量秒级筛选该书签到根的祖先图谱、右键管理书签，并在顶栏提供快速书签切换器与仓库诊断（JJ Doctor）入口。
-  - 侧边栏「标签」分组将同名**本地标签与远程标签合并为单行展示**，通过 **本地 / 远程 / 本地+远程（已同步/未同步）/ 本地已删除** 徽章直观区分来源与同步状态；支持按远端名筛选、通过 Push 对话框 `-t` 单选或批量推送标签到远端，以及在右键菜单按远端逐一跟踪（`jj tag track`）或取消跟踪（`jj tag untrack`）。
-  - 默认隐藏纯本地 Git 共存产生的 `@git` 虚拟追踪引用，仅展示真实配置的远端（可在「偏好设置 → Jujutsu 配置」中按需开启显示）。
-  - Push 对话框内置 `jj git push --dry-run` 实时预览；非交互式远端超时与凭据提示。
-  - 完整 `jj op log` 与 `op show` 操作历史视图，进入视图后自动加载全部操作直到根操作，支持按时间分组（全部、按天、按周、按月）和按页浏览（每页 25、50、100 条），并支持 `undo`、`redo`、`jj op restore` 与 `jj op revert`。
-  - 从工具栏打开 GitHub Pull Requests，按状态浏览 PR 并查看检查结果。检出会以列表中的 PR 提交为父节点新建工作副本。创建 PR 前，先把源书签推送到 GitHub，再在弹窗选择源分支并填写目标分支。
-  - GitHub 仓库改名或转移后，在「远端」面板更新 URL，再打开 Pull Requests。
-- **Windows 融合标题栏、多项目标签页与外部变更监听**
-  - 融合式 Windows 标题栏左上角集成专属应用图标、应用菜单、偏好设置直达按钮与多项目标签页，支持空白区域拖拽与双击最大化；自动监听 `.jj/repo/op_heads` 在外部终端执行 `jj` 后增量刷新。
-  - 支持打开本地仓库、导入 GitHub 仓库、初始化空目录（`jj git init`），打开仅含 `.git` 的纯 Git 仓库时自动引导 `jj git init --colocate`。
-- **任意版本对比与文件渲染预览**
-  - 支持任意两次提交/书签/Revset 对比，提供 Split / Unified Diff 以及 Markdown、结构化文本、SVG、位图的渲染与并排预览。
-  - 在可编辑变更的文本差异中打开「选择差异块…」。勾选当前文件的差异块后，可将它们拆分、压合到父变更，或还原。新增、删除、重命名和二进制文件可使用按文件操作。
-  - 右键点击文本差异上方的注解提示，选择「显示逐行归属信息」，在差异左侧与代码同一行查看 **Change ID、修改人、修改时间**，并支持在右键菜单或偏好设置中自由勾选展示字段。旧侧为多父合成版本时仅显示有实际版本的一侧。
-  - 从文件右键菜单打开「文件历史」或「文件逐行归属」。在日志图右键选择「变更演化」，浏览该变更的改写记录，并对比某个版本与它的前一版本。
-- **工作区文件管理**
-  - 从日志左侧「文件」切换，或按 `Alt+5`（支持 `Ctrl+S` 快捷保存）。可新建文件/文件夹、在同一工作区中复制粘贴、复制绝对路径、打开所在文件夹或用系统编辑器打开（Windows 没有编辑关联时回退到记事本）。
-- **6 分页偏好设置、全局命令面板与控制台**
-  - 点击左上角齿轮图标或按 `Ctrl+,` 打开双栏 **6 分页偏好设置**（外观、字体、Jujutsu 配置、集成与安全、键盘快捷键、关于），支持主题视觉卡片（跟随系统、JetBrains Dark/Light、Catppuccin Mocha、Tokyo Night、Nord）、界面/等宽字体与字号定制、全局缩放、列表行高密度、直接读写 `jj config` 以及实时预览与取消回滚。
-  - 支持 `Ctrl+Shift+A` / `Ctrl+P` 打开 **全局模糊命令面板**，快速搜索并执行视图跳转、仓库切换、JJ 操作、书签切换、主题与语言切换。
-  - 底部可折叠 JJ 命令控制台记录关键操作的耗时、退出码与输出，右上角浮层 Toast 展示操作完成提示。
+![jjgo 主界面](docs/images/hero-main.png)
 
----
+> 截图和动图均由 `ui.Tester` 从真实 MyGo 界面录制，不使用概念稿。
 
-## 环境要求
+## 为什么是 jjgo
 
-- **Go**：`1.27+`（参见 [go.mod](go.mod)）
-- **Jujutsu (`jj`)**：`0.47+`（需在 `PATH` 中或在设置里指定路径）
-- **Git**：用于远端操作及纯 Git 仓库检测
+- **保留 Jujutsu 的真实语义**：所有变更最终调用 `jj` CLI，命令预览、错误文本和 operation log 都来自真实仓库状态。
+- **围绕工作流组织界面**：日志、工作副本、对比、操作历史、文件与冲突不是互不相干的页面，而是共享同一个项目状态和刷新代次。
+- **危险操作有边界**：提交重写、远端删除、评审同步和操作恢复都有确认、命令预览或 MergeGuard 保护。
+- **评审记录零工作区污染**：评审数据保存在 `refs/jjgo/review`，不会检出到工作区，也不会产生代码改动。
+- **真正的原生桌面体验**：MyGo GPU UI、Onevra 组件、Windows 融合标题栏、多项目标签、文件编辑器和系统级弹窗，不依赖 WebView 包裹整个应用。
 
----
+## 操作动图
+
+| Revset 即时筛选 | 六个主视图连续切换 |
+| --- | --- |
+| ![Revset 动图](docs/images/demo-revset.gif) | ![视图切换动图](docs/images/demo-views.gif) |
+
+| 命名 Revset 收藏 | 全局命令面板 |
+| --- | --- |
+| ![Revset 收藏动图](docs/images/demo-revset-favorites.gif) | ![命令面板动图](docs/images/demo-command-palette.gif) |
+
+| 最近仓库历史删除 |
+| --- |
+| ![最近仓库删除动图](docs/images/demo-recent-history.gif) |
+
+## 目录
+
+- [快速开始](#快速开始)
+- [完整功能](#完整功能)
+- [常见工作流](#常见工作流)
+- [界面与动图素材](#界面与动图素材)
+- [快捷键](#快捷键)
+- [数据、评审与安全](#数据评审与安全)
+- [架构与目录](#架构与目录)
+- [开发与测试](#开发与测试)
 
 ## 快速开始
 
-仓库内置了 [Makefile](Makefile)，常用命令如下：
+### 环境要求
+
+- **Go**：`1.27+`，以 [go.mod](go.mod) 为准。
+- **Jujutsu**：`jj 0.47+`，需要位于 `PATH`，或在「偏好设置 → Jujutsu」中指定路径。
+- **Git**：用于远端操作、纯 Git 仓库检测和评审 ref 存储。
+
+### 开发运行
 
 ```powershell
-# 开发模式直接运行
 make run
-# 或：go run -tags mygo_nowebview .
+# 或
+go run -tags mygo_nowebview .
+```
 
-# 构建二进制到 build/jjgo(.exe)
+### 构建与打包
+
+```powershell
+# 标准二进制：build/jjgo(.exe)
 make build
 
-# 构建无控制台窗口的 Windows GUI 程序
+# Windows 无控制台 GUI 二进制
 make build-gui
 
-# 通过 mygo 工具链生成原生平台产物
+# MyGo 原生平台产物
 make package
 
-# 构建 GitHub Release 发布产物（安装包 + 便携压缩包 + SHA256SUMS，输出到 build/release/）
+# GitHub Release 安装包、便携压缩包和 SHA256SUMS
 make release
-# 可选覆盖版本号或目标平台：make release VERSION=0.4.0 PLATFORM=windows/amd64
-# 仅构建便携压缩包与校验和（跳过 Windows NSIS 安装包）：
-make release-portable
 ```
 
-从使用旧应用标识的 Windows 安装包升级时，先卸载旧安装，再运行新安装包。安装版配置继续使用 `jjgo` 用户配置目录。
+配置、缓存和日志默认保存在程序旁 `data/`；安装版使用 `jjgo` 用户配置目录。欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
 
-### 运行测试与静态检查
+## 完整功能
+
+### 1. 提交图与 Revset
+
+- 多泳道 DAG 提交图，完整展示 Commit ID、最短唯一 Change ID 前缀、作者、时间、摘要、文件数、冲突、不可变、根提交与分歧状态。
+- **当前工作区 `@`** 使用高对比胶囊徽章、左侧强调竖条和节点光环高亮。
+- 内置 `all()`、`mine()`、`conflicts()`、`::@` 和默认日志预设，支持模糊搜索与 `revset:` 显式转义。
+- 支持按仓库命名、保存、编辑和删除 **自定义 Revset 收藏**，菜单标识当前已应用表达式。
+- 支持书签祖先链快速过滤、分页加载、加载全部，以及外部 `op_heads` 变化监听。
+- 右键提交可执行新建、编辑、说明、复制 Change ID、创建工作区、对比、历史、变更演化、拆分、压合、变基、复制、吸收、书签、标签和放弃。
+
+### 2. 节点拖放与多父合并
+
+- 将可变提交拖到目标提交，可选择：
+  - 移到目标之上：`jj rebase -r <source> -o <target>`
+  - 连同后代移动：`jj rebase -s <source> -o <target>`
+  - 插入目标之后：`jj rebase -r <source> -A <target>`
+  - 插入目标之前：`jj rebase -r <source> -B <target>`
+  - 压缩进目标：`jj squash --from <source> --into <target>`
+  - 与目标创建多父合并：`jj new <target> <source…>`
+- 多选 2 条提交显示对比与合并横幅；多选 3 条及以上显示 N 父合并，也可使用 `Ctrl+M`。
+- 拖放支持自动滚动、`Esc` 取消、不可变/根提交源保护、会话内记住上次动作和评审守卫生效。
+
+### 3. 工作副本与局部变更
+
+- 编辑提交说明并执行 `describe`、`commit`、`new`、`edit`、`squash`、`split`、`rebase`、`duplicate`、`absorb`、`restore` 和 `abandon`。
+- 工作副本文件列表支持全选、单文件还原、全部还原和按文件勾选 Split / Squash。
+- 在 Diff 中选择 hunk 或具体代码行，可局部 **Split、Squash 或 Restore**；多文件选择可批量处理。
+- 危险操作显示完整 `jj` 命令预览；陈旧 operation 会让提交操作失效，避免在错误快照上继续写入。
+- 分歧 Change ID 会显示独立横幅，支持切换保留版本、切换对比对象、比较差异和放弃指定 divergent commit。
+
+### 4. 工作区、书签与标签
+
+- 侧边栏、提交行徽章、顶栏切换器和底部状态栏同步展示所有 Jujutsu 工作区。
+- 从书签、任意提交、右键菜单或命令面板创建 `jj workspace add`。
+- 可在新标签页打开工作区目录，删除非默认且非当前工作区；旧版 `jj` 不支持 remove 时自动回退 `workspace forget` 并提示清理目录。
+- 书签按 `/` 分层展示和展开，单击即可复用当前快照轻量过滤祖先链，右键可创建、重命名、跟踪、取消跟踪和删除。
+- 本地与远程同名标签合并为一行，显示 **本地 / 远程 / 本地 + 远程 / 已同步 / 未同步 / 本地已删除** 状态。
+- 支持按远端过滤标签、`-t` 批量或单标签推送、按远端 track/untrack；默认隐藏纯本地 `@git` 追踪引用。
+
+### 5. 任意版本对比与文件预览
+
+- 在 `all()` 范围搜索 Change ID、Commit ID、书签或 Revset，选择任意 From / To 版本并一键交换方向。
+- 提供 Split / Unified Diff、渲染预览和并排预览。
+- 支持 Markdown、结构化文本、JSON、TOML、SVG、PNG、JPEG 等文件类型的受控预览。
+- 差异顶部注解栏可开启逐行 **Change ID、作者、修改时间**，并独立选择展示字段。
+- 文件右键菜单支持文件历史、逐行归属和变更演化；变更演化可查看改写链并比较相邻版本。
+- 新增、删除、重命名、复制和二进制文件提供按文件操作入口。
+
+### 6. 工作区文件与编辑器
+
+- `Alt+5` 进入仓库文件视图，`Ctrl+S` 保存当前文件。
+- 支持新建文件/文件夹、复制粘贴、重命名、删除、复制绝对路径、打开所在目录或在系统编辑器中打开。
+- 多标签编辑器保留每个文件的滚动、选择和未保存状态；切换视图不会丢弃草稿。
+- 关闭未保存标签时提供保存、放弃或取消；只读文件和二进制文件有明确提示。
+
+### 7. 代码评审与 MergeGuard
+
+- 自动识别非本人提交，维护 **未评审 / 待跟进 / 已确认 / 已过期** 状态。
+- 逐文件勾选已阅；显示已阅文件数、备注和整体评审进度。
+- 提交内容变化后检测过期版本，并可直接与上次评审提交对比。
+- 支持 Markdown 汇总导出、单独推送评审记录，或在 Push 时同步。
+- 合并、变基、压合等操作可经过 MergeGuard，提示范围内仍未确认的非本人变更。
+- 评审记录保存在 `refs/jjgo/review`，不会触碰工作区代码。
+
+### 8. GitHub 仓库与 Pull Requests
+
+- 从 GitHub 仓库列表或 `owner/repo` / HTTPS / SSH 地址克隆并打开。
+- 支持 `gh` CLI 登录，也支持 Windows DPAPI 加密保存 PAT。
+- PR 列表支持 Open / Closed / All 过滤、分页、检查状态摘要和浏览器打开。
+- 检出 PR 时以 PR head 为父节点创建新的工作副本，不覆盖本地未提交说明。
+- 创建 PR 前推送源书签，再选择目标 base、标题和正文提交。
+- GitHub 仓库改名或转移后，可在远端对话框更新 URL 再继续访问。
+
+### 9. 操作历史时间旅行与 JJ 控制台
+
+- `Alt+4` 自动后台加载完整 `jj op log` 直到根操作。
+- 支持全部 / 按天 / 按周 / 按月分组，首页、上一页、页码选择、下一页、末页，以及 25 / 50 / 100 条分页。
+- 可隐藏工作副本自动快照，并保留当前时间段和有效页码。
+- 查看 `jj op show` 详情，执行 `op restore` 或 `op revert`；也支持全局 `undo` / `redo`。
+- 底部 JJ 控制台记录关键命令、耗时、退出码和输出；查询与 dry-run 不污染日志。
+
+### 10. 冲突、诊断与桌面集成
+
+- 三栏冲突编辑器：Ours / Result / Theirs，逐块接受、`:ours`、`:theirs`、`:editor`、外部编辑器和文件切换。
+- 冲突文件未保存时切换、关闭或丢弃会明确保护草稿。
+- JJ Doctor 检查作者姓名、邮箱和远端，并支持添加、修改 URL、重命名和删除远端。
+- Windows 融合标题栏集成应用菜单、偏好快捷按钮、多项目标签和拖拽/双击最大化。
+- 外部终端执行 `jj` 后通过 `op_heads` 监听增量刷新。
+- 欢迎页支持打开本地仓库、GitHub 导入、初始化 JJ 仓库，以及删除最近仓库历史。
+
+### 11. 主题、字体、缩放与双语
+
+- 跟随系统深浅色，或选择 JetBrains Dark、JetBrains Light、Catppuccin Mocha、Tokyo Night、Nord。
+- UI 字体与等宽字体独立配置，支持自定义字体栈和字号。
+- 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
+- 6 分页偏好设置：外观、字体、Jujutsu、集成与安全、快捷键、关于。
+- 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
+- Revset 收藏、最近项目、视图、Diff 布局、字体、主题、缩放和仓库偏好持久化。
+
+## 常见工作流
+
+### 评审他人的提交
+
+1. 在日志顶部选择 `Unreviewed`、`Pending`、`Confirmed` 或 `Stale`。
+2. 在右侧评审面板标记状态、勾选已阅文件并保存备注。
+3. 内容变化后点「与上次评审版本对比」，或导出 Markdown / 同步评审 ref。
+
+### 整理本地提交
+
+1. 在工作副本勾选文件，或在 Diff 中选择 hunk / 行。
+2. 选择 Split、Squash、Restore 或拖放 rebase。
+3. 核对 `jj` 命令预览并确认；需要时立即 `Ctrl+Z` 撤销。
+
+### 创建独立工作区
+
+1. 在书签、提交右键菜单或命令面板选择 Create Workspace。
+2. 输入名称、目标 revision 和目录。
+3. 直接从侧边栏在新标签页打开该工作区。
+
+### 恢复历史状态
+
+1. 打开 Operations，等待完整 op log 加载。
+2. 按时间或页码定位目标操作并查看 `op show`。
+3. 执行 Restore 或 Revert，确认影响后继续。
+
+### 推送代码、标签与评审
+
+1. `Ctrl+Shift+K` 打开 Push。
+2. 选择远端、书签或标签范围，先查看 `--dry-run`。
+3. 可选择同时推送评审记录；评审失败不会回滚已成功推送的代码。
+
+## 界面与动图素材
+
+真实界面截图和动图保存在 [docs/images](docs/images)：
+
+| 素材 | 说明 |
+| --- | --- |
+| `hero-main.png` / `screenshot-main.png` | 主日志、工作区、引用与 Diff |
+| `demo-revset.gif` | Revset 搜索与提交图收窄 |
+| `demo-views.gif` | Log、Working Copy、Compare、Operations、Files 连续切换 |
+| `demo-revset-favorites.gif` | Revset 收藏菜单与管理对话框 |
+| `demo-command-palette.gif` | 全局模糊命令面板 |
+| `demo-recent-history.gif` | 欢迎页删除最近仓库历史 |
+| `view-*.png` | 四个核心视图静态截图 |
+| `view-code-review.png` | 代码评审状态、备注与文件进度 |
+
+素材由 [docs_assets_test.go](internal/uiapp/docs_assets_test.go) 从真实 `ui.Tester` 输出。重新生成：
 
 ```powershell
-# 全部测试
-make test
-# 或：go test ./...
-
-# 分类测试
-make test-core   # config / i18n / theme / preview / workspace
-make test-jj     # jj CLI 集成测试
-make test-ui     # 无头 UI 回归测试
-
-# MyGo 静态检查 + 测试 + 构建
-make check
+make docs-assets
 ```
 
----
+该目标在 Windows、macOS 和 Linux 上使用对应 shell 设置 `JJGO_CAPTURE_DOCS=1`。
 
-## 图谱右键与节点拖放操作
-
-右击提交选择**变基**，会把当前工作副本 `@` 的改动重放到该提交之上。右键选择的节点是目标，不是被变基的对象。变基需要确认，并可能产生冲突。右击任意变更也可直接基于该版本**新建工作区**或**创建/推送/删除标签**。
-
-在日志图中将单个或已多选的可变提交拖放到另一个目标提交上（按 `Esc` 取消，靠近边缘自动滚动；不可变与根提交禁止作为拖出源），松手后会弹出「拖放操作」弹窗（记住会话内上次选择、预览完整 `jj` 命令并接入评审守卫），可选 6 种操作：
-
-- **移到目标之上（作为子节点）**：`jj rebase -r <源> -o <目标>`（仅移动所选，后代留在原位）
-- **连同后代一起移到目标之上**：`jj rebase -s <源> -o <目标>`
-- **插入到目标之后**：`jj rebase -r <源> -A <目标>`（目标原有子节点改挂到所选之下）
-- **插入到目标之前**：`jj rebase -r <源> -B <目标>`（要求目标为可变提交）
-- **压缩进目标**：`jj squash --from <源> --into <目标>`（默认 `-u` 使用目标描述，要求目标为可变提交）
-- **与目标创建多父合并**：`jj new <目标> <源…>`（目标为第一父节点，支持不可变目标）
-
-选中 2 条提交时顶部显示对比与合并横幅，选中 3 条及以上时显示 N 父合并横幅；按 `Ctrl+M` 均可打开合并对话框，支持通过 `×` 移除额外父节点并预览 `jj new` 命令（和冲突详情中的「解决冲突…」不同）。
-
-## 仓库侧栏
-
-顶部 `+` 可打开本地仓库或导入 GitHub 仓库。日志视图的左侧可在「书签」和「文件」之间切换，切换不会丢弃未保存的文件草稿。「工作区」分组支持查看所有工作区、新建/删除工作区并在新标签页打开；「书签」分组单击可选中或取消，不需要按修饰键，视图会复用当前操作快照轻量刷新并展示所选书签到根的祖先路径（清除筛选后恢复先前的日志搜索）；「标签」分组将同名本地与远程标签合并为同一行，清晰标识「本地」「远程」「本地+远程」与「未同步」状态，并支持一键推送到远端及按远端跟踪/取消跟踪。
-
-## 操作历史与 JJ 控制台
-
-进入「操作历史」（`Alt+4`）时，如果仓库操作记录超过 100 条，应用会在后台自动拉取当前 `OpID` 的全量操作历史直到根操作，同时保持其他视图刷新仅读取最近 100 条记录。如果后台拉取失败，界面会保留已加载的前 100 条记录并显示「重试」按钮。
-
-操作列表支持按时间分组与按页浏览：
-
-- **时间分页**：在列表顶部切换 **全部**、**按天**、**按周**、**按月**。切换到按天、按周或按月后，可使用上一时段、时段下拉菜单（带条数统计）和下一时段跳转；纪元时间戳的根操作单列为 **根操作** 分组。
-- **按页查看**：列表底部显示当前页条目序号范围与覆盖的时间区间，支持 **首页**、**上一页**、**页码选择**（下拉项附带每页时间范围）、**下一页**、**末页** 以及 **25 / 50 / 100 条/页** 切换。
-- **快照过滤**：点击顶部 **展示快照** 或 **隐藏快照** 可过滤高频工作副本自动快照；切换显示状态时保留当前选中的时间段并自动钳制页码。
-
-选中任意操作后，可在右侧详情中使用按钮或直接右击该操作：
-
-- **恢复到此操作点**（`jj op restore`）：将本地仓库恢复到该操作结束时的状态，相当于回滚该点之后的操作。
-- **撤销此操作**（`jj op revert`）：只反向应用所选操作，不整体回滚后续操作；可能产生冲突。
-
-两项操作都需要确认，不会撤销远端服务器上的变更。JJ 控制台只记录关键操作，以及简短的结果或错误；查询和预演不记入日志。常用变更操作优先使用 Change ID。控制台里的 Change ID 使用 JJ 计算的最短唯一前缀；需要精确指定某个版本时（例如分歧变更），命令仍使用 Commit ID，控制台会在可解析时同时标出对应的 Change ID。
-
-## 常用快捷键
+## 快捷键
 
 | 快捷键 | 功能 |
-|---|---|
-| `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` / `Alt+5` | 切换日志图 / 工作副本 / 对比 / 操作历史 / 工作区文件视图 |
-| `Ctrl+Shift+A` / `Ctrl+P` | 打开全局模糊命令面板 |
-| `Ctrl+,` | 打开偏好设置 |
-| `Ctrl+F` | 在日志视图中聚焦搜索/Revset 输入框 |
-| `Ctrl+S` | 在文件视图中保存当前编辑的文件 |
-| `Ctrl+K` | 切换到工作副本视图 |
-| `Ctrl+N` | 基于当前选中提交新建变更 (`jj new`) |
-| `Ctrl+M` | 图谱选中两个及以上提交后，打开创建多父合并提交对话框 |
-| `Ctrl+D` | 对比已选中的两条记录或对比基准 |
-| `Ctrl+T` | 抓取全部远端更新 (`jj git fetch --all-remotes`) |
-| `Ctrl+Shift+K` | 打开推送对话框 (`jj git push`) |
-| `Ctrl+Z` | 撤销上一步操作 (`jj undo`) |
-| `Ctrl+Y` / `Ctrl+Shift+Z` | 重做操作 (`jj redo`) |
-| `F5` | 刷新当前仓库状态 |
+| --- | --- |
+| `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` / `Alt+5` | 日志 / 工作副本 / 对比 / 操作历史 / 工作区文件 |
+| `Ctrl+Shift+A` / `Ctrl+P` | 全局模糊命令面板 |
+| `Ctrl+,` | 偏好设置 |
+| `Ctrl+F` | 聚焦日志搜索 / Revset |
+| `Ctrl+S` | 保存当前工作区文件 |
+| `Ctrl+K` | 跳转到工作副本 |
+| `Ctrl+N` | 基于选中提交新建变更 |
+| `Ctrl+M` | 创建 N 父合并 |
+| `Ctrl+D` | 对比两条选中提交或已固定基准 |
+| `Ctrl+T` | Fetch 全部远端 |
+| `Ctrl+Shift+K` | 打开 Push 预览 |
+| `Ctrl+Z` | Undo |
+| `Ctrl+Y` / `Ctrl+Shift+Z` | Redo |
+| `F5` | 刷新当前仓库 |
 
----
+## 数据、评审与安全
 
-## 数据与评审存储
+- 便携模式把配置、缓存和日志放在可执行文件旁 `data/`；`go run` / `go test` 使用当前工作目录或临时目录。
+- 配置原子写入；损坏的配置不会被静默覆盖。
+- 旧版 `data/reviews/<repo_hash>.json` 会在打开仓库时迁移到 Git ref，并保留 `.migrated` 备份。
+- `refs/jjgo/review` 以 Git 对象存储，不会出现在工作区，也不产生代码改动。
+- **不要在工作副本执行 `git checkout refs/jjgo/review`**，否则可能清空工作区并触发误删快照。
 
-- **便携式本地数据**：配置、缓存、日志位于可执行文件同级的 `data/` 目录（使用 `go run` 时位于当前工作目录的 `data/`）；`data/config.json` 保存应用偏好和已打开项目状态。
-- **旧评审记录迁移**：打开仓库时，将旧版 `data/reviews/<repo_hash>.json` 中的记录合并到仓库引用。迁移成功后，旧文件改名为 `<repo_hash>.json.migrated` 留作备份；新安装不创建本地评审目录。
-- **单独推送评审**：在日志的评审筛选栏点击「推送评审记录」，向 `origin`（若不存在则用第一个可用远端）拉取并合并评审记录，再推送 `refs/jjgo/review`。这个操作不推送代码。
-- **随代码推送评审**：jjgo 的推送对话框默认勾选「同时推送评审记录」，勾选时须明确选择远端；如需使用 JJ 的默认远端，可为本次推送取消勾选。代码推送成功后，评审记录才会与所选远端合并并推送；评审失败不影响已成功推送的代码。单独在命令行运行 `jj git push` 不会推送评审引用。
+安全查看评审明文：
 
-### 查看评审记录明文
+```powershell
+jj git root
+git ls-tree -r --name-only refs/jjgo/review
+git show refs/jjgo/review:<reviewerKey>/<ChangeID>.json
+git log --stat refs/jjgo/review
+```
 
-`refs/jjgo/review` 会在目标仓库首次保存、迁移或同步评审记录时按需创建，数据以 Git 对象形式存放在 `jj git root` 指向的仓库 Git 目录中，不会检出到工作区目录，也不会产生代码改动。**不要在 JJ 工作副本中执行 `git checkout refs/jjgo/review`**（否则会清空工作区代码并触发误删快照），可通过以下 3 种安全方式查看明文内容：
+导出到临时目录：
 
-1. **使用只读 Git 命令查看（推荐，零副作用）**：
-   在目标仓库根目录执行（非 colocated 仓库可通过 `--git-dir` 指定 `jj git root` 的输出路径）：
-   ```powershell
-   # 查看当前仓库实际 Git 目录
-   jj git root
+```powershell
+mkdir C:\temp\jjgo-reviews
+git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
+```
 
-   # 列出所有评审 JSON 文件路径
-   git ls-tree -r --name-only refs/jjgo/review
-
-   # 查看某条评审记录的完整 JSON 内容
-   git show refs/jjgo/review:<reviewerKey>/<ChangeID>.json
-
-   # 查看评审记录的变更历史
-   git log --stat refs/jjgo/review
-   ```
-2. **导出到临时目录在文件管理器中浏览**：
-   ```powershell
-   mkdir C:\temp\jjgo-reviews
-   git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
-   ```
-   导出后即可在 `C:\temp\jjgo-reviews\<reviewerKey>\<ChangeID>.json` 直接查看所有明文文件。
-3. **在 jjgo 界面导出 Markdown 汇总**：
-   在任意非本人提交右侧的评审面板标题栏点击导出（复制）图标，即可将当前日志中所有非本人提交的评审状态、已阅文件数和备注汇总复制到剪贴板。
-
----
-
-## 目录结构
+## 架构与目录
 
 ```text
 .
-├── main.go                 # 程序入口与窗口初始化
-├── Makefile                # 构建、测试与静态检查脚本
-├── mygo.json               # MyGo 应用打包配置
-├── resources/              # 专属应用图标（PNG/SVG）与 Go embed 导出
-├── docs/                   # GitHub Pages 官网静态站点
+├── main.go                    # 程序入口与窗口初始化
+├── mygo.json                  # MyGo 打包配置
+├── Makefile                   # 构建、测试、静态检查
+├── resources/                 # 应用图标与 embed
+├── docs/                      # GitHub Pages 官网、截图与动图
 ├── internal/
-│   ├── config/             # 便携路径与配置持久化
-│   ├── github/             # GitHub 仓库浏览与克隆集成
-│   ├── i18n/               # 中/英文本地化词条
-│   ├── jj/                 # jj CLI 封装、配置读写、命令日志与提交图构建
-│   ├── preview/            # 文件类型检测与结构化/图片预览
-│   ├── review/             # Git 评审存储、旧数据迁移与 MergeGuard
-│   ├── theme/              # 主题预设、排版字体与颜色映射
-│   ├── uiapp/              # MyGo + Onevra 界面视图、设置弹窗、命令面板与交互逻辑
-│   └── workspace/          # 多项目状态管理与 op_heads 文件监听
-└── test-repos/             # 本地示例仓库与隔离主项目构建的 go.mod
+│   ├── config/                # 便携路径、配置与项目历史
+│   ├── github/                # GitHub 认证、仓库、PR 和检查
+│   ├── i18n/                  # 中文 / English 文案
+│   ├── jj/                    # jj CLI、图、引用、冲突与操作
+│   ├── preview/               # 文件类型检测与渲染器
+│   ├── review/                # Git-ref 评审存储与 MergeGuard
+│   ├── theme/                 # 系统主题、5 套配色与排版
+│   ├── uiapp/                 # MyGo + Onevra 视图与交互
+│   └── workspace/             # 项目快照、工作区与 op_heads 监听
+└── test-repos/                # 隔离测试仓库
 ```
+
+核心边界：
+
+- `jj` 包保留真实命令行语义、格式化和错误。
+- `workspace` 包隔离项目快照、刷新代次和外部变更监听。
+- `uiapp` 只持有 UI 状态，不在渲染过程中隐式执行仓库写操作。
+- 评审、GitHub、预览与主题都通过独立模块接入，避免界面层复制业务规则。
+
+## 开发与测试
+
+```powershell
+# 快速测试，建议多核并行
+go test -short ./... -parallel 8
+
+# 全部测试
+make test
+
+# 分类测试
+make test-core
+make test-jj
+make test-ui
+make test-slow
+
+# MyGo UI 生命周期静态检查
+go tool mygo vet .
+
+# 静态检查 + 测试 + 构建
+make check
+```
+
+UI 测试使用 `ui.NewTester`，真实 `jj` 集成测试会自动创建隔离仓库。并行慢测可能受本机负载影响；失败时优先单独复跑具体用例，而不是将全部测试串行化。
+
+---
+
+<p align="center">
+  Built with <a href="https://github.com/egoist/mygo">MyGo</a>,
+  <a href="https://github.com/oneo-me/onevra">Onevra</a>,
+  <a href="https://jj-vcs.github.io/jj/">Jujutsu</a> and Go.
+</p>

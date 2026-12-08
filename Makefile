@@ -17,7 +17,7 @@ endif
 
 BINARY := $(BUILD_DIR)/jjgo$(EXE)
 
-.PHONY: help build build-gui release release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui vet check clean
+.PHONY: help build build-gui release release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui docs-assets vet check clean
 
 help:
 	@echo Available targets:
@@ -36,6 +36,7 @@ help:
 	@echo   make test-core         Run core unit tests (config/i18n/theme/preview/review/workspace)
 	@echo   make test-jj           Run Jujutsu CLI integration tests
 	@echo   make test-ui           Run headless UI regression tests
+	@echo   make docs-assets       Regenerate docs screenshots and GIF demos from ui.Tester
 	@echo   make vet               Run MyGo UI lifetime static checks
 	@echo   make check             Run vet, test, and build
 	@echo   make clean             Remove build artifacts
@@ -84,6 +85,13 @@ test-jj:
 
 test-ui:
 	go test -v ./internal/uiapp/... .
+
+docs-assets:
+ifeq ($(OS),Windows_NT)
+	set "JJGO_CAPTURE_DOCS=1" && go test ./internal/uiapp -run "^TestGenerateDocsAssets$$" -count=1 -v
+else
+	JJGO_CAPTURE_DOCS=1 go test ./internal/uiapp -run "^TestGenerateDocsAssets$$" -count=1 -v
+endif
 
 vet:
 	go tool mygo vet .
