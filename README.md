@@ -1,6 +1,7 @@
 <p align="center">
-  <img src="resources/icon.svg" width="88" height="88" alt="jjgo icon">
+  <img src="resources/icon.svg" width="56" height="56" alt="jjgo icon">
 </p>
+
 
 <h1 align="center">jjgo</h1>
 
@@ -20,7 +21,11 @@
   <a href="#快捷键">快捷键</a>
 </p>
 
-![jjgo 主界面](docs/images/hero-main.png)
+<p align="center">
+  <a href="https://zmj159809.github.io/jjgo/" title="jjgo 官网">
+    <img src="docs/images/hero-main.png" width="720" alt="jjgo 主界面">
+  </a>
+</p>
 
 > 截图和动图均由 `ui.Tester` 从真实 MyGo 界面录制，不使用概念稿。
 

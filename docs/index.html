@@ -83,7 +83,7 @@
           <div class="product-frame">
             <div class="frame-bar">
               <div class="traffic-lights"><i></i><i></i><i></i></div>
-              <span class="frame-title">jjgo-demo · <span data-i18n="hero.frame.caption">真实应用截图</span></span>
+              <span class="frame-title" title="jjgo-demo">jjgo-demo</span>
               <span class="capture-badge">MyGo Native</span>
             </div>
             <div class="hero-screen">
@@ -109,16 +109,18 @@
       <div class="container proof-grid" id="proofGrid"></div>
     </section>
 
-    <section class="section current-section">
+    <section class="section capability-section" id="capabilities">
       <div class="container">
         <div class="section-heading split-heading">
           <div>
-            <span class="section-kicker" data-i18n="current.kicker">CURRENT BUILD</span>
-            <h2 data-i18n="current.title">这一版真正变了什么</h2>
+            <span class="section-kicker" data-i18n="cap.kicker">COMPLETE FEATURE MAP</span>
+            <h2 data-i18n="cap.title">当前全部功能，按工作流重新组织</h2>
           </div>
-          <p data-i18n="current.description">除了长期能力，文档同步覆盖最近加入的交互与安全边界，不再只展示早期功能。</p>
+          <p data-i18n="cap.description">不再罗列零散按钮，而是按照提交图、变更整理、工作区与引用、对比、评审、GitHub、文件与诊断分组。</p>
         </div>
-        <div class="current-grid" id="currentGrid"></div>
+
+        <div class="filter-bar" id="featureFilters" role="group" aria-label="Feature filters"></div>
+        <div class="feature-grid" id="featureGrid"></div>
       </div>
     </section>
 
@@ -160,18 +162,16 @@
       </div>
     </section>
 
-    <section class="section capability-section" id="capabilities">
+    <section class="section current-section">
       <div class="container">
         <div class="section-heading split-heading">
           <div>
-            <span class="section-kicker" data-i18n="cap.kicker">COMPLETE FEATURE MAP</span>
-            <h2 data-i18n="cap.title">当前全部功能，按工作流重新组织</h2>
+            <span class="section-kicker" data-i18n="current.kicker">CURRENT BUILD</span>
+            <h2 data-i18n="current.title">这一版真正变了什么</h2>
           </div>
-          <p data-i18n="cap.description">不再罗列零散按钮，而是按照提交图、变更整理、工作区与引用、对比、评审、GitHub、文件与诊断分组。</p>
+          <p data-i18n="current.description">除了长期能力，文档同步覆盖最近加入的交互与安全边界，不再只展示早期功能。</p>
         </div>
-
-        <div class="filter-bar" id="featureFilters" role="group" aria-label="Feature filters"></div>
-        <div class="feature-grid" id="featureGrid"></div>
+        <div class="current-grid" id="currentGrid"></div>
       </div>
     </section>
 
