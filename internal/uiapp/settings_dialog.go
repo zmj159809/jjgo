@@ -96,7 +96,7 @@ type SettingsDialogState struct {
 	JJNewConfigKey   string
 	JJNewConfigValue string
 	JJNewConfigNote  string
-	JJUserConfigPath string
+	JJConfigPath     string
 	JJLoading        bool
 	JJStatusMsg      string
 	JJErr            string
@@ -117,6 +117,9 @@ type JJConfigRow struct {
 	Source      string
 	Path        string
 	Overridden  bool
+	OtherScope  string
+	OtherValue  string
+	OtherNote   string
 	Pending     bool
 }
 
@@ -211,7 +214,7 @@ func (a *App) loadSettingsDiagnostics() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		ver, verErr := jj.Version(ctx, runner)
-		snap, cfgErr := jj.ReadJJConfig(ctx, runner, repoDir)
+		snap, cfgErr := jj.ReadJJConfig(ctx, runner, repoDir, a.settingsDlg.JJConfigScope)
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
 				return
@@ -228,7 +231,7 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJUserEmail = snap.UserEmail
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
-				a.settingsDlg.JJUserConfigPath = snap.UserConfigPath
+				a.settingsDlg.JJConfigPath = snap.ConfigPath
 				a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
 				a.clampJJConfigPage()
 			} else if verErr == nil {
@@ -272,6 +275,9 @@ func jjConfigRowsFromSnapshot(snap jj.JJConfigSnapshot) []JJConfigRow {
 			Source:      entry.Source,
 			Path:        entry.Path,
 			Overridden:  entry.Overridden,
+			OtherScope:  entry.OtherScope,
+			OtherValue:  entry.OtherValue,
+			OtherNote:   snap.OtherNotes[entry.Name],
 		}
 		rows = append(rows, row)
 	}
@@ -304,7 +310,7 @@ func filteredJJConfigRows(rows []JJConfigRow, filter, query string) []int {
 			indices = append(indices, index)
 			continue
 		}
-		haystack := strings.ToLower(row.Name + " " + row.EditValue + " " + row.Note + " " + row.Source + " " + row.Path)
+		haystack := strings.ToLower(row.Name + " " + row.EditValue + " " + row.Note + " " + row.Source + " " + row.Path + " " + row.OtherScope + " " + row.OtherValue + " " + row.OtherNote)
 		if strings.Contains(haystack, query) {
 			indices = append(indices, index)
 		}
@@ -375,7 +381,7 @@ func (a *App) setJJConfigSnapshot(snap jj.JJConfigSnapshot) {
 	a.settingsDlg.JJUserEmail = snap.UserEmail
 	a.settingsDlg.JJDiffEditor = snap.DiffEditor
 	a.settingsDlg.JJMergeEditor = snap.MergeEditor
-	a.settingsDlg.JJUserConfigPath = snap.UserConfigPath
+	a.settingsDlg.JJConfigPath = snap.ConfigPath
 	a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
 	a.clampJJConfigPage()
 }
@@ -587,7 +593,7 @@ func (a *App) applyJJConfigFromSettings() {
 		}
 		snap := loaded
 		if wroteAny {
-			refreshed, refreshErr := jj.ReadJJConfig(ctx, runner, repoDir)
+			refreshed, refreshErr := jj.ReadJJConfig(ctx, runner, repoDir, scope)
 			if refreshErr != nil {
 				if err != nil {
 					err = fmt.Errorf("%v; refresh: %w", err, refreshErr)
@@ -1056,7 +1062,12 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 				}
 				if components.Button(c.Key("jj-scope-"+sc.id), a.tr.T(sc.key), variant).
 					Disabled(sc.dis).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.settingsDlg.JJConfigScope = sc.id
+					if a.settingsDlg.JJConfigScope != sc.id {
+						a.settingsDlg.JJConfigScope = sc.id
+						a.settingsDlg.JJConfigPage = 0
+						a.settingsDlg.LoadGen++
+						a.loadSettingsDiagnostics()
+					}
 				}
 			}
 		})
@@ -1092,9 +1103,9 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 				Disabled(a.settingsDlg.JJLoading).Clicked() {
 				a.applyJJConfigFromSettings()
 			}
-			if a.settingsDlg.JJUserConfigPath != "" {
+			if a.settingsDlg.JJConfigPath != "" {
 				if components.Button(c.Key("jj-cfg-open"), a.tr.T("settings.jj.open_config"), components.ButtonOutline).Clicked() {
-					_ = mygo.Shell.OpenPath(a.settingsDlg.JJUserConfigPath)
+					_ = mygo.Shell.OpenPath(a.settingsDlg.JJConfigPath)
 				}
 			}
 			if p := a.activeProject(); p != nil {
@@ -1281,6 +1292,9 @@ func (a *App) renderJJConfigEntries(c *ui.Context) {
 					if row.Overridden {
 						components.Badge(c, a.tr.T("settings.jj.config_overridden"), components.BadgeOptions{Tone: components.BadgeWarning})
 					}
+					if row.OtherValue != "" || row.OtherNote != "" {
+						components.Badge(c, a.tr.T("settings.jj.config_conflict"), components.BadgeOptions{Tone: components.BadgeWarning})
+					}
 					if modified {
 						components.Badge(c, a.tr.T("settings.jj.config_modified"), components.BadgeOptions{Tone: components.BadgeAccent})
 					}
@@ -1288,6 +1302,14 @@ func (a *App) renderJJConfigEntries(c *ui.Context) {
 				if row.Path != "" {
 					components.Text(c, row.Path).Font(a.theme.MonoFont.Family).FontSize(11).
 						TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				}
+				if row.OtherValue != "" {
+					components.Text(c, a.tr.Tf("settings.jj.config_other_value", row.OtherScope, row.OtherValue)).
+						Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				}
+				if row.OtherNote != "" {
+					components.Text(c, a.tr.Tf("settings.jj.config_other_note", row.OtherScope, row.OtherNote)).
+						FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 				}
 				components.Text(c, a.tr.T("settings.jj.config_value")).FontSize(11.5).TextColor(t.TextMuted)
 				components.TextBox(c.Key("jj-config-value-"+strconv.Itoa(index)), &row.EditValue, components.TextBoxOptions{Multiline: true}).

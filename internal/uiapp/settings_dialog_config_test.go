@@ -2,6 +2,8 @@ package uiapp
 
 import (
 	"context"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"jjgo/internal/i18n"
@@ -95,7 +97,73 @@ func TestSettingsSavePersistsJJConfigNote_Slow(t *testing.T) {
 		t.Fatalf("click Save: %v", err)
 	}
 	waitUntil(t, tt, q, "jj config note saved", func() bool {
-		snap, err := jj.ReadJJConfig(ctx, runner, dir)
+		snap, err := jj.ReadJJConfig(ctx, runner, dir, "repo")
 		return err == nil && snap.Notes[`revset-aliases."mine()"`] == "Personal review scope"
 	})
+}
+
+func TestSettingsScopeSwitchShowsScopedConfig_Slow(t *testing.T) {
+	markSlowTest(t)
+	requireJJBinary(t)
+
+	userFile := filepath.Join(t.TempDir(), "jj-config.toml")
+	t.Setenv("JJ_CONFIG", userFile)
+	dir := createNamedTestRepo(t, "scope-repo", "scope test")
+	ctx := context.Background()
+	runner := jj.NewExecRunner("jj")
+	if err := jj.SetJJConfigJSON(ctx, runner, dir, "user", "aliases.shared", `["user-value"]`); err != nil {
+		t.Fatalf("set user alias: %v", err)
+	}
+	if err := jj.SetJJConfigJSON(ctx, runner, dir, "repo", "aliases.shared", `["repo-value"]`); err != nil {
+		t.Fatalf("set repo alias: %v", err)
+	}
+	if err := jj.SetJJConfigNote(ctx, runner, dir, "user", "aliases.shared", "user note"); err != nil {
+		t.Fatalf("set user note: %v", err)
+	}
+	if err := jj.SetJJConfigNote(ctx, runner, dir, "repo", "aliases.shared", "repo note"); err != nil {
+		t.Fatalf("set repo note: %v", err)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading
+	})
+	app.openSettingsDialog(SettingsTabJujutsu)
+	waitUntil(t, tt, q, "repo scoped config loaded", func() bool {
+		row, ok := findJJConfigRow(app, "aliases.shared")
+		return !app.settingsDlg.JJLoading && ok &&
+			row.EditValue == `["repo-value"]` && row.Note == "repo note"
+	})
+	if app.settingsDlg.JJConfigScope != "repo" {
+		t.Fatalf("initial scope = %q, want repo", app.settingsDlg.JJConfigScope)
+	}
+	repoRow, _ := findJJConfigRow(app, "aliases.shared")
+	if !strings.Contains(repoRow.OtherValue, "user-value") || repoRow.OtherNote != "user note" {
+		t.Fatalf("repo row missing user conflict: %+v", repoRow)
+	}
+
+	if err := tt.Click("Global (--user)"); err != nil {
+		t.Fatalf("click user scope: %v", err)
+	}
+	waitUntil(t, tt, q, "user scoped config loaded", func() bool {
+		row, ok := findJJConfigRow(app, "aliases.shared")
+		return !app.settingsDlg.JJLoading && ok &&
+			row.EditValue == `["user-value"]` && row.Note == "user note" &&
+			app.settingsDlg.JJConfigPath == userFile
+	})
+	userRow, _ := findJJConfigRow(app, "aliases.shared")
+	if !strings.Contains(userRow.OtherValue, "repo-value") || userRow.OtherNote != "repo note" {
+		t.Fatalf("user row missing repo conflict: %+v", userRow)
+	}
+}
+
+func findJJConfigRow(app *App, name string) (JJConfigRow, bool) {
+	for _, row := range app.settingsDlg.JJConfigRows {
+		if row.Name == name {
+			return row, true
+		}
+	}
+	return JJConfigRow{}, false
 }

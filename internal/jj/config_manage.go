@@ -11,17 +11,20 @@ import (
 
 // JJConfigSnapshot holds editable Jujutsu user/repository configuration fields.
 type JJConfigSnapshot struct {
-	UserName       string
-	UserEmail      string
-	DiffEditor     string
-	MergeEditor    string
-	UserConfigPath string
-	Entries        []JJConfigEntry
-	Notes          map[string]string
+	Scope       string
+	UserName    string
+	UserEmail   string
+	DiffEditor  string
+	MergeEditor string
+	ConfigPath  string
+	Entries     []JJConfigEntry
+	Notes       map[string]string
+	OtherNotes  map[string]string
 }
 
 // JJConfigNotePrefix is the reserved config namespace that stores jjgo notes for other config keys.
 const JJConfigNotePrefix = "jjgo-notes."
+const jjConfigListTemplate = `if(true, json(self) ++ "\n")`
 
 // JJConfigEntry is one flattened effective configuration value.
 type JJConfigEntry struct {
@@ -30,6 +33,8 @@ type JJConfigEntry struct {
 	Source     string
 	Path       string
 	Overridden bool
+	OtherScope string
+	OtherValue string
 }
 
 // Version returns the installed Jujutsu CLI version string (for example "jj 0.47.1").
@@ -47,16 +52,19 @@ func Version(ctx context.Context, runner Runner) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// ReadJJConfig reads values explicitly set in configuration files and the user config file path.
-func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnapshot, error) {
+// ReadJJConfig reads values explicitly set in the selected configuration scope and its config file path.
+func ReadJJConfig(ctx context.Context, runner Runner, dir, scope string) (JJConfigSnapshot, error) {
 	if runner == nil {
 		return JJConfigSnapshot{}, fmt.Errorf("jj runner is nil")
 	}
-	const template = `if(true, json(self) ++ "\n")`
+	scopeFlag, useDirOnly, err := jjConfigScopeArgs(scope, dir)
+	if err != nil {
+		return JJConfigSnapshot{}, err
+	}
 	req := RunRequest{
 		Dir:        dir,
-		UseDirOnly: strings.TrimSpace(dir) == "",
-		Args:       []string{"config", "list", "--ignore-working-copy", "-T", template},
+		UseDirOnly: useDirOnly,
+		Args:       []string{"config", "list", scopeFlag, "--include-overridden", "--ignore-working-copy", "-T", jjConfigListTemplate},
 	}
 	res := runner.Run(ctx, req)
 	if err := resultError("jj config list", res); err != nil {
@@ -72,7 +80,8 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 	if err != nil {
 		return JJConfigSnapshot{}, err
 	}
-	snap := JJConfigSnapshot{Entries: make([]JJConfigEntry, 0, len(entries))}
+	snap := JJConfigSnapshot{Scope: normalizedJJConfigScope(scope), Entries: make([]JJConfigEntry, 0, len(entries))}
+	otherScope, otherValues, otherNotes := readOtherJJConfigScope(ctx, runner, dir, snap.Scope)
 	for _, e := range entries {
 		if strings.HasPrefix(e.Name, JJConfigNotePrefix) {
 			target := strings.TrimPrefix(e.Name, JJConfigNotePrefix)
@@ -84,6 +93,12 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 				snap.Notes = make(map[string]string)
 			}
 			snap.Notes[target] = note
+			if otherNote, ok := otherNotes[target]; ok {
+				if snap.OtherNotes == nil {
+					snap.OtherNotes = make(map[string]string)
+				}
+				snap.OtherNotes[target] = otherNote
+			}
 			continue
 		}
 		var val string
@@ -122,6 +137,8 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 			Source:     e.Source,
 			Path:       e.Path,
 			Overridden: e.IsOverridden,
+			OtherScope: otherScope,
+			OtherValue: otherValues[e.Name],
 		})
 	}
 	slices.SortFunc(snap.Entries, func(a, b JJConfigEntry) int {
@@ -130,13 +147,56 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 
 	pathRes := runner.Run(ctx, RunRequest{
 		Dir:        dir,
-		UseDirOnly: true,
-		Args:       []string{"config", "path", "--user"},
+		UseDirOnly: useDirOnly,
+		Args:       []string{"config", "path", scopeFlag},
 	})
 	if pathRes.Err == nil && pathRes.ExitCode == 0 {
-		snap.UserConfigPath = strings.TrimSpace(pathRes.Stdout)
+		snap.ConfigPath = strings.TrimSpace(pathRes.Stdout)
 	}
 	return snap, nil
+}
+
+func readOtherJJConfigScope(ctx context.Context, runner Runner, dir, scope string) (string, map[string]string, map[string]string) {
+	values := make(map[string]string)
+	notes := make(map[string]string)
+	if strings.TrimSpace(dir) == "" {
+		return "", values, notes
+	}
+	otherScope := "repo"
+	if scope == "repo" {
+		otherScope = "user"
+	}
+	scopeFlag, useDirOnly, err := jjConfigScopeArgs(otherScope, dir)
+	if err != nil {
+		return "", values, notes
+	}
+	res := runner.Run(ctx, RunRequest{
+		Dir:        dir,
+		UseDirOnly: useDirOnly,
+		Args:       []string{"config", "list", scopeFlag, "--include-overridden", "--ignore-working-copy", "-T", jjConfigListTemplate},
+	})
+	if resultError("jj config list", res) != nil {
+		return "", values, notes
+	}
+	entries, err := parseJSONLines[struct {
+		Name  string          `json:"name"`
+		Value json.RawMessage `json:"value"`
+	}](res.Stdout, "jj config")
+	if err != nil {
+		return "", values, notes
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name, JJConfigNotePrefix) {
+			target := strings.TrimPrefix(entry.Name, JJConfigNotePrefix)
+			var note string
+			if json.Unmarshal(entry.Value, &note) == nil {
+				notes[target] = note
+			}
+			continue
+		}
+		values[entry.Name] = string(entry.Value)
+	}
+	return otherScope, values, notes
 }
 
 // SetJJConfig updates or unsets any valid dotted JJ configuration key at the requested scope ("user" or "repo").
@@ -198,19 +258,9 @@ func setJJConfigEncoded(ctx context.Context, runner Runner, dir, scope, key, enc
 	if err := validateJJConfigKey(key); err != nil {
 		return err
 	}
-	scopeFlag := "--user"
-	useDirOnly := true
-	switch scope {
-	case "user", "":
-		scopeFlag = "--user"
-	case "repo":
-		if strings.TrimSpace(dir) == "" {
-			return fmt.Errorf("repository directory required for --repo config")
-		}
-		scopeFlag = "--repo"
-		useDirOnly = false
-	default:
-		return fmt.Errorf("unsupported jj config scope %q", scope)
+	scopeFlag, useDirOnly, err := jjConfigScopeArgs(scope, dir)
+	if err != nil {
+		return err
 	}
 	if strings.TrimSpace(encoded) == "" {
 		res := runner.Run(ctx, RunRequest{
@@ -356,6 +406,30 @@ func tomlValue(value any) (string, error) {
 
 func isEditorConfigKey(key string) bool {
 	return key == "ui.diff-editor" || key == "ui.merge-editor"
+}
+
+func normalizedJJConfigScope(scope string) string {
+	if scope == "repo" {
+		return "repo"
+	}
+	return "user"
+}
+
+func jjConfigScopeArgs(scope, dir string) (string, bool, error) {
+	switch normalized := normalizedJJConfigScope(scope); normalized {
+	case "repo":
+		if strings.TrimSpace(dir) == "" {
+			return "", false, fmt.Errorf("repository directory required for --repo config")
+		}
+		return "--repo", false, nil
+	case "user":
+		if scope != "" && scope != "user" {
+			return "", false, fmt.Errorf("unsupported jj config scope %q", scope)
+		}
+		return "--user", true, nil
+	default:
+		return "", false, fmt.Errorf("unsupported jj config scope %q", scope)
+	}
 }
 
 func isManagedJJConfigKey(key string) bool {

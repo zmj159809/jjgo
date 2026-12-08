@@ -55,7 +55,7 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 		t.Fatalf("SetJJConfigNote: %v", err)
 	}
 
-	snap, err := ReadJJConfig(ctx, runner, dir)
+	snap, err := ReadJJConfig(ctx, runner, dir, "repo")
 	if err != nil {
 		t.Fatalf("ReadJJConfig: %v", err)
 	}
@@ -89,6 +89,79 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 	if err := SetJJConfigJSON(ctx, runner, dir, "repo", "aliases.bad", "not-json"); err == nil {
 		t.Fatal("expected error for invalid JSON value")
 	}
+}
+
+func TestReadJJConfigScopeSeparation(t *testing.T) {
+	requireJJ(t)
+	ctx := context.Background()
+	runner := NewExecRunner("jj")
+	userFile := filepath.Join(t.TempDir(), "jj-config.toml")
+	repoDir := t.TempDir()
+	t.Setenv("JJ_CONFIG", userFile)
+
+	if err := InitGitRepo(ctx, runner, repoDir); err != nil {
+		t.Fatalf("InitGitRepo: %v", err)
+	}
+	if err := SetJJConfigJSON(ctx, runner, repoDir, "user", "aliases.shared", `["user-value"]`); err != nil {
+		t.Fatalf("set user alias: %v", err)
+	}
+	if _, err := os.Stat(userFile); err != nil {
+		t.Fatalf("user config file was not created: %v", err)
+	}
+	if err := SetJJConfigJSON(ctx, runner, repoDir, "repo", "aliases.shared", `["repo-value"]`); err != nil {
+		t.Fatalf("set repo alias: %v", err)
+	}
+	if err := SetJJConfigNote(ctx, runner, repoDir, "user", "aliases.shared", "user note"); err != nil {
+		t.Fatalf("set user note: %v", err)
+	}
+	if err := SetJJConfigNote(ctx, runner, repoDir, "repo", "aliases.shared", "repo note"); err != nil {
+		t.Fatalf("set repo note: %v", err)
+	}
+
+	userSnap, err := ReadJJConfig(ctx, runner, repoDir, "user")
+	if err != nil {
+		t.Fatalf("read user scope: %v", err)
+	}
+	repoSnap, err := ReadJJConfig(ctx, runner, repoDir, "repo")
+	if err != nil {
+		t.Fatalf("read repo scope: %v", err)
+	}
+
+	if got := jjConfigEntryValue(userSnap.Entries, "aliases.shared"); !strings.Contains(got, "user-value") {
+		t.Fatalf("user alias = %q", got)
+	}
+	if got := jjConfigEntryValue(repoSnap.Entries, "aliases.shared"); !strings.Contains(got, "repo-value") {
+		t.Fatalf("repo alias = %q", got)
+	}
+	if userSnap.Notes["aliases.shared"] != "user note" || repoSnap.Notes["aliases.shared"] != "repo note" {
+		t.Fatalf("notes did not stay separated: user=%q repo=%q", userSnap.Notes["aliases.shared"], repoSnap.Notes["aliases.shared"])
+	}
+	userEntry := findJJConfigEntry(userSnap.Entries, "aliases.shared")
+	repoEntry := findJJConfigEntry(repoSnap.Entries, "aliases.shared")
+	if userEntry.OtherScope != "repo" || !strings.Contains(userEntry.OtherValue, "repo-value") {
+		t.Fatalf("user snapshot missing repo conflict: %+v", userEntry)
+	}
+	if repoEntry.OtherScope != "user" || !strings.Contains(repoEntry.OtherValue, "user-value") {
+		t.Fatalf("repo snapshot missing user conflict: %+v", repoEntry)
+	}
+	if userSnap.OtherNotes["aliases.shared"] != "repo note" || repoSnap.OtherNotes["aliases.shared"] != "user note" {
+		t.Fatalf("other-scope notes missing: user=%q repo=%q", userSnap.OtherNotes["aliases.shared"], repoSnap.OtherNotes["aliases.shared"])
+	}
+	if userSnap.ConfigPath != userFile {
+		t.Fatalf("user config path = %q, want %q", userSnap.ConfigPath, userFile)
+	}
+	if repoSnap.ConfigPath == "" || repoSnap.ConfigPath == userFile {
+		t.Fatalf("unexpected repo config path: %q", repoSnap.ConfigPath)
+	}
+}
+
+func findJJConfigEntry(entries []JJConfigEntry, name string) JJConfigEntry {
+	for _, entry := range entries {
+		if entry.Name == name {
+			return entry
+		}
+	}
+	return JJConfigEntry{}
 }
 
 func jjConfigEntryValue(entries []JJConfigEntry, name string) string {
