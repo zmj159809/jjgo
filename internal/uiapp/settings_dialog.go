@@ -2,7 +2,6 @@ package uiapp
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -81,55 +80,24 @@ type SettingsDialogState struct {
 	OrigAnnotateShowTime     bool
 
 	// Async JJ / GitHub environment diagnostics.
-	LoadGen          uint64
-	JJVersion        string
-	JJConfigScope    string // "user" or "repo"
-	JJUserName       string
-	JJUserEmail      string
-	JJDiffEditor     string
-	JJMergeEditor    string
-	JJLoaded         jj.JJConfigSnapshot
-	JJConfigRows     []JJConfigRow
-	JJConfigFilter   string
-	JJConfigQuery    string
-	JJConfigPage     int
-	JJNewConfigKey   string
-	JJNewConfigValue string
-	JJNewConfigNote  string
-	JJConfigPath     string
-	JJLoading        bool
-	JJStatusMsg      string
-	JJErr            string
+	LoadGen       uint64
+	JJVersion     string
+	JJConfigScope string // "user" or "repo"
+	JJUserName    string
+	JJUserEmail   string
+	JJDiffEditor  string
+	JJMergeEditor string
+	JJLoaded      jj.JJConfigSnapshot
+	JJConfigPath  string
+	JJLoading     bool
+	JJStatusMsg   string
+	JJErr         string
 
 	GHChecking bool
 	GHLogin    string
 	GHErr      string
 	ClearPAT   bool
 }
-
-// JJConfigRow binds one effective jj configuration entry to its editable value and note.
-type JJConfigRow struct {
-	Name        string
-	LoadedValue string
-	EditValue   string
-	LoadedNote  string
-	Note        string
-	Source      string
-	Path        string
-	Overridden  bool
-	OtherScope  string
-	OtherValue  string
-	OtherNote   string
-	Pending     bool
-}
-
-const (
-	jjConfigFilterAll      = "all"
-	jjConfigFilterRevsets  = "revsets"
-	jjConfigFilterAliases  = "aliases"
-	jjConfigFilterModified = "modified"
-	jjConfigPageSize       = 8
-)
 
 func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	tab := SettingsTabAppearance
@@ -188,7 +156,6 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		OrigAnnotateShowTime:     a.cfg.AnnotateShowTime,
 		LoadGen:                  nextGen,
 		JJConfigScope:            scope,
-		JJConfigFilter:           jjConfigFilterAll,
 	}
 	a.loadSettingsDiagnostics()
 }
@@ -232,8 +199,6 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJConfigPath = snap.ConfigPath
-				a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
-				a.clampJJConfigPage()
 			} else if verErr == nil {
 				a.settingsDlg.JJErr = cfgErr.Error()
 			}
@@ -257,153 +222,6 @@ func (a *App) loadSettingsDiagnostics() {
 			a.settingsDlg.GHLogin = auth.Login()
 		})
 	})
-}
-
-func jjConfigRowsFromSnapshot(snap jj.JJConfigSnapshot) []JJConfigRow {
-	rows := make([]JJConfigRow, 0, len(snap.Entries))
-	for _, entry := range snap.Entries {
-		if isDedicatedJJConfigKey(entry.Name) {
-			continue
-		}
-		note := snap.Notes[entry.Name]
-		row := JJConfigRow{
-			Name:        entry.Name,
-			LoadedValue: entry.Value,
-			EditValue:   entry.Value,
-			LoadedNote:  note,
-			Note:        note,
-			Source:      entry.Source,
-			Path:        entry.Path,
-			Overridden:  entry.Overridden,
-			OtherScope:  entry.OtherScope,
-			OtherValue:  entry.OtherValue,
-			OtherNote:   snap.OtherNotes[entry.Name],
-		}
-		rows = append(rows, row)
-	}
-	return rows
-}
-
-func isDedicatedJJConfigKey(key string) bool {
-	return key == "user.name" || key == "user.email" || key == "ui.diff-editor" || key == "ui.merge-editor"
-}
-
-func filteredJJConfigRows(rows []JJConfigRow, filter, query string) []int {
-	query = strings.ToLower(strings.TrimSpace(query))
-	indices := make([]int, 0, len(rows))
-	for index, row := range rows {
-		switch filter {
-		case jjConfigFilterRevsets:
-			if !strings.HasPrefix(row.Name, "revset-aliases.") {
-				continue
-			}
-		case jjConfigFilterAliases:
-			if !strings.HasPrefix(row.Name, "aliases.") {
-				continue
-			}
-		case jjConfigFilterModified:
-			if !jjConfigRowModified(row) {
-				continue
-			}
-		}
-		if query == "" {
-			indices = append(indices, index)
-			continue
-		}
-		haystack := strings.ToLower(row.Name + " " + row.EditValue + " " + row.Note + " " + row.Source + " " + row.Path + " " + row.OtherScope + " " + row.OtherValue + " " + row.OtherNote)
-		if strings.Contains(haystack, query) {
-			indices = append(indices, index)
-		}
-	}
-	return indices
-}
-
-func jjConfigRowModified(row JJConfigRow) bool {
-	return row.Pending || row.EditValue != row.LoadedValue ||
-		strings.TrimSpace(row.Note) != strings.TrimSpace(row.LoadedNote)
-}
-
-func (a *App) clampJJConfigPage() {
-	indices := filteredJJConfigRows(a.settingsDlg.JJConfigRows, a.settingsDlg.JJConfigFilter, a.settingsDlg.JJConfigQuery)
-	pageCount := (len(indices) + jjConfigPageSize - 1) / jjConfigPageSize
-	if pageCount == 0 {
-		pageCount = 1
-	}
-	a.settingsDlg.JJConfigPage = min(max(a.settingsDlg.JJConfigPage, 0), pageCount-1)
-}
-
-func (a *App) addJJConfigRow() {
-	key := strings.TrimSpace(a.settingsDlg.JJNewConfigKey)
-	value := strings.TrimSpace(a.settingsDlg.JJNewConfigValue)
-	if key == "" || value == "" {
-		a.settingsDlg.JJErr = a.tr.T("settings.jj.config_add_required")
-		return
-	}
-	if !json.Valid([]byte(value)) {
-		a.settingsDlg.JJErr = a.tr.T("settings.jj.config_invalid_json")
-		return
-	}
-	note := strings.TrimSpace(a.settingsDlg.JJNewConfigNote)
-	for index := range a.settingsDlg.JJConfigRows {
-		if a.settingsDlg.JJConfigRows[index].Name == key {
-			a.settingsDlg.JJConfigRows[index].EditValue = value
-			a.settingsDlg.JJConfigRows[index].Note = note
-			a.settingsDlg.JJConfigRows[index].Pending = true
-			a.resetJJConfigAddForm()
-			a.settingsDlg.JJConfigFilter = jjConfigFilterModified
-			a.clampJJConfigPage()
-			return
-		}
-	}
-	a.settingsDlg.JJConfigRows = append(a.settingsDlg.JJConfigRows, JJConfigRow{
-		Name:      key,
-		EditValue: value,
-		Note:      note,
-		Pending:   true,
-	})
-	a.resetJJConfigAddForm()
-	a.settingsDlg.JJConfigFilter = jjConfigFilterModified
-	indices := filteredJJConfigRows(a.settingsDlg.JJConfigRows, a.settingsDlg.JJConfigFilter, a.settingsDlg.JJConfigQuery)
-	a.settingsDlg.JJConfigPage = max((len(indices)-1)/jjConfigPageSize, 0)
-}
-
-func (a *App) resetJJConfigAddForm() {
-	a.settingsDlg.JJNewConfigKey = ""
-	a.settingsDlg.JJNewConfigValue = ""
-	a.settingsDlg.JJNewConfigNote = ""
-	a.settingsDlg.JJErr = ""
-	a.settingsDlg.JJStatusMsg = ""
-}
-
-func (a *App) setJJConfigSnapshot(snap jj.JJConfigSnapshot) {
-	a.settingsDlg.JJLoaded = snap
-	a.settingsDlg.JJUserName = snap.UserName
-	a.settingsDlg.JJUserEmail = snap.UserEmail
-	a.settingsDlg.JJDiffEditor = snap.DiffEditor
-	a.settingsDlg.JJMergeEditor = snap.MergeEditor
-	a.settingsDlg.JJConfigPath = snap.ConfigPath
-	a.settingsDlg.JJConfigRows = jjConfigRowsFromSnapshot(snap)
-	a.clampJJConfigPage()
-}
-
-func jjConfigLoadedValue(snap jj.JJConfigSnapshot, key string) string {
-	switch key {
-	case "user.name":
-		return snap.UserName
-	case "user.email":
-		return snap.UserEmail
-	case "ui.diff-editor":
-		return snap.DiffEditor
-	case "ui.merge-editor":
-		return snap.MergeEditor
-	default:
-		for _, entry := range snap.Entries {
-			if entry.Name == key {
-				return entry.Value
-			}
-		}
-		return ""
-	}
 }
 
 func (a *App) previewSettings() {
@@ -533,59 +351,27 @@ func (a *App) applyJJConfigFromSettings() {
 	if bin == "" {
 		bin = a.cfg.JJBinary
 	}
-	type jjConfigChange struct {
-		key       string
-		value     string
-		jsonValue bool
-	}
-	type jjConfigNoteChange struct {
-		key  string
-		note string
-	}
 	loaded := a.settingsDlg.JJLoaded
-	changes := []jjConfigChange{
-		{key: "user.name", value: a.settingsDlg.JJUserName},
-		{key: "user.email", value: a.settingsDlg.JJUserEmail},
-		{key: "ui.diff-editor", value: a.settingsDlg.JJDiffEditor},
-		{key: "ui.merge-editor", value: a.settingsDlg.JJMergeEditor},
-	}
-	noteChanges := []jjConfigNoteChange{}
-	for _, row := range a.settingsDlg.JJConfigRows {
-		if !jjConfigRowModified(row) {
-			continue
-		}
-		if row.Pending || row.EditValue != row.LoadedValue {
-			changes = append(changes, jjConfigChange{key: row.Name, value: row.EditValue, jsonValue: true})
-		}
-		if note := strings.TrimSpace(row.Note); note != strings.TrimSpace(row.LoadedNote) {
-			noteChanges = append(noteChanges, jjConfigNoteChange{key: row.Name, note: note})
-		}
+	values := [][3]string{
+		{"user.name", a.settingsDlg.JJUserName, loaded.UserName},
+		{"user.email", a.settingsDlg.JJUserEmail, loaded.UserEmail},
+		{"ui.diff-editor", a.settingsDlg.JJDiffEditor, loaded.DiffEditor},
+		{"ui.merge-editor", a.settingsDlg.JJMergeEditor, loaded.MergeEditor},
 	}
 	a.settingsDlg.JJLoading = true
 	a.settingsDlg.JJErr = ""
 	a.settingsDlg.JJStatusMsg = ""
 	runner := jj.NewExecRunner(bin)
 	a.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 		defer cancel()
 		var err error
 		wroteAny := false
-		for _, change := range changes {
-			if !change.jsonValue && change.value == jjConfigLoadedValue(loaded, change.key) {
+		for _, kv := range values {
+			if kv[1] == kv[2] {
 				continue
 			}
-			if change.jsonValue {
-				err = jj.SetJJConfigJSON(ctx, runner, repoDir, scope, change.key, change.value)
-			} else {
-				err = jj.SetJJConfig(ctx, runner, repoDir, scope, change.key, change.value)
-			}
-			if err != nil {
-				break
-			}
-			wroteAny = true
-		}
-		for _, noteChange := range noteChanges {
-			if e := jj.SetJJConfigNote(ctx, runner, repoDir, scope, noteChange.key, noteChange.note); e != nil {
+			if e := jj.SetJJConfig(ctx, runner, repoDir, scope, kv[0], kv[1]); e != nil {
 				err = e
 				break
 			}
@@ -610,7 +396,12 @@ func (a *App) applyJJConfigFromSettings() {
 			}
 			a.settingsDlg.JJLoading = false
 			if wroteAny {
-				a.setJJConfigSnapshot(snap)
+				a.settingsDlg.JJLoaded = snap
+				a.settingsDlg.JJUserName = snap.UserName
+				a.settingsDlg.JJUserEmail = snap.UserEmail
+				a.settingsDlg.JJDiffEditor = snap.DiffEditor
+				a.settingsDlg.JJMergeEditor = snap.MergeEditor
+				a.settingsDlg.JJConfigPath = snap.ConfigPath
 			}
 			if err != nil {
 				a.settingsDlg.JJErr = err.Error()
@@ -718,7 +509,6 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 						a.settingsDlg.Open = false
 					}
 					if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
-						a.applyJJConfigFromSettings()
 						a.applySettings()
 						a.settingsDlg.Open = false
 					}
@@ -1064,7 +854,6 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 					Disabled(sc.dis).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 					if a.settingsDlg.JJConfigScope != sc.id {
 						a.settingsDlg.JJConfigScope = sc.id
-						a.settingsDlg.JJConfigPage = 0
 						a.settingsDlg.LoadGen++
 						a.loadSettingsDiagnostics()
 					}
@@ -1193,148 +982,6 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 			})
 		})
 	})
-
-	a.settingsSectionCard(c, "sec-jj-all-cfg", a.tr.T("settings.jj.config_all_section"), func() {
-		a.renderJJConfigEntries(c)
-	})
-}
-
-func (a *App) renderJJConfigEntries(c *ui.Context) {
-	t := c.Theme()
-
-	components.Text(c, a.tr.T("settings.jj.config_all_hint")).FontSize(12).TextColor(t.TextMuted)
-
-	ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
-		for _, filter := range []struct {
-			id, key string
-		}{
-			{jjConfigFilterAll, "settings.jj.config_filter_all"},
-			{jjConfigFilterRevsets, "settings.jj.config_filter_revsets"},
-			{jjConfigFilterAliases, "settings.jj.config_filter_aliases"},
-			{jjConfigFilterModified, "settings.jj.config_filter_modified"},
-		} {
-			variant := components.ButtonOutline
-			if a.settingsDlg.JJConfigFilter == filter.id {
-				variant = components.ButtonPrimary
-			}
-			if components.Button(c.Key("jj-config-filter-"+filter.id), a.tr.T(filter.key), variant).
-				Padding(t.Space(0.5), t.Space(1.25)).Clicked() {
-				a.settingsDlg.JJConfigFilter = filter.id
-				a.settingsDlg.JJConfigPage = 0
-			}
-		}
-	})
-
-	components.TextBox(c.Key("jj-config-search"), &a.settingsDlg.JJConfigQuery, components.TextBoxOptions{
-		LeadingIcon: lucide.Search(),
-	}).Placeholder(a.tr.T("settings.jj.config_search")).FillWidth()
-
-	ui.Column(c.Key("jj-config-add")).FillWidth().Gap(t.Space(1)).Children(func() {
-		components.Text(c, a.tr.T("settings.jj.config_add_title")).Bold().FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(t.Space(2)).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-				components.Text(c, a.tr.T("settings.jj.config_key")).FontSize(11.5).TextColor(t.TextMuted)
-				components.TextBox(c.Key("jj-config-new-key"), &a.settingsDlg.JJNewConfigKey, components.TextBoxOptions{}).
-					Placeholder(a.tr.T("settings.jj.config_key_placeholder")).FillWidth()
-			})
-			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-				components.Text(c, a.tr.T("settings.jj.config_note")).FontSize(11.5).TextColor(t.TextMuted)
-				components.TextBox(c.Key("jj-config-new-note"), &a.settingsDlg.JJNewConfigNote, components.TextBoxOptions{}).
-					Placeholder(a.tr.T("settings.jj.config_note_placeholder")).FillWidth()
-			})
-		})
-		components.Text(c, a.tr.T("settings.jj.config_value")).FontSize(11.5).TextColor(t.TextMuted)
-		components.TextBox(c.Key("jj-config-new-value"), &a.settingsDlg.JJNewConfigValue, components.TextBoxOptions{Multiline: true}).
-			Placeholder(a.tr.T("settings.jj.config_value_placeholder")).Lines(2, 4).FillWidth()
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-			if components.Button(c.Key("jj-config-add-btn"), a.tr.T("settings.jj.config_add"), components.ButtonSecondary).Clicked() {
-				a.addJJConfigRow()
-			}
-		})
-	})
-
-	indices := filteredJJConfigRows(a.settingsDlg.JJConfigRows, a.settingsDlg.JJConfigFilter, a.settingsDlg.JJConfigQuery)
-	a.clampJJConfigPage()
-	pageCount := (len(indices) + jjConfigPageSize - 1) / jjConfigPageSize
-	if pageCount == 0 {
-		pageCount = 1
-	}
-	start := a.settingsDlg.JJConfigPage * jjConfigPageSize
-	end := min(start+jjConfigPageSize, len(indices))
-	components.Text(c, a.tr.Tf("settings.jj.config_count", len(indices))).
-		FontSize(12).TextColor(t.TextMuted)
-
-	ui.Scroll(c.Key("jj-config-list")).FillWidth().MaxHeight(360).
-		Padding(t.Space(1)).Gap(t.Space(1)).
-		Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-		if len(indices) == 0 {
-			components.Text(c, a.tr.T("settings.jj.config_empty")).FontSize(12).TextColor(t.TextMuted)
-			return
-		}
-		for _, index := range indices[start:end] {
-			row := &a.settingsDlg.JJConfigRows[index]
-			modified := jjConfigRowModified(*row)
-			border := a.theme.SubtleBorder
-			if modified {
-				border = t.Accent
-			}
-			ui.Column(c.Key("jj-config-row-"+strconv.Itoa(index))).FillWidth().
-				Padding(t.Space(1)).Gap(t.Space(0.75)).
-				Background(t.Surface).Border(1, border).Radius(t.Radius).Children(func() {
-				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					components.Text(c, row.Name).Font(a.theme.MonoFont.Family).FontSize(12).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					source := row.Source
-					if row.Pending {
-						source = a.tr.T("settings.jj.config_source_pending")
-					}
-					components.Badge(c, source, components.BadgeOptions{Tone: components.BadgeNeutral})
-					if row.Overridden {
-						components.Badge(c, a.tr.T("settings.jj.config_overridden"), components.BadgeOptions{Tone: components.BadgeWarning})
-					}
-					if row.OtherValue != "" || row.OtherNote != "" {
-						components.Badge(c, a.tr.T("settings.jj.config_conflict"), components.BadgeOptions{Tone: components.BadgeWarning})
-					}
-					if modified {
-						components.Badge(c, a.tr.T("settings.jj.config_modified"), components.BadgeOptions{Tone: components.BadgeAccent})
-					}
-				})
-				if row.Path != "" {
-					components.Text(c, row.Path).Font(a.theme.MonoFont.Family).FontSize(11).
-						TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				}
-				if row.OtherValue != "" {
-					components.Text(c, a.tr.Tf("settings.jj.config_other_value", row.OtherScope, row.OtherValue)).
-						Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				}
-				if row.OtherNote != "" {
-					components.Text(c, a.tr.Tf("settings.jj.config_other_note", row.OtherScope, row.OtherNote)).
-						FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				}
-				components.Text(c, a.tr.T("settings.jj.config_value")).FontSize(11.5).TextColor(t.TextMuted)
-				components.TextBox(c.Key("jj-config-value-"+strconv.Itoa(index)), &row.EditValue, components.TextBoxOptions{Multiline: true}).
-					Lines(2, 4).FillWidth()
-				components.Text(c, a.tr.T("settings.jj.config_note")).FontSize(11.5).TextColor(t.TextMuted)
-				components.TextBox(c.Key("jj-config-note-"+strconv.Itoa(index)), &row.Note, components.TextBoxOptions{}).
-					Placeholder(a.tr.T("settings.jj.config_note_placeholder")).FillWidth()
-			})
-		}
-	})
-
-	if pageCount > 1 {
-		ui.Row(c).FillWidth().Gap(t.Space(1)).Justify(ui.End).Children(func() {
-			if components.Button(c.Key("jj-config-prev"), a.tr.T("settings.jj.config_prev"), components.ButtonOutline).
-				Disabled(a.settingsDlg.JJConfigPage == 0).Clicked() {
-				a.settingsDlg.JJConfigPage--
-			}
-			components.Text(c, a.tr.Tf("settings.jj.config_range", start+1, end, len(indices))).
-				FontSize(12).TextColor(t.TextMuted)
-			if components.Button(c.Key("jj-config-next"), a.tr.T("settings.jj.config_next"), components.ButtonOutline).
-				Disabled(a.settingsDlg.JJConfigPage >= pageCount-1).Clicked() {
-				a.settingsDlg.JJConfigPage++
-			}
-		})
-	}
 }
 
 func (a *App) renderSettingsIntegrationsTab(c *ui.Context) {
