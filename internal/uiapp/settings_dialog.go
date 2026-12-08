@@ -712,6 +712,7 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 						a.settingsDlg.Open = false
 					}
 					if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
+						a.applyJJConfigFromSettings()
 						a.applySettings()
 						a.settingsDlg.Open = false
 					}

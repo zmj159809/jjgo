@@ -1,8 +1,10 @@
 package uiapp
 
 import (
+	"context"
 	"testing"
 
+	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 )
 
@@ -53,4 +55,47 @@ func TestJJConfigRowsAndFilters(t *testing.T) {
 	if len(modified) != 2 || rows[modified[0]].Name != `revset-aliases."mine()"` {
 		t.Fatalf("note modification filter = %v", modified)
 	}
+}
+
+func TestSettingsSavePersistsJJConfigNote_Slow(t *testing.T) {
+	markSlowTest(t)
+	t.Parallel()
+
+	dir := createRealTestRepo(t)
+	ctx := context.Background()
+	runner := jj.NewExecRunner("jj")
+	if err := jj.SetJJConfigJSON(ctx, runner, dir, "repo", `revset-aliases."mine()"`, `"mine()"`); err != nil {
+		t.Fatalf("set revset alias: %v", err)
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading
+	})
+	app.openSettingsDialog(SettingsTabJujutsu)
+	waitUntil(t, tt, q, "jj config loaded", func() bool {
+		return !app.settingsDlg.JJLoading && len(app.settingsDlg.JJConfigRows) > 0
+	})
+
+	found := false
+	for index := range app.settingsDlg.JJConfigRows {
+		if app.settingsDlg.JJConfigRows[index].Name == `revset-aliases."mine()"` {
+			app.settingsDlg.JJConfigRows[index].Note = "Personal review scope"
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("revset row missing from settings: %+v", app.settingsDlg.JJConfigRows)
+	}
+	tt.Frame()
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("click Save: %v", err)
+	}
+	waitUntil(t, tt, q, "jj config note saved", func() bool {
+		snap, err := jj.ReadJJConfig(ctx, runner, dir)
+		return err == nil && snap.Notes[`revset-aliases."mine()"`] == "Personal review scope"
+	})
 }
