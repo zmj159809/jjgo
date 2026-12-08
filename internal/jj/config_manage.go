@@ -43,7 +43,7 @@ func Version(ctx context.Context, runner Runner) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// ReadJJConfig reads all effective configuration values and the user config file path.
+// ReadJJConfig reads values explicitly set in configuration files and the user config file path.
 func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnapshot, error) {
 	if runner == nil {
 		return JJConfigSnapshot{}, fmt.Errorf("jj runner is nil")
@@ -52,7 +52,7 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir string) (JJConfigSnaps
 	req := RunRequest{
 		Dir:        dir,
 		UseDirOnly: strings.TrimSpace(dir) == "",
-		Args:       []string{"config", "list", "--include-defaults", "--ignore-working-copy", "-T", template},
+		Args:       []string{"config", "list", "--ignore-working-copy", "-T", template},
 	}
 	res := runner.Run(ctx, req)
 	if err := resultError("jj config list", res); err != nil {

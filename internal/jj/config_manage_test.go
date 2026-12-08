@@ -70,7 +70,12 @@ func TestVersionAndInitGitRepoAndRepoConfig(t *testing.T) {
 		t.Fatalf("command alias did not round trip: %q", raw)
 	}
 	if len(snap.Entries) == 0 {
-		t.Fatal("expected full effective configuration snapshot")
+		t.Fatal("expected configuration-file entries")
+	}
+	for _, entry := range snap.Entries {
+		if entry.Source == "default" {
+			t.Fatalf("default configuration leaked into snapshot: %+v", entry)
+		}
 	}
 	if err := SetJJConfig(ctx, runner, dir, "repo", "bad..key", "x"); err == nil {
 		t.Fatal("expected error for invalid dotted config key")
