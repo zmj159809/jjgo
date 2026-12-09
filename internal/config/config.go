@@ -81,6 +81,7 @@ type Config struct {
 	RowDensity           string         `json:"row_density,omitempty"`
 	DefaultDiffLayout    string         `json:"default_diff_layout,omitempty"`
 	JJBinary             string         `json:"jj_binary"`
+	TerminalCommand      string         `json:"terminal_command,omitempty"`
 	DefaultCloneDir      string         `json:"default_clone_dir,omitempty"`
 	BookmarkSwitchMode   string         `json:"bookmark_switch_mode"`
 	HideGitTrackingRefs  bool           `json:"hide_git_tracking_refs"`

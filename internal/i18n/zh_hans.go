@@ -377,4 +377,10 @@ var zhHansMessages = map[string]string{
 	"dialog.parallelize.message":               "将选中的 %d 个变更变为同级兄弟提交；选择范围之外的变更保持原有关系。",
 	"parallelize.invalid":                      "请至少选择两个可变且非 root 的变更。",
 	"toast.parallelized":                       "已并行化变更。",
+	"toolbar.open_terminal":                    "在终端中打开仓库",
+	"settings.int.terminal_title":              "终端",
+	"settings.int.terminal_cmd":                "自定义终端命令（留空则使用系统默认终端）",
+	"settings.int.terminal_placeholder":        "例如：kitty --directory {dir} 或 alacritty",
+	"settings.int.terminal_hint":               "可选 {dir} 占位符会替换为仓库路径；未指定时默认将仓库目录作为工作目录启动。",
+	"err.open_terminal_failed":                 "无法打开终端：%v",
 }

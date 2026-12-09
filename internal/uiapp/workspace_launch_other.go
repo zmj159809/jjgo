@@ -10,7 +10,6 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 func launchWorkspacePath(absolute string, directory, edit bool) error {
@@ -36,7 +35,7 @@ func launchWorkspacePath(absolute string, directory, edit bool) error {
 		if editor == "" {
 			editor = "editor"
 		}
-		args, err := splitEditorCommand(editor)
+		args, err := splitCommandArgs(editor)
 		if err != nil {
 			return err
 		}
@@ -64,49 +63,6 @@ func launchWorkspacePath(absolute string, directory, edit bool) error {
 		absolute = filepath.Dir(absolute)
 	}
 	return exec.Command("xdg-open", absolute).Run()
-}
-
-func splitEditorCommand(command string) ([]string, error) {
-	var args []string
-	var arg strings.Builder
-	var quote rune
-	started, escaped := false, false
-	for _, ch := range command {
-		switch {
-		case escaped:
-			arg.WriteRune(ch)
-			escaped = false
-		case ch == '\\' && quote != '\'':
-			escaped, started = true, true
-		case quote != 0:
-			if quote == ch {
-				quote = 0
-			} else {
-				arg.WriteRune(ch)
-			}
-		case ch == '\'' || ch == '"':
-			quote, started = ch, true
-		case unicode.IsSpace(ch):
-			if started {
-				args = append(args, arg.String())
-				arg.Reset()
-				started = false
-			}
-		default:
-			arg.WriteRune(ch)
-			started = true
-		}
-	}
-	if quote != 0 || escaped {
-		return nil, errors.New("unfinished quote or escape in the configured editor command")
-	}
-	if started {
-		args = append(args, arg.String())
-	}
-	if len(args) == 0 || args[0] == "" {
-		return nil, errors.New("configured editor command is empty")
-	}
-	return args, nil
 }
 
 func terminalEditor(program string, args []string) bool {

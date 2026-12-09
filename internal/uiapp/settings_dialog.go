@@ -58,6 +58,7 @@ type SettingsDialogState struct {
 	AnnotateShowAuthor   bool
 	AnnotateShowTime     bool
 	JJBinary             string
+	TerminalCommand      string
 	DefaultCloneDir      string
 	LogLimitText         string
 	RemoteTimeoutTxt     string
@@ -139,6 +140,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		AnnotateShowAuthor:       a.cfg.AnnotateShowAuthor,
 		AnnotateShowTime:         a.cfg.AnnotateShowTime,
 		JJBinary:                 a.cfg.JJBinary,
+		TerminalCommand:          a.cfg.TerminalCommand,
 		DefaultCloneDir:          a.cfg.DefaultCloneDir,
 		LogLimitText:             strconv.Itoa(a.cfg.LogLimit),
 		RemoteTimeoutTxt:         strconv.Itoa(a.cfg.RemoteTimeoutSec),
@@ -285,6 +287,7 @@ func (a *App) applySettings() {
 	if bin := strings.TrimSpace(a.settingsDlg.JJBinary); bin != "" {
 		a.cfg.JJBinary = bin
 	}
+	a.cfg.TerminalCommand = strings.TrimSpace(a.settingsDlg.TerminalCommand)
 	a.cfg.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
 	prevLogLimit := a.cfg.LogLimit
 	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
@@ -1054,6 +1057,13 @@ func (a *App) renderSettingsIntegrationsTab(c *ui.Context) {
 		components.TextBox(c.Key("settings-self-aliases"), &a.settingsDlg.SelfAliasesText, components.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.settings.self_aliases_placeholder")).FillWidth()
 		components.Text(c, a.tr.T("settings.int.safety_hint")).FontSize(12).TextColor(t.TextMuted)
+	})
+
+	a.settingsSectionCard(c, "sec-int-terminal", a.tr.T("settings.int.terminal_title"), func() {
+		components.Text(c, a.tr.T("settings.int.terminal_cmd")).FontSize(12).TextColor(t.TextMuted)
+		components.TextBox(c.Key("settings-terminal-cmd"), &a.settingsDlg.TerminalCommand, components.TextBoxOptions{}).
+			Placeholder(a.tr.T("settings.int.terminal_placeholder")).FillWidth()
+		components.Text(c, a.tr.T("settings.int.terminal_hint")).FontSize(12).TextColor(t.TextMuted).FillWidth()
 	})
 }
 

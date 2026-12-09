@@ -377,4 +377,10 @@ var enMessages = map[string]string{
 	"dialog.parallelize.message":               "Make %d selected revisions siblings; changes outside the selection keep their relationship.",
 	"parallelize.invalid":                      "Select at least two mutable, non-root revisions.",
 	"toast.parallelized":                       "Parallelized revisions.",
+	"toolbar.open_terminal":                    "Open Terminal in Repository",
+	"settings.int.terminal_title":              "Terminal",
+	"settings.int.terminal_cmd":                "Custom Terminal Command (leave empty for system default)",
+	"settings.int.terminal_placeholder":        "e.g. kitty --directory {dir} or alacritty",
+	"settings.int.terminal_hint":               "Optional {dir} placeholder is replaced with the repository path; otherwise the working directory is set to the repository.",
+	"err.open_terminal_failed":                 "Could not open terminal: %v",
 }

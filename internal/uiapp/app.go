@@ -38,6 +38,7 @@ type Options struct {
 	WatcherFactory  workspace.WatcherFactory
 	PostUI          func(func())
 	OpenDirDialog   func() (string, error)
+	LaunchTerminal  func(repoDir, configuredCmd string) error
 	OnLocaleSync    func(locale string)
 	OnThemeSync     func(dark, followSystem bool)
 	OnExit         func()
@@ -57,8 +58,9 @@ type App struct {
 	runner        *jj.ExecRunner
 	wsMgr         *workspace.Manager
 	postUI        func(func())
-	openDirDialog func() (string, error)
-	launchPath    func(absolute string, directory, edit bool) error
+	openDirDialog  func() (string, error)
+	launchPath     func(absolute string, directory, edit bool) error
+	launchTerminal func(repoDir, configuredCmd string) error
 	onLocaleSync     func(locale string)
 	onThemeSync      func(dark, followSystem bool)
 	onExit        func()
@@ -186,6 +188,7 @@ func NewApp(opts Options) *App {
 		wsMgr:              workspace.NewManager(opts.WatcherFactory),
 		postUI:             postUI,
 		openDirDialog:      openDlg,
+		launchTerminal:     opts.LaunchTerminal,
 		onLocaleSync:       opts.OnLocaleSync,
 		onThemeSync:        opts.OnThemeSync,
 		onExit:             opts.OnExit,
@@ -342,6 +345,25 @@ func (a *App) execLaunchPath(absolute string, directory, edit bool) error {
 		return a.launchPath(absolute, directory, edit)
 	}
 	return launchWorkspacePath(absolute, directory, edit)
+}
+
+func (a *App) openRepoTerminal(p *ProjectUIState) {
+	if p == nil || strings.TrimSpace(p.Path) == "" {
+		return
+	}
+	repoDir := p.Path
+	configuredCmd := a.cfg.TerminalCommand
+	launch := a.launchTerminal
+	if launch == nil {
+		launch = launchTerminalInDir
+	}
+	a.goBG(func() {
+		if err := launch(repoDir, configuredCmd); err != nil {
+			a.postUI(func() {
+				a.pushToast(components.ToastError, a.tr.Tf("err.open_terminal_failed", err))
+			})
+		}
+	})
 }
 
 func (a *App) goBG(fn func()) {

@@ -97,6 +97,22 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 func (a *App) ViewHeaderActions(c *ui.Context) {
 	t := c.Theme()
 	width, _ := c.Size()
+	active := a.activeProject()
+	termDisabled := active == nil || strings.TrimSpace(active.Path) == ""
+	termBtn := components.Button(c.Key("header-open-terminal"), "", components.ButtonGhost).
+		Size(28, 28).Padding(0).Center().Radius(t.Radius).
+		Border(1, a.theme.SubtleBorder).
+		Background(t.Surface).
+		Label(a.tr.T("toolbar.open_terminal")).
+		Tooltip(a.tr.T("toolbar.open_terminal")).
+		Disabled(termDisabled).
+		Children(func() {
+			components.Icon(c, lucide.Terminal()).Size(13, 13).TextColor(t.TextMuted)
+		})
+	if termBtn.Clicked() {
+		a.openRepoTerminal(active)
+	}
+
 	cmdBtn := components.Button(c.Key("header-cmd-palette"), "", components.ButtonGhost).
 		Height(28).Padding(0, t.Space(1.75)).Radius(t.Radius).
 		Border(1, a.theme.SubtleBorder).
