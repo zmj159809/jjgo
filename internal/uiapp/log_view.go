@@ -824,7 +824,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 						}, nil)
 					}
 				}
-				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, func(path string) {
+				a.renderChangedFileTreeWithHook(c, &p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, nil, func(path string) {
 					p.SelectedFile = path
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
 				}, func(m *ui.Menu, path string) {
@@ -843,7 +843,7 @@ func (a *App) renderChangedFileTree(
 	checkPtr func(path string) *bool,
 	onSelectFile func(string),
 ) {
-	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, onSelectFile, nil)
+	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, nil, onSelectFile, nil)
 }
 
 func (a *App) renderChangedFileTreeWithHook(
@@ -854,6 +854,7 @@ func (a *App) renderChangedFileTreeWithHook(
 	checkPtr func(path string) *bool,
 	checksDisabled bool,
 	onCheckChanged func(path string, checked bool),
+	onDirCheck func(path string, checked bool),
 	onSelectFile func(string),
 	onFileMenu func(*ui.Menu, string),
 ) {
@@ -864,6 +865,11 @@ func (a *App) renderChangedFileTreeWithHook(
 	out := ui.Outline(c, state, tree.roots, tree.childrenOf, func(item string) {
 		if tree.isDir(item) {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				if checkPtr != nil && onDirCheck != nil {
+					dirState := tree.checkStateUnder(item, func(f string) bool { return *checkPtr(f) })
+					ui.CheckboxState(c.Key("chk-dir-"+item), &dirState, "").Disabled(checksDisabled).
+						OnChange(func() { onDirCheck(item, dirState == ui.CheckOn) })
+				}
 				components.Icon(c, lucide.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
 				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…")
 			})

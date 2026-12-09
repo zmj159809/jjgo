@@ -603,6 +603,13 @@ func (p *ProjectUIState) setAllWCChecked(checked bool) {
 	}
 }
 
+// setWCDirChecked checks or unchecks every changed file below dir.
+func (p *ProjectUIState) setWCDirChecked(dir string, checked bool) {
+	for _, path := range p.WCFileTreeData.filesUnder(dir) {
+		*p.wcCheckPtr(path) = checked
+	}
+}
+
 func (p *ProjectUIState) checkedWCPaths() []string {
 	var paths []string
 	for _, f := range p.WCFiles {

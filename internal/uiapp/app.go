@@ -1376,8 +1376,9 @@ func (a *App) execDescribe(p *ProjectUIState, commitID, msg string) {
 }
 
 func (a *App) execCommit(p *ProjectUIState, msg string) {
+	paths := p.checkedWCPaths()
 	a.runWriteOpInternal(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
-		return client.Commit(ctx, msg)
+		return client.Commit(ctx, msg, paths...)
 	})
 }
 

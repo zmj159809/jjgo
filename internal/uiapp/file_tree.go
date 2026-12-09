@@ -105,6 +105,45 @@ func (d fileTreeData) baseName(item string) string {
 	return path.Base(item)
 }
 
+// checkStateUnder reports whether every, some, or none of the changed
+// files at or below item are checked.
+func (d fileTreeData) checkStateUnder(item string, checked func(string) bool) ui.CheckState {
+	files := d.filesUnder(item)
+	if len(files) == 0 {
+		return ui.CheckOff
+	}
+	on := 0
+	for _, f := range files {
+		if checked(f) {
+			on++
+		}
+	}
+	switch {
+	case on == len(files):
+		return ui.CheckOn
+	case on > 0:
+		return ui.CheckMixed
+	}
+	return ui.CheckOff
+}
+
+// filesUnder returns the changed-file paths at or below item.
+func (d fileTreeData) filesUnder(item string) []string {
+	var out []string
+	var walk func(string)
+	walk = func(p string) {
+		if d.isDir(p) {
+			for _, kid := range d.childrenOf(p) {
+				walk(kid)
+			}
+			return
+		}
+		out = append(out, p)
+	}
+	walk(item)
+	return out
+}
+
 func openAllTreeDirs(state *ui.OutlineState[string], data fileTreeData) {
 	state.Open.Clear()
 	for _, dir := range data.dirs {

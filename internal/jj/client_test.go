@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,53 @@ func TestResultErrorClassifiesStaleWorkingCopy(t *testing.T) {
 	if !errors.Is(err, ErrStaleWorkingCopy) {
 		t.Fatalf("stale working-copy error = %v, want ErrStaleWorkingCopy", err)
 	}
+}
+
+func TestCommitArgs(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		paths []string
+		want  []string
+	}{
+		{"all files", nil, []string{"commit", "-m", "feat: x"}},
+		{"blank paths commit all", []string{"  ", "./"}, []string{"commit", "-m", "feat: x"}},
+		{
+			"selected files",
+			[]string{"b.txt", `dir\a b.txt`, "/leading.txt"},
+			[]string{"commit", "-m", "feat: x", "--", `root-file:"b.txt"`, `root-file:"dir/a b.txt"`, `root-file:"/leading.txt"`},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := CommitArgs("feat: x", tc.paths...); !slices.Equal(got, tc.want) {
+				t.Fatalf("CommitArgs = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCommitOnlySelectedPaths(t *testing.T) {
+	t.Parallel()
+	_, _, client := initTestJJRepo(t)
+	ctx := t.Context()
+	writePartialFixture(t, client, "keep.txt", "keep\n")
+	writePartialFixture(t, client, "move.txt", "move\n")
+	if err := client.Commit(ctx, "feat: base"); err != nil {
+		t.Fatal(err)
+	}
+	writePartialFixture(t, client, "keep.txt", "keep changed\n")
+	writePartialFixture(t, client, "move.txt", "move changed\n")
+	if err := client.Commit(ctx, "feat: only keep", "keep.txt"); err != nil {
+		t.Fatal(err)
+	}
+	// The checked file lands in the commit; the rest stays in the new
+	// working-copy commit.
+	assertPartialText(t, client, "@-", "keep.txt", "keep changed\n")
+	assertPartialText(t, client, "@-", "move.txt", "move\n")
+	assertPartialText(t, client, "@", "keep.txt", "keep changed\n")
+	assertPartialText(t, client, "@", "move.txt", "move changed\n")
 }
 
 func requireJJ(t *testing.T) {

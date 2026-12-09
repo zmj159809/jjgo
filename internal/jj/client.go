@@ -340,12 +340,21 @@ func (c *Client) Describe(ctx context.Context, commitID, message string) error {
 }
 
 // Commit commits the current working copy with message and starts a new change.
-func (c *Client) Commit(ctx context.Context, message string) error {
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"commit", "-m", message},
-	})
+// When paths are given, only those files go into the commit and the remaining
+// changes stay in the new working copy.
+func (c *Client) Commit(ctx context.Context, message string, paths ...string) error {
+	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: CommitArgs(message, paths...)})
 	return resultError("jj commit", res)
+}
+
+// CommitArgs returns the CLI args for Commit.
+func CommitArgs(message string, paths ...string) []string {
+	args := []string{"commit", "-m", message}
+	if clean := normalizeFilesetPaths(paths); len(clean) > 0 {
+		args = append(args, "--")
+		args = append(args, clean...)
+	}
+	return args
 }
 
 // New creates a new empty change on top of parentCommitIDs (or @ if empty).
