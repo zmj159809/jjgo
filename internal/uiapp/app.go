@@ -40,9 +40,9 @@ type Options struct {
 	OpenDirDialog   func() (string, error)
 	OnLocaleSync    func(locale string)
 	OnThemeSync     func(dark, followSystem bool)
-	OnExit          func()
-	EmbeddedHeader  bool
-	AppVersion      string
+	OnExit         func()
+	EmbeddedHeader bool
+	AppVersion     string
 }
 
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
@@ -59,9 +59,10 @@ type App struct {
 	postUI        func(func())
 	openDirDialog func() (string, error)
 	launchPath    func(absolute string, directory, edit bool) error
-	onLocaleSync  func(locale string)
-	onThemeSync   func(dark, followSystem bool)
+	onLocaleSync     func(locale string)
+	onThemeSync      func(dark, followSystem bool)
 	onExit        func()
+	diffPopout    diffPopoutState
 	inShell       bool
 	appVersion    string
 	appIcon       ui.ImageSource
@@ -213,6 +214,7 @@ func NewApp(opts Options) *App {
 
 // Close releases all background repository watchers and cancels in-flight project jobs.
 func (a *App) Close() {
+	a.closeDiffPopout()
 	a.cancelGitHubImport()
 	a.cancelGitHubPullDialog()
 	a.closeHistoryDialog()
@@ -451,6 +453,7 @@ func (a *App) ViewContent(c *ui.Context) {
 		a.renderStatusBar(c)
 	})
 
+	a.renderDiffPopoutOverlay(c)
 	a.renderDialogs(c)
 	a.renderGitHubImportDialog(c)
 	a.renderCommandPalette(c)

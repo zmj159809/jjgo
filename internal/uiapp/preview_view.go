@@ -276,14 +276,28 @@ func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string,
 }
 
 func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	a.renderPreviewPaneEx(c, p, beforeRev, afterRev, selectedFile, isRange, false)
+}
+
+func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
 	t := c.Theme()
+	if a.diffPopout.open && !inPopout {
+		ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+			a.renderDockedOutPlaceholder(c)
+		})
+		return
+	}
 	mode := PreviewDiff
 	canRender := afterRev != "" && canRenderPreview(selectedFile)
 	if canRender && p.Preview.matches(beforeRev, afterRev, selectedFile) {
 		mode = p.Preview.Mode
 	}
-	ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		a.renderPreviewHeader(c, p, beforeRev, afterRev, selectedFile, mode, canRender)
+	pane := ui.Column(c).Key("diff-pane").Fill().Background(t.Surface)
+	if !inPopout {
+		pane = pane.Border(1, t.Border).Radius(t.Radius).Clip()
+	}
+	pane.Children(func() {
+		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, mode, canRender, inPopout)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
@@ -292,6 +306,10 @@ func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, aft
 }
 
 func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
+	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, mode, canRender, false)
+}
+
+func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender, inPopout bool) {
 	t := c.Theme()
 	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
@@ -365,6 +383,22 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 			if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
 				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 				a.openPreviewFileExternal(p, selectedFile)
+			}
+		}
+
+		if !a.diffPopout.open && !inPopout {
+			popLabel := a.tr.T("diff.popout")
+			if components.Button(c.Key("diff-popout"), "", components.ButtonGhost).
+				Padding(t.Space(0.75), t.Space(1.5)).
+				Label(popLabel).
+				Tooltip(popLabel).
+				Children(func() {
+					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.PictureInPicture2()).Size(13, 13)
+						components.Text(c, popLabel).FontSize(12)
+					})
+				}).Clicked() {
+				a.openDiffPopout()
 			}
 		}
 	})
