@@ -1683,6 +1683,49 @@ func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
 	}
 }
 
+func (a *App) promptParallelize(p *ProjectUIState) {
+	chosen := p.selectedRevisionsOldestFirst()
+	if len(chosen) < 2 {
+		p.StatusErr = a.tr.T("parallelize.invalid")
+		return
+	}
+	ids := make([]string, len(chosen))
+	for i, rev := range chosen {
+		if rev.Root || rev.Immutable {
+			p.StatusErr = a.tr.T("parallelize.invalid")
+			return
+		}
+		ids[i] = rev.CommitID
+	}
+	args, err := jj.ParallelizeArgs(ids)
+	if err != nil {
+		p.StatusErr = err.Error()
+		return
+	}
+	labels := make([]string, len(ids))
+	for i, id := range ids {
+		labels[i] = p.revisionLabel(id)
+	}
+	a.confirmDlg = ConfirmDialogState{
+		Open:           true,
+		ProjectID:      p.ID,
+		Title:          a.tr.T("dialog.parallelize.title"),
+		Message:        a.tr.Tf("dialog.parallelize.message", len(chosen)),
+		Affected:       labels,
+		CommandPreview: jj.FormatCommandPreview(args...),
+		OnConfirm: func() {
+			p.LogSelection.Clear()
+			a.execParallelize(p, ids)
+		},
+	}
+}
+
+func (a *App) execParallelize(p *ProjectUIState, ids []string) {
+	a.runWriteOpInternal(p, "toast.parallelized", false, func(ctx context.Context, client *jj.Client) error {
+		return client.Parallelize(ctx, ids)
+	})
+}
+
 func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
 	if p == nil || p.Project == nil || p.Loading || p.OpID == "" || op.ID == "" || (revert && op.Root) || (!revert && op.Current) {
 		return

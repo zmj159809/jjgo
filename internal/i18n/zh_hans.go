@@ -190,6 +190,7 @@ var zhHansMessages = map[string]string{
 	"action.duplicate":                         "复制 (Duplicate)",
 	"action.absorb":                            "自动吸收 (Absorb)",
 	"action.simplify_parents":                  "简化父节点 (Simplify Parents)",
+	"action.parallelize":                       "并行化...",
 	"toast.parents_simplified":                 "已简化冗余父节点。",
 	"wc.select_all":                            "全选",
 	"wc.select_none":                           "清空",
@@ -366,4 +367,8 @@ var zhHansMessages = map[string]string{
 	"review.save_in_progress":                  "正在保存评审记录…",
 	"review.store_error":                       "评审数据无法加载：%s",
 	"dialog.guard.truncated":                   "合并范围超过检测上限，可能还存在更多未评审变更。",
+	"dialog.parallelize.title":                 "并行化变更",
+	"dialog.parallelize.message":               "将选中的 %d 个变更变为同级兄弟提交；选择范围之外的变更保持原有关系。",
+	"parallelize.invalid":                      "请至少选择两个可变且非 root 的变更。",
+	"toast.parallelized":                       "已并行化变更。",
 }

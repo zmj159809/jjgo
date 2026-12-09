@@ -353,6 +353,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 						a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
 					}
+					if components.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+						a.promptParallelize(p)
+					}
 				})
 			} else if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
 				ui.Row(c).Key("multi-sel-n-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
@@ -366,6 +370,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 							ids[i] = r.CommitID
 						}
 						a.openMergeDialogParents(p, ids)
+					}
+					if components.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+						a.promptParallelize(p)
 					}
 				})
 			} else if p.CompareBaseCommitID != "" {

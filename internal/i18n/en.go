@@ -190,6 +190,7 @@ var enMessages = map[string]string{
 	"action.duplicate":                         "Duplicate",
 	"action.absorb":                            "Absorb",
 	"action.simplify_parents":                  "Simplify Parents",
+	"action.parallelize":                       "Parallelize...",
 	"toast.parents_simplified":                 "Simplified redundant parent edges.",
 	"wc.select_all":                            "Select All",
 	"wc.select_none":                           "Clear",
@@ -366,4 +367,8 @@ var enMessages = map[string]string{
 	"review.save_in_progress":                  "Saving review records…",
 	"review.store_error":                       "Review data could not be loaded: %s",
 	"dialog.guard.truncated":                   "The merge scope exceeds the check limit — additional unreviewed changes may exist.",
+	"dialog.parallelize.title":                 "Parallelize Revisions",
+	"dialog.parallelize.message":               "Make %d selected revisions siblings; changes outside the selection keep their relationship.",
+	"parallelize.invalid":                      "Select at least two mutable, non-root revisions.",
+	"toast.parallelized":                       "Parallelized revisions.",
 }
