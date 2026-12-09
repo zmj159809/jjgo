@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -103,7 +104,7 @@ func TestSaveAndLoadRoundTrip(t *testing.T) {
 	want.Locale = "zh-Hans"
 	want.SelfEmailAliases = []string{"dev@example.com"}
 	now := time.Date(2026, 12, 2, 5, 0, 0, 0, time.UTC)
-	entry := want.UpsertProject(`D:\repo\demo\`, now)
+	entry := want.UpsertProject(filepath.Join(t.TempDir(), "repo", "demo"), now)
 
 	if err := Save(path, want); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -298,31 +299,46 @@ func TestUpsertProjectDeduplicatesAndOrdersRecentFirst(t *testing.T) {
 	t1 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	t2 := t1.Add(time.Hour)
 	t3 := t2.Add(time.Hour)
+	root := t.TempDir()
+	alphaPath := filepath.Join(root, "repos", "alpha")
+	betaPath := filepath.Join(root, "repos", "beta")
 
-	p1 := cfg.UpsertProject(`D:\repos\alpha`, t1)
-	p2 := cfg.UpsertProject(`D:\repos\beta`, t2)
+	p1 := cfg.UpsertProject(alphaPath, t1)
+	p2 := cfg.UpsertProject(betaPath, t2)
 	if len(cfg.Projects) != 2 || cfg.Projects[0].ID != p2.ID {
 		t.Fatalf("unexpected order after 2 inserts: %+v", cfg.Projects)
 	}
 
-	// Re-open alpha with trailing separator and different case (Windows semantics).
-	cfg.UpsertProject(`d:\repos\alpha\`, t3)
-	if len(cfg.Projects) != 2 {
-		t.Fatalf("expected deduplication to keep 2 projects, got %d", len(cfg.Projects))
+	// Re-open alpha with a trailing separator everywhere and Windows case
+	// variation where paths are case-insensitive.
+	reopenedAlphaPath := strings.ToUpper(alphaPath) + string(filepath.Separator)
+	cfg.UpsertProject(reopenedAlphaPath, t3)
+	wantCount := 2
+	if runtime.GOOS != "windows" {
+		wantCount = 3
 	}
-	if cfg.Projects[0].ID != p1.ID || cfg.ActiveProjectID != p1.ID {
-		t.Fatalf("expected alpha promoted to front & active, got %+v", cfg.Projects)
+	if len(cfg.Projects) != wantCount {
+		t.Fatalf("expected %d projects after reopening alpha, got %d", wantCount, len(cfg.Projects))
+	}
+	wantActiveID := cfg.Projects[0].ID
+	if runtime.GOOS == "windows" && wantActiveID != p1.ID {
+		t.Fatalf("Windows path spelling should reopen the existing alpha project, got %+v", cfg.Projects)
+	}
+	if cfg.ActiveProjectID != wantActiveID {
+		t.Fatalf("ActiveProjectID = %q, want promoted project %q", cfg.ActiveProjectID, wantActiveID)
 	}
 }
 
 func TestResolveAppBaseDir(t *testing.T) {
-	normalExe := `D:\tools\jjgo\jjgo.exe`
-	if got := resolveAppBaseDir(normalExe, `D:\other`); got != `D:\tools\jjgo` {
-		t.Fatalf("normalExe base dir = %q, want %q", got, `D:\tools\jjgo`)
+	root := t.TempDir()
+	installDir := filepath.Join(root, "tools", "jjgo")
+	normalExe := filepath.Join(installDir, "jjgo.exe")
+	if got := resolveAppBaseDir(normalExe, filepath.Join(root, "other")); got != installDir {
+		t.Fatalf("normalExe base dir = %q, want %q", got, installDir)
 	}
 
-	tempExe := `C:\Users\demo\AppData\Local\Temp\go-build12345\b001\exe\jjgo.exe`
-	wd := `D:\project\golang\src\jjgo`
+	wd := filepath.Join(root, "project", "golang", "src", "jjgo")
+	tempExe := filepath.Join(root, "go-build12345", "b001", "exe", "jjgo.exe")
 	if got := resolveAppBaseDir(tempExe, wd); got != wd {
 		t.Fatalf("go-build temp exe base dir = %q, want %q", got, wd)
 	}
