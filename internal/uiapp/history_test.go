@@ -43,7 +43,7 @@ func TestHistoryViewsFromLogMenus_Slow(t *testing.T) {
 	if err := tt.RightClick("wip: edit hello"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Change Evolution"); err != nil {
+	if err := tt.ChooseMenuItem("Compare and History", "Change Evolution"); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, q, "evolution interdiff", func() bool {

@@ -173,7 +173,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
 	}
 	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
-	if err := tt.ChooseMenuItem(app.tr.T("refs.workspace_from_change")); err != nil {
+	if err := tt.ChooseMenuItem(app.tr.T("log.menu.bookmarks"), app.tr.T("refs.workspace_from_change")); err != nil {
 		t.Fatalf("choose New Workspace from Change: %v", err)
 	}
 	tt.Frame()

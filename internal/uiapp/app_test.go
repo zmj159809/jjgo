@@ -428,6 +428,9 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	if p.SelectedRow != 1 {
 		t.Fatalf("expected right-clicked row 1 selected, got %d", p.SelectedRow)
 	}
+	if slices.Contains(tt.Menu(), app.tr.T("merge.open")) {
+		t.Fatal("unexpected resolve action for a conflict-free revision")
+	}
 	if !slices.Contains(tt.Menu(), app.tr.T("detail.copy_change")) {
 		t.Fatalf("change context menu is missing copy action: %q", tt.Menu())
 	}

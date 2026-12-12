@@ -35,7 +35,7 @@ func TestSimplifyParentsFromLog_Slow(t *testing.T) {
 	if err := tt.RightClick("redundant merge"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.ChooseMenuItem("Simplify Parents"); err != nil {
+	if err := tt.ChooseMenuItem("Rewrite Change", "Simplify Parents"); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, q, "redundant edge removed", func() bool {

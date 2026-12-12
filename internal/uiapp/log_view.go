@@ -434,69 +434,78 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
 				a.openDescribeDialog(p, r)
 			}
+			if r.Conflict && m.Item(a.tr.T("merge.open")).Disabled(p.Loading).Chosen() {
+				a.openConflictView(p, r)
+			}
 			if m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").Chosen() {
 				services.WriteClipboard(r.DisplayChangeID())
 				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
-			}
-			if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
-				a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())
-			}
-			m.Separator()
-			if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
-				a.openCompare(p, r.Parents[0], r.CommitID)
-			}
-			if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
-				a.openHistoryDialog(p, r.CommitID, "", false)
-			}
-			if m.Item(a.tr.T("compare.set_base")).Chosen() {
-				p.CompareBaseCommitID = r.CommitID
-				p.CompareBaseLabel = r.DisplayChangeID()
-			}
-			if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
-				if m.Item(a.tr.T("compare.with_base")).Chosen() {
-					a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
-				}
-			}
-			m.Separator()
-			if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-				a.openSquashDialog(p, r, nil)
-			}
-			if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-				a.openSplitDialog(p, r, nil)
 			}
 			wc := p.WorkingCopy
 			disableWCAction := p.Loading || wc == nil || wc.Immutable || wc.Root || wc.CommitID == r.CommitID
 			if m.Item(a.tr.T("node.rebase")).Disabled(disableWCAction).Chosen() {
 				a.promptRebaseHere(p, r)
 			}
-			if m.Item(a.tr.T("action.simplify_parents")).Disabled(p.Loading || r.Immutable || r.Root || len(r.Parents) < 2).Chosen() {
-				a.execSimplifyParents(p, r.CommitID)
-			}
-			if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
-				a.execDuplicate(p, r.CommitID)
-			}
-			if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-				a.execAbsorb(p, r.CommitID)
-			}
 			m.Separator()
-			if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
-				a.openBookmarkCreateDialog(p, r.CommitID)
-			}
-			if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
-				a.execBookmarkAdvance(p, nil, r.CommitID)
-			}
-			m.Separator()
-			if m.Item(a.tr.T("refs.tag_create")).Disabled(p.Loading || r.Root).Chosen() {
-				a.openTagCreateDialog(p, r.CommitID)
-			}
-			for _, tg := range p.localTagsForCommit(r.CommitID) {
-				if m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
-					a.openPushTagDialog(p, tg.Name)
+			m.Submenu(a.tr.T("log.menu.compare"), func(m *ui.Menu) {
+				if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
+					a.openCompare(p, r.Parents[0], r.CommitID)
 				}
-				if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
-					a.promptTagDelete(p, tg.Name)
+				if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
+					a.openHistoryDialog(p, r.CommitID, "", false)
 				}
-			}
+				if m.Item(a.tr.T("compare.set_base")).Chosen() {
+					p.CompareBaseCommitID = r.CommitID
+					p.CompareBaseLabel = r.DisplayChangeID()
+				}
+				if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
+					if m.Item(a.tr.T("compare.with_base")).Chosen() {
+						a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
+					}
+				}
+			})
+			m.Submenu(a.tr.T("log.menu.rewrite"), func(m *ui.Menu) {
+				if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+					a.openSquashDialog(p, r, nil)
+				}
+				if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+					a.openSplitDialog(p, r, nil)
+				}
+				if m.Item(a.tr.T("action.simplify_parents")).Disabled(p.Loading || r.Immutable || r.Root || len(r.Parents) < 2).Chosen() {
+					a.execSimplifyParents(p, r.CommitID)
+				}
+				if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
+					a.execDuplicate(p, r.CommitID)
+				}
+				if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+					a.execAbsorb(p, r.CommitID)
+				}
+			})
+			m.Submenu(a.tr.T("log.menu.bookmarks"), func(m *ui.Menu) {
+				if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
+					a.openBookmarkCreateDialog(p, r.CommitID)
+				}
+				if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
+					a.execBookmarkAdvance(p, nil, r.CommitID)
+				}
+				m.Separator()
+				if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
+					a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())
+				}
+			})
+			m.Submenu(a.tr.T("refs.tags"), func(m *ui.Menu) {
+				if m.Item(a.tr.T("refs.tag_create")).Disabled(p.Loading || r.Root).Chosen() {
+					a.openTagCreateDialog(p, r.CommitID)
+				}
+				for _, tg := range p.localTagsForCommit(r.CommitID) {
+					if m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
+						a.openPushTagDialog(p, tg.Name)
+					}
+					if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
+						a.promptTagDelete(p, tg.Name)
+					}
+				}
+			})
 			m.Separator()
 			if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
 				a.promptAbandon(p, r)
