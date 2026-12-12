@@ -469,6 +469,9 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			if m.Item(a.tr.T("node.rebase")).Disabled(disableWCAction).Chosen() {
 				a.promptRebaseHere(p, r)
 			}
+			if m.Item(a.tr.T("action.simplify_parents")).Disabled(p.Loading || r.Immutable || r.Root || len(r.Parents) < 2).Chosen() {
+				a.execSimplifyParents(p, r.CommitID)
+			}
 			if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
 				a.execDuplicate(p, r.CommitID)
 			}
