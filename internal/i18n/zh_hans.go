@@ -5,6 +5,8 @@ var zhHansMessages = map[string]string{
 	"toolbar.open_local":    "打开本地仓库…",
 	"refs.clear_filter":     "清除书签筛选（%d）",
 	"files.heading":         "工作区文件",
+	"files.untracked":       "未跟踪",
+	"files.ignored":         "已忽略",
 	"files.refresh":         "刷新目录",
 	"files.loading":         "正在加载文件…",
 	"files.empty":           "工作区没有文件。",

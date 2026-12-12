@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/jj"
 )
 
 func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
@@ -127,7 +128,20 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 			} else {
 				components.Icon(c, lucide.FileText()).Size(13, 13).TextColor(t.TextMuted)
 			}
-			components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…")
+			label := components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			var status string
+			tone := t.TextMuted
+			switch p.BrowserTreeData.statuses[item] {
+			case jj.WorkspaceUntracked:
+				status, tone = a.tr.T("files.untracked"), t.Danger.Mix(t.Text, 0.15)
+			case jj.WorkspaceIgnored:
+				status = a.tr.T("files.ignored")
+			}
+			if status != "" {
+				label.TextColor(tone)
+				components.Text(c, status).SingleLine().Shrink(0).FontSize(11).Padding(1, 5).Radius(4).
+					TextColor(tone.Mix(t.Text, 0.3)).Background(t.Surface.Mix(tone, 0.14))
+			}
 		})
 	}).FillWidth().Grow(1).MinHeight(0)
 	a.loadWorkspaceFolder(p)

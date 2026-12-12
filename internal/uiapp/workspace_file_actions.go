@@ -18,6 +18,51 @@ type workspaceFileActions struct {
 	busy                          bool
 }
 
+func addWorkspaceIgnoreRule(root, item string, directory bool) (string, error) {
+	if item == "." || !fs.ValidPath(item) || strings.ContainsAny(item, "\r\n") {
+		return "", errors.New("cannot ignore the workspace root")
+	}
+	rule := "/" + strings.NewReplacer("[", `\[`, "]", `\]`, "*", `\*`, "?", `\?`).Replace(item)
+	if directory {
+		rule += "/"
+	}
+	const name = ".gitignore"
+	original, note, err := readWorkspaceTextFile(root, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		workspace, err := os.OpenRoot(root)
+		if err != nil {
+			return "", err
+		}
+		defer workspace.Close()
+		file, err := workspace.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
+		if err != nil {
+			return "", err
+		}
+		text := rule + "\n"
+		_, err = file.WriteString(text)
+		return text, errors.Join(err, file.Close())
+	}
+	if err != nil {
+		return "", err
+	}
+	if note != "" {
+		return "", fmt.Errorf(".gitignore: %s", note)
+	}
+	newline := "\n"
+	if strings.Contains(original, "\r\n") {
+		newline = "\r\n"
+	}
+	text := original
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += newline
+	}
+	if strings.HasSuffix("\n"+text, "\n"+rule+newline) {
+		return original, nil
+	}
+	text += rule + newline
+	return text, writeWorkspaceTextFile(root, name, text, original)
+}
+
 // A UI-supplied name is one component, never an absolute path, traversal,
 // Windows alternate stream, device name or spelling aliased by Windows.
 func workspaceEntryName(name string) error {

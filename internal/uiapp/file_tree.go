@@ -13,6 +13,8 @@ type fileTreeData struct {
 	roots    []string
 	children map[string][]string
 	byPath   map[string]jj.ChangedFile
+	tracking *jj.WorkspaceTracking
+	statuses map[string]jj.WorkspacePathStatus
 	dirs     []string
 }
 

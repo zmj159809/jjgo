@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/jj"
 )
 
 func (a *App) renderWorkspaceAddMenu(m *components.Menu, p *ProjectUIState) {
@@ -50,9 +51,60 @@ func (a *App) attachWorkspaceFileMenu(services ui.Services, target ui.Element, p
 		if !isDir && m.Item(a.tr.T("files.action.edit")).Disabled(locked).Chosen() {
 			a.launchWorkspaceFile(p, item, true)
 		}
+		if item != "." {
+			m.Separator()
+			busy := locked || p.Loading || p.FileEditorBusy
+			if m.Item(a.tr.T("files.action.ignore")).Disabled(busy || p.BrowserTreeData.statuses[item] == jj.WorkspaceIgnored).Chosen() {
+				a.changeWorkspaceTracking(p, item, false)
+			}
+			if m.Item(a.tr.T("files.action.untrack")).Disabled(busy || !p.BrowserTreeData.tracking.Tracked(item)).Chosen() {
+				a.changeWorkspaceTracking(p, item, true)
+			}
+		}
 		if !isDir && p.WorkingCopy != nil {
 			m.Separator()
 			a.fileHistoryMenu(m, p, p.WorkingCopy.CommitID, item)
+		}
+	})
+}
+
+func (a *App) changeWorkspaceTracking(project *ProjectUIState, item string, untrack bool) {
+	const ignoreFile = ".gitignore"
+	if doc := project.FileDocuments[ignoreFile]; doc != nil && doc.Editor.Buffer.Modified() {
+		project.FileActions.problem = a.tr.T("files.action.ignore_dirty")
+		return
+	}
+	ctx, tracking := project.bgContext(), project.BrowserTreeData.tracking
+	var updated string
+	var untrackErr error
+	a.runWorkspaceFileAction(project, true, func(root string) error {
+		_, directory, err := workspaceActionPath(root, item)
+		if err != nil {
+			return err
+		}
+		addRule, err := tracking.NeedsIgnoreRule(ctx, item, untrack)
+		if err != nil {
+			return err
+		}
+		if addRule {
+			updated, err = addWorkspaceIgnoreRule(root, item, directory)
+			if err != nil {
+				return err
+			}
+		}
+		if untrack {
+			untrackErr = tracking.Untrack(ctx, item)
+		}
+		return nil
+	}, func() {
+		if doc := project.FileDocuments[ignoreFile]; updated != "" && doc != nil && !doc.Editor.Buffer.Modified() {
+			doc.Editor.Buffer.Reset(updated)
+			doc.Original = updated
+		}
+		if untrackErr != nil {
+			project.FileActions.problem = untrackErr.Error()
+		} else if !untrack && tracking.Tracked(item) {
+			a.pushToast(components.ToastSuccess, a.tr.T("files.action.ignore_tracked"))
 		}
 	})
 }
@@ -112,12 +164,19 @@ func (a *App) runWorkspaceFileAction(p *ProjectUIState, mutate bool, fn func(roo
 	if s.busy || p.Path == "" || (mutate && (p.Loading || p.FileTreeLoading)) {
 		return
 	}
+	projectWrite := mutate && p.Project != nil
+	if projectWrite && !p.beginWrite(a.tr.T("status.loading")) {
+		return
+	}
 	s.busy, s.problem = true, ""
 	root := p.Path
 	a.goBG(func() {
 		err := fn(root)
 		a.postUI(func() {
 			s.busy = false
+			if projectWrite {
+				p.endWrite()
+			}
 			if p.Path != root || (p.Project != nil && a.projects[p.ID] != p) {
 				return
 			}

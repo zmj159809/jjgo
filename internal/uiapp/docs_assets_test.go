@@ -10,6 +10,7 @@ import (
 	"image/gif"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +26,56 @@ import (
 )
 
 const docsCaptureEnv = "JJGO_CAPTURE_DOCS"
+
+func TestCaptureWorkspaceTracking(t *testing.T) {
+	if os.Getenv(docsCaptureEnv) != "1" {
+		t.Skip("set JJGO_CAPTURE_DOCS=1 to generate the workspace preview")
+	}
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	for _, folder := range []string{"downloads", "drafts", "src"} {
+		if err := os.Mkdir(filepath.Join(root, folder), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, text := range map[string]string{
+		"src/main.go": "package main", "src/draft.go": "package main", "src/server.go": "package main",
+		".gitignore": "/downloads/\n*.log\n.env.local\n", "downloads/archive.zip": "", "drafts/notes.txt": "",
+		".env.local": "", "README.md": "", "build.log": "", "notes.txt": "",
+	} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("add", "-f", "--", ".gitignore", "README.md", "src/main.go", "src/server.go")
+	app, _, queue := newTestApp(t, i18n.LocaleZhHans)
+	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1}
+	project.BrowserTree.Open.Add("src")
+	const width, height = 480, 546
+	tester := ui.NewTester(func(ctx *ui.Context) {
+		app.loadWorkspaceFileTree(project, false)
+		app.renderWorkspaceFileSidebar(ctx, project)
+	}, width, height)
+	tester.SetZoom(1.5)
+	waitUntil(t, tester, queue, "expanded workspace tree", func() bool { return tester.HasText("main.go") })
+	if !tester.HasText("已忽略") || !tester.HasText("未跟踪") {
+		t.Fatalf("missing workspace status badges: %v", tester.Texts())
+	}
+	preview := image.NewRGBA(image.Rect(0, 0, width*2, height))
+	stddraw.Draw(preview, image.Rect(0, 0, width, height), tester.Image(), image.Point{}, stddraw.Src)
+	tester.SetDark(true)
+	tester.Frame()
+	stddraw.Draw(preview, image.Rect(width, 0, width*2, height), tester.Image(), image.Point{}, stddraw.Src)
+	docsSavePNG(t, "workspace-tracking.png", preview)
+}
 
 type docsCapture struct {
 	images []*image.RGBA

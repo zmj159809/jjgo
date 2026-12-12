@@ -5,6 +5,8 @@ var enMessages = map[string]string{
 	"toolbar.open_local":    "Open Local Repository…",
 	"refs.clear_filter":     "Clear bookmark filter (%d)",
 	"files.heading":         "Workspace Files",
+	"files.untracked":       "Untracked",
+	"files.ignored":         "Ignored",
 	"files.refresh":         "Refresh Tree",
 	"files.loading":         "Loading files…",
 	"files.empty":           "No files in this workspace.",

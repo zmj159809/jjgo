@@ -30,8 +30,13 @@ func (a *App) loadWorkspaceFileTree(p *ProjectUIState, force bool) {
 	p.FileTreeFolderLoading = false
 	p.FileTreeErr = ""
 	root := p.Path
+	ctx, runner := p.bgContext(), a.runner
 	a.goBG(func() {
 		tree, err := listWorkspaceFiles(root, ".")
+		if err == nil {
+			tree.tracking = runner.WorkspaceTracking(ctx, root)
+			tree.statuses = tree.tracking.Statuses(ctx, tree.roots)
+		}
 		a.postUI(func() {
 			if gen != p.FileTreeGen || a.isProjectClosed(p) {
 				return
@@ -64,8 +69,12 @@ func (a *App) loadWorkspaceFolder(p *ProjectUIState) {
 	}
 	p.FileTreeFolderLoading = true
 	gen, root := p.FileTreeGen, p.Path
+	ctx, tracking := p.bgContext(), p.BrowserTreeData.tracking
 	a.goBG(func() {
 		tree, err := listWorkspaceFiles(root, folder)
+		if err == nil {
+			tree.statuses = tracking.Statuses(ctx, tree.roots)
+		}
 		a.postUI(func() {
 			if gen != p.FileTreeGen || a.isProjectClosed(p) {
 				return
@@ -78,6 +87,7 @@ func (a *App) loadWorkspaceFolder(p *ProjectUIState) {
 			p.BrowserTreeData.children[folder] = tree.roots
 			maps.Copy(p.BrowserTreeData.children, tree.children)
 			maps.Copy(p.BrowserTreeData.byPath, tree.byPath)
+			maps.Copy(p.BrowserTreeData.statuses, tree.statuses)
 			p.BrowserTree.Generation++
 			a.loadWorkspaceFolder(p)
 		})
