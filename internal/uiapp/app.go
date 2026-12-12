@@ -1491,6 +1491,15 @@ func (a *App) execRebase(p *ProjectUIState, opts jj.RebaseOptions) {
 	})
 }
 
+func (a *App) execSimplifyParents(p *ProjectUIState, commitID string) {
+	if commitID == "" || a.blockIfDirtyDraft(p) {
+		return
+	}
+	a.runWriteOp(p, "toast.parents_simplified", func(ctx context.Context, client *jj.Client) error {
+		return client.SimplifyParents(ctx, commitID)
+	})
+}
+
 func (a *App) execDuplicate(p *ProjectUIState, commitID string) {
 	if commitID == "" {
 		return

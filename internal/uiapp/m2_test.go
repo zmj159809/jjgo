@@ -171,7 +171,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 		t.Fatal("missing revision row")
 	}
 	tt.RightClickAt(row.X+5, row.Y+row.H/2)
-	if err := tt.ChooseMenuItem("Create Bookmark"); err != nil {
+	if err := tt.ChooseMenuItem("Bookmarks and Workspaces", "Create Bookmark"); err != nil {
 		t.Fatalf("click Create Bookmark: %v", err)
 	}
 	if !app.bookmarkDlg.Open {

@@ -107,7 +107,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
 	}
 	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
-	if err := tt.ChooseMenuItem(app.tr.T("refs.tag_create")); err != nil {
+	if err := tt.ChooseMenuItem(app.tr.T("refs.tags"), app.tr.T("refs.tag_create")); err != nil {
 		t.Fatalf("choose Create Tag from log context menu: %v", err)
 	}
 	tt.Frame()
@@ -128,7 +128,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("expected 'feat: initial file' row after tagging, texts=%q", tt.Texts())
 	}
 	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
-	if err := tt.ChooseMenuItem(app.tr.Tf("refs.tag_delete_named", "v2.0.0")); err != nil {
+	if err := tt.ChooseMenuItem(app.tr.T("refs.tags"), app.tr.Tf("refs.tag_delete_named", "v2.0.0")); err != nil {
 		t.Fatalf("choose Delete Tag from log context menu: %v", err)
 	}
 	tt.Frame()

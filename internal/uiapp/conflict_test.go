@@ -61,8 +61,19 @@ func TestConflictRealThreePaneAndTools_Slow(t *testing.T) {
 	waitUntil(t, tt, q, "project ready", func() bool { p := a.activeProject(); return p != nil && p.WorkingCopy != nil && !p.Loading })
 	p := a.activeProject()
 	s := &p.ConflictUI
-	rev := jj.Revision{CommitID: target.Commit, ChangeID: target.Change, Conflict: true}
-	a.openConflictView(p, rev)
+	tt.Frame()
+	row, ok := tt.Find("conflict")
+	if !ok {
+		t.Fatal("missing conflict badge in log")
+	}
+	col, ok := tt.Find("Change")
+	if !ok {
+		t.Fatal("missing change column in log")
+	}
+	tt.RightClickAt(col.X+5, row.Y+row.H/2)
+	if err := tt.ChooseMenuItem(a.tr.T("merge.open")); err != nil {
+		t.Fatal(err)
+	}
 	waitUntil(t, tt, q, "historical revision prompt", func() bool { return s.loaded && !s.busy })
 	if h, _ := c.ConflictHead(ctx); h != other || s.doc != nil {
 		t.Fatal("opening historical revision changed @ or exposed writable merge")
