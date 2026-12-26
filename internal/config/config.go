@@ -86,9 +86,10 @@ type Config struct {
 	DefaultCloneDir      string         `json:"default_clone_dir,omitempty"`
 	BookmarkSwitchMode   string         `json:"bookmark_switch_mode"`
 	HideGitTrackingRefs  bool           `json:"hide_git_tracking_refs"`
-	AnnotateShowChangeID bool           `json:"annotate_show_change_id"`
-	AnnotateShowAuthor   bool           `json:"annotate_show_author"`
-	AnnotateShowTime     bool           `json:"annotate_show_time"`
+	AnnotateShowChangeID   bool           `json:"annotate_show_change_id"`
+	AnnotateShowAuthor     bool           `json:"annotate_show_author"`
+	AnnotateShowTime       bool           `json:"annotate_show_time"`
+	SkipChunkRevertConfirm bool           `json:"skip_chunk_revert_confirm,omitempty"`
 	LogLimit             int            `json:"log_limit"`
 	ReviewGuardEnabled   bool           `json:"review_guard_enabled"`
 	SelfEmailAliases     []string       `json:"self_email_aliases,omitempty"`
