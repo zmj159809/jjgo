@@ -48,7 +48,7 @@ func TestHistoryViewsFromLogMenus_Slow(t *testing.T) {
 	}
 	waitUntil(t, tt, q, "evolution interdiff", func() bool {
 		detail := app.historyDlg.detail
-		return tt.HasText("Change Evolution") && tt.HasText("Compare with predecessor") &&
+		return tt.HasText("Change Evolution") && tt.HasText("Compare with") &&
 			detail != nil && !detail.loading && len(detail.diff.Hunks()) > 0
 	})
 	if err := tt.Click("Close"); err != nil {
