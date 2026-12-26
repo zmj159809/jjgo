@@ -100,6 +100,12 @@ func (a *App) renderStatusBar(c *ui.Context) {
 				components.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
 			} else if statusErr != "" {
 				components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+			} else if p != nil && (p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0) {
+				msg := a.tr.T("status.syncing_ops")
+				if n := len(p.chunkRevert.pending); n > 0 {
+					msg = a.tr.Tf("status.syncing_ops_queued", n)
+				}
+				components.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
 			} else if p != nil && p.ReviewStoreErr != "" {
 				components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
 			} else if toastMsg != "" {

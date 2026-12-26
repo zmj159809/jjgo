@@ -167,6 +167,8 @@ var enMessages = map[string]string{
 	"console.select_hint":                      "Select a command entry to inspect stdout/stderr.",
 	"status.no_repo":                           "No repository open",
 	"status.loading":                           "Working...",
+	"status.syncing_ops":                       "Syncing operation log…",
+	"status.syncing_ops_queued":                "Syncing operation log (%d queued)…",
 	"status.conflicts":                         "%d conflicts",
 	"status.ready":                             "Ready",
 	"err.not_a_repo":                           "Selected directory is neither a Jujutsu nor a Git repository.",

@@ -613,3 +613,193 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 		t.Fatalf("expected chunk #1 partial selection preserved after second revert, got %+v", st)
 	}
 }
+
+func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
+	t.Parallel()
+	app, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	p := newProjectUIState(&workspace.Project{
+		ID:     "p-sync",
+		Name:   "sync",
+		Path:   t.TempDir(),
+		Client: jj.NewClient(t.TempDir(), noopTestRunner{}),
+	}, nil, editor.DiffSplit, ViewOperations, "default")
+	app.projects[p.ID] = p
+	app.projectOrder = []string{p.ID}
+	app.activeProjectID = p.ID
+
+	// 1. mergeSyncedOperations 向前拼接新操作时，必须清除旧头节点残留的 Current 徽章。
+	p.Operations = []jj.Operation{
+		{ID: "op-old-head", Description: "commit a", Current: true},
+		{ID: "op-older", Description: "root", Root: true, Current: false},
+	}
+	p.OpsPagination.HasMore = false
+	p.OpsPagination.LoadedOpID = "op-old-head"
+	app.mergeSyncedOperations(p, workspace.WorkingCopySyncResult{
+		OpID: "op-new-2",
+		Operations: []jj.Operation{
+			{ID: "op-new-2", Description: "restore into commit x", Current: true},
+			{ID: "op-new-1", Description: "restore into commit y", Current: false},
+			{ID: "op-old-head", Description: "commit a", Current: true},
+		},
+	})
+	if len(p.Operations) != 4 {
+		t.Fatalf("expected 4 merged operations, got %d", len(p.Operations))
+	}
+	currentCount := 0
+	for i, op := range p.Operations {
+		if op.Current {
+			currentCount++
+			if i != 0 || op.ID != "op-new-2" {
+				t.Fatalf("unexpected Current badge at index %d (%s)", i, op.ID)
+			}
+		}
+	}
+	if currentCount != 1 {
+		t.Fatalf("expected exactly 1 Current operation, got %d", currentCount)
+	}
+
+	// 2. 后台 chunkRevert.syncing 期间不锁 p.Loading，并在状态栏与操作历史标题栏显示非阻塞提示。
+	p.chunkRevert.syncing = true
+	p.ToastMsg = "old toast"
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Fill().Children(func() {
+			app.renderOperationsView(c, p)
+			app.renderStatusBar(c)
+		})
+	}, 1280, 760)
+	if p.Loading {
+		t.Fatal("background chunk revert syncing must not lock p.Loading")
+	}
+	if !tt.HasText(app.tr.T("status.syncing_ops")) {
+		t.Fatalf("expected syncing hint %q in UI", app.tr.T("status.syncing_ops"))
+	}
+
+	// 队列有剩余项时显示排队计数。
+	p.chunkRevert.pending = []chunkRevertTask{{}, {}}
+	tt.Frame()
+	wantQueued := app.tr.Tf("status.syncing_ops_queued", 2)
+	if !tt.HasText(wantQueued) {
+		t.Fatalf("expected queued syncing hint %q in UI", wantQueued)
+	}
+
+	// 3. 校验快速撤销判定边界。
+	base := &jj.Revision{
+		ChangeID:    "chg1",
+		CommitID:    "abc123",
+		Parents:     []string{"par1"},
+		Description: "desc",
+		Empty:       true,
+	}
+	sameNonEmpty := *base
+	sameNonEmpty.Parents = []string{"par1"}
+	sameNonEmpty.Empty = false
+	if !sameWCMetadata(base, &sameNonEmpty) {
+		t.Fatal("sameWCMetadata should allow Empty to flip on chunk restore/undo")
+	}
+	diffParent := sameNonEmpty
+	diffParent.Parents = []string{"par2"}
+	if sameWCMetadata(base, &diffParent) {
+		t.Fatal("sameWCMetadata must reject changed Parents")
+	}
+	if !isWCRestoreOpForCommit("restore into commit abc123def", "abc123") {
+		t.Fatal("expected matching restore into commit prefix to pass")
+	}
+	if isWCRestoreOpForCommit("restore into commit other", "abc123") {
+		t.Fatal("must reject restore targeting a different commit")
+	}
+}
+
+func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
+	markSlowTest(t)
+	dir := createNamedTestRepo(t, "split-fast-undo", "base")
+	client := jj.NewClient(dir, jj.NewExecRunner("jj"))
+	ctx := context.Background()
+
+	var baseLines, modLines []string
+	for i := 1; i <= 24; i++ {
+		l := fmt.Sprintf("line %02d", i)
+		baseLines = append(baseLines, l)
+		switch i {
+		case 2:
+			modLines = append(modLines, "line 02 modified")
+		case 22:
+			modLines = append(modLines, "line 22 modified")
+		default:
+			modLines = append(modLines, l)
+		}
+	}
+	filePath := filepath.Join(dir, "sample.txt")
+	if err := os.WriteFile(filePath, []byte(strings.Join(baseLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Commit(ctx, "initial file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filePath, []byte(strings.Join(modLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	app, tt, queue := newTestApp(t, i18n.LocaleEn)
+	app.cfg.SkipChunkRevertConfirm = true
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, queue, "repo opened", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.WorkingCopy != nil && len(p.WCFiles) == 1
+	})
+	p := app.activeProject()
+	app.setActiveView(p, ViewWorkingCopy)
+	waitUntil(t, tt, queue, "wc diff loaded with 2 chunks", func() bool {
+		return !p.Loading && !p.DiffLoading && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 2
+	})
+
+	revert2 := app.tr.T("diff.revert_chunk_tip") + " #2"
+	if err := tt.Click(revert2); err != nil {
+		t.Fatalf("click revert chunk #2: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText(app.tr.T("status.syncing_ops")) && !p.chunkRevert.active {
+		t.Fatalf("expected non-blocking syncing hint while chunk restore is in flight")
+	}
+	waitUntil(t, tt, queue, "chunk 2 restore synced to op log", func() bool {
+		return !p.chunkRevert.active && len(p.SplitDiff.model.chunks) == 1 &&
+			len(p.Operations) > 0 && strings.Contains(p.Operations[0].Description, "restore into commit ")
+	})
+
+	prevOpID := p.OpID
+	prevOpsLen := len(p.Operations)
+	oldEdPtr := &p.SplitDiff.oldEd
+	sawDiffLoading := false
+
+	app.execUndo(p)
+	waitUntil(t, tt, queue, "fast undo restored chunk 2 in-place", func() bool {
+		if p.DiffLoading {
+			sawDiffLoading = true
+		}
+		return !p.Loading && p.OpID != prevOpID && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 2
+	})
+	if sawDiffLoading {
+		t.Fatal("fast undo must not flash p.DiffLoading")
+	}
+	if &p.SplitDiff.oldEd != oldEdPtr {
+		t.Fatal("fast undo must reuse SplitDiff editor instance")
+	}
+	if len(p.Operations) < prevOpsLen+1 || !strings.HasPrefix(p.Operations[0].Description, "undo: ") {
+		t.Fatalf("expected undo op synced immediately, got ops=%#v", p.Operations[:min(2, len(p.Operations))])
+	}
+	currentCount := 0
+	for _, op := range p.Operations {
+		if op.Current {
+			currentCount++
+		}
+	}
+	if currentCount != 1 {
+		t.Fatalf("expected exactly 1 Current op after fast undo, got %d", currentCount)
+	}
+	restored, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(restored), "line 02 modified") || !strings.Contains(string(restored), "line 22 modified") {
+		t.Fatalf("expected both chunks restored after undo, got:\n%s", string(restored))
+	}
+}

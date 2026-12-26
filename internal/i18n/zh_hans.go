@@ -167,6 +167,8 @@ var zhHansMessages = map[string]string{
 	"console.select_hint":                      "点击一条命令记录查看标准输出与错误详情。",
 	"status.no_repo":                           "未打开仓库",
 	"status.loading":                           "正在执行...",
+	"status.syncing_ops":                       "正在同步操作历史…",
+	"status.syncing_ops_queued":                "正在同步操作历史（%d 项排队）…",
 	"status.conflicts":                         "%d 处冲突",
 	"status.ready":                             "就绪",
 	"err.not_a_repo":                           "所选目录既不是 Jujutsu 仓库，也不是 Git 仓库。",

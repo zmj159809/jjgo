@@ -1012,6 +1012,9 @@ func (a *App) mergeSyncedOperations(p *ProjectUIState, res workspace.WorkingCopy
 				merged := make([]jj.Operation, 0, idx+len(p.Operations))
 				merged = append(merged, res.Operations[:idx]...)
 				merged = append(merged, p.Operations...)
+				for i := idx; i < len(merged); i++ {
+					merged[i].Current = false
+				}
 				p.Operations = merged
 			}
 			p.OpsPagination.LoadedOpID = res.OpID

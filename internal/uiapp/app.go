@@ -1308,6 +1308,27 @@ func fetchSplitDiffFullFiles(ctx context.Context, client *jj.Client, opID, befor
 	return string(oldRes.Data), string(newRes.Data), true
 }
 
+func fetchSingleFileDiffModel(ctx context.Context, client *jj.Client, opID, commitID, filePath string, maxBytes int64, ignoreWS bool, knownParents []string, hasKnownParents bool) (jj.DiffResult, []editor.FilePatch, splitDiffModel, bool, error, error) {
+	res, err := client.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, ignoreWS)
+	var parsed []editor.FilePatch
+	var parseErr error
+	var splitModel splitDiffModel
+	hasModel := false
+	if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
+		parsed, parseErr = editor.ParsePatch(res.Patch)
+		if parseErr == nil && len(parsed) > 0 {
+			var oldFull, newFull string
+			var hasFull bool
+			if !ignoreWS {
+				oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, "", commitID, parsed[0], maxBytes, knownParents, hasKnownParents)
+			}
+			splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
+			hasModel = true
+		}
+	}
+	return res, parsed, splitModel, hasModel, err, parseErr
+}
+
 func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, force bool) {
 	if p == nil || p.Project == nil || p.OpID == "" || commitID == "" || filePath == "" {
 		return
@@ -1344,23 +1365,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, err := client.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, ignoreWS)
-		var parsed []editor.FilePatch
-		var parseErr error
-		var splitModel splitDiffModel
-		hasModel := false
-		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
-			parsed, parseErr = editor.ParsePatch(res.Patch)
-			if parseErr == nil && len(parsed) > 0 {
-				var oldFull, newFull string
-				var hasFull bool
-				if !ignoreWS {
-					oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, "", commitID, parsed[0], maxBytes, knownParents, hasKnownParents)
-				}
-				splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
-				hasModel = true
-			}
-		}
+		res, parsed, splitModel, hasModel, err, parseErr := fetchSingleFileDiffModel(ctx, client, opID, commitID, filePath, maxBytes, ignoreWS, knownParents, hasKnownParents)
 		a.postUI(func() {
 			if a.isProjectClosed(p) || gen != p.DiffGen {
 				return
@@ -1727,21 +1732,223 @@ func (a *App) execEdit(p *ProjectUIState, commitID string) {
 	})
 }
 
-func (a *App) execUndo(p *ProjectUIState) {
-	if a.blockIfDirtyDraft(p) {
-		return
+func isWCRestoreOpForCommit(desc, commitID string) bool {
+	return commitID != "" && strings.HasPrefix(desc, "restore into commit "+commitID)
+}
+
+func sameWCMetadata(a, b *jj.Revision) bool {
+	if a == nil || b == nil {
+		return false
 	}
-	a.runWriteOpInternal(p, "toast.undone", true, func(ctx context.Context, client *jj.Client) error {
-		return client.Undo(ctx)
-	})
+	return a.ChangeID == b.ChangeID &&
+		slices.Equal(a.Parents, b.Parents) &&
+		a.Description == b.Description &&
+		a.Conflict == b.Conflict &&
+		a.Immutable == b.Immutable &&
+		a.Divergent == b.Divergent &&
+		a.Root == b.Root
+}
+
+func (a *App) execUndo(p *ProjectUIState) {
+	a.execUndoRedo(p, false)
 }
 
 func (a *App) execRedo(p *ProjectUIState) {
+	a.execUndoRedo(p, true)
+}
+
+func (a *App) execUndoRedo(p *ProjectUIState, isRedo bool) {
 	if a.blockIfDirtyDraft(p) {
 		return
 	}
-	a.runWriteOpInternal(p, "toast.redone", true, func(ctx context.Context, client *jj.Client) error {
-		return client.Redo(ctx)
+	if p.deferAfterChunkRevert(a.tr.T("status.loading"), func() {
+		a.execUndoRedo(p, isRedo)
+	}) {
+		return
+	}
+	if !p.beginWrite(a.tr.T("status.loading")) {
+		return
+	}
+
+	toastKey := "toast.undone"
+	if isRedo {
+		toastKey = "toast.redone"
+	}
+	proj := p.Project
+	client := proj.Client
+	ctx := p.bgContext()
+	prevOpID := p.OpID
+	var prevWC *jj.Revision
+	if p.WorkingCopy != nil {
+		cp := *p.WorkingCopy
+		cp.Parents = slices.Clone(p.WorkingCopy.Parents)
+		prevWC = &cp
+	}
+	prevFile := p.WCSelectedFile
+	inWC := p.ActiveView == ViewWorkingCopy
+	wantDiff := p.Preview.Mode == PreviewDiff
+	preserveSplit := inWC && p.DiffLayout == editor.DiffSplit &&
+		p.SplitDiff.ready() && p.SplitDiff.model.filePath == prevFile &&
+		p.DiffResult != nil && p.DiffResult.Path == prevFile && p.DiffErr == ""
+	wantSplitModel := inWC && wantDiff && p.DiffLayout == editor.DiffSplit
+	maxBytes := a.cfg.MaxPreviewBytes
+	ignoreWS := p.DiffIgnoreWhitespace
+	opsLimit := a.chunkRevertOpsFetchLimit(p)
+
+	a.goBG(func() {
+		var err error
+		if isRedo {
+			err = client.Redo(ctx)
+		} else {
+			err = client.Undo(ctx)
+		}
+
+		var (
+			fastOK     bool
+			syncRes    workspace.WorkingCopySyncResult
+			targetFile string
+			diffRes    jj.DiffResult
+			parsed     []editor.FilePatch
+			splitModel splitDiffModel
+			hasModel   bool
+			diffErr    error
+			parseErr   error
+		)
+		if err == nil && !isRedo && inWC && prevWC != nil {
+			res, syncErr := proj.SyncWorkingCopyHead(ctx, false, true, opsLimit)
+			if syncErr == nil &&
+				res.WorkingCopy != nil &&
+				len(res.Operations) >= 2 &&
+				strings.HasPrefix(res.Operations[0].Description, "undo: ") &&
+				res.Operations[1].ID == prevOpID &&
+				isWCRestoreOpForCommit(res.Operations[1].Description, res.WorkingCopy.CommitID) &&
+				sameWCMetadata(prevWC, res.WorkingCopy) {
+				fastOK = true
+				syncRes = res
+				if prevFile != "" {
+					for _, f := range res.WCFiles {
+						if f.Path == prevFile {
+							targetFile = prevFile
+							break
+						}
+					}
+				}
+				if targetFile == "" && len(res.WCFiles) > 0 {
+					targetFile = res.WCFiles[0].Path
+				}
+				if targetFile != "" && wantSplitModel {
+					diffRes, parsed, splitModel, hasModel, diffErr, parseErr = fetchSingleFileDiffModel(
+						ctx, client, res.OpID, res.WorkingCopy.CommitID, targetFile,
+						maxBytes, ignoreWS, res.WorkingCopy.Parents, true,
+					)
+				}
+			}
+		}
+
+		a.postUI(func() {
+			p.endWrite()
+			if a.isProjectClosed(p) {
+				return
+			}
+			if err != nil {
+				p.StatusErr = a.localizeRemoteError(err)
+				return
+			}
+			p.WCDescDirty = false
+			msg := a.tr.T(toastKey)
+			p.ToastMsg = msg
+			a.pushToast(components.ToastSuccess, msg)
+
+			if !fastOK || p.ActiveView != ViewWorkingCopy {
+				a.RefreshProject(p, false)
+				return
+			}
+
+			// 单帧原子应用 @ restore 撤销结果，避免全量 FetchSnapshot 与 DiffLoading 闪烁。
+			p.RefreshGen++
+			p.DiffGen++
+			if syncRes.OpID != prevOpID {
+				a.clearPartialSelections(p.ID)
+			}
+			p.OpID = syncRes.OpID
+			p.WorkingCopy = syncRes.WorkingCopy
+			for i := range p.Revisions {
+				if p.Revisions[i].CurrentWorkingCopy || p.Revisions[i].CommitID == prevWC.CommitID {
+					p.Revisions[i] = *syncRes.WorkingCopy
+					break
+				}
+			}
+			p.GraphRows = jj.BuildGraph(p.Revisions)
+			if p.SelectedCommitID != "" && p.SelectedCommitID == prevWC.CommitID {
+				p.SelectedCommitID = syncRes.WorkingCopy.CommitID
+				p.FilesLoadedOpID = ""
+			}
+			a.mergeSyncedOperations(p, syncRes)
+			p.WCFiles = syncRes.WCFiles
+			p.WCFileTreeData = buildFileTree(syncRes.WCFiles)
+			openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+			p.syncWCCheckboxes(syncRes.WCFiles)
+
+			if targetFile == "" {
+				p.WCSelectedFile = ""
+				p.WCFileSelectedRow = -1
+				p.clearLoadedDiff()
+				p.Preview.resetContent()
+				return
+			}
+			p.WCSelectedFile = targetFile
+			a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, targetFile)
+			if !wantSplitModel || p.Preview.Mode != PreviewDiff || p.DiffLayout != editor.DiffSplit {
+				a.ensureWorkingCopyDiffSelected(p, syncRes.WorkingCopy.CommitID)
+				return
+			}
+			p.DiffLoading = false
+			if diffErr != nil {
+				p.DiffErr = diffErr.Error()
+				p.DiffResult = nil
+				return
+			}
+			if parseErr != nil {
+				p.DiffErr = parseErr.Error()
+				p.DiffResult = nil
+				return
+			}
+			p.DiffErr = ""
+			p.DiffResult = &diffRes
+			p.diffLoadedKey = diffLoadKey{
+				opID:             syncRes.OpID,
+				afterRev:         syncRes.WorkingCopy.CommitID,
+				filePath:         targetFile,
+				ignoreWhitespace: ignoreWS,
+			}
+			if len(parsed) > 0 {
+				p.DiffState.SetPatch(parsed[0])
+				p.DiffAnnotations.source = diffAnnotationSource{
+					opID:     syncRes.OpID,
+					afterRev: syncRes.WorkingCopy.CommitID,
+					patch:    parsed[0],
+				}
+				keepView := preserveSplit && targetFile == prevFile
+				if hasModel {
+					if keepView {
+						p.SplitDiff.updateModelPreservingView(splitModel, nil)
+					} else {
+						p.SplitDiff.setModel(splitModel)
+					}
+				} else {
+					p.SplitDiff.reset()
+				}
+				if keepView && p.DiffAnnotations.shown {
+					a.refreshDiffAnnotationsSilent(p)
+				} else if !keepView {
+					p.resetDiffAnnotations()
+				}
+			} else {
+				p.DiffState.SetPatch(editor.FilePatch{})
+				p.SplitDiff.reset()
+				p.resetDiffAnnotations()
+			}
+		})
 	})
 }
 

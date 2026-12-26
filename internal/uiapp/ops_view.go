@@ -106,6 +106,13 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
 				components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(a.theme.SelectedAccent)
 				components.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
+				if p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0 {
+					msg := a.tr.T("status.syncing_ops")
+					if n := len(p.chunkRevert.pending); n > 0 {
+						msg = a.tr.Tf("status.syncing_ops_queued", n)
+					}
+					components.Text(c.Key("ops-syncing-hint"), msg).FontSize(12).TextColor(a.theme.SelectedAccent).SingleLine()
+				}
 				ui.Spacer(c)
 				if view.SnapshotCount > 0 {
 					toggleLabel := a.tr.Tf("ops.snapshots.show", view.SnapshotCount)
