@@ -229,6 +229,7 @@ var zhHansMessages = map[string]string{
 	"wc.select_all":                            "全选",
 	"wc.select_none":                           "清空",
 	"wc.checked_count":                         "已选 %d 个文件",
+	"wc.partial_changes_count":                 "%[2]d 个中的 %[1]d 个发生更改",
 	"dialog.bookmark.create_title":             "创建书签",
 	"dialog.bookmark.set_title":                "设置 / 移动书签",
 	"dialog.bookmark.rename_title":             "重命名书签",

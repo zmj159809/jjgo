@@ -214,6 +214,91 @@ func (plan partialEditPlan) validate() error {
 	return nil
 }
 
+// PartialFileHasSelection 报告 change 是否至少选中了一个差异块或变更行。
+// 纯上下文行（' '）和 EOF 标记行（'\'）不计为选中。
+func PartialFileHasSelection(change PartialChange) bool {
+	return partialFileHasSelection(partialEditFile{
+		Path:          change.Path,
+		Patch:         change.Patch,
+		Selected:      change.Selected,
+		SelectedLines: change.SelectedLines,
+	})
+}
+
+// PartialChangeChunkCounts 返回 change 的（已选变更块数, 总变更块数）。
+// 以 hunk 内由上下文行分隔的连续 +/- 变更块为基准；若某个变更块仅有部分行被选中，
+// 则按连续选中/未选中子段拆分计数，保证部分选中时严格满足 0 < selected < total。
+func PartialChangeChunkCounts(change PartialChange) (selected, total int) {
+	for i, hunk := range change.Patch.Hunks {
+		hunkSelected := i < len(change.Selected) && change.Selected[i]
+		hasLineFlags := i < len(change.SelectedLines) && len(change.SelectedLines[i]) == len(hunk.Lines)
+
+		var block []bool
+		flush := func() {
+			if len(block) == 0 {
+				return
+			}
+			if hunkSelected {
+				total++
+				selected++
+				block = nil
+				return
+			}
+			if !hasLineFlags {
+				total++
+				block = nil
+				return
+			}
+			allOn, allOff := true, true
+			for _, on := range block {
+				if on {
+					allOff = false
+				} else {
+					allOn = false
+				}
+			}
+			switch {
+			case allOn:
+				total++
+				selected++
+			case allOff:
+				total++
+			default:
+				prev := block[0]
+				total++
+				if prev {
+					selected++
+				}
+				for _, on := range block[1:] {
+					if on != prev {
+						prev = on
+						total++
+						if on {
+							selected++
+						}
+					}
+				}
+			}
+			block = nil
+		}
+
+		for j, line := range hunk.Lines {
+			switch {
+			case strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-"):
+				on := false
+				if hasLineFlags {
+					on = change.SelectedLines[i][j]
+				}
+				block = append(block, on)
+			case strings.HasPrefix(line, " "):
+				flush()
+			}
+		}
+		flush()
+	}
+	return selected, total
+}
+
 func partialFileHasSelection(file partialEditFile) bool {
 	if len(file.Selected) == len(file.Patch.Hunks) && slices.Contains(file.Selected, true) {
 		return true

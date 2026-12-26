@@ -47,20 +47,28 @@ func TestDirCheckStateMixesPartialSelection(t *testing.T) {
 		{Path: "top.txt"},
 	}
 	tree := buildFileTree(files)
-	checked := map[string]bool{}
+	checked := map[string]ui.CheckState{}
 
-	if got := tree.checkStateUnder("src", func(p string) bool { return checked[p] }); got != ui.CheckOff {
+	if got := tree.checkStateUnder("src", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckOff {
 		t.Fatalf("empty selection state = %v, want CheckOff", got)
 	}
-	checked["src/a.txt"] = true
-	if got := tree.checkStateUnder("src", func(p string) bool { return checked[p] }); got != ui.CheckMixed {
+	checked["src/a.txt"] = ui.CheckMixed
+	if got := tree.checkStateUnder("src", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckMixed {
+		t.Fatalf("mixed child state = %v, want CheckMixed", got)
+	}
+	checked["src/a.txt"] = ui.CheckOn
+	if got := tree.checkStateUnder("src", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckMixed {
 		t.Fatalf("partial selection state = %v, want CheckMixed", got)
 	}
-	checked["src/nested/b.txt"] = true
-	if got := tree.checkStateUnder("src", func(p string) bool { return checked[p] }); got != ui.CheckOn {
+	checked["src/nested/b.txt"] = ui.CheckOn
+	if got := tree.checkStateUnder("src", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckOn {
 		t.Fatalf("full selection state = %v, want CheckOn", got)
 	}
-	if got := tree.checkStateUnder("top.txt", func(p string) bool { return checked[p] }); got != ui.CheckOff {
+	checked["src/nested/b.txt"] = ui.CheckMixed
+	if got := tree.checkStateUnder("src", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckMixed {
+		t.Fatalf("on + mixed child state = %v, want CheckMixed", got)
+	}
+	if got := tree.checkStateUnder("top.txt", func(p string) ui.CheckState { return checked[p] }); got != ui.CheckOff {
 		t.Fatalf("file item state = %v, want CheckOff", got)
 	}
 }

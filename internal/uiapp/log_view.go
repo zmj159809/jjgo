@@ -882,6 +882,13 @@ func (a *App) renderChangedFileTree(
 	a.renderChangedFileTreeWithHook(c, state, selRow, tree, checkPtr, false, nil, nil, onSelectFile, nil)
 }
 
+type fileTreeCheckState struct {
+	state   ui.CheckState
+	partial bool
+	sel     int
+	total   int
+}
+
 func (a *App) renderChangedFileTreeWithHook(
 	c *ui.Context,
 	state *ui.OutlineState[string],
@@ -894,15 +901,41 @@ func (a *App) renderChangedFileTreeWithHook(
 	onSelectFile func(string),
 	onFileMenu func(*ui.Menu, string),
 ) {
+	a.renderChangedFileTreeWithState(c, state, selRow, tree, checkPtr, nil, checksDisabled, onCheckChanged, onDirCheck, onSelectFile, onFileMenu)
+}
+
+func (a *App) renderChangedFileTreeWithState(
+	c *ui.Context,
+	state *ui.OutlineState[string],
+	selRow *int,
+	tree fileTreeData,
+	checkPtr func(path string) *bool,
+	stateOf func(path string) fileTreeCheckState,
+	checksDisabled bool,
+	onCheckChanged func(path string, checked bool),
+	onDirCheck func(path string, checked bool),
+	onSelectFile func(string),
+	onFileMenu func(*ui.Menu, string),
+) {
 	t := c.Theme()
 	state.List.RowHeight = 24
 	state.List.Selected = selRow
 	state.List.SelectionColor = t.Selection
+	hasChecks := stateOf != nil || checkPtr != nil
+	resolveState := func(f string) ui.CheckState {
+		if stateOf != nil {
+			return stateOf(f).state
+		}
+		if checkPtr != nil && *checkPtr(f) {
+			return ui.CheckOn
+		}
+		return ui.CheckOff
+	}
 	out := ui.Outline(c, state, tree.roots, tree.childrenOf, func(item string) {
 		if tree.isDir(item) {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				if checkPtr != nil && onDirCheck != nil {
-					dirState := tree.checkStateUnder(item, func(f string) bool { return *checkPtr(f) })
+				if hasChecks && onDirCheck != nil {
+					dirState := tree.checkStateUnder(item, resolveState)
 					ui.CheckboxState(c.Key("chk-dir-"+item), &dirState, "").Disabled(checksDisabled).
 						OnChange(func() { onDirCheck(item, dirState == ui.CheckOn) })
 				}
@@ -913,12 +946,22 @@ func (a *App) renderChangedFileTreeWithHook(
 		}
 		cf := tree.byPath[item]
 		statusClr := a.statusColor(cf.Status)
+		var st fileTreeCheckState
+		if stateOf != nil {
+			st = stateOf(item)
+		}
 		row := ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center)
 		if onFileMenu != nil {
 			row.ContextMenu(func(m *ui.Menu) { onFileMenu(m, item) })
 		}
 		row.Children(func() {
-			if checkPtr != nil {
+			if stateOf != nil {
+				chkState := st.state
+				chk := ui.CheckboxState(c.Key("chk-"+item), &chkState, "").Disabled(checksDisabled)
+				if onCheckChanged != nil {
+					chk.OnChange(func() { onCheckChanged(item, chkState == ui.CheckOn) })
+				}
+			} else if checkPtr != nil {
 				ptr := checkPtr(item)
 				chk := components.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
 				if onCheckChanged != nil {
@@ -926,7 +969,14 @@ func (a *App) renderChangedFileTreeWithHook(
 				}
 			}
 			components.Text(c, string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)
-			components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			if st.partial && st.total > 0 {
+				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				components.Text(c.Key("partial-count-"+item), a.tr.Tf("wc.partial_changes_count", st.sel, st.total)).
+					Italic().FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0)
+				ui.Spacer(c)
+			} else {
+				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			}
 			if cf.Added > 0 {
 				components.Text(c, fmt.Sprintf("+%d", cf.Added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
 			}

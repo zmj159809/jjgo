@@ -266,3 +266,74 @@ func assertPartialText(t *testing.T, client *Client, rev, file, want string) {
 		t.Fatalf("%s %s = %q, error %v, want %q", rev, file, got.Data, err, want)
 	}
 }
+
+func TestPartialFileHasSelectionAndChunkCounts(t *testing.T) {
+	t.Parallel()
+	patchText := strings.Join([]string{
+		"diff --git a/sample.go b/sample.go",
+		"--- a/sample.go",
+		"+++ b/sample.go",
+		"@@ -1,4 +1,4 @@",
+		" ctx0",
+		"-old1",
+		"+new1",
+		" ctx1",
+		"-old2",
+		"+new2",
+		"@@ -10,2 +10,1 @@",
+		"-old3",
+		"-old4",
+		"+new3",
+		"\\ No newline at end of file",
+		"",
+	}, "\n")
+	patches, err := editor.ParsePatch(patchText)
+	if err != nil || len(patches) != 1 || len(patches[0].Hunks) != 2 {
+		t.Fatalf("parse patch: err=%v patches=%+v", err, patches)
+	}
+	p := patches[0]
+
+	// 仅选中上下文行和 EOF 标记行不得视为有效选中。
+	contextOnly := PartialChange{
+		Path:          "sample.go",
+		Patch:         p,
+		SelectedLines: [][]bool{{true, false, false, true, false, false}, {false, false, false, true}},
+	}
+	if PartialFileHasSelection(contextOnly) {
+		t.Fatal("expected context/EOF-only selection to be false")
+	}
+	if sel, total := PartialChangeChunkCounts(contextOnly); sel != 0 || total != 3 {
+		t.Fatalf("contextOnly chunk counts = (%d, %d), want (0, 3)", sel, total)
+	}
+
+	// 整块选中第一个 hunk（含 2 个由上下文分隔的连续变更块）。
+	wholeFirst := PartialChange{Path: "sample.go", Patch: p, Selected: []bool{true, false}}
+	if !PartialFileHasSelection(wholeFirst) {
+		t.Fatal("expected wholeFirst to have selection")
+	}
+	if sel, total := PartialChangeChunkCounts(wholeFirst); sel != 2 || total != 3 {
+		t.Fatalf("wholeFirst chunk counts = (%d, %d), want (2, 3)", sel, total)
+	}
+
+	// 在第二个 hunk 内部按非连续行选中：[-old3(on), -old4(off), +new3(on)] 拆分为 3 子段（已选 2 段）。
+	splitInner := PartialChange{
+		Path:          "sample.go",
+		Patch:         p,
+		Selected:      []bool{false, false},
+		SelectedLines: [][]bool{{false, false, false, false, false, false}, {true, false, true, false}},
+	}
+	if sel, total := PartialChangeChunkCounts(splitInner); sel != 2 || total != 5 {
+		t.Fatalf("splitInner chunk counts = (%d, %d), want (2, 5)", sel, total)
+	}
+
+	// Selected[i]=true 覆盖 SelectedLines[i]。
+	overrideAll := PartialChange{
+		Path:          "sample.go",
+		Patch:         p,
+		Selected:      []bool{true, true},
+		SelectedLines: [][]bool{{false, false, false, false, false, false}, {false, false, false, false}},
+	}
+	if sel, total := PartialChangeChunkCounts(overrideAll); sel != 3 || total != 3 {
+		t.Fatalf("overrideAll chunk counts = (%d, %d), want (3, 3)", sel, total)
+	}
+}

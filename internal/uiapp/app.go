@@ -1509,9 +1509,62 @@ func (a *App) execDescribe(p *ProjectUIState, commitID, msg string) {
 }
 
 func (a *App) execCommit(p *ProjectUIState, msg string) {
-	paths := p.checkedWCPaths()
-	a.runWriteOpInternal(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
-		return client.Commit(ctx, msg, paths...)
+	summary := a.wcSelectionSummary(p)
+	if len(summary.partialChanges) == 0 {
+		paths := summary.fullPaths
+		a.runWriteOpInternal(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
+			return client.Commit(ctx, msg, paths...)
+		})
+		return
+	}
+	if p.WorkingCopy == nil || p.OpID == "" || !p.beginWrite(a.tr.T("status.loading")) {
+		return
+	}
+	partialChanges := make([]jj.PartialChange, len(summary.partialChanges))
+	for i, ch := range summary.partialChanges {
+		ch = clonePartialChange(ch)
+		ch.Action = jj.PartialSplit
+		ch.Message = msg
+		partialChanges[i] = ch
+	}
+	fullPaths := append([]string(nil), summary.fullPaths...)
+	client := p.Project.Client
+	ctx := p.bgContext()
+	a.goBG(func() {
+		splitDone := false
+		err := client.ApplyPartialChanges(ctx, partialChanges)
+		if err == nil {
+			splitDone = true
+			if len(fullPaths) > 0 {
+				err = client.Squash(ctx, jj.SquashOptions{
+					FromCommitID:   "@",
+					IntoCommitID:   "@-",
+					UseDestMessage: true,
+					Paths:          fullPaths,
+				})
+			}
+		}
+		a.postUI(func() {
+			p.endWrite()
+			if a.isProjectClosed(p) {
+				return
+			}
+			if splitDone {
+				a.clearPartialSelections(p.ID)
+			}
+			if err != nil {
+				p.StatusErr = a.localizeRemoteError(err)
+				if splitDone {
+					a.RefreshProject(p, true)
+				}
+				return
+			}
+			p.WCDescDirty = false
+			toastMsg := a.tr.T("toast.committed")
+			p.ToastMsg = toastMsg
+			a.pushToast(components.ToastSuccess, toastMsg)
+			a.RefreshProject(p, true)
+		})
 	})
 }
 

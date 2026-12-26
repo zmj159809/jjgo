@@ -15,7 +15,9 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 	}
 
 	wc := *p.WorkingCopy
-	checked := p.checkedWCPaths()
+	summary := a.wcSelectionSummary(p)
+	checked := summary.fullPaths
+	selectedPaths := summary.allPaths()
 
 	ui.SplitPercent(c.Key("wc-main-split"), &p.WCSplitRatio, func() {
 		ui.Column(c).Key("wc-left-pane").Fill().Gap(t.Space(2)).Children(func() {
@@ -82,8 +84,8 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 				ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 					components.Text(c, a.tr.Tf("wc.files_header", len(p.WCFiles))).Bold().FontSize(12)
-					if len(checked) > 0 {
-						components.Badge(c.Key("wc-checked-badge"), a.tr.Tf("wc.checked_count", len(checked)), components.BadgeOptions{
+					if len(selectedPaths) > 0 {
+						components.Badge(c.Key("wc-checked-badge"), a.tr.Tf("wc.checked_count", len(selectedPaths)), components.BadgeOptions{
 							Tone: components.BadgeAccent,
 						})
 					}
@@ -91,12 +93,12 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 					if len(p.WCFiles) > 0 {
 						if components.Button(c.Key("wc-sel-all"), a.tr.T("wc.select_all"), components.ButtonGhost).
 							Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-							p.setAllWCChecked(true)
+							a.setAllWCChecked(p, true)
 						}
-						if len(checked) > 0 {
+						if len(selectedPaths) > 0 {
 							if components.Button(c.Key("wc-sel-none"), a.tr.T("wc.select_none"), components.ButtonGhost).
 								Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-								p.setAllWCChecked(false)
+								a.setAllWCChecked(p, false)
 							}
 						}
 					}
@@ -119,7 +121,13 @@ func (a *App) renderWorkingCopyView(c *ui.Context, p *ProjectUIState) {
 						components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 					})
 				} else {
-					a.renderChangedFileTreeWithHook(c, &p.WCFileTree, &p.WCFileSelectedRow, p.WCFileTreeData, p.wcCheckPtr, false, nil, p.setWCDirChecked, func(path string) {
+					a.renderChangedFileTreeWithState(c, &p.WCFileTree, &p.WCFileSelectedRow, p.WCFileTreeData, nil, func(path string) fileTreeCheckState {
+						return a.wcFileCheckState(p, path)
+					}, false, func(path string, checked bool) {
+						a.setWCFileChecked(p, path, checked)
+					}, func(dir string, checked bool) {
+						a.setWCDirChecked(p, dir, checked)
+					}, func(path string) {
 						p.WCSelectedFile = path
 						a.loadRevisionPreview(p, wc.CommitID, path, false)
 					}, func(m *ui.Menu, path string) {

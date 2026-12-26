@@ -109,21 +109,24 @@ func (d fileTreeData) baseName(item string) string {
 
 // checkStateUnder 返回 item 及其下方的变更文件是全部、部分
 // 还是都未被勾选。
-func (d fileTreeData) checkStateUnder(item string, checked func(string) bool) ui.CheckState {
+func (d fileTreeData) checkStateUnder(item string, stateOf func(string) ui.CheckState) ui.CheckState {
 	files := d.filesUnder(item)
 	if len(files) == 0 {
 		return ui.CheckOff
 	}
-	on := 0
+	on, mixed := 0, 0
 	for _, f := range files {
-		if checked(f) {
+		switch stateOf(f) {
+		case ui.CheckOn:
 			on++
+		case ui.CheckMixed:
+			mixed++
 		}
 	}
 	switch {
 	case on == len(files):
 		return ui.CheckOn
-	case on > 0:
+	case on > 0 || mixed > 0:
 		return ui.CheckMixed
 	}
 	return ui.CheckOff

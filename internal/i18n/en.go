@@ -229,6 +229,7 @@ var enMessages = map[string]string{
 	"wc.select_all":                            "Select All",
 	"wc.select_none":                           "Clear",
 	"wc.checked_count":                         "%d selected",
+	"wc.partial_changes_count":                 "%[1]d of %[2]d changes",
 	"dialog.bookmark.create_title":             "Create Bookmark",
 	"dialog.bookmark.set_title":                "Set / Move Bookmark",
 	"dialog.bookmark.rename_title":             "Rename Bookmark",
