@@ -460,7 +460,7 @@ func (a *App) renderDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, width
 			box.Children(func() {
 				text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 				if target.ChangeID != "" || target.CommitID != "" {
-					text.TextColor(t.Accent)
+					text.TextColor(a.theme.SelectedAccent)
 				}
 			})
 		}

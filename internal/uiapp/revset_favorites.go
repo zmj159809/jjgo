@@ -258,7 +258,7 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 		}
 
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Star()).Size(17, 17).TextColor(t.Accent)
+			components.Icon(c, lucide.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
 				components.Text(c, title).Bold().FontSize(15).SingleLine()
 				components.Text(c, a.tr.T("log.saved.dialog.desc")).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
@@ -307,7 +307,7 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 									ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 										components.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 										if applied {
-											components.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(t.Accent).SingleLine()
+											components.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
 										}
 									})
 									components.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).

@@ -3,19 +3,42 @@ package main
 import (
 	"log"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/shells/plain"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/theme"
 	"jjgo/internal/uiapp"
 	"jjgo/internal/workspace"
 	"jjgo/resources"
 )
+
+func mapWindowBackdrop(b theme.WindowBackdrop) mygo.Vibrancy {
+	switch b {
+	case theme.BackdropTabbed:
+		if runtime.GOOS == "darwin" {
+			return mygo.VibrancySidebar
+		}
+		return mygo.VibrancyTabbed
+	case theme.BackdropMica:
+		if runtime.GOOS == "darwin" {
+			return mygo.VibrancyUnderWindow
+		}
+		return mygo.VibrancyMica
+	case theme.BackdropAcrylic:
+		if runtime.GOOS == "darwin" {
+			return mygo.VibrancyHUD
+		}
+		return mygo.VibrancyAcrylic
+	default:
+		return mygo.VibrancyNone
+	}
+}
 
 // syncMyGoThemeSource 将应用主题设置同步到 MyGo 全局主题源。
 func syncMyGoThemeSource(dark, followSystem bool) {
@@ -97,6 +120,11 @@ func main() {
 		EmbeddedHeader:  true,
 		OnLocaleSync:    func(locale string) { mygo.App.SetLocale(locale) },
 		OnThemeSync:     syncMyGoThemeSource,
+		OnBackdropSync: func(b theme.WindowBackdrop) {
+			if winRef != nil {
+				winRef.SetVibrancy(mapWindowBackdrop(b))
+			}
+		},
 		OnExit: func() {
 			if winRef != nil {
 				winRef.Close()
@@ -107,21 +135,25 @@ func main() {
 	})
 
 	mygo.App.WhenReady(func() {
-		shell := plain.NewShell(plain.ShellOptions{
+		shell := uiapp.NewWindowShell(uiapp.WindowShellOptions{
 			Title:         "jjgo",
 			Width:         1280,
 			Height:        820,
 			MinWidth:      960,
 			MinHeight:     640,
 			StateKey:      "main",
+			Translator:    tr,
 			Theme:         app.ResolveFrameTheme,
+			UseBackdrop:   app.UsesWindowBackdrop,
 			HeaderLeading: app.ViewHeaderLeading,
 			HeaderActions: app.ViewHeaderActions,
 			Content:       app.ViewContent,
-			Toasts:        components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
+			Toasts:        components.ToastOptions{Placement: components.ToastTopEnd},
+			ToastInset:    app.ViewToastInset,
 		})
 		win := shell.Window()
 		winRef = win
+		app.SyncWindowBackdrop()
 		_ = win.SetIcon(resources.AppIconPNG)
 		app.SetPostUI(func(fn func()) {
 			win.Update(fn)

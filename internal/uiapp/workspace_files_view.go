@@ -17,7 +17,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	ui.SplitPercent(c.Key("workspace-files-split"), &p.FileSplitRatio, func() {
 		a.renderWorkspaceFileSidebar(c, p)
 	}, func() {
-		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 			ui.Row(c).Key("workspace-file-tabs").FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Background(t.Background).Children(func() {
 				for _, path := range append([]string(nil), p.FileTabs...) {
 					doc := p.FileDocuments[path]
@@ -36,7 +36,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 						components.Button(c.Key("workspace-file-tab-"+path), workspaceFileDisplayName(path, doc.Editor.Buffer.Modified()), components.ButtonGhost).
 							Padding(t.Space(0.4), t.Space(1.25)).OnClick(func() { a.requestWorkspaceFile(p, path) })
 						components.Button(c.Key("workspace-file-close-"+path), "", components.ButtonGhost).
-							Size(18, 18).Padding(0).Center().Radius(4).
+							Size(18, 18).Padding(0).Center().Radius(9).
 							Children(func() { components.Icon(c, lucide.X()).Size(11, 11).TextColor(t.TextMuted) }).
 							OnClick(func() { a.closeWorkspaceFileTab(p, path) })
 					})
@@ -80,10 +80,18 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	services := c.Services()
-	pane := ui.Column(c).Key("workspace-files-tree-pane").FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip()
+	useBackdrop := a.UsesWindowBackdrop(c)
+	pane := ui.Column(c).Key("workspace-files-tree-pane").FillWidth().Grow(1).MinHeight(0).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
+	if !useBackdrop {
+		pane.Background(t.Surface)
+	}
 	a.attachWorkspaceFileMenu(services, pane, p, ".", true)
 	pane.Children(func() {
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
+		hdr := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap()
+		if !useBackdrop {
+			hdr.Background(t.Background)
+		}
+		hdr.Children(func() {
 			components.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
 			add := components.Button(c.Key("workspace-add"), a.tr.T("files.action.add"), components.ButtonGhost).Disabled(p.FileActions.busy || p.FileTreeLoading || p.Loading)
 			components.MenuButton(c, add, func(m *components.Menu) { a.renderWorkspaceAddMenu(m, p) })

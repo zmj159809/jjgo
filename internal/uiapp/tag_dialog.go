@@ -111,7 +111,7 @@ func (a *App) renderTagDialog(c *ui.Context) {
 		}
 		cmdPreview := jj.FormatCommandPreview(jj.TagSetArgs(previewName, a.tagDlg.TargetCommitID, a.tagDlg.AllowMove)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {

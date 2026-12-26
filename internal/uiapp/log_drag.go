@@ -257,7 +257,7 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(560)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -352,7 +352,7 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 
 		preview := jj.FormatCommandPreview(dropActionArgs(a.dropDlg)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		selectedEnabled := srcOK && targetRev != nil && dropActionEnabled(a.dropDlg.Action, srcs, *targetRev)

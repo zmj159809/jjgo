@@ -32,7 +32,7 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(6)).Children(func() {
 		ui.Column(c).Width(600).MaxWidth(600).Padding(t.Space(6)).Gap(t.Space(4)).
-			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius * 2).Children(func() {
+			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius + 4).Children(func() {
 			ui.Row(c).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 				a.renderAppLogo(c, 52)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
@@ -92,7 +92,7 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 								Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
 								Children(func() {
 									ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-										components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(t.Accent)
+										components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
 										components.Text(c, pr.Name).Bold().SingleLine()
 										components.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 									})
@@ -153,7 +153,7 @@ func (a *App) renderLogView(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	p.logDropHover = ""
-	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 		// 单独绑定草稿：watcher 刷新不得提交输入到一半的表达式。
 		apply := func() {
 			query := logSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
@@ -289,13 +289,22 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 						Label(filterText).
 						Tooltip(filterText)
 					if !filterActive {
-						filterBtn.Background(t.Surface).Border(1, a.theme.SubtleBorder)
+						bg := t.Surface
+						if !filterBtn.IsDisabled() {
+							switch {
+							case filterBtn.Pressed():
+								bg = t.SurfacePressed
+							case filterBtn.Hovered():
+								bg = t.SurfaceHover
+							}
+						}
+						filterBtn.Background(bg).Border(1, a.theme.SubtleBorder)
 					}
 					filterBtn.Children(func() {
 						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
 							iconClr := t.TextMuted
 							if filterActive {
-								iconClr = t.Accent
+								iconClr = a.theme.SelectedAccent
 							}
 							components.Icon(c, lucide.ShieldCheck()).Size(12, 12).TextColor(iconClr)
 							components.Text(c, filterText).FontSize(12).SingleLine()
@@ -757,7 +766,7 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	rev := p.selectedRevision()
 	if rev == nil {
-		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 			components.Text(c, a.tr.T("log.select_revision")).TextColor(t.TextMuted)
 		})
 		return
@@ -777,7 +786,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 
 	ui.Column(c).Key("revision-detail-top").Fill().Gap(t.Space(1.5)).Children(func() {
 		// 元数据与操作卡片
-		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
 				components.Text(c, a.tr.T("detail.change_id")+": "+rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
 				if components.Button(c.Key("copy-change-id"), "", components.ButtonGhost).
@@ -824,7 +833,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 		}
 
 		// 变更文件 Outline 树
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
 				components.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
 			})

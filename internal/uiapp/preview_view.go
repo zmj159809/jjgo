@@ -282,7 +282,7 @@ func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, aft
 func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
 	t := c.Theme()
 	if a.diffPopout.open && !inPopout {
-		ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 			a.renderDockedOutPlaceholder(c)
 		})
 		return
@@ -294,7 +294,7 @@ func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, a
 	}
 	pane := ui.Column(c).Key("diff-pane").Fill().Background(t.Surface)
 	if !inPopout {
-		pane = pane.Border(1, t.Border).Radius(t.Radius).Clip()
+		pane = pane.Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
 	}
 	pane.Children(func() {
 		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout)
@@ -532,9 +532,9 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	}, func() {
 		ui.Column(c).Fill().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				components.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(t.Accent)
+				components.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(a.theme.SelectedAccent)
 				if id := p.displayChangeIDForRev(afterRev); id != "" {
-					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.Accent).SingleLine()
+					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)

@@ -72,6 +72,7 @@ type Config struct {
 	OpenProjectIDs       []string       `json:"open_project_ids,omitempty"`
 	ActiveProjectID      string         `json:"active_project_id,omitempty"`
 	ThemeID              string         `json:"theme_id"`
+	WindowBackdrop       string         `json:"window_backdrop,omitempty"`
 	Locale               string         `json:"locale,omitempty"`
 	UIFontFamily         string         `json:"ui_font_family,omitempty"`
 	UIFontSize           float32        `json:"ui_font_size,omitempty"`
@@ -541,6 +542,12 @@ func (c *Config) UpdateProject(id string, fn func(*ProjectEntry)) bool {
 func (c *Config) applyDefaults() {
 	if strings.TrimSpace(c.ThemeID) == "" {
 		c.ThemeID = DefaultThemeID
+	}
+	switch wb := strings.ToLower(strings.TrimSpace(c.WindowBackdrop)); wb {
+	case "tabbed", "mica", "acrylic", "none":
+		c.WindowBackdrop = wb
+	default:
+		c.WindowBackdrop = ""
 	}
 	if strings.TrimSpace(c.JJBinary) == "" {
 		c.JJBinary = DefaultJJBinary

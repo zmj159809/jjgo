@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
@@ -41,37 +42,42 @@ type Options struct {
 	LaunchTerminal  func(repoDir, configuredCmd string) error
 	OnLocaleSync    func(locale string)
 	OnThemeSync     func(dark, followSystem bool)
-	OnExit         func()
-	EmbeddedHeader bool
-	AppVersion     string
+	OnBackdropSync  func(backdrop theme.WindowBackdrop)
+	OnExit          func()
+	EmbeddedHeader  bool
+	AppVersion      string
 }
 
 // App 持有应用状态、多项目工作区管理器以及原生 MyGo + Onevra UI。
 // TODO(refactor): 随相关功能演进，逐步将对话框字段、控制台状态和防抖配置持久化
 // 拆分为职责清晰的子结构体（对齐 importUI / diffPopout），而非一次性大范围拆分 App。
 type App struct {
-	importUI      githubImportState
-	cfgPath       string
-	dataDir       string
-	reviewsDir    string
-	cfg           config.Config
-	tr            *i18n.Translator
-	theme         theme.AppTheme
-	runner        *jj.ExecRunner
-	wsMgr         *workspace.Manager
-	postUI        func(func())
+	importUI       githubImportState
+	cfgPath        string
+	dataDir        string
+	reviewsDir     string
+	cfg            config.Config
+	tr             *i18n.Translator
+	theme          theme.AppTheme
+	runner         *jj.ExecRunner
+	wsMgr          *workspace.Manager
+	postUI         func(func())
 	openDirDialog  func() (string, error)
 	launchPath     func(absolute string, directory, edit bool) error
 	launchTerminal func(repoDir, configuredCmd string) error
-	onLocaleSync     func(locale string)
-	onThemeSync      func(dark, followSystem bool)
-	onExit        func()
-	diffPopout    diffPopoutState
-	inShell       bool
-	appVersion    string
-	appIcon       ui.ImageSource
-	syncedThemeID string
-	opLogLimit    int
+	onLocaleSync   func(locale string)
+	onThemeSync    func(dark, followSystem bool)
+	onBackdropSync func(backdrop theme.WindowBackdrop)
+	onExit         func()
+	diffPopout     diffPopoutState
+	inShell        bool
+	appVersion     string
+	appIcon        ui.ImageSource
+	syncedThemeID      string
+	syncedBackdrop     theme.WindowBackdrop
+	backdropSynced     bool
+	reduceTransparency bool
+	opLogLimit         int
 
 	projects        map[string]*ProjectUIState
 	projectOrder    []string
@@ -200,6 +206,7 @@ func NewApp(opts Options) *App {
 		launchTerminal:     opts.LaunchTerminal,
 		onLocaleSync:       opts.OnLocaleSync,
 		onThemeSync:        opts.OnThemeSync,
+		onBackdropSync:     opts.OnBackdropSync,
 		onExit:             opts.OnExit,
 		inShell:            opts.EmbeddedHeader,
 		appVersion:         appVer,
@@ -210,6 +217,7 @@ func NewApp(opts Options) *App {
 		consoleHeight:      180,
 	}
 	a.syncNativeTheme()
+	a.syncWindowBackdrop()
 	a.runner.SetOnCommand(func(_ jj.CommandLogEntry) {
 		logs := a.runner.Logs()
 		a.postUI(func() {
@@ -388,15 +396,20 @@ func (a *App) goBG(fn func()) {
 	}()
 }
 
-// ResolveFrameTheme 结合当前帧的系统深色外观解析活动主题。
+// ResolveFrameTheme 结合当前帧的系统深色外观与辅助功能偏好解析活动主题。
 func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
+	prefs := c.Preferences()
+	if a.reduceTransparency != prefs.ReduceTransparency {
+		a.reduceTransparency = prefs.ReduceTransparency
+		a.syncWindowBackdrop()
+	}
 	systemDark := c.Theme().Dark
 	a.theme = theme.ResolveWithOptions(a.cfg.ThemeID, systemDark, theme.TypographyOptions{
 		UIFontFamily:   a.cfg.UIFontFamily,
 		UIFontSize:     a.cfg.UIFontSize,
 		MonoFontFamily: a.cfg.MonoFontFamily,
 		MonoFontSize:   a.cfg.MonoFontSize,
-	})
+	}).WithPreferences(prefs)
 	if a.cfg.UIZoom > 0 {
 		c.SetZoom(a.cfg.UIZoom)
 	}
@@ -408,7 +421,7 @@ func (a *App) syncNativeTheme() {
 		return
 	}
 	a.syncedThemeID = a.cfg.ThemeID
-	followSystem := a.cfg.ThemeID == theme.ThemeSystem
+	followSystem := theme.FollowsSystem(a.cfg.ThemeID)
 	resolved := theme.Resolve(a.cfg.ThemeID, true)
 	a.onThemeSync(resolved.Dark, followSystem)
 }
@@ -423,13 +436,43 @@ func (a *App) pushToast(toastType, title string) {
 	})
 }
 
+const compactToolbarWidth float32 = 900
+
+func (a *App) toolbarMetrics(c *ui.Context) (compact bool, inset float32) {
+	width, _ := c.Size()
+	compact = width < compactToolbarWidth
+	inset = 48
+	if compact {
+		inset = 86
+	}
+	return compact, inset
+}
+
+// ViewToastInset 返回顶部 Toast 需要额外避开悬浮工具栏的高度偏移（不含窗口标题栏）。
+func (a *App) ViewToastInset(c *ui.Context) float32 {
+	if a.activeProject() == nil {
+		return 12
+	}
+	_, inset := a.toolbarMetrics(c)
+	return inset + 8
+}
+
 // View 为独立窗口或 Tester 宿主渲染完整的应用界面。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.ResolveFrameTheme(c))
+	if a.UsesWindowBackdrop(c) {
+		c.Root().Background(ui.Transparent)
+	} else {
+		c.Root().Background(c.Theme().Background.Alpha(1))
+	}
 	components.WithDialogWindowDrag(c, 0, func() {
 		a.ViewContent(c)
 	})
-	components.Toasts(c, components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44})
+	toastInset := a.ViewToastInset(c)
+	if !a.inShell {
+		toastInset += 43
+	}
+	components.Toasts(c, components.ToastOptions{Placement: components.ToastTopEnd, Inset: toastInset})
 }
 
 // ViewContent 渲染项目标签栏、工具栏、当前视图、控制台、状态栏与对话框。
@@ -441,11 +484,14 @@ func (a *App) ViewContent(c *ui.Context) {
 
 	a.installShortcuts(c)
 
-	ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
+	root := ui.Column(c).Fill()
+	if !a.UsesWindowBackdrop(c) {
+		root.Background(c.Theme().Background)
+	}
+	root.Children(func() {
 		if !a.inShell {
 			a.renderStandaloneHeader(c)
 		}
-		a.renderToolbar(c)
 
 		body := func() {
 			ui.Column(c).Fill().Children(func() {
@@ -454,27 +500,37 @@ func (a *App) ViewContent(c *ui.Context) {
 					a.renderWelcomeView(c)
 					return
 				}
-				ui.Column(c.Key("project-" + p.ID)).Fill().Padding(c.Theme().Space(1)).Children(func() {
-					if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
-						a.renderDivergentBanner(c, p)
-					}
-					ui.Column(c.Key("project-view-" + p.ID)).FillWidth().Grow(1).MinHeight(0).Children(func() {
-						switch p.ActiveView {
-						case ViewConflict:
-							a.renderConflictView(c, p)
-						case ViewWorkingCopy:
-							a.renderWorkingCopyView(c, p)
-						case ViewCompare:
-							a.renderCompareView(c, p)
-						case ViewOperations:
-							a.renderOperationsView(c, p)
-						case ViewFiles:
-							a.renderWorkspaceFilesView(c, p)
-						default:
-							a.renderLogView(c, p)
+				compact, inset := a.toolbarMetrics(c)
+				pad := c.Theme().Space(1.5)
+				ui.Box(c.Key("workspace-stage")).Fill().Clip().Children(func() {
+					ui.Column(c.Key("project-"+p.ID)).Fill().Padding(inset, pad, pad, pad).Children(func() {
+						if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
+							a.renderDivergentBanner(c, p)
 						}
+						ui.Column(c.Key("project-view-" + p.ID)).FillWidth().Grow(1).MinHeight(0).Children(func() {
+							switch p.ActiveView {
+							case ViewConflict:
+								a.renderConflictView(c, p)
+							case ViewWorkingCopy:
+								a.renderWorkingCopyView(c, p)
+							case ViewCompare:
+								a.renderCompareView(c, p)
+							case ViewOperations:
+								a.renderOperationsView(c, p)
+							case ViewFiles:
+								a.renderWorkspaceFilesView(c, p)
+							default:
+								a.renderLogView(c, p)
+							}
+						})
+						a.syncProjectSplitRatios(p)
 					})
-					a.syncProjectSplitRatios(p)
+					if a.isLiquidGlass() && !a.UsesWindowBackdrop(c) {
+						ui.Box(c.Key("glass-scroll-edge")).Absolute().Top(0).Left(0).Right(0).
+							Height(inset).PassThrough().
+							Material(glass.ScrollEdge{Background: c.Theme().Background})
+					}
+					a.renderToolbar(c, p, compact)
 				})
 			})
 		}
@@ -853,6 +909,9 @@ func (a *App) closeProject(id string) bool {
 		a.projectOrder = append(a.projectOrder[:idx], a.projectOrder[idx+1:]...)
 	}
 	a.activeProjectID = nextID
+	if a.activeProject() == nil {
+		a.closeDiffPopout()
+	}
 	a.cfg.RemoveOpenProject(id)
 	a.saveConfigQuietly()
 	return true
@@ -1854,6 +1913,9 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 		return
 	}
 	p.ActiveView = v
+	if v != ViewLog && v != ViewWorkingCopy && v != ViewCompare {
+		a.closeDiffPopout()
+	}
 	switch v {
 	case ViewFiles:
 		a.loadWorkspaceFileTree(p, false)
@@ -1964,6 +2026,7 @@ func (a *App) initRepoInDirectory() {
 func (a *App) setTheme(id string) {
 	a.cfg.ThemeID = id
 	a.syncNativeTheme()
+	a.syncWindowBackdrop()
 	a.saveConfigQuietly()
 }
 

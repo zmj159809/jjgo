@@ -1,0 +1,573 @@
+package uiapp
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/config"
+	"jjgo/internal/i18n"
+	"jjgo/internal/jj"
+	"jjgo/internal/theme"
+)
+
+type stubWindowShellHost struct {
+	minimized, closed, invalidations int
+	maximized                        bool
+	title                            string
+}
+
+func (h *stubWindowShellHost) Invalidate()       { h.invalidations++ }
+func (h *stubWindowShellHost) Minimize()         { h.minimized++ }
+func (h *stubWindowShellHost) ToggleMaximize()   { h.maximized = !h.maximized }
+func (h *stubWindowShellHost) IsMaximized() bool { return h.maximized }
+func (h *stubWindowShellHost) Close()            { h.closed++ }
+func (h *stubWindowShellHost) Title() string     { return h.title }
+
+func assertNonFlatImage(t *testing.T, img *image.RGBA, label string) {
+	t.Helper()
+	if img == nil || img.Bounds().Empty() {
+		t.Fatalf("%s: expected non-empty rendered image", label)
+	}
+	b := img.Bounds()
+	first := img.RGBAAt(b.Min.X, b.Min.Y)
+	seen := map[color.RGBA]struct{}{first: {}}
+	stepX := max(1, b.Dx()/64)
+	stepY := max(1, b.Dy()/64)
+	for y := b.Min.Y; y < b.Max.Y; y += stepY {
+		for x := b.Min.X; x < b.Max.X; x += stepX {
+			seen[img.RGBAAt(x, y)] = struct{}{}
+			if len(seen) >= 8 {
+				return
+			}
+		}
+	}
+	t.Fatalf("%s: rendered frame lacks pixel variation (unique sampled colors=%d)", label, len(seen))
+}
+
+func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
+	t.Parallel()
+
+	for _, themeID := range []string{theme.ThemeLiquidGlassLight, theme.ThemeLiquidGlassDark, theme.ThemeJetBrainsDark} {
+		t.Run(themeID, func(t *testing.T) {
+			t.Parallel()
+			q := &uiQueue{notify: make(chan struct{}, 1)}
+			cfgPath := filepath.Join(t.TempDir(), "config.json")
+			cfg := config.DefaultConfig()
+			cfg.Locale = i18n.LocaleEn
+			cfg.ThemeID = themeID
+
+			app := NewApp(Options{
+				ConfigPath: cfgPath,
+				Config:     cfg,
+				Translator: i18n.NewTranslator(i18n.LocaleEn),
+				PostUI:     q.post,
+			})
+			tt := ui.NewTester(app.View, 1280, 820)
+			tt.SetVibrancy(true)
+			t.Cleanup(func() {
+				app.Close()
+				app.WaitIdle()
+				q.drain(tt)
+			})
+
+			// Welcome view renders cleanly without a project toolbar.
+			if !tt.HasText("Open a Jujutsu Repository") {
+				t.Fatalf("missing welcome heading in %s: %q", themeID, tt.Texts())
+			}
+			assertNonFlatImage(t, tt.Image(), themeID+" welcome wide")
+
+			repoDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(repoDir, "hello.txt"), []byte("hello glass\n"), 0o600); err != nil {
+				t.Fatalf("write test workspace file: %v", err)
+			}
+			p := attachTestProject(app, "p-glass", "glass-repo", repoDir, []jj.Revision{
+				{
+					ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+					ChangeIDShort:      "aa",
+					CommitID:           "1111111111111111111111111111111111111111",
+					Parents:            []string{"2222222222222222222222222222222222222222"},
+					Description:        "feat: liquid glass chrome",
+					CurrentWorkingCopy: true,
+				},
+				{
+					ChangeID:       "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+					ChangeIDShort:  "bb",
+					CommitID:       "2222222222222222222222222222222222222222",
+					Description:    "chore: base commit",
+					LocalBookmarks: jj.RefList{"main"},
+				},
+			})
+			p.Operations = []jj.Operation{
+				{ID: "op-current-1234567890", Description: "describe commit", User: "dev@example.com", Time: "2026-04-12 10:00:00", Current: true},
+				{ID: "op-prev-0987654321", Description: "new empty commit", User: "dev@example.com", Time: "2026-04-12 09:55:00"},
+			}
+			p.ConflictUI.loaded = true
+			p.ConflictUI.rev = p.Revisions[0]
+			tt.Frame()
+
+			for _, size := range []struct {
+				name string
+				w, h int
+			}{
+				{"wide", 1280, 820},
+				{"compact", 800, 700},
+			} {
+				tt.SetSize(size.w, size.h)
+				tt.Frame()
+
+				for _, tab := range []struct {
+					label string
+					want  ViewKind
+				}{
+					{app.tr.T("toolbar.view.working"), ViewWorkingCopy},
+					{app.tr.T("toolbar.view.compare"), ViewCompare},
+					{app.tr.T("toolbar.view.ops"), ViewOperations},
+					{app.tr.T("toolbar.view.files"), ViewFiles},
+					{app.tr.T("toolbar.view.log"), ViewLog},
+				} {
+					if err := tt.Click(tab.label); err != nil {
+						t.Fatalf("%s (%s): click floating toolbar tab %q: %v", themeID, size.name, tab.label, err)
+					}
+					if p.ActiveView != tab.want {
+						t.Fatalf("%s (%s): ActiveView = %v, want %v", themeID, size.name, p.ActiveView, tab.want)
+					}
+					q.drain(tt)
+					tt.Frame()
+					assertNonFlatImage(t, tt.Image(), themeID+" "+size.name+" "+tab.label)
+				}
+
+				// Conflict view also renders with an opaque card surface.
+				p.ActiveView = ViewConflict
+				tt.Frame()
+				if !tt.HasText(app.tr.T("conflict.none")) {
+					t.Fatalf("%s (%s): conflict view missing empty notice, texts=%q", themeID, size.name, tt.Texts())
+				}
+				assertNonFlatImage(t, tt.Image(), themeID+" "+size.name+" conflict")
+
+				// Verify wide vs compact floating toolbar geometry.
+				logRect, okLog := tt.Find(app.tr.T("toolbar.view.log"))
+				doctorLabel := app.tr.T("doctor.title")
+				if p.DoctorUI.Identity != nil && !p.DoctorUI.Identity.Healthy() {
+					doctorLabel = app.tr.T("doctor.warning")
+				}
+				docRect, okDoc := tt.Find(doctorLabel)
+				if !okLog || !okDoc {
+					t.Fatalf("%s (%s): missing toolbar controls log=%v doctor(%q)=%v", themeID, size.name, okLog, doctorLabel, okDoc)
+				}
+				if size.name == "compact" && logRect.Y <= docRect.Y {
+					t.Fatalf("%s (compact): expected view switcher on second row below main row, log=%+v doctor=%+v", themeID, logRect, docRect)
+				}
+				if size.name == "wide" && logRect.Y >= docRect.Y+docRect.H {
+					t.Fatalf("%s (wide): expected view switcher inline with main row, log=%+v doctor=%+v", themeID, logRect, docRect)
+				}
+
+				// Click floating glass Doctor capsule button and close its dialog.
+				p.ActiveView = ViewLog
+				tt.Frame()
+				if err := tt.Click(doctorLabel); err != nil {
+					t.Fatalf("%s (%s): click Doctor button %q: %v", themeID, size.name, doctorLabel, err)
+				}
+				if !p.DoctorUI.Open {
+					t.Fatalf("%s (%s): Doctor dialog did not open", themeID, size.name)
+				}
+				assertNonFlatImage(t, tt.Image(), themeID+" "+size.name+" doctor")
+				if err := tt.Click(app.tr.T("doctor.close")); err != nil {
+					t.Fatalf("%s (%s): close Doctor dialog: %v", themeID, size.name, err)
+				}
+				if p.DoctorUI.Open {
+					t.Fatalf("%s (%s): Doctor dialog did not close", themeID, size.name)
+				}
+				app.WaitIdle()
+				q.drain(tt)
+				tt.Frame()
+			}
+		})
+	}
+}
+
+func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
+	t.Parallel()
+
+	var synced []theme.WindowBackdrop
+	q := &uiQueue{notify: make(chan struct{}, 1)}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+	cfg.ThemeID = theme.ThemeSystem
+
+	tr := i18n.NewTranslator(i18n.LocaleEn)
+	app := NewApp(Options{
+		ConfigPath:     cfgPath,
+		Config:         cfg,
+		Translator:     tr,
+		PostUI:         q.post,
+		EmbeddedHeader: true,
+		OnBackdropSync: func(b theme.WindowBackdrop) {
+			synced = append(synced, b)
+		},
+	})
+	shell := newWindowShell(WindowShellOptions{
+		Title:         "jjgo",
+		Width:         1280,
+		Height:        820,
+		MinWidth:      960,
+		MinHeight:     640,
+		StateKey:      "main",
+		Translator:    tr,
+		Theme:         app.ResolveFrameTheme,
+		UseBackdrop:   app.UsesWindowBackdrop,
+		HeaderLeading: app.ViewHeaderLeading,
+		HeaderActions: app.ViewHeaderActions,
+		Content:       app.ViewContent,
+		Toasts:        components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
+	})
+	host := &stubWindowShellHost{title: "jjgo"}
+	shell.host = host
+
+	// Verify native window options enable vibrancy at creation on Windows/macOS.
+	native := shell.nativeOptions()
+	if native.TitleBarStyle != mygo.TitleBarHidden || native.HideWindowButtons != (runtime.GOOS == "windows") {
+		t.Fatalf("unexpected native window options: %+v", native)
+	}
+	if runtime.GOOS == "windows" && native.Vibrancy != mygo.VibrancyTabbed {
+		t.Fatalf("Windows initial Vibrancy = %q, want %q", native.Vibrancy, mygo.VibrancyTabbed)
+	}
+
+	tt := ui.NewTester(shell.View, 1280, 820)
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+		q.drain(tt)
+	})
+	tt.SetVibrancy(true)
+	tt.SetDark(true)
+
+	// Transition 1: initial ThemeSystem -> BackdropNone, opaque titlebar background.
+	if len(synced) != 1 || synced[0] != theme.BackdropNone {
+		t.Fatalf("initial backdrop sync = %v, want [none]", synced)
+	}
+	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+		t.Fatalf("classic ThemeSystem titlebar pixel = %v, want opaque A=255", px)
+	}
+
+	// Transition 2: switch to ThemeLiquidGlass -> BackdropTabbed, transparent titlebar root pixel.
+	app.setTheme(theme.ThemeLiquidGlass)
+	tt.Frame()
+	if len(synced) != 2 || synced[1] != theme.BackdropTabbed {
+		t.Fatalf("after ThemeLiquidGlass sync = %v, want [none tabbed]", synced)
+	}
+	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
+		t.Fatalf("Liquid Glass + Vibrancy titlebar pixel = %v, want transparent A=0", px)
+	}
+	// Welcome card center remains opaque even while surrounding backdrop is transparent.
+	if px := tt.Image().RGBAAt(640, 410); px.A != 255 {
+		t.Fatalf("Welcome card center pixel = %v, want opaque A=255", px)
+	}
+
+	// Attach a project in Log view: verify refs-sidebar and toolbar gap stay transparent for DWM while center log card stays opaque.
+	attachTestProject(app, "p-shell-px", "shell-repo", t.TempDir(), []jj.Revision{
+		{
+			ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ChangeIDShort:      "aa",
+			CommitID:           "1111111111111111111111111111111111111111",
+			Description:        "feat: dual-layer glass",
+			CurrentWorkingCopy: true,
+		},
+	})
+	tt.Frame()
+	if px := tt.Image().RGBAAt(40, 740); px.A != 0 {
+		t.Fatalf("refs-sidebar empty area pixel under Vibrancy = %v, want transparent A=0", px)
+	}
+	// Seamless transition below the 48-DIP titlebar without an opaque scroll-edge seam.
+	if px := tt.Image().RGBAAt(4, 52); px.A != 0 {
+		t.Fatalf("top toolbar margin pixel under Vibrancy = %v, want transparent A=0", px)
+	}
+	if px := tt.Image().RGBAAt(640, 410); px.A != 255 {
+		t.Fatalf("log content card pixel under Vibrancy = %v, want opaque A=255", px)
+	}
+
+	// Verify Light mode glass pill over transparent titlebar stays luminous frosted white instead of dark gray.
+	app.setTheme(theme.ThemeLiquidGlassLight)
+	tt.SetDark(false)
+	tt.Frame()
+	if cmdRect, ok := tt.Find(app.tr.T("toolbar.commands")); ok {
+		// Sample top-center inside the pill (past the 14-DIP rounded corners) to inspect the glass surface.
+		px := tt.Image().RGBAAt(int(cmdRect.X+cmdRect.W/2), int(cmdRect.Y+2))
+		if px.A != 255 || px.R < 200 || px.G < 200 || px.B < 200 {
+			t.Fatalf("Light mode glass pill over transparent titlebar = %v (bounds=%+v), want luminous frosted light (>=200)", px, cmdRect)
+		}
+	} else {
+		t.Fatalf("missing command palette header pill in Light mode")
+	}
+	tt.SetDark(true)
+
+	// Switch to Liquid Glass Dark + Acrylic backdrop.
+	app.cfg.ThemeID = theme.ThemeLiquidGlassDark
+	app.cfg.WindowBackdrop = string(theme.BackdropAcrylic)
+	app.SyncWindowBackdrop()
+	tt.Frame()
+	if synced[len(synced)-1] != theme.BackdropAcrylic {
+		t.Fatalf("after Acrylic sync = %v, want last=acrylic", synced)
+	}
+	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
+		t.Fatalf("Liquid Glass Dark + Acrylic titlebar pixel = %v, want transparent A=0", px)
+	}
+
+	// Accessibility fallback: ReduceTransparency must force opaque titlebar & sidebar surfaces.
+	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+		t.Fatalf("ReduceTransparency titlebar pixel = %v, want opaque A=255", px)
+	}
+	if px := tt.Image().RGBAAt(40, 740); px.A != 255 {
+		t.Fatalf("ReduceTransparency refs-sidebar pixel = %v, want opaque A=255", px)
+	}
+	tt.SetPreferences(ui.Preferences{ReduceTransparency: false})
+	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
+		t.Fatalf("restored vibrancy titlebar pixel = %v, want transparent A=0", px)
+	}
+	if px := tt.Image().RGBAAt(40, 740); px.A != 0 {
+		t.Fatalf("restored vibrancy refs-sidebar pixel = %v, want transparent A=0", px)
+	}
+
+	// Compositor fallback: SetVibrancy(false) must paint opaque theme background.
+	tt.SetVibrancy(false)
+	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+		t.Fatalf("Vibrancy=false titlebar pixel = %v, want opaque A=255", px)
+	}
+	if px := tt.Image().RGBAAt(40, 740); px.A != 255 {
+		t.Fatalf("Vibrancy=false refs-sidebar pixel = %v, want opaque A=255", px)
+	}
+	tt.SetVibrancy(true)
+
+	// Transition 4: WindowBackdrop="none" (In-Window Only) -> BackdropNone and opaque titlebar.
+	app.cfg.WindowBackdrop = "none"
+	app.SyncWindowBackdrop()
+	tt.Frame()
+	if synced[len(synced)-1] != theme.BackdropNone {
+		t.Fatalf("after WindowBackdrop=none sync = %v, want last=none", synced)
+	}
+	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+		t.Fatalf("WindowBackdrop=none titlebar pixel = %v, want opaque A=255", px)
+	}
+
+	// Transition 5: switch to ThemeJetBrainsDark -> BackdropNone and opaque titlebar.
+	app.cfg.WindowBackdrop = ""
+	app.setTheme(theme.ThemeJetBrainsDark)
+	tt.Frame()
+	if app.effectiveWindowBackdrop() != theme.BackdropNone {
+		t.Fatalf("JetBrainsDark effective backdrop = %q, want none", app.effectiveWindowBackdrop())
+	}
+	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+		t.Fatalf("JetBrainsDark titlebar pixel = %v, want opaque A=255", px)
+	}
+
+	// Verify Windows caption buttons work with WindowShell translator labels.
+	if runtime.GOOS == "windows" {
+		for _, label := range []string{"Minimize", "Maximize", "Restore", "Close"} {
+			if err := tt.Click(label); err != nil {
+				t.Fatalf("click WindowShell caption button %q: %v", label, err)
+			}
+		}
+		if host.minimized != 1 || host.closed != 1 || host.maximized {
+			t.Fatalf("unexpected caption host state: %+v", host)
+		}
+	}
+}
+
+func TestLiquidGlassFollowsSystemAndPreferences(t *testing.T) {
+	t.Parallel()
+
+	type themeSyncCall struct {
+		dark         bool
+		followSystem bool
+	}
+	var syncCalls []themeSyncCall
+
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+	cfg.ThemeID = theme.ThemeLiquidGlass
+
+	app := NewApp(Options{
+		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+		Config:     cfg,
+		Translator: i18n.NewTranslator(i18n.LocaleEn),
+		OnThemeSync: func(dark, followSystem bool) {
+			syncCalls = append(syncCalls, themeSyncCall{dark: dark, followSystem: followSystem})
+		},
+	})
+	t.Cleanup(app.Close)
+
+	if len(syncCalls) == 0 || !syncCalls[len(syncCalls)-1].followSystem {
+		t.Fatalf("expected ThemeLiquidGlass to send followSystem=true to OnThemeSync, got %+v", syncCalls)
+	}
+
+	tt := ui.NewTester(app.View, 1280, 820)
+	tt.SetDark(false)
+	if app.theme.Dark {
+		t.Fatal("expected ThemeLiquidGlass to resolve Light palette when system dark=false")
+	}
+	baseFontSize := app.theme.UI.FontSize
+
+	tt.SetDark(true)
+	if !app.theme.Dark {
+		t.Fatal("expected ThemeLiquidGlass to resolve Dark palette when system dark=true")
+	}
+
+	tt.SetPreferences(ui.Preferences{HighContrast: true, TextScale: 1.25})
+	if app.theme.UI.Focus.A != 255 {
+		t.Fatalf("HighContrast Focus.A = %d, want 255", app.theme.UI.Focus.A)
+	}
+	if app.theme.UI.FontSize <= baseFontSize+2 {
+		t.Fatalf("TextScale 1.25 did not scale FontSize: base=%v scaled=%v", baseFontSize, app.theme.UI.FontSize)
+	}
+}
+
+func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
+	t.Parallel()
+
+	var synced []theme.WindowBackdrop
+	q := &uiQueue{notify: make(chan struct{}, 1)}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+
+	app := NewApp(Options{
+		ConfigPath: cfgPath,
+		Config:     cfg,
+		Translator: i18n.NewTranslator(i18n.LocaleEn),
+		PostUI:     q.post,
+		OnBackdropSync: func(b theme.WindowBackdrop) {
+			synced = append(synced, b)
+		},
+	})
+	tt := ui.NewTester(app.View, 1280, 820)
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+		q.drain(tt)
+	})
+
+	// Open Settings via Ctrl+, and advance past the dialog open animation before inspecting pixels.
+	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !app.settingsDlg.Open {
+		t.Fatal("Ctrl+, did not open Settings dialog")
+	}
+	if tt.HasText("Window Backdrop") {
+		t.Fatal("Window Backdrop picker should stay hidden for non-glass themes")
+	}
+
+	// Verify Liquid Glass Auto uses a split light+dark swatch distinct from Liquid Glass Light.
+	// tt.Find returns the label text rect, so the 33x20 swatch sits immediately to its left.
+	autoRect, okAuto := tt.Find("Liquid Glass Auto")
+	lightRect, okLight := tt.Find("Liquid Glass Light")
+	if !okAuto || !okLight {
+		t.Fatalf("missing Liquid Glass Auto/Light cards: auto=%v light=%v texts=%q", okAuto, okLight, tt.Texts())
+	}
+	img := tt.Image()
+	swatchY := int(autoRect.Y + autoRect.H/2)
+	swatchRight := int(autoRect.X) - 4
+	swatchMid := int(autoRect.X) - 21
+	swatchLeft := int(autoRect.X) - 40
+	hasLightLeft, hasDarkRight := false, false
+	var autoStrip []color.RGBA
+	for x := swatchLeft; x <= swatchRight; x++ {
+		px := img.RGBAAt(x, swatchY)
+		if (x-swatchLeft)%3 == 0 {
+			autoStrip = append(autoStrip, px)
+		}
+		if x < swatchMid && px.R >= 230 && px.G >= 230 && px.B >= 230 {
+			hasLightLeft = true
+		}
+		if x >= swatchMid && px.R <= 55 && px.G <= 55 && px.B <= 60 {
+			hasDarkRight = true
+		}
+	}
+	if !hasLightLeft || !hasDarkRight {
+		t.Fatalf("Liquid Glass Auto swatch should show split light+dark halves (leftLight=%v rightDark=%v rect=%+v strip=%v)", hasLightLeft, hasDarkRight, autoRect, autoStrip)
+	}
+	lightSwatchY := int(lightRect.Y + lightRect.H/2)
+	hasLightSurface, hasLightAccent := false, false
+	for x := int(lightRect.X) - 40; x <= int(lightRect.X)-4; x++ {
+		px := img.RGBAAt(x, lightSwatchY)
+		if px.R >= 245 && px.G >= 245 && px.B >= 245 {
+			hasLightSurface = true
+		}
+		if px.B >= 200 && px.R <= 40 {
+			hasLightAccent = true
+		}
+	}
+	if !hasLightSurface || !hasLightAccent {
+		t.Fatalf("Liquid Glass Light swatch missing light/accent bars (light=%v accent=%v rect=%+v)", hasLightSurface, hasLightAccent, lightRect)
+	}
+
+	// Click Liquid Glass Auto and verify Window Backdrop picker appears.
+	if err := tt.Click("Liquid Glass Auto"); err != nil {
+		t.Fatalf("click Liquid Glass Auto: %v", err)
+	}
+	if !tt.HasText("Window Backdrop") || !tt.HasText("Acrylic") {
+		t.Fatalf("expected Window Backdrop and Acrylic controls after selecting Liquid Glass Auto, texts=%q", tt.Texts())
+	}
+
+	// Click Acrylic and verify live preview & OnBackdropSync callback.
+	if err := tt.Click("Acrylic"); err != nil {
+		t.Fatalf("click Acrylic: %v", err)
+	}
+	if app.cfg.ThemeID != theme.ThemeLiquidGlass || app.cfg.WindowBackdrop != string(theme.BackdropAcrylic) {
+		t.Fatalf("live preview failed: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
+	}
+	if len(synced) == 0 || synced[len(synced)-1] != theme.BackdropAcrylic {
+		t.Fatalf("OnBackdropSync did not receive BackdropAcrylic: %v", synced)
+	}
+
+	// Click Cancel and verify full rollback.
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	if app.settingsDlg.Open {
+		t.Fatal("Cancel did not close Settings dialog")
+	}
+	if app.cfg.ThemeID != theme.ThemeSystem || app.cfg.WindowBackdrop != "" {
+		t.Fatalf("Cancel did not roll back settings: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
+	}
+	if synced[len(synced)-1] != theme.BackdropNone {
+		t.Fatalf("Cancel did not roll back backdrop sync: %v", synced)
+	}
+
+	// Re-open, select Liquid Glass Dark + Mica, click Save, and verify persisted config.
+	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Frame()
+	if err := tt.Click("Liquid Glass Dark"); err != nil {
+		t.Fatalf("click Liquid Glass Dark: %v", err)
+	}
+	if err := tt.Click("Mica"); err != nil {
+		t.Fatalf("click Mica: %v", err)
+	}
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("click Save: %v", err)
+	}
+	if app.cfg.ThemeID != theme.ThemeLiquidGlassDark || app.cfg.WindowBackdrop != string(theme.BackdropMica) {
+		t.Fatalf("Save did not update in-memory config: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
+	}
+	if synced[len(synced)-1] != theme.BackdropMica {
+		t.Fatalf("Save did not keep BackdropMica synced: %v", synced)
+	}
+
+	persisted, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config.Load(%q): %v", cfgPath, err)
+	}
+	if persisted.ThemeID != theme.ThemeLiquidGlassDark || persisted.WindowBackdrop != string(theme.BackdropMica) {
+		t.Fatalf("persisted config mismatch: theme=%q backdrop=%q", persisted.ThemeID, persisted.WindowBackdrop)
+	}
+}

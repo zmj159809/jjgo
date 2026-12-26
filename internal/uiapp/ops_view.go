@@ -86,7 +86,7 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 		if p.OpsPagination.LoadingAll {
 			msg = a.tr.T("status.loading")
 		}
-		ui.Column(c).Key("ops-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+		ui.Column(c).Key("ops-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
 			components.Text(c, msg).TextColor(t.TextMuted)
 		})
 		return
@@ -102,9 +102,9 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 	}
 
 	ui.SplitPercent(c.Key("ops-main-split"), &p.OpsSplitRatio, func() {
-		ui.Column(c).Key("ops-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+		ui.Column(c).Key("ops-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(t.Accent)
+				components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(a.theme.SelectedAccent)
 				components.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
 				ui.Spacer(c)
 				if view.SnapshotCount > 0 {
@@ -453,13 +453,13 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	op := p.selectedOperation()
 	if op == nil {
-		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
 			components.Text(c, a.tr.T("ops.select_op")).TextColor(t.TextMuted)
 		})
 		return
 	}
 
-	ui.Column(c).Key("ops-right-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+	ui.Column(c).Key("ops-right-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Clip().Children(func() {
 		ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
 				components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).Bold()

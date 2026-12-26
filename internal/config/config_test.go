@@ -20,6 +20,9 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 	if cfg.ThemeID != DefaultThemeID {
 		t.Fatalf("ThemeID = %q, want %q", cfg.ThemeID, DefaultThemeID)
 	}
+	if cfg.WindowBackdrop != "" {
+		t.Fatalf("WindowBackdrop = %q, want empty default", cfg.WindowBackdrop)
+	}
 	if cfg.JJBinary != DefaultJJBinary {
 		t.Fatalf("JJBinary = %q, want %q", cfg.JJBinary, DefaultJJBinary)
 	}
@@ -628,5 +631,73 @@ func TestConfigUpperBoundClamping(t *testing.T) {
 	}
 	if reloaded.LogLimit != MaxAllowedLogLimit || reloaded.MaxPreviewBytes != MaxAllowedPreviewBytes || reloaded.RemoteTimeoutSec != MaxAllowedRemoteTimeoutSec {
 		t.Fatalf("exact upper bounds altered: log=%d preview=%d timeout=%d", reloaded.LogLimit, reloaded.MaxPreviewBytes, reloaded.RemoteTimeoutSec)
+	}
+}
+
+func TestWindowBackdropNormalizationAndRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"empty default", "", ""},
+		{"tabbed", "tabbed", "tabbed"},
+		{"mica uppercase trimmed", "  MICA\t", "mica"},
+		{"acrylic mixed case", " Acrylic ", "acrylic"},
+		{"none uppercase", "NONE", "none"},
+		{"unknown resets to empty", "vibrancy", ""},
+		{"whitespace resets to empty", "   ", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.WindowBackdrop = tc.raw
+			if err := Save(path, cfg); err != nil {
+				t.Fatalf("Save(%q): %v", tc.raw, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("ReadFile: %v", err)
+			}
+			hasField := strings.Contains(string(data), `"window_backdrop"`)
+			if tc.want == "" && hasField {
+				t.Fatalf("expected empty window_backdrop to be omitted from JSON: %s", data)
+			}
+			if tc.want != "" && !hasField {
+				t.Fatalf("expected window_backdrop=%q in JSON: %s", tc.want, data)
+			}
+			got, err := Load(path)
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if got.WindowBackdrop != tc.want {
+				t.Fatalf("round-trip WindowBackdrop(%q) = %q, want %q", tc.raw, got.WindowBackdrop, tc.want)
+			}
+		})
+	}
+
+	rawJSON := `{"window_backdrop": "  TaBbEd "}`
+	if err := os.WriteFile(path, []byte(rawJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load raw valid backdrop: %v", err)
+	}
+	if got.WindowBackdrop != "tabbed" {
+		t.Fatalf("Load raw WindowBackdrop = %q, want %q", got.WindowBackdrop, "tabbed")
+	}
+
+	badJSON := `{"window_backdrop": "unsupported"}`
+	if err := os.WriteFile(path, []byte(badJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load raw unknown backdrop: %v", err)
+	}
+	if got.WindowBackdrop != "" {
+		t.Fatalf("Load unknown WindowBackdrop = %q, want empty string", got.WindowBackdrop)
 	}
 }

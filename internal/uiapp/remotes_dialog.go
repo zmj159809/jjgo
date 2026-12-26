@@ -130,7 +130,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 
 		// 标题行
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Link()).Size(17, 17).TextColor(t.Accent)
+			components.Icon(c, lucide.Link()).Size(17, 17).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 			components.Badge(c.Key("remotes-count-badge"), fmt.Sprintf("%d", len(p.Remotes)), components.BadgeOptions{
 				Tone: components.BadgeNeutral,
@@ -326,7 +326,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 					Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 					components.Text(c, a.tr.T("remotes.command_preview")).Bold().FontSize(11.5).TextColor(t.TextMuted)
 					for _, cmd := range cmds {
-						components.Text(c, cmd).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+						components.Text(c, cmd).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 					}
 				})
 			}

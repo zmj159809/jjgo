@@ -14,7 +14,11 @@ func (a *App) renderStatusBar(c *ui.Context) {
 	t := c.Theme()
 	p := a.activeProject()
 
-	ui.Column(c.Key("status-bar-wrap")).FillWidth().Background(a.theme.HeaderBg).Children(func() {
+	wrap := ui.Column(c.Key("status-bar-wrap")).FillWidth()
+	if !a.UsesWindowBackdrop(c) {
+		wrap.Background(a.theme.HeaderBg)
+	}
+	wrap.Children(func() {
 		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 		ui.Row(c).Key("status-bar").FillWidth().Height(26).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
 			AlignItems(ui.Center).Children(func() {
@@ -93,7 +97,7 @@ func (a *App) renderStatusBar(c *ui.Context) {
 				if msg == "" {
 					msg = a.tr.T("status.loading")
 				}
-				components.Text(c, msg).SingleLine().TextColor(t.Accent)
+				components.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
 			} else if statusErr != "" {
 				components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
 			} else if p != nil && p.ReviewStoreErr != "" {
@@ -214,7 +218,7 @@ func (a *App) renderConsoleDetail(c *ui.Context) {
 			return
 		}
 		if selected.TargetChanges != "" {
-			components.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(t.Accent)
+			components.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent)
 		}
 		components.Text(c, selected.Command).Font(a.theme.MonoFont.Family).Bold()
 		if selected.Err != "" {

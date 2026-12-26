@@ -105,7 +105,7 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitMerge()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.GitMerge()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -186,7 +186,7 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 		parents := mergeDialogParents(a.mergeDlg)
 		cmdPreview := jj.FormatCommandPreview(jj.MergeParentsArgs(parents, "")...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {

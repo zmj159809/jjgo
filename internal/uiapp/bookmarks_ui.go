@@ -109,8 +109,17 @@ func (a *App) cachedRefsSidebar(p *ProjectUIState, query string) *refsSidebarCac
 
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	ui.Column(c).Key("refs-sidebar").FillWidth().Grow(1).MinHeight(0).Background(a.theme.SidebarBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
+	useBackdrop := a.UsesWindowBackdrop(c)
+	sidebar := ui.Column(c).Key("refs-sidebar").FillWidth().Grow(1).MinHeight(0).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
+	if !useBackdrop {
+		sidebar.Background(a.theme.SidebarBg)
+	}
+	sidebar.Children(func() {
+		searchStrip := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center)
+		if !useBackdrop {
+			searchStrip.Background(t.Surface)
+		}
+		searchStrip.Children(func() {
 			ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
 				components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
 					LeadingIcon: lucide.Search(),
@@ -274,7 +283,7 @@ func (a *App) renderRefGroupHeaderWithActions(c *ui.Context, key, title string, 
 		renderToggle(true)
 		return
 	}
-	ui.Row(c.Key(key+"-row")).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key(key + "-row")).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		renderToggle(false)
 		for _, act := range actions {
 			action := act
@@ -366,7 +375,7 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 		tooltip += "\n" + summary
 	}
 
-	ui.Row(c.Key("ref-ws-row-"+ws.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("ref-ws-row-" + ws.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		row := components.Button(c.Key("ref-ws-"+ws.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).Tooltip(tooltip).
 			Children(func() {
@@ -753,7 +762,7 @@ func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) 
 	if m.locationKind() == tagLocationRemoteOnly && !m.isLocalDeleted() {
 		iconClr = a.theme.RemoteBookmark
 	}
-	ui.Row(c.Key("ref-tag-row-"+m.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("ref-tag-row-" + m.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		row := components.Button(c.Key("ref-tag-"+m.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).
 			Tooltip(a.tagRowTooltip(m)).

@@ -516,7 +516,7 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 				a.closeHistoryDialog()
 				a.jumpToRevisionByID(proj, commitID, changeID)
 			}).Children(func() {
-				components.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(t.Accent).SingleLine().Ellipsis("…")
+				components.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
 			})
 			return
 		}

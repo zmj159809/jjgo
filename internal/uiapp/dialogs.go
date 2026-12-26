@@ -111,7 +111,7 @@ func (a *App) renderDescribeDialog(c *ui.Context) {
 		Label: a.tr.T("dialog.describe.title"),
 	}, func(_ ui.Element) {
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Pencil()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.Pencil()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, a.tr.T("dialog.describe.title")).Bold().FontSize(15)
 			if a.describeDlg.ChangeID != "" {
 				components.Badge(c.Key("desc-change-badge"), a.describeDlg.ChangeID, components.BadgeOptions{
@@ -150,13 +150,13 @@ func (a *App) renderColocateDialog(c *ui.Context) {
 		Label: a.tr.T("dialog.colocate.title"),
 	}, func(_ ui.Element) {
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.FolderGit2()).Size(18, 18).TextColor(t.Accent)
+			components.Icon(c, lucide.FolderGit2()).Size(18, 18).TextColor(a.theme.SelectedAccent)
 			components.Text(c, a.tr.T("dialog.colocate.title")).Bold().FontSize(15)
 		})
 		components.Text(c, a.tr.T("dialog.colocate.msg")).TextColor(t.TextMuted)
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 			components.Text(c, a.colocateDlg.Dir).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-			components.Text(c, "jj git init --colocate").Font(a.theme.MonoFont.Family).TextColor(t.Accent)
+			components.Text(c, "jj git init --colocate").Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent)
 		})
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {

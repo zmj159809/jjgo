@@ -55,20 +55,19 @@ func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
 		label = a.tr.T("doctor.warning")
 	}
 	btn := components.Button(c.Key("doctor-open"), "", components.ButtonGhost).
-		Height(28).Padding(0, t.Space(1.5)).Radius(t.Radius).
-		Border(1, a.theme.SubtleBorder).Background(t.Background).
-		Label(label).Tooltip(title).
-		Children(func() {
-			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				if unhealthy {
-					components.Icon(c, lucide.ShieldAlert()).Size(13, 13).TextColor(t.Warning)
-					components.Text(c, label).FontSize(12).TextColor(t.Warning).Bold().SingleLine()
-				} else {
-					components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(t.Success)
-					components.Text(c, label).FontSize(12).TextColor(t.TextMuted).SingleLine()
-				}
-			})
+		Height(34).Padding(0, t.Space(2)).
+		Label(label).Tooltip(title)
+	a.styleCapsule(c, btn, barRadius, t.Surface, true).Children(func() {
+		ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+			if unhealthy {
+				components.Icon(c, lucide.ShieldAlert()).Size(13, 13).TextColor(t.Warning)
+				components.Text(c, label).FontSize(12).TextColor(t.Warning).Bold().SingleLine()
+			} else {
+				components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(t.Success)
+				components.Text(c, label).FontSize(12).TextColor(t.TextMuted).SingleLine()
+			}
 		})
+	})
 	if btn.Clicked() {
 		s.Open = true
 		a.checkDoctor(p)
@@ -76,7 +75,7 @@ func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
 	components.Dialog(c.Key("doctor-dialog"), &s.Open, components.DialogOptions{Label: title}, func(panel ui.Element) {
 		panel.Width(600).Padding(t.Space(3)).Gap(t.Space(2))
 		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.ShieldCheck()).Size(17, 17).TextColor(t.Accent)
+			components.Icon(c, lucide.ShieldCheck()).Size(17, 17).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 		if s.Err != "" {

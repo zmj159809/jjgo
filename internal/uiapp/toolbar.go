@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
@@ -19,7 +20,11 @@ func (a *App) renderAppLogo(c *ui.Context, size float32) {
 
 func (a *App) renderStandaloneHeader(c *ui.Context) {
 	t := c.Theme()
-	ui.Column(c.Key("standalone-header-wrap")).FillWidth().Background(a.theme.HeaderBg).Children(func() {
+	wrap := ui.Column(c.Key("standalone-header-wrap")).FillWidth()
+	if !a.UsesWindowBackdrop(c) {
+		wrap.Background(a.theme.HeaderBg)
+	}
+	wrap.Children(func() {
 		ui.Row(c.Key("standalone-header")).FillWidth().Height(42).Padding(4, 10, 4, 8).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 			ui.Row(c.Key("header-leading")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Clip().Children(func() {
 				a.ViewHeaderLeading(c)
@@ -38,7 +43,7 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 	ui.Row(c.Key("header-brand-and-tabs")).FillWidth().FillHeight().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 		// 左上角 Windows 应用图标与菜单
 		appBtn := components.Button(c.Key("app-menu-btn"), "", components.ButtonGhost).
-			Height(30).Padding(0, t.Space(1.5)).Radius(t.Radius).
+			Height(30).Padding(0, t.Space(1.5)).Radius(pillRadius).
 			Label(a.tr.T("app.menu")).
 			Tooltip(a.tr.T("app.menu")).
 			Children(func() {
@@ -100,34 +105,30 @@ func (a *App) ViewHeaderActions(c *ui.Context) {
 	active := a.activeProject()
 	termDisabled := active == nil || strings.TrimSpace(active.Path) == ""
 	termBtn := components.Button(c.Key("header-open-terminal"), "", components.ButtonGhost).
-		Size(28, 28).Padding(0).Center().Radius(t.Radius).
-		Border(1, a.theme.SubtleBorder).
-		Background(t.Surface).
+		Size(28, 28).Padding(0).Center().
 		Label(a.tr.T("toolbar.open_terminal")).
 		Tooltip(a.tr.T("toolbar.open_terminal")).
-		Disabled(termDisabled).
-		Children(func() {
-			components.Icon(c, lucide.Terminal()).Size(13, 13).TextColor(t.TextMuted)
-		})
+		Disabled(termDisabled)
+	a.styleCapsule(c, termBtn, pillRadius, t.Surface, !termDisabled).Children(func() {
+		components.Icon(c, lucide.Terminal()).Size(13, 13).TextColor(t.TextMuted)
+	})
 	if termBtn.Clicked() {
 		a.openRepoTerminal(active)
 	}
 
 	cmdBtn := components.Button(c.Key("header-cmd-palette"), "", components.ButtonGhost).
-		Height(28).Padding(0, t.Space(1.75)).Radius(t.Radius).
-		Border(1, a.theme.SubtleBorder).
-		Background(t.Surface).
+		Height(28).Padding(0, t.Space(1.75)).
 		Label(a.tr.T("toolbar.commands")).
-		Tooltip(a.tr.T("toolbar.commands") + " (Ctrl+Shift+A)").
-		Children(func() {
-			ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.Search()).Size(13, 13).TextColor(t.TextMuted)
-				if width >= 960 {
-					components.Text(c, a.tr.T("toolbar.commands")).FontSize(12).TextColor(t.TextMuted).SingleLine()
-					components.Text(c, "Ctrl+Shift+A").Font(a.theme.MonoFont.Family).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
-				}
-			})
+		Tooltip(a.tr.T("toolbar.commands") + " (Ctrl+Shift+A)")
+	a.styleCapsule(c, cmdBtn, pillRadius, t.Surface, true).Children(func() {
+		ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.Search()).Size(13, 13).TextColor(t.TextMuted)
+			if width >= 960 {
+				components.Text(c, a.tr.T("toolbar.commands")).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				components.Text(c, "Ctrl+Shift+A").Font(a.theme.MonoFont.Family).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+			}
 		})
+	})
 	if cmdBtn.Clicked() {
 		a.openCommandPalette()
 	}
@@ -135,6 +136,7 @@ func (a *App) ViewHeaderActions(c *ui.Context) {
 
 func (a *App) renderProjectTabsInline(c *ui.Context) {
 	t := c.Theme()
+	useBackdrop := a.UsesWindowBackdrop(c)
 	ui.Row(c).Key("project-tab-bar").Grow(1).MinWidth(0).FillHeight().Gap(t.Space(0.75)).
 		AlignItems(ui.Center).Clip().Children(func() {
 		for _, id := range append([]string(nil), a.projectOrder...) {
@@ -148,29 +150,33 @@ func (a *App) renderProjectTabsInline(c *ui.Context) {
 			textClr := t.TextMuted
 			if active {
 				bg = t.Surface
+				if useBackdrop {
+					bg = t.Surface.Alpha(0.88)
+				}
 				border = a.theme.SubtleBorder
 				textClr = t.Text
 			}
 
-			ui.Row(c.Key("proj-tab-"+p.ID)).Height(30).Padding(0, t.Space(1.25), 0, t.Space(1.5)).Gap(t.Space(1)).
-				AlignItems(ui.Center).Background(bg).Border(1, border).Radius(t.Radius).Children(func() {
+			ui.Row(c.Key("proj-tab-"+p.ID)).Height(30).MinWidth(0).Shrink(1).MaxWidth(220).Padding(0, t.Space(1.25), 0, t.Space(1.5)).Gap(t.Space(1)).
+				AlignItems(ui.Center).Background(bg).Border(1, border).Radius(pillRadius).Clip().Children(func() {
 				tabBtn := components.Button(c.Key("proj-tab-btn-"+p.ID), "", components.ButtonGhost).
+					MinWidth(0).Shrink(1).Clip().
 					Padding(t.Space(0.25), t.Space(0.75)).
 					Children(func() {
-						ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).MinWidth(0).Gap(t.Space(1)).AlignItems(ui.Center).Clip().Children(func() {
 							iconClr := t.TextMuted
 							if active {
-								iconClr = t.Accent
+								iconClr = a.theme.SelectedAccent
 							}
-							components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(iconClr)
-							el := components.Text(c, p.Name).FontSize(12.5).TextColor(textClr).SingleLine()
+							components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(iconClr).Shrink(0)
+							el := components.Text(c, p.Name).FontSize(12.5).TextColor(textClr).SingleLine().Ellipsis("…").MinWidth(0)
 							if active {
 								el.Bold()
 							}
 							if conflicts := p.conflictCount(); conflicts > 0 {
 								components.Badge(c.Key("tab-conflict-"+p.ID), fmt.Sprintf("%d", conflicts), components.BadgeOptions{
 									Tone: components.BadgeDanger,
-								})
+								}).Shrink(0)
 							}
 						})
 					})
@@ -179,7 +185,7 @@ func (a *App) renderProjectTabsInline(c *ui.Context) {
 				}
 
 				closeBtn := components.Button(c.Key("proj-tab-close-"+p.ID), "", components.ButtonGhost).
-					Size(20, 20).Padding(0).Center().Radius(4).
+					Size(20, 20).Shrink(0).Padding(0).Center().Radius(10).
 					Label(a.tr.T("toolbar.tab_close") + " " + p.Name).
 					Children(func() {
 						components.Icon(c, lucide.X()).Size(11, 11).TextColor(t.TextMuted)
@@ -191,7 +197,7 @@ func (a *App) renderProjectTabsInline(c *ui.Context) {
 		}
 
 		addBtn := components.Button(c.Key("proj-tab-add"), "", components.ButtonGhost).
-			Size(28, 28).Padding(0).Center().Radius(t.Radius).
+			Size(28, 28).Shrink(0).Padding(0).Center().Radius(pillRadius).
 			Label(a.tr.T("toolbar.tab_add")).
 			Tooltip(a.tr.T("toolbar.tab_add")).
 			Children(func() {
@@ -244,33 +250,69 @@ func (a *App) renderRecentReposMenuSection(m *components.Menu) {
 	})
 }
 
-func (a *App) renderToolbar(c *ui.Context) {
-	t := c.Theme()
-	p := a.activeProject()
+func (a *App) renderToolbar(c *ui.Context, p *ProjectUIState, compact bool) {
 	if p == nil {
 		return
 	}
-	width, _ := c.Size()
-	compact := width < 860
-
-	ui.Column(c.Key("main-toolbar")).FillWidth().Background(t.Surface).Children(func() {
-		ui.Row(c.Key("toolbar-main-row")).FillWidth().Height(40).Padding(0, t.Space(2)).AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			ui.Row(c.Key("toolbar-left")).Basis(0).Grow(1).AlignItems(ui.Center).Children(func() {
+	t := c.Theme()
+	ui.Column(c.Key("main-toolbar")).Absolute().Top(6).Left(10).Right(10).Gap(6).PassThrough().Children(func() {
+		ui.Row(c.Key("toolbar-main-row")).FillWidth().Height(36).AlignItems(ui.Center).Gap(t.Space(2)).PassThrough().Children(func() {
+			ui.Row(c.Key("toolbar-left")).Basis(0).Grow(1).AlignItems(ui.Center).PassThrough().Children(func() {
 				a.renderToolbarActions(c, p)
 			})
 			if !compact {
 				a.renderToolbarViews(c, p)
 			}
-			ui.Row(c.Key("toolbar-right")).Basis(0).Grow(1).Justify(ui.End).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("toolbar-right")).Basis(0).Grow(1).Justify(ui.End).Gap(t.Space(1.5)).AlignItems(ui.Center).PassThrough().Children(func() {
 				a.renderDoctor(c, p)
 			})
 		})
 		if compact {
-			ui.Row(c.Key("toolbar-compact-nav")).FillWidth().Padding(0, t.Space(2), t.Space(1), t.Space(2)).Center().Children(func() {
+			ui.Row(c.Key("toolbar-compact-nav")).FillWidth().Center().PassThrough().Children(func() {
 				a.renderToolbarViews(c, p)
 			})
 		}
-		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+	})
+}
+
+func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
+	repoBtns := func() {
+		a.toolbarIcon(c, "new", lucide.Plus(), p.Loading, func() { a.execNew(p, p.SelectedCommitID) })
+		a.toolbarIcon(c, "fetch", lucide.CloudDownload(), p.Loading, func() { a.execFetch(p, "", true) })
+		a.toolbarIcon(c, "push", lucide.CloudUpload(), p.Loading, func() { a.openPushDialog(p, "") })
+		a.toolbarIcon(c, "remotes", lucide.Link(), false, func() { a.openRemotesDialog(p) })
+		a.toolbarIcon(c, "pulls", lucide.GitPullRequest(), false, func() { a.openGitHubPullDialog(p) })
+	}
+	historyBtns := func() {
+		a.toolbarIcon(c, "undo", lucide.Undo2(), p.Loading, func() { a.execUndo(p) })
+		a.toolbarIcon(c, "redo", lucide.Redo2(), p.Loading, func() { a.execRedo(p) })
+		a.toolbarIcon(c, "refresh", lucide.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
+	}
+	if a.isLiquidGlass() && !c.Preferences().ReduceTransparency {
+		g := glass.NewGroup(c)
+		g.Radius = barRadius
+		g.Merge = 20
+		g.Tint = a.glassTint(a.UsesWindowBackdrop(c))
+		g.Clarity = a.theme.GlassClarity
+		g.Key("toolbar-actions")
+		g.Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			g.Pane(ui.Row(c.Key("toolbar-actions-repo")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center)).Children(repoBtns)
+			g.Pane(ui.Row(c.Key("toolbar-actions-history")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center)).Children(historyBtns)
+		})
+		return
+	}
+	t := c.Theme()
+	ui.Row(c.Key("toolbar-actions")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		a.styleCapsule(c, ui.Row(c.Key("toolbar-actions-repo")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center), barRadius, t.Surface, false).Children(repoBtns)
+		a.styleCapsule(c, ui.Row(c.Key("toolbar-actions-history")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center), barRadius, t.Surface, false).Children(historyBtns)
+	})
+}
+
+func (a *App) renderToolbarViews(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	row := ui.Row(c.Key("view-switcher")).Height(34).Padding(3, 4).Gap(2).AlignItems(ui.Center).Shrink(0)
+	a.styleCapsule(c, row, barRadius, t.Surface, false).Children(func() {
+		a.renderToolbarViewButtons(c, p)
 	})
 }
 
@@ -281,60 +323,41 @@ func (a *App) toolbarIcon(c *ui.Context, name string, icon *ui.SVG, disabled boo
 		tooltip += " (Ctrl+,)"
 	}
 	components.Button(c.Key("btn-"+name), "", components.ButtonGhost).
-		Size(28, 28).Padding(0).Center().Radius(c.Theme().Radius).Disabled(disabled).Label(label).Tooltip(tooltip).
+		Size(28, 28).Padding(0).Center().Radius(pillRadius).Disabled(disabled).Label(label).Tooltip(tooltip).
 		Children(func() { components.Icon(c, icon).Size(15, 15) }).OnClick(action)
 }
 
-func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderToolbarViewButtons(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	ui.Row(c.Key("toolbar-actions")).Padding(2, 4).Gap(2).AlignItems(ui.Center).
-		Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius + 2).Shrink(0).Children(func() {
-		a.toolbarIcon(c, "new", lucide.Plus(), p.Loading, func() { a.execNew(p, p.SelectedCommitID) })
-		a.toolbarIcon(c, "fetch", lucide.CloudDownload(), p.Loading, func() { a.execFetch(p, "", true) })
-		a.toolbarIcon(c, "push", lucide.CloudUpload(), p.Loading, func() { a.openPushDialog(p, "") })
-		a.toolbarIcon(c, "remotes", lucide.Link(), false, func() { a.openRemotesDialog(p) })
-		a.toolbarIcon(c, "pulls", lucide.GitPullRequest(), false, func() { a.openGitHubPullDialog(p) })
-		ui.Box(c).Width(1).Height(16).Background(a.theme.PanelDivider)
-		a.toolbarIcon(c, "undo", lucide.Undo2(), p.Loading, func() { a.execUndo(p) })
-		a.toolbarIcon(c, "redo", lucide.Redo2(), p.Loading, func() { a.execRedo(p) })
-		a.toolbarIcon(c, "refresh", lucide.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
-	})
-}
-
-func (a *App) renderToolbarViews(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
-	ui.Row(c.Key("view-switcher")).Padding(2, 3).Gap(2).AlignItems(ui.Center).
-		Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius + 2).Shrink(0).Children(func() {
-		viewButton := func(key, label string, icon *ui.SVG, view ViewKind) {
-			active := p.ActiveView == view
-			variant := components.ButtonGhost
-			if active {
-				variant = components.ButtonToolbar
-			}
-			btn := components.Button(c.Key("view-btn-"+key), "", variant).
-				Height(26).Padding(0, t.Space(1.75)).Radius(t.Radius).
-				Label(a.tr.T("toolbar.view." + label)).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						clr := t.TextMuted
-						if active {
-							clr = t.Accent
-						}
-						components.Icon(c, icon).Size(13, 13).TextColor(clr)
-						el := components.Text(c, a.tr.T("toolbar.view."+label)).FontSize(12.5).SingleLine()
-						if active {
-							el.Bold()
-						} else {
-							el.TextColor(t.TextMuted)
-						}
-					})
-				})
-			btn.OnClick(func() { a.setActiveView(p, view) })
+	viewButton := func(key, label string, icon *ui.SVG, view ViewKind) {
+		active := p.ActiveView == view
+		variant := components.ButtonGhost
+		if active {
+			variant = components.ButtonToolbar
 		}
-		viewButton("log", "log", lucide.GitBranch(), ViewLog)
-		viewButton("wc", "working", lucide.SquarePen(), ViewWorkingCopy)
-		viewButton("cmp", "compare", lucide.ArrowLeftRight(), ViewCompare)
-		viewButton("ops", "ops", lucide.RotateCcwClock(), ViewOperations)
-		viewButton("files", "files", lucide.FolderTree(), ViewFiles)
-	})
+		btn := components.Button(c.Key("view-btn-"+key), "", variant).
+			Height(28).Padding(0, t.Space(1.75)).Radius(pillRadius).
+			Label(a.tr.T("toolbar.view." + label))
+		btn.Children(func() {
+			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				clr := t.TextMuted
+				if active {
+					clr = t.Accent
+				}
+				components.Icon(c, icon).Size(13, 13).TextColor(clr)
+				el := components.Text(c, a.tr.T("toolbar.view."+label)).FontSize(12.5).SingleLine()
+				if active {
+					el.Bold()
+				} else {
+					el.TextColor(t.TextMuted)
+				}
+			})
+		})
+		btn.OnClick(func() { a.setActiveView(p, view) })
+	}
+	viewButton("log", "log", lucide.GitBranch(), ViewLog)
+	viewButton("wc", "working", lucide.SquarePen(), ViewWorkingCopy)
+	viewButton("cmp", "compare", lucide.ArrowLeftRight(), ViewCompare)
+	viewButton("ops", "ops", lucide.RotateCcwClock(), ViewOperations)
+	viewButton("files", "files", lucide.FolderTree(), ViewFiles)
 }

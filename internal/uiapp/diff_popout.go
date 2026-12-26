@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	diffPopoutMinW      float32 = 420
-	diffPopoutMinH      float32 = 300
-	diffPopoutMaxInset  float32 = 12
-	diffPopoutHandleDim float32 = 8
+	diffPopoutMinW       float32 = 420
+	diffPopoutMinH       float32 = 300
+	diffPopoutMaxInset   float32 = 12
+	diffPopoutHandleDim  float32 = 8
+	diffPopoutHandleHalf float32 = diffPopoutHandleDim / 2
 )
 
 type diffPopoutState struct {
@@ -89,7 +90,14 @@ func (a *App) closeDiffPopout() {
 	a.diffPopout.open = false
 }
 
-func (a *App) toggleDiffPopoutMaximize(vw, vh float32) {
+func (a *App) diffPopoutTopMin(c *ui.Context) float32 {
+	if a.inShell {
+		return windowShellHeaderHeight(c)
+	}
+	return 0
+}
+
+func (a *App) toggleDiffPopoutMaximize(topMin, vw, vh float32) {
 	if !a.diffPopout.maximized {
 		a.diffPopout.restoreX = a.diffPopout.x
 		a.diffPopout.restoreY = a.diffPopout.y
@@ -103,16 +111,28 @@ func (a *App) toggleDiffPopoutMaximize(vw, vh float32) {
 	a.diffPopout.y = a.diffPopout.restoreY
 	a.diffPopout.w = a.diffPopout.restoreW
 	a.diffPopout.h = a.diffPopout.restoreH
-	a.clampDiffPopout(vw, vh)
+	a.clampDiffPopout(topMin, vw, vh)
 }
 
-func (a *App) clampDiffPopout(vw, vh float32) {
-	maxW := max(diffPopoutMinW, vw)
-	maxH := max(diffPopoutMinH, vh)
-	a.diffPopout.w = clampFloat32(a.diffPopout.w, diffPopoutMinW, maxW)
-	a.diffPopout.h = clampFloat32(a.diffPopout.h, diffPopoutMinH, maxH)
-	a.diffPopout.x = clampFloat32(a.diffPopout.x, 0, max(0, vw-a.diffPopout.w))
-	a.diffPopout.y = clampFloat32(a.diffPopout.y, 0, max(0, vh-a.diffPopout.h))
+func (a *App) clampedDiffPopoutRect(topMin, vw, vh float32) (x, y, w, h float32) {
+	if vw <= 0 || vh <= 0 {
+		return a.diffPopout.x, a.diffPopout.y, a.diffPopout.w, a.diffPopout.h
+	}
+	availH := max(0, vh-topMin)
+	minW := min(diffPopoutMinW, vw)
+	minH := min(diffPopoutMinH, availH)
+	w = clampFloat32(a.diffPopout.w, minW, vw)
+	h = clampFloat32(a.diffPopout.h, minH, availH)
+	x = clampFloat32(a.diffPopout.x, 0, max(0, vw-w))
+	y = clampFloat32(a.diffPopout.y, topMin, topMin+max(0, availH-h))
+	return x, y, w, h
+}
+
+func (a *App) clampDiffPopout(topMin, vw, vh float32) {
+	if vw < diffPopoutMinW || vh < topMin+diffPopoutMinH {
+		return
+	}
+	a.diffPopout.x, a.diffPopout.y, a.diffPopout.w, a.diffPopout.h = a.clampedDiffPopoutRect(topMin, vw, vh)
 }
 
 func clampFloat32(v, lo, hi float32) float32 {
@@ -156,28 +176,29 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 			return
 		}
 		vw, vh := c.Size()
+		topMin := a.diffPopoutTopMin(c)
+		availH := max(0, vh-topMin)
 		if !a.diffPopout.initialized {
-			w := clampFloat32(vw*0.72, diffPopoutMinW, max(diffPopoutMinW, vw-32))
-			h := clampFloat32(vh*0.72, diffPopoutMinH, max(diffPopoutMinH, vh-32))
+			w := clampFloat32(vw*0.72, min(diffPopoutMinW, vw), max(min(diffPopoutMinW, vw), vw-32))
+			h := clampFloat32(vh*0.72, min(diffPopoutMinH, availH), max(min(diffPopoutMinH, availH), availH-32))
 			a.diffPopout.w = w
 			a.diffPopout.h = h
 			a.diffPopout.x = max(0, (vw-w)/2)
-			a.diffPopout.y = max(0, (vh-h)/2)
+			a.diffPopout.y = topMin + max(0, (availH-h)/2)
 			a.diffPopout.initialized = true
 		}
 
 		var drawX, drawY, drawW, drawH float32
 		if a.diffPopout.maximized {
-			drawX = diffPopoutMaxInset
-			drawY = diffPopoutMaxInset
-			drawW = max(diffPopoutMinW, vw-2*diffPopoutMaxInset)
-			drawH = max(diffPopoutMinH, vh-2*diffPopoutMaxInset)
+			insetX := min(diffPopoutMaxInset, vw/2)
+			insetY := min(diffPopoutMaxInset, availH/2)
+			drawX = insetX
+			drawY = topMin + insetY
+			drawW = max(0, vw-2*insetX)
+			drawH = max(0, availH-2*insetY)
 		} else {
-			a.clampDiffPopout(vw, vh)
-			drawX = a.diffPopout.x
-			drawY = a.diffPopout.y
-			drawW = a.diffPopout.w
-			drawH = a.diffPopout.h
+			a.clampDiffPopout(topMin, vw, vh)
+			drawX, drawY, drawW, drawH = a.clampedDiffPopoutRect(topMin, vw, vh)
 		}
 
 		t := c.Theme()
@@ -193,7 +214,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 			Height(drawH).
 			Background(t.Surface).
 			Border(1, t.Border).
-			Radius(t.Radius).
+			Radius(panelRadius).
 			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.28)).
 			Clip()
 
@@ -224,7 +245,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 					Children(func() {
 						components.Icon(c, maxIcon).Size(13, 13)
 					}).Clicked() {
-					a.toggleDiffPopoutMaximize(vw, vh)
+					a.toggleDiffPopoutMaximize(topMin, vw, vh)
 				}
 
 				dockLabel := a.tr.T("diff.dock_back")
@@ -242,7 +263,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 				if dx, dy, ok := titleBar.Dragged(); ok {
 					a.diffPopout.x += dx
 					a.diffPopout.y += dy
-					a.clampDiffPopout(vw, vh)
+					a.clampDiffPopout(topMin, vw, vh)
 				}
 			}
 
@@ -257,13 +278,13 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 				}
 				a.renderPreviewPaneEx(c, p, target.beforeRev, target.afterRev, target.selectedFile, target.isRange, true)
 			})
-
-			if !a.diffPopout.maximized {
-				a.renderDiffPopoutResizeHandles(c, vw, vh, drawW, drawH)
-			}
 		})
 		// 消费浮动面板内的点击事件，防止穿透到后方元素。
 		_ = panel.Clicked()
+		// 缩放手柄骑跨圆角面板边缘（内外各 4px），既避开标题栏按钮与右侧滚动条，又不被圆角裁剪。
+		if !a.diffPopout.maximized {
+			a.renderDiffPopoutResizeHandles(c, topMin, vw, vh, drawX, drawY, drawW, drawH)
+		}
 	})
 }
 
@@ -280,40 +301,41 @@ type diffPopoutResizeSpec struct {
 	resizeB bool
 }
 
-func (a *App) renderDiffPopoutResizeHandles(c *ui.Context, vw, vh, panelW, panelH float32) {
+func (a *App) renderDiffPopoutResizeHandles(c *ui.Context, topMin, vw, vh, panelX, panelY, panelW, panelH float32) {
 	hs := diffPopoutHandleDim
-	edgeW := max(0, panelW-2*hs)
-	edgeH := max(0, panelH-2*hs)
+	half := diffPopoutHandleHalf
+	edgeW := max(0, panelW-hs)
+	edgeH := max(0, panelH-hs)
 	specs := []diffPopoutResizeSpec{
-		{key: "left", left: 0, top: hs, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeL: true},
-		{key: "right", left: panelW - hs, top: hs, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeR: true},
-		{key: "top", left: hs, top: 0, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeT: true},
-		{key: "bottom", left: hs, top: panelH - hs, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeB: true},
-		{key: "top-left", left: 0, top: 0, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeL: true, resizeT: true},
-		{key: "top-right", left: panelW - hs, top: 0, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeR: true, resizeT: true},
-		{key: "bottom-left", left: 0, top: panelH - hs, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeL: true, resizeB: true},
-		{key: "bottom-right", left: panelW - hs, top: panelH - hs, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeR: true, resizeB: true},
+		{key: "left", left: -half, top: half, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeL: true},
+		{key: "right", left: panelW - half, top: half, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeR: true},
+		{key: "top", left: half, top: -half, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeT: true},
+		{key: "bottom", left: half, top: panelH - half, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeB: true},
+		{key: "top-left", left: -half, top: -half, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeL: true, resizeT: true},
+		{key: "top-right", left: panelW - half, top: -half, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeR: true, resizeT: true},
+		{key: "bottom-left", left: -half, top: panelH - half, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeL: true, resizeB: true},
+		{key: "bottom-right", left: panelW - half, top: panelH - half, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeR: true, resizeB: true},
 	}
 	for _, spec := range specs {
-		handle := ui.Box(c).Key("diff-popout-resize-"+spec.key).
+		handle := ui.Box(c).Key("diff-popout-resize-" + spec.key).
 			Absolute().
-			Left(spec.left).
-			Top(spec.top).
+			Left(panelX + spec.left).
+			Top(panelY + spec.top).
 			Width(spec.width).
 			Height(spec.height).
 			Cursor(spec.cursor)
 		if dx, dy, ok := handle.Dragged(); ok {
-			a.applyDiffPopoutResize(spec, dx, dy, vw, vh)
+			a.applyDiffPopoutResize(spec, dx, dy, topMin, vw, vh)
 		}
 	}
 }
 
-func (a *App) applyDiffPopoutResize(spec diffPopoutResizeSpec, dx, dy, vw, vh float32) {
+func (a *App) applyDiffPopoutResize(spec diffPopoutResizeSpec, dx, dy, topMin, vw, vh float32) {
 	right := a.diffPopout.x + a.diffPopout.w
 	bottom := a.diffPopout.y + a.diffPopout.h
 
 	if spec.resizeL {
-		newX := clampFloat32(a.diffPopout.x+dx, 0, right-diffPopoutMinW)
+		newX := clampFloat32(a.diffPopout.x+dx, 0, max(0, right-diffPopoutMinW))
 		a.diffPopout.w = right - newX
 		a.diffPopout.x = newX
 	}
@@ -321,7 +343,7 @@ func (a *App) applyDiffPopoutResize(spec diffPopoutResizeSpec, dx, dy, vw, vh fl
 		a.diffPopout.w = clampFloat32(a.diffPopout.w+dx, diffPopoutMinW, max(diffPopoutMinW, vw-a.diffPopout.x))
 	}
 	if spec.resizeT {
-		newY := clampFloat32(a.diffPopout.y+dy, 0, bottom-diffPopoutMinH)
+		newY := clampFloat32(a.diffPopout.y+dy, topMin, max(topMin, bottom-diffPopoutMinH))
 		a.diffPopout.h = bottom - newY
 		a.diffPopout.y = newY
 	}

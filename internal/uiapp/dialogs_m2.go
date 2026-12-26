@@ -195,7 +195,7 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 			cmdPreview = jj.FormatCommandPreview("bookmark", "rename", a.bookmarkDlg.OldName, name)
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
@@ -252,7 +252,7 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(520)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Layers()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.Layers()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -293,7 +293,7 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 		if len(a.squashDlg.Paths) > 0 {
 			scopeText = a.tr.Tf("dialog.squash.scope_files", len(a.squashDlg.Paths))
 		}
-		components.Text(c, scopeText).FontSize(12).TextColor(t.Accent)
+		components.Text(c, scopeText).FontSize(12).TextColor(a.theme.SelectedAccent)
 
 		components.Checkbox(c.Key("squash-use-dest"), &a.squashDlg.UseDestMessage, a.tr.T("dialog.squash.use_dest_msg"))
 		if !a.squashDlg.UseDestMessage {
@@ -315,7 +315,7 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			KeepEmptied:    a.squashDlg.KeepEmptied,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.SquashArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, jj.FormatCommandPreview(jj.SquashArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
@@ -401,7 +401,7 @@ func (a *App) renderSplitDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Scissors()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.Scissors()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -443,7 +443,7 @@ func (a *App) renderSplitDialog(c *ui.Context) {
 			Parallel: a.splitDlg.Parallel,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.SplitArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, jj.FormatCommandPreview(jj.SplitArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
@@ -493,7 +493,7 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -582,7 +582,7 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 			SimplifyParents: a.rebaseDlg.SimplifyParents,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.RebaseArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, jj.FormatCommandPreview(jj.RebaseArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
@@ -727,7 +727,7 @@ func (a *App) renderPushDialog(c *ui.Context) {
 	}, func(panel ui.Element) {
 		panel.Width(560)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.CloudUpload()).Size(16, 16).TextColor(t.Accent)
+			components.Icon(c, lucide.CloudUpload()).Size(16, 16).TextColor(a.theme.SelectedAccent)
 			components.Text(c, title).Bold().FontSize(15)
 		})
 
@@ -871,7 +871,7 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		ui.Scroll(c).FillWidth().Height(120).Padding(t.Space(2)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 			switch {
 			case a.pushDlg.DryRunLoading:
-				components.Text(c, a.tr.T("dialog.push.preview_loading")).TextColor(t.Accent)
+				components.Text(c, a.tr.T("dialog.push.preview_loading")).TextColor(a.theme.SelectedAccent)
 			case a.pushDlg.DryRunErr != "":
 				components.Text(c, a.pushDlg.DryRunErr).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Danger)
 			case strings.TrimSpace(a.pushDlg.DryRunOut) == "":
@@ -884,7 +884,7 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		execOpts := a.currentPushOptions(false)
 		cmdPreview := jj.FormatCommandPreview(jj.GitPushArgs(execOpts)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Accent)
+			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {

@@ -23,8 +23,8 @@
 │   ├── preview/               # 文件类型识别、有界结构化格式化与 Markdown 相对资源解析
 │   ├── procutil/              # 跨平台子进程树清理（Windows Job Object / Unix 进程组）
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
-│   ├── theme/                 # 系统深浅色同步、5 套主题预设、排版与行高配置
-│   ├── uiapp/                 # MyGo + Onevra 桌面视图、多项目 UI 状态、弹窗与编辑器
+│   ├── theme/                 # 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、材质类型与辅助偏好适配
+│   ├── uiapp/                 # MyGo + Onevra 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
 │   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
 └── test-repos/                # 本地隔离测试仓库目录（仅跟踪 go.mod）
 ```
@@ -54,6 +54,7 @@ flowchart TD
     main --> jj
     main --> config
     main --> i18n
+    main --> theme
     main --> resources
 
     uiapp --> workspace
@@ -87,16 +88,16 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
-| `main.go` | 初始化存储路径、配置、语言、执行器与 Onevra `plain.NewShell` 窗口；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `uiapp`, `workspace`, `resources` |
-| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
+| `main.go` | 初始化存储路径、配置、语言、执行器与 `uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `theme`, `uiapp`, `workspace`, `resources` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
 | `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取与 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
 | `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
 | `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
-| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史与偏好 | 无 |
+| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史、窗口背景材质偏好（`WindowBackdrop`）与其他偏好 | 无 |
 | `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | `procutil` |
 | `internal/procutil` | 跨平台子进程树生命周期管理：Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
-| `internal/theme` | 跟随系统深浅色与 5 套预设配色、UI 与等宽字体排版、列表行密度 | 无 |
+| `internal/theme` | 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、`ChromeMaterial`/`WindowBackdrop` 材质模型、`WithPreferences` 辅助功能偏好适配、UI 与等宽字体排版及列表行密度 | 无 |
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
 | `resources` | 通过 `go:embed` 嵌入应用图标 PNG 与 SVG | 无 |
 | `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、便携包、Windows NSIS 安装包与 `SHA256SUMS` 生成 | 无 |
@@ -105,7 +106,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 ### 1. 双模式进程入口
 
-- **桌面 GUI 模式。** `main.go` 使用 `mygo_nowebview` 构建标签运行纯原生 MyGo + Onevra 界面，不依赖 WebView 外壳。启动时按 `config.EnsurePortablePaths` 解析数据、缓存与日志位置，打开命令行传入目录或按配置顺序恢复上次打开的项目标签。
+- **桌面 GUI 模式与双层玻璃壳层。** `main.go` 使用 `mygo_nowebview` 构建标签运行纯原生 MyGo + Onevra 界面，不依赖 WebView 外壳。启动时按 `config.EnsurePortablePaths` 解析数据、缓存与日志位置，打开命令行传入目录或按配置顺序恢复上次打开的项目标签。窗口由 `uiapp.NewWindowShell` 创建，在 Windows 与 macOS 上创建时即启用原生 `Vibrancy` 能力（Windows 需在创建窗口时启用 `WS_EX_NOREDIRECTIONBITMAP`），随后由 `App.SyncWindowBackdrop` 通过 `OnBackdropSync` 调用 `Window.SetVibrancy` 在 `VibrancyTabbed`（Mica Alt）、`VibrancyAcrylic`、`VibrancyMica` 与 `VibrancyNone` 之间动态切换。所有主题共享统一的圆角卡片与浮动胶囊工具栏几何；液态玻璃主题下，标题栏、左侧栏与状态栏在 `c.Vibrancy()` 生效时保持透明透出系统材质，顶部工作区工具栏胶囊切换为 `mygo/plugins/glass` 的 `glass.Group`/`glass.Glass`，而主内容区（日志、Diff、编辑器、冲突与控制台）保持不透明以保留 ClearType 次像素清晰度；在 Windows 10、经典主题或系统开启 `ReduceTransparency` 时自动回退为不透明背景（液态玻璃主题在 Windows 10 下仍保留窗口内 GPU 液态玻璃工具栏）。
 - **局部差异编辑器模式。** 执行局部 Hunk 或代码行级 `split`、`squash`、`restore` 时，`internal/jj` 将当前可执行文件与 `jj.PartialEditorFlag`（`--jjgo-partial-editor`）配置为 `jj` 的差异编辑器。`main.go` 检测到该首参数后直接执行 `jj.RunPartialEditor` 并退出，不启动 GUI。
 
 ### 2. 只读刷新与外部变更监听

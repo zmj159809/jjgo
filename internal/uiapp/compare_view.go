@@ -321,8 +321,8 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 	ui.Column(c).Key("compare-view").Fill().Gap(t.Space(2)).Children(func() {
 		// 对比控制栏
 		ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Wrap().
-			Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Icon(c, lucide.ArrowLeftRight()).Size(15, 15).TextColor(t.Accent)
+			Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
+			components.Icon(c, lucide.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
 			components.Text(c, a.tr.T("compare.from")).Bold().FontSize(12)
 			ui.Column(c).Key("cmp-from-wrap").Width(220).Children(func() {
 				inp := components.TextBox(c, &p.CompareFromInput, components.TextBoxOptions{}).
@@ -373,7 +373,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 		})
 
 		if p.CompareFromRev == "" || p.CompareToRev == "" {
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
 				components.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
 			})
 			return
@@ -392,7 +392,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 		}
 
 		ui.SplitPercent(c.Key("compare-main-split"), &p.CompareSplitRatio, func() {
-			ui.Column(c).Key("compare-files-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+			ui.Column(c).Key("compare-files-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Clip().Children(func() {
 				treeData, matchCount := p.filteredCompareFileTree()
 				headerLabel := a.tr.Tf("compare.files_header", len(p.CompareFiles))
 				if strings.TrimSpace(p.CompareFileFilter) != "" || p.CompareFileStatus != "" {
@@ -466,7 +466,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderCompareRevisionBar(c *ui.Context, services ui.Services, fromExpr, toExpr string, fromMeta, toMeta *jj.Revision) {
 	t := c.Theme()
 	ui.Row(c.Key("compare-rev-summary")).FillWidth().Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(2)).
-		AlignItems(ui.Center).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		AlignItems(ui.Center).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 		a.renderCompareRevBadge(c, services, "cmp-from-meta", a.tr.T("compare.from"), fromMeta, fromExpr)
 		components.Icon(c, lucide.ArrowRight()).Size(14, 14).TextColor(t.TextMuted)
 		a.renderCompareRevBadge(c, services, "cmp-to-meta", a.tr.T("compare.to"), toMeta, toExpr)

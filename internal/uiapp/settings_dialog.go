@@ -43,6 +43,7 @@ type SettingsDialogState struct {
 	Scroll  ui.ScrollState
 
 	ThemeID           string
+	WindowBackdrop    string
 	Locale            string
 	UIFontFamily      string
 	UIFontSize        float32
@@ -71,6 +72,7 @@ type SettingsDialogState struct {
 
 	// 打开设置时拍摄的回滚快照，用于 Cancel/Escape 还原。
 	OrigThemeID              string
+	OrigWindowBackdrop       string
 	OrigUIFontFamily         string
 	OrigUIFontSize           float32
 	OrigMonoFontFamily       string
@@ -126,6 +128,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		Saved:                    false,
 		Tab:                      tab,
 		ThemeID:                  a.cfg.ThemeID,
+		WindowBackdrop:           a.cfg.WindowBackdrop,
 		Locale:                   loc,
 		UIFontFamily:             a.cfg.UIFontFamily,
 		UIFontSize:               a.cfg.UIFontSize,
@@ -148,6 +151,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		ReviewGuardEnabled:       a.cfg.ReviewGuardEnabled,
 		SelfAliasesText:          formatAliasesCSV(a.cfg.SelfEmailAliases),
 		OrigThemeID:              a.cfg.ThemeID,
+		OrigWindowBackdrop:       a.cfg.WindowBackdrop,
 		OrigUIFontFamily:         a.cfg.UIFontFamily,
 		OrigUIFontSize:           a.cfg.UIFontSize,
 		OrigMonoFontFamily:       a.cfg.MonoFontFamily,
@@ -232,6 +236,7 @@ func (a *App) previewSettings() {
 	if a.settingsDlg.ThemeID != "" {
 		a.cfg.ThemeID = a.settingsDlg.ThemeID
 	}
+	a.cfg.WindowBackdrop = a.settingsDlg.WindowBackdrop
 	a.cfg.UIFontFamily = strings.TrimSpace(a.settingsDlg.UIFontFamily)
 	if a.settingsDlg.UIFontSize > 0 {
 		a.cfg.UIFontSize = a.settingsDlg.UIFontSize
@@ -253,10 +258,12 @@ func (a *App) previewSettings() {
 		a.cfg.AnnotateShowTime = a.settingsDlg.AnnotateShowTime
 	}
 	a.syncNativeTheme()
+	a.syncWindowBackdrop()
 }
 
 func (a *App) revertSettingsPreview() {
 	a.cfg.ThemeID = a.settingsDlg.OrigThemeID
+	a.cfg.WindowBackdrop = a.settingsDlg.OrigWindowBackdrop
 	a.cfg.UIFontFamily = a.settingsDlg.OrigUIFontFamily
 	a.cfg.UIFontSize = a.settingsDlg.OrigUIFontSize
 	a.cfg.MonoFontFamily = a.settingsDlg.OrigMonoFontFamily
@@ -268,58 +275,74 @@ func (a *App) revertSettingsPreview() {
 	a.cfg.AnnotateShowAuthor = a.settingsDlg.OrigAnnotateShowAuthor
 	a.cfg.AnnotateShowTime = a.settingsDlg.OrigAnnotateShowTime
 	a.syncNativeTheme()
+	a.syncWindowBackdrop()
 }
 
-func (a *App) applySettings() {
-	a.settingsDlg.Saved = true
-	a.previewSettings()
+func (a *App) applySettings() bool {
+	if a.configLoadError != "" {
+		a.revertSettingsPreview()
+		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
+		return false
+	}
+
+	next := a.cfg
+	next.ThemeID = a.settingsDlg.ThemeID
+	next.WindowBackdrop = a.settingsDlg.WindowBackdrop
+	next.UIFontFamily = strings.TrimSpace(a.settingsDlg.UIFontFamily)
+	next.UIFontSize = a.settingsDlg.UIFontSize
+	next.MonoFontFamily = strings.TrimSpace(a.settingsDlg.MonoFontFamily)
+	next.MonoFontSize = a.settingsDlg.MonoFontSize
+	next.UIZoom = a.settingsDlg.UIZoom
+	next.RowDensity = a.settingsDlg.RowDensity
+	next.HideGitTrackingRefs = a.settingsDlg.HideGitTrackingRefs
+	next.AnnotateShowChangeID = a.settingsDlg.AnnotateShowChangeID
+	next.AnnotateShowAuthor = a.settingsDlg.AnnotateShowAuthor
+	next.AnnotateShowTime = a.settingsDlg.AnnotateShowTime
 
 	if a.settingsDlg.DefaultDiffLayout == "unified" {
-		a.cfg.DefaultDiffLayout = "unified"
+		next.DefaultDiffLayout = "unified"
 	} else {
-		a.cfg.DefaultDiffLayout = "split"
+		next.DefaultDiffLayout = "split"
 	}
 	if a.settingsDlg.BookmarkMode == "edit" {
-		a.cfg.BookmarkSwitchMode = "edit"
+		next.BookmarkSwitchMode = "edit"
 	} else {
-		a.cfg.BookmarkSwitchMode = "new"
+		next.BookmarkSwitchMode = "new"
 	}
 	if bin := strings.TrimSpace(a.settingsDlg.JJBinary); bin != "" {
-		a.cfg.JJBinary = bin
+		next.JJBinary = bin
 	}
-	a.cfg.TerminalCommand = strings.TrimSpace(a.settingsDlg.TerminalCommand)
-	a.cfg.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
+	next.TerminalCommand = strings.TrimSpace(a.settingsDlg.TerminalCommand)
+	next.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
 	prevLogLimit := a.cfg.LogLimit
 	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
-		a.cfg.LogLimit = min(n, config.MaxAllowedLogLimit)
+		next.LogLimit = min(n, config.MaxAllowedLogLimit)
 	}
 	if sec, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.RemoteTimeoutTxt)); err == nil && sec > 0 {
-		a.cfg.RemoteTimeoutSec = sec
+		next.RemoteTimeoutSec = sec
 	}
 	if mb, err := strconv.ParseFloat(strings.TrimSpace(a.settingsDlg.MaxPreviewMBText), 64); err == nil && mb > 0 {
-		a.cfg.MaxPreviewBytes = int64(mb * 1024 * 1024)
+		next.MaxPreviewBytes = int64(mb * 1024 * 1024)
 	}
-	a.cfg.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
-	a.cfg.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
-
-	a.setLocale(a.settingsDlg.Locale)
-
-	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
-	if a.configLoadError != "" {
-		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
-		return
-	}
-	saved := a.cfg
+	next.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
+	next.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
+	next.Locale = a.settingsDlg.Locale
 	if a.settingsDlg.ClearPAT {
-		saved.EncryptedGitHubPAT = ""
+		next.EncryptedGitHubPAT = ""
 	}
 	if a.cfgPath != "" {
-		if err := config.Save(a.cfgPath, saved); err != nil {
+		if err := config.Save(a.cfgPath, next); err != nil {
+			a.revertSettingsPreview()
 			a.pushToast(components.ToastError, err.Error())
-			return
+			return false
 		}
 	}
-	a.cfg.EncryptedGitHubPAT = saved.EncryptedGitHubPAT
+
+	a.settingsDlg.Saved = true
+	a.cfg = next
+	a.previewSettings()
+	a.setLocale(a.settingsDlg.Locale)
+	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
 
 	if a.cfg.LogLimit != prevLogLimit {
 		for _, proj := range a.projects {
@@ -337,6 +360,7 @@ func (a *App) applySettings() {
 		a.globalToast = msg
 	}
 	a.pushToast(components.ToastSuccess, msg)
+	return true
 }
 
 func (a *App) createJJConfigFile() error {
@@ -443,7 +467,7 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 	components.Dialog(c.Key("settings-dialog"), &a.settingsDlg.Open, components.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
-		panel.Width(820).Height(560).Padding(0).Gap(0).Radius(t.Radius * 1.5).Clip()
+		panel.Width(820).Height(560).Padding(0).Gap(0).Radius(panelRadius + 2).Clip()
 
 		ui.Row(c).Fill().Children(func() {
 			// 左侧导航栏
@@ -529,8 +553,9 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 						a.settingsDlg.Open = false
 					}
 					if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
-						a.applySettings()
-						a.settingsDlg.Open = false
+						if a.applySettings() {
+							a.settingsDlg.Open = false
+						}
 					}
 				})
 			})
@@ -560,7 +585,7 @@ func (a *App) renderSettingsTabHeader(c *ui.Context) {
 		key, icon = "about", lucide.Info()
 	}
 	ui.Row(c).FillWidth().Padding(t.Space(2.5), t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-		components.Icon(c, icon).Size(17, 17).TextColor(t.Accent)
+		components.Icon(c, icon).Size(17, 17).TextColor(a.theme.SelectedAccent)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
 			components.Text(c, a.tr.T("settings.tab."+key)).Bold().FontSize(15).SingleLine()
 			components.Text(c, a.tr.T("settings.tab."+key+"_desc")).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
@@ -581,13 +606,12 @@ func (a *App) settingsSectionCard(c *ui.Context, key, title string, body func())
 
 func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 	t := c.Theme()
-	systemDark := c.Theme().Dark
 
 	a.settingsSectionCard(c, "sec-theme", a.tr.T("dialog.settings.theme"), func() {
 		presets := theme.Presets()
-		for row := 0; row < len(presets); row += 2 {
-			ui.Row(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
-				for col := 0; col < 2; col++ {
+		for row := 0; row < len(presets); row += 3 {
+			ui.Row(c).FillWidth().Gap(t.Space(1.25)).Children(func() {
+				for col := 0; col < 3; col++ {
 					idx := row + col
 					if idx >= len(presets) {
 						ui.Box(c).Grow(1).Basis(0)
@@ -595,26 +619,41 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 					}
 					pr := presets[idx]
 					selected := a.settingsDlg.ThemeID == pr.ID
-					bg, surf, acc, txt := theme.PresetPreview(pr.ID, systemDark)
 					cardBorder := a.theme.SubtleBorder
 					if selected {
 						cardBorder = t.Accent
 					}
 					btn := components.Button(c.Key("theme-card-"+pr.ID), "", components.ButtonGhost).
-						Grow(1).Basis(0).Padding(t.Space(1.5), t.Space(2)).Radius(t.Radius).
+						Grow(1).Basis(0).Padding(t.Space(1.25), t.Space(1.5)).Radius(t.Radius).
 						Background(t.Background).Border(1, cardBorder).
 						Children(func() {
-							ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-								// 迷你色板预览
-								ui.Row(c).Padding(3).Gap(2).Background(bg).Border(1, a.theme.SubtleBorder).Radius(4).AlignItems(ui.Center).Children(func() {
-									ui.Box(c).Size(10, 14).Radius(2).Background(surf)
-									ui.Box(c).Size(10, 14).Radius(2).Background(acc)
-									ui.Box(c).Size(4, 14).Radius(2).Background(txt)
-								})
-								el := components.Text(c, a.tr.T(pr.LabelKey)).FontSize(12.5).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+								// 迷你色板预览：跟随系统的主题采用左浅右深双色块，避免与固定浅色/深色混淆
+								if theme.FollowsSystem(pr.ID) {
+									lightBg, lightSurf, lightAcc, _ := theme.PresetPreview(pr.ID, false)
+									darkBg, darkSurf, darkAcc, _ := theme.PresetPreview(pr.ID, true)
+									ui.Row(c).Size(33, 20).Shrink(0).Border(1, a.theme.SubtleBorder).Radius(4).Clip().Children(func() {
+										ui.Row(c).Grow(1).Basis(0).FillHeight().Background(lightBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+											ui.Box(c).Size(6, 13).Radius(2).Background(lightSurf)
+											ui.Box(c).Size(4, 13).Radius(2).Background(lightAcc)
+										})
+										ui.Row(c).Grow(1).Basis(0).FillHeight().Background(darkBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+											ui.Box(c).Size(6, 13).Radius(2).Background(darkSurf)
+											ui.Box(c).Size(4, 13).Radius(2).Background(darkAcc)
+										})
+									})
+								} else {
+									bg, surf, acc, txt := theme.PresetPreview(pr.ID, false)
+									ui.Row(c).Size(33, 20).Shrink(0).Padding(2.5).Gap(2).Background(bg).Border(1, a.theme.SubtleBorder).Radius(4).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+										ui.Box(c).Size(9, 13).Radius(2).Background(surf)
+										ui.Box(c).Size(9, 13).Radius(2).Background(acc)
+										ui.Box(c).Size(4, 13).Radius(2).Background(txt)
+									})
+								}
+								el := components.Text(c, a.tr.T(pr.LabelKey)).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 								if selected {
 									el.Bold()
-									components.Icon(c, lucide.Check()).Size(13, 13).TextColor(t.Accent)
+									components.Icon(c, lucide.Check()).Size(13, 13).TextColor(a.theme.SelectedAccent)
 								}
 							})
 						})
@@ -624,6 +663,29 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 					}
 				}
 			})
+		}
+		if theme.IsLiquidGlass(a.settingsDlg.ThemeID) {
+			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+			components.Text(c, a.tr.T("settings.appearance.backdrop")).FontSize(12).TextColor(t.TextMuted)
+			ui.Row(c.Key("settings-backdrop-row")).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+				for _, opt := range []struct{ id, key string }{
+					{string(theme.BackdropTabbed), "settings.appearance.backdrop_tabbed"},
+					{string(theme.BackdropAcrylic), "settings.appearance.backdrop_acrylic"},
+					{string(theme.BackdropMica), "settings.appearance.backdrop_mica"},
+					{"none", "settings.appearance.backdrop_none"},
+				} {
+					active := a.settingsDlg.WindowBackdrop == opt.id || (opt.id == string(theme.BackdropTabbed) && a.settingsDlg.WindowBackdrop == "")
+					variant := components.ButtonOutline
+					if active {
+						variant = components.ButtonPrimary
+					}
+					if components.Button(c.Key("backdrop-"+opt.id), a.tr.T(opt.key), variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+						a.settingsDlg.WindowBackdrop = opt.id
+						a.previewSettings()
+					}
+				}
+			})
+			components.Text(c, a.tr.T("settings.appearance.backdrop_hint")).FontSize(11.5).TextColor(t.TextMuted)
 		}
 	})
 
@@ -709,19 +771,19 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 
 func (a *App) renderSettingsFontsTab(c *ui.Context) {
 	t := c.Theme()
+	baseTheme := theme.Resolve(a.settingsDlg.ThemeID, a.theme.Dark)
+	defaultUIFont := baseTheme.UI.Font
+	defaultMonoFont := baseTheme.MonoFont.Family
 
 	a.settingsSectionCard(c, "sec-ui-font", a.tr.T("settings.fonts.ui_section"), func() {
 		components.Text(c, a.tr.T("settings.fonts.family")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
 			for _, preset := range []struct{ label, val string }{
-				{"Default Stack", theme.UIFontFamily},
+				{"Default Stack", ""},
 				{"Segoe UI", "Segoe UI"},
 				{"Microsoft YaHei UI", "Microsoft YaHei UI"},
 			} {
-				current := a.settingsDlg.UIFontFamily
-				if current == "" {
-					current = theme.UIFontFamily
-				}
+				current := strings.TrimSpace(a.settingsDlg.UIFontFamily)
 				variant := components.ButtonOutline
 				if current == preset.val {
 					variant = components.ButtonPrimary
@@ -735,7 +797,7 @@ func (a *App) renderSettingsFontsTab(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				inp := components.TextBox(c.Key("ui-font-input"), &a.settingsDlg.UIFontFamily, components.TextBoxOptions{}).
-					Placeholder(theme.UIFontFamily).FillWidth()
+					Placeholder(defaultUIFont).FillWidth()
 				if inp.Changed() {
 					a.previewSettings()
 				}
@@ -761,15 +823,12 @@ func (a *App) renderSettingsFontsTab(c *ui.Context) {
 		components.Text(c, a.tr.T("settings.fonts.family")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
 			for _, preset := range []struct{ label, val string }{
-				{"Default Stack", theme.MonoFontFamily},
+				{"Default Stack", ""},
 				{"JetBrains Mono", "JetBrains Mono, Microsoft YaHei UI"},
 				{"Cascadia Mono", "Cascadia Mono, Microsoft YaHei UI"},
 				{"Consolas", "Consolas, Microsoft YaHei UI"},
 			} {
-				current := a.settingsDlg.MonoFontFamily
-				if current == "" {
-					current = theme.MonoFontFamily
-				}
+				current := strings.TrimSpace(a.settingsDlg.MonoFontFamily)
 				variant := components.ButtonOutline
 				if current == preset.val {
 					variant = components.ButtonPrimary
@@ -783,7 +842,7 @@ func (a *App) renderSettingsFontsTab(c *ui.Context) {
 		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 				inp := components.TextBox(c.Key("mono-font-input"), &a.settingsDlg.MonoFontFamily, components.TextBoxOptions{}).
-					Placeholder(theme.MonoFontFamily).FillWidth()
+					Placeholder(defaultMonoFont).FillWidth()
 				if inp.Changed() {
 					a.previewSettings()
 				}
@@ -808,15 +867,15 @@ func (a *App) renderSettingsFontsTab(c *ui.Context) {
 	a.settingsSectionCard(c, "sec-font-preview", a.tr.T("settings.fonts.preview_title"), func() {
 		uiFamily := strings.TrimSpace(a.settingsDlg.UIFontFamily)
 		if uiFamily == "" {
-			uiFamily = theme.UIFontFamily
+			uiFamily = defaultUIFont
 		}
 		monoFamily := strings.TrimSpace(a.settingsDlg.MonoFontFamily)
 		if monoFamily == "" {
-			monoFamily = theme.MonoFontFamily
+			monoFamily = defaultMonoFont
 		}
 		components.Text(c, a.tr.T("settings.fonts.preview_ui")).Font(uiFamily).FontSize(a.settingsDlg.UIFontSize)
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(0.75)).Background(a.theme.ConsoleBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-			components.Text(c, "qpvuntsm  @  feat: refine desktop typography & layout").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).Bold().TextColor(t.Accent)
+			components.Text(c, "qpvuntsm  @  feat: refine desktop typography & layout").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).Bold().TextColor(a.theme.SelectedAccent)
 			components.Text(c, "- base.FontSize = 13").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).TextColor(a.theme.Deleted)
 			components.Text(c, "+ base.FontSize = cfg.UIFontSize // 0123456789").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).TextColor(a.theme.Added)
 		})
@@ -1130,7 +1189,7 @@ func (a *App) renderSettingsShortcutsTab(c *ui.Context) {
 					ui.Row(c).FillWidth().Padding(t.Space(0.5), 0).AlignItems(ui.Center).Children(func() {
 						components.Text(c, a.tr.T(it[0])).FontSize(12.5).Grow(1).MinWidth(0)
 						ui.Row(c).Padding(2, 8).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(5).Children(func() {
-							components.Text(c, it[1]).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.Accent).SingleLine()
+							components.Text(c, it[1]).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
 						})
 					})
 				}
