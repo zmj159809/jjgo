@@ -36,6 +36,9 @@
       <div class="header-actions">
         <select id="themeSelect" class="theme-select" aria-label="Theme">
           <option value="system">System</option>
+          <option value="liquid-glass">Liquid Glass Auto</option>
+          <option value="liquid-glass-light">Liquid Glass Light</option>
+          <option value="liquid-glass-dark">Liquid Glass Dark</option>
           <option value="jetbrains-dark">JetBrains Dark</option>
           <option value="jetbrains-light">JetBrains Light</option>
           <option value="catppuccin-mocha">Catppuccin Mocha</option>
@@ -74,7 +77,7 @@
           <div class="hero-facts" aria-label="Highlights">
             <span data-i18n="hero.fact.1">真实 jj CLI</span>
             <span data-i18n="hero.fact.2">6 个主视图</span>
-            <span data-i18n="hero.fact.3">系统主题 + 5 套配色</span>
+            <span data-i18n="hero.fact.3">9 项主题预设</span>
             <span data-i18n="hero.fact.4">中 / 英双语</span>
           </div>
         </div>
@@ -206,7 +209,7 @@
         <div class="section-heading split-heading">
           <div>
             <span class="section-kicker" data-i18n="themes.kicker">DESKTOP APPEARANCE</span>
-            <h2 data-i18n="themes.title">跟随系统，或者从 5 套配色中选择</h2>
+            <h2 data-i18n="themes.title">跟随系统、液态玻璃或 5 套经典配色</h2>
           </div>
           <p data-i18n="themes.description">应用内的界面字体、等宽字体、字号、缩放和行高都支持独立调整，并带实时预览与取消回滚。</p>
         </div>
@@ -222,6 +225,7 @@
             <div class="token-row" id="themeTokens"></div>
             <div class="theme-options">
               <span data-i18n="themes.opt.system">系统跟随</span>
+              <span data-i18n="themes.opt.backdrop">窗口背景材质</span>
               <span data-i18n="themes.opt.fonts">UI / Mono 独立字体</span>
               <span data-i18n="themes.opt.zoom">80%–150% 缩放</span>
               <span data-i18n="themes.opt.density">紧凑 / 标准 / 宽松</span>
@@ -273,9 +277,10 @@ internal/
   review/       Git-ref review store + MergeGuard
   github/       OAuth/PAT, repo import, PRs, checks
   preview/      file type detection and renderers
-  theme/        system + 5 palettes + typography
+  procutil/     cross-platform subprocess tree cleanup
+  theme/        9 presets (glass + classic), materials, typography
   i18n/         Chinese / English catalogs
-  uiapp/        MyGo + Onevra views and dialogs</code></pre>
+  uiapp/        WindowShell, Glass, Split Diff, views and dialogs</code></pre>
       </div>
     </section>
 

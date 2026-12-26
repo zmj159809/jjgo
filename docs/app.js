@@ -10,6 +10,36 @@
       text: "#dfe1e5",
       lanes: ["#4C9EFF", "#59C173", "#E5A93C", "#C778DD", "#45B8AC", "#F07178", "#82AAFF", "#FFCB6B"]
     },
+    "liquid-glass": {
+      name: "Liquid Glass Auto",
+      descZh: "跟随系统深浅色自动切换液态玻璃浅/深色，配合原生窗口背景材质透传。",
+      descEn: "Follows the system appearance to switch between Liquid Glass Light and Dark with native window backdrop translucency.",
+      bg: "#1c1c1e",
+      surface: "#2c2c2e",
+      accent: "#0068d0",
+      text: "#f5f5f7",
+      lanes: ["#64B5FF", "#30D158", "#FFB340", "#DA8FFF", "#64D2FF", "#FF6961", "#7D7AFF", "#FFD426"]
+    },
+    "liquid-glass-light": {
+      name: "Liquid Glass Light",
+      descZh: "浅色半透明液态玻璃工具栏与高对比内容卡片，适配 Windows 11 系统背景材质。",
+      descEn: "Light translucent Liquid Glass toolbar with crisp opaque content cards and Windows 11 backdrop support.",
+      bg: "#f5f5f7",
+      surface: "#ffffff",
+      accent: "#0066d4",
+      text: "#1d1d1f",
+      lanes: ["#0071EC", "#1E7B34", "#AD5600", "#8944AB", "#0071A4", "#D70015", "#3634A3", "#A05A00"]
+    },
+    "liquid-glass-dark": {
+      name: "Liquid Glass Dark",
+      descZh: "深色液态玻璃工具栏与分层深灰工作面，兼顾透光质感与代码阅读清晰度。",
+      descEn: "Dark Liquid Glass toolbar and layered charcoal surfaces balancing translucency with code clarity.",
+      bg: "#1c1c1e",
+      surface: "#2c2c2e",
+      accent: "#0068d0",
+      text: "#f5f5f7",
+      lanes: ["#64B5FF", "#30D158", "#FFB340", "#DA8FFF", "#64D2FF", "#FF6961", "#7D7AFF", "#FFD426"]
+    },
     "jetbrains-dark": {
       name: "JetBrains Dark",
       descZh: "高对比的深灰工作台，适合长时间浏览 DAG、Diff 和操作历史。",
@@ -79,7 +109,7 @@
       "hero.cta.github": "GitHub",
       "hero.fact.1": "真实 jj CLI",
       "hero.fact.2": "6 个主视图",
-      "hero.fact.3": "系统主题 + 5 套配色",
+      "hero.fact.3": "9 项主题预设",
       "hero.fact.4": "中 / 英双语",
       "hero.frame.caption": "真实应用截图",
       "hero.capture.note": "截图与动图均由 ui.Tester 从真实 MyGo 界面录制，不使用概念稿。",
@@ -100,10 +130,11 @@
       "workflow.title": "从日常操作直接开始",
       "workflow.description": "每个流程都保留 jj 命令预览、冲突保护和可撤销边界，适合真实仓库使用。",
       "themes.kicker": "DESKTOP APPEARANCE",
-      "themes.title": "跟随系统，或者从 5 套配色中选择",
-      "themes.description": "应用内的界面字体、等宽字体、字号、缩放和行高都支持独立调整，并带实时预览与取消回滚。",
+      "themes.title": "跟随系统、液态玻璃或 5 套经典配色",
+      "themes.description": "应用内的窗口背景材质、界面字体、等宽字体、字号、缩放和行高都支持独立调整，并带实时预览与取消回滚。",
       "themes.live": "LIVE ON THIS SITE",
       "themes.opt.system": "系统跟随",
+      "themes.opt.backdrop": "窗口背景材质",
       "themes.opt.fonts": "UI / Mono 独立字体",
       "themes.opt.zoom": "80%–150% 缩放",
       "themes.opt.density": "紧凑 / 标准 / 宽松",
@@ -146,7 +177,7 @@
       "hero.cta.github": "GitHub",
       "hero.fact.1": "Real jj CLI",
       "hero.fact.2": "6 primary views",
-      "hero.fact.3": "System + 5 palettes",
+      "hero.fact.3": "9 theme presets",
       "hero.fact.4": "English / 中文",
       "hero.frame.caption": "real app capture",
       "hero.capture.note": "Screenshots and demos are recorded from the real MyGo interface through ui.Tester, not concept art.",
@@ -167,10 +198,11 @@
       "workflow.title": "Start from everyday tasks",
       "workflow.description": "Each flow includes jj command previews, conflict protection, and clear undo boundaries for real repositories.",
       "themes.kicker": "DESKTOP APPEARANCE",
-      "themes.title": "Follow the system or choose from five palettes",
-      "themes.description": "UI font, monospace font, sizes, zoom, and row density are independently adjustable with live preview and cancel rollback.",
+      "themes.title": "System, Liquid Glass, or five classic palettes",
+      "themes.description": "Window backdrop, UI font, monospace font, sizes, zoom, and row density are independently adjustable with live preview and cancel rollback.",
       "themes.live": "LIVE ON THIS SITE",
       "themes.opt.system": "System aware",
+      "themes.opt.backdrop": "Window backdrop",
       "themes.opt.fonts": "Independent UI / Mono fonts",
       "themes.opt.zoom": "80%–150% zoom",
       "themes.opt.density": "Compact / Comfortable / Spacious",
@@ -222,12 +254,12 @@
   ];
 
   const CURRENT = [
-    { titleZh: "Diff 内容搜索与安全触发", titleEn: "Diff Content Search", descZh: "日志工具栏新增 Diff 开关，生成 diff_contains() 查询；Revset 按钮改为点击或回车触发，避免悬停误刷。", descEn: "New Diff toggle generates diff_contains() queries, and the Revset button runs only on click or Enter instead of hover." },
-    { titleZh: "忽略空白、外部比较与版本跳转", titleEn: "Whitespace, External Diff & Jump", descZh: "Diff 顶栏支持 -w 忽略空白与调用 ui.diff-editor；逐行归属和文件历史中的 Change ID 可直接跳回日志。", descEn: "Diff header adds -w whitespace ignore and ui.diff-editor launch; attribution and history Change IDs jump straight to Log." },
-    { titleZh: "对比文件筛选", titleEn: "Compare File Filtering", descZh: "任意对比视图支持路径筛选框（Ctrl+F 聚焦）和 All / M / A / D / R/C 状态筛选按钮。", descEn: "Compare adds a path filter input (focused by Ctrl+F) and All / M / A / D / R/C status pills." },
-    { titleZh: "重命名历史追踪与演化对比", titleEn: "Rename-Aware History & Evolution", descZh: "文件历史沿 R/C 重命名和复制最多追踪 20 跳并支持分页；变更演化可与任意已加载快照对比并标记直接前驱。", descEn: "File history follows R/C renames and copies up to 20 hops with pagination; evolution compares against any loaded snapshot." },
-    { titleZh: "一键 jj fix 与单提交 jj revert", titleEn: "One-Click jj fix & jj revert", descZh: "日志右键重写菜单新增格式化与反向变更，均先展示影响对象与完整命令预览确认框。", descEn: "Log rewrite menu adds jj fix and jj revert with affected targets and exact command previews before execution." },
-    { titleZh: "分栏持久化与刷新性能优化", titleEn: "Split Persistence & Refresh Speed", descZh: "8 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Eight split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." }
+    { titleZh: "液态玻璃主题与 WindowShell 壳层", titleEn: "Liquid Glass & WindowShell", descZh: "新增 3 套液态玻璃主题共 9 项预设，支持 Mica Alt / Acrylic / Mica / 仅窗口内玻璃切换及 Windows 10 自动回退。", descEn: "Adds three Liquid Glass themes (9 presets total) with Mica Alt, Acrylic, Mica, and in-window glass modes plus Windows 10 fallback." },
+    { titleZh: "双栏平滑 Diff 与乐观单块还原", titleEn: "Smooth Split Diff & Inline Revert", descZh: "支持未修改代码折叠/展开、词级高亮、Blame 归属开关与 >> 单块还原（原地乐观更新 + FIFO jj restore 即时写入 op_log，支持逐块 Ctrl+Z 撤销与确认开关）。", descEn: "Adds unchanged-code folding, word-level highlights, Blame toggle, and >> chunk revert with optimistic UI updates, FIFO jj restore ops synced immediately to op_log for Ctrl+Z undo, and a confirm preference." },
+    { titleZh: "日志只读 Diff 与工作副本跳转", titleEn: "Read-Only Log Diff & WC Jump", descZh: "日志视图差异改为只读并显示徽章；浏览 @ 时可一键跳转到工作副本操作并复用已加载 Diff。", descEn: "Log diffs stay read-only with a badge; viewing @ offers a one-click jump to Working Copy while reusing the loaded diff." },
+    { titleZh: "双侧行级选择与三态文件树", titleEn: "Dual-Side Line Select & Tri-State Tree", descZh: "双栏 Diff 支持双侧逐行勾选并与左侧三态文件树双向同步，支持整文件与部分选中行混合提交。", descEn: "Split Diff supports dual-side line selection synced with a tri-state WC tree, enabling mixed full-file and partial-line commits." },
+    { titleZh: "对比筛选、重命名历史与 fix/revert", titleEn: "Compare Filters, History & fix/revert", descZh: "对比视图支持路径/状态筛选；文件历史沿 R/C 追踪并分页；日志右键新增带命令预览的 jj fix 与 jj revert。", descEn: "Compare adds path/status filters; file history follows R/C renames with paging; Log adds previewed jj fix and jj revert actions." },
+    { titleZh: "分栏持久化与按需操作历史", titleEn: "Split Persistence & Lazy Op Log", descZh: "8 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Eight split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." }
   ];
 
   const DEMOS = [
@@ -322,8 +354,8 @@
       titleEn: "Working Copy and Change Grooming",
       descZh: "从说明、提交、创建、编辑到拆分、压合、吸收和放弃，所有写操作都可配合评审保护与命令预览。",
       descEn: "Describe, commit, create, edit, split, squash, absorb, and abandon with review guards and command previews.",
-      bulletsZh: ["describe、commit、new、edit、duplicate、fix、revert", "按文件勾选 Split 与 Squash", "选择 Diff 行或 hunk 做局部 Split/Squash/Restore，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
-      bulletsEn: ["describe, commit, new, edit, duplicate, fix, and revert", "File-checked split and squash", "Partial split/squash/restore by line or hunk; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
+      bulletsZh: ["describe、commit、new、edit、duplicate、fix、revert", "三态目录/文件勾选，支持整文件与部分选中行混合提交", "双栏 Diff 双侧行级选择与 >> 块级乐观还原，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
+      bulletsEn: ["describe, commit, new, edit, duplicate, fix, and revert", "Tri-state file/folder checks supporting mixed full-file and partial-line commits", "Dual-side line selection and >> optimistic chunk revert; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
       tags: ["Split", "Squash", "Absorb"]
     },
     {
@@ -355,8 +387,8 @@
       titleEn: "Arbitrary Compare, Preview & Attribution",
       descZh: "任意两次提交、书签或 Revset 对比，源码 Diff 与渲染预览在同一套面板中切换。",
       descEn: "Compare any commits, bookmarks, or Revsets, switching between source diff and rendered previews in one panel.",
-      bulletsZh: ["Split / Unified Diff、忽略空白 (-w)、外部 ui.diff-editor 与全量版本搜索", "对比文件支持路径筛选（Ctrl+F）与 M/A/D/R/C 状态筛选", "Markdown、结构化文本、SVG、位图渲染与并排预览", "逐行 Change ID/作者/时间支持点击跳转到日志对应版本", "沿重命名/复制链路追踪文件历史（分页加载）与任意快照演化对比"],
-      bulletsEn: ["Split/Unified diffs, ignore-whitespace (-w), external ui.diff-editor, and full revision search", "Compare file list filters by path (Ctrl+F) and M/A/D/R/C status", "Rendered Markdown, structured text, SVG, raster images, and side-by-side preview", "Clickable Change IDs in attribution and history jump directly to Log", "Rename-following file history with pagination and arbitrary evolution snapshot compare"],
+      bulletsZh: ["双栏平滑 Diff（折叠未修改/词级高亮）、Unified Diff、忽略空白 (-w) 与外部 ui.diff-editor", "日志视图差异只读显示，浏览 @ 可一键跳转至工作副本并复用 Diff", "对比文件支持路径筛选（Ctrl+F）与 M/A/D/R/C 状态筛选", "标题栏 Blame 归属开关与右键字段菜单，Change ID 可跳转日志", "沿重命名/复制链路追踪文件历史（分页加载）与任意快照演化对比"],
+      bulletsEn: ["Smooth Split Diff (code folding/word highlights), Unified diff, ignore-whitespace (-w), and external ui.diff-editor", "Read-only Log diff with one-click jump to Working Copy for @", "Compare file list filters by path (Ctrl+F) and M/A/D/R/C status", "Header Blame toggle with field menu; clickable Change IDs jump to Log", "Rename-following file history with pagination and arbitrary evolution snapshot compare"],
       tags: ["Diff", "Preview", "Attribution"]
     },
     {
@@ -397,10 +429,10 @@
       icon: "◐",
       titleZh: "主题、排版、双语文档与桌面集成",
       titleEn: "Themes, Typography, Bilingual UX & Desktop Integration",
-      descZh: "系统跟随与 5 套主题、独立界面/等宽字体、缩放和行高，以及 Windows 融合标题栏、多项目标签和最近历史管理。",
-      descEn: "System-aware appearance plus five palettes, independent UI/mono typography, zoom and density, fused Windows chrome, project tabs, and recent-history management.",
-      bulletsZh: ["系统深浅色与 5 套配色实时预览", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "8 个分栏比例按仓库防抖持久化，diff summary/stat 并发拉取", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
-      bulletsEn: ["System appearance and five live-preview palettes", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Eight split ratios persisted per repo; concurrent diff summary/stat", "Bilingual catalogs, removable recent history, and op_heads watching"],
+      descZh: "9 项主题预设（系统跟随、3 套液态玻璃与 5 套经典配色）、窗口背景材质、独立字体、缩放和行高，以及 WindowShell 原生融合标题栏。",
+      descEn: "Nine theme presets (system, three Liquid Glass, five classic palettes), window backdrop modes, independent fonts, zoom and density, and the WindowShell fused chrome.",
+      bulletsZh: ["9 项主题预设实时预览，支持 Mica Alt / Acrylic / Mica / 仅窗口内玻璃", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "8 个分栏比例按仓库防抖持久化，diff summary/stat 并发拉取", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
+      bulletsEn: ["Nine live-preview theme presets with Mica Alt, Acrylic, Mica, and in-window glass modes", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Eight split ratios persisted per repo; concurrent diff summary/stat", "Bilingual catalogs, removable recent history, and op_heads watching"],
       tags: ["Themes", "Bilingual", "Preferences"]
     }
   ];
@@ -802,9 +834,15 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
   }
 
   function resolvedTheme(theme) {
-    if (theme !== "system") return THEMES[theme];
-    const dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
-    return dark ? THEMES["jetbrains-dark"] : THEMES["jetbrains-light"];
+    if (theme === "system") {
+      const dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
+      return dark ? THEMES["jetbrains-dark"] : THEMES["jetbrains-light"];
+    }
+    if (theme === "liquid-glass") {
+      const dark = !window.matchMedia || window.matchMedia("(prefers-color-scheme: dark)").matches;
+      return dark ? THEMES["liquid-glass-dark"] : THEMES["liquid-glass-light"];
+    }
+    return THEMES[theme];
   }
 
   function renderThemeSection() {
@@ -826,7 +864,9 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     });
     const selected = THEMES[state.theme];
     const resolved = resolvedTheme(state.theme);
-    $("activeThemeName").textContent = state.theme === "system" ? (state.lang === "zh" ? "System / 跟随系统" : "System") : selected.name;
+    $("activeThemeName").textContent = state.theme === "system"
+      ? (state.lang === "zh" ? "System / 跟随系统" : "System")
+      : (state.theme === "liquid-glass" && state.lang === "zh" ? "液态玻璃（自动）" : selected.name);
     $("activeThemeDescription").textContent = state.lang === "zh" ? selected.descZh : selected.descEn;
     $("themeLanes").innerHTML = resolved.lanes.map((hex, index) => `<span class="lane mono"><i style="background:${hex}"></i>L${index + 1} ${hex}</span>`).join("");
     $("themeTokens").innerHTML = [
@@ -1021,7 +1061,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     const systemTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
     if (systemTheme && systemTheme.addEventListener) {
       systemTheme.addEventListener("change", () => {
-        if (state.theme === "system") renderThemeSection();
+        if (state.theme === "system" || state.theme === "liquid-glass") renderThemeSection();
       });
     }
   }
