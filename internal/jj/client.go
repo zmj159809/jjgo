@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -278,10 +279,28 @@ func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]Ch
 		return nil, errors.New("commitID is required")
 	}
 
-	sumRes := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
-	})
+	var (
+		sumRes  RunResult
+		statRes RunResult
+		wg      sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		sumRes = c.Runner.Run(ctx, RunRequest{
+			Dir:  c.RepoPath,
+			Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		statRes = c.Runner.Run(ctx, RunRequest{
+			Dir:  c.RepoPath,
+			Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--stat"},
+		})
+	}()
+	wg.Wait()
+
 	if err := resultError("jj diff --summary", sumRes); err != nil {
 		return nil, err
 	}
@@ -290,11 +309,6 @@ func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]Ch
 	if len(files) == 0 {
 		return files, nil
 	}
-
-	statRes := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--stat"},
-	})
 	if statRes.Err == nil {
 		mergeDiffStat(files, statRes.Stdout)
 	}
@@ -303,6 +317,11 @@ func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]Ch
 
 // DiffSingleFileGit loads the git-format diff for a single path at commitID & opID with byte limit protection.
 func (c *Client) DiffSingleFileGit(ctx context.Context, opID, commitID, filePath string, maxBytes int64) (DiffResult, error) {
+	return c.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, false)
+}
+
+// DiffSingleFileGitWithOptions loads the git-format diff with optional whitespace ignoring (-w).
+func (c *Client) DiffSingleFileGitWithOptions(ctx context.Context, opID, commitID, filePath string, maxBytes int64, ignoreWhitespace bool) (DiffResult, error) {
 	if strings.TrimSpace(opID) == "" {
 		return DiffResult{}, errors.New("opID is required")
 	}
@@ -314,9 +333,14 @@ func (c *Client) DiffSingleFileGit(ctx context.Context, opID, commitID, filePath
 		return DiffResult{}, errors.New("filePath is required")
 	}
 
+	args := []string{"diff", "--at-op=" + opID, "-r", commitID, "--git"}
+	if ignoreWhitespace {
+		args = append(args, "-w")
+	}
+	args = append(args, "--", filesetPath(normPath))
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:            c.RepoPath,
-		Args:           []string{"diff", "--at-op=" + opID, "-r", commitID, "--git", "--", filesetPath(normPath)},
+		Args:           args,
 		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
 	})
 	if err := resultError("jj diff --git", res); err != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 )
 
 // DiffRangeFiles loads changed file summaries and line stats between fromRev and toRev atomically at opID.
@@ -17,10 +18,28 @@ func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string
 		return nil, errors.New("both fromRev and toRev are required")
 	}
 
-	sumRes := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--summary"},
-	})
+	var (
+		sumRes  RunResult
+		statRes RunResult
+		wg      sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		sumRes = c.Runner.Run(ctx, RunRequest{
+			Dir:  c.RepoPath,
+			Args: []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--summary"},
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		statRes = c.Runner.Run(ctx, RunRequest{
+			Dir:  c.RepoPath,
+			Args: []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--stat"},
+		})
+	}()
+	wg.Wait()
+
 	if err := resultError("jj diff --from --to --summary", sumRes); err != nil {
 		return nil, err
 	}
@@ -29,11 +48,6 @@ func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string
 	if len(files) == 0 {
 		return files, nil
 	}
-
-	statRes := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--stat"},
-	})
 	if statRes.Err == nil {
 		mergeDiffStat(files, statRes.Stdout)
 	}
@@ -42,6 +56,11 @@ func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string
 
 // DiffRangeSingleFileGit loads the git-format diff for filePath between fromRev and toRev at opID.
 func (c *Client) DiffRangeSingleFileGit(ctx context.Context, opID, fromRev, toRev, filePath string, maxBytes int64) (DiffResult, error) {
+	return c.DiffRangeSingleFileGitWithOptions(ctx, opID, fromRev, toRev, filePath, maxBytes, false)
+}
+
+// DiffRangeSingleFileGitWithOptions loads a range git-format diff with optional whitespace ignoring (-w).
+func (c *Client) DiffRangeSingleFileGitWithOptions(ctx context.Context, opID, fromRev, toRev, filePath string, maxBytes int64, ignoreWhitespace bool) (DiffResult, error) {
 	if strings.TrimSpace(opID) == "" {
 		return DiffResult{}, errors.New("opID is required")
 	}
@@ -55,9 +74,14 @@ func (c *Client) DiffRangeSingleFileGit(ctx context.Context, opID, fromRev, toRe
 		return DiffResult{}, errors.New("filePath is required")
 	}
 
+	args := []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--git"}
+	if ignoreWhitespace {
+		args = append(args, "-w")
+	}
+	args = append(args, "--", filesetPath(normPath))
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:            c.RepoPath,
-		Args:           []string{"diff", "--at-op=" + opID, "--from", fromRev, "--to", toRev, "--git", "--", filesetPath(normPath)},
+		Args:           args,
 		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
 	})
 	if err := resultError("jj diff --from --to --git", res); err != nil {

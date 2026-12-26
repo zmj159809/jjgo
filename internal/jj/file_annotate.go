@@ -8,6 +8,7 @@ import (
 )
 
 const fileAnnotationJSONLTemplate = `"{\"line\":" ++ json(line_number) ++ ` +
+	`",\"commit_id\":" ++ json(commit.commit_id()) ++ ` +
 	`",\"change_id\":" ++ json(commit.change_id().shortest().prefix()) ++ ` +
 	`",\"author_name\":" ++ json(commit.author().name()) ++ ` +
 	`",\"author_email\":" ++ json(commit.author().email()) ++ ` +
@@ -16,6 +17,7 @@ const fileAnnotationJSONLTemplate = `"{\"line\":" ++ json(line_number) ++ ` +
 // FileAnnotation holds per-line attribution metadata returned by `jj file annotate`.
 type FileAnnotation struct {
 	Line        int    `json:"line"`
+	CommitID    string `json:"commit_id,omitempty"`
 	ChangeID    string `json:"change_id"`
 	AuthorName  string `json:"author_name"`
 	AuthorEmail string `json:"author_email"`

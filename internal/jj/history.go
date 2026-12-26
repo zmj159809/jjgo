@@ -50,12 +50,90 @@ func historyCommitID(id string) bool {
 	return err == nil
 }
 
+// FileHistoryEntry pairs a revision with the path the file had at that revision.
+type FileHistoryEntry struct {
+	Revision
+	Path string
+}
+
 func (c *Client) FileHistory(ctx context.Context, opID, commitID, filePath string, limit int) ([]Revision, error) {
 	if !historyCommitID(commitID) || filePath == "" {
 		return nil, errors.New("file history requires a full commit ID and a file path")
 	}
 	revset := "::commit_id(" + commitID + ") & files(" + filesetPath(filePath) + ")"
 	return c.LogLite(ctx, opID, revset, limit)
+}
+
+// FileHistoryWithRenames follows rename/copy origins backwards across commits.
+func (c *Client) FileHistoryWithRenames(ctx context.Context, opID, commitID, filePath string, limit int) ([]FileHistoryEntry, error) {
+	if opID == "" || !historyCommitID(commitID) || filePath == "" {
+		return nil, errors.New("file history requires an operation ID, a full commit ID and a file path")
+	}
+	curCommit := commitID
+	curPath := normalizeRepoPath(filePath)
+	if curPath == "" {
+		return nil, errors.New("file path is required")
+	}
+	const maxRenameHops = 20
+	seen := make(map[string]bool)
+	var out []FileHistoryEntry
+	for hop := 0; hop <= maxRenameHops && curCommit != "" && curPath != ""; hop++ {
+		remaining := 0
+		if limit > 0 {
+			remaining = limit - len(out)
+			if remaining <= 0 {
+				break
+			}
+		}
+		revset := "::commit_id(" + curCommit + ") & files(" + filesetPath(curPath) + ")"
+		revs, err := c.LogLite(ctx, opID, revset, remaining)
+		if err != nil {
+			if len(out) > 0 {
+				return out, nil
+			}
+			return nil, err
+		}
+		if len(revs) == 0 {
+			break
+		}
+		for _, r := range revs {
+			if seen[r.CommitID] {
+				continue
+			}
+			seen[r.CommitID] = true
+			out = append(out, FileHistoryEntry{Revision: r, Path: curPath})
+			if limit > 0 && len(out) >= limit {
+				return out, nil
+			}
+		}
+		oldest := revs[len(revs)-1]
+		if len(oldest.Parents) == 0 {
+			break
+		}
+		oldPath, found := c.findRenameOrigin(ctx, opID, oldest.CommitID, curPath)
+		if !found {
+			break
+		}
+		curCommit = oldest.Parents[0]
+		curPath = oldPath
+	}
+	return out, nil
+}
+
+func (c *Client) findRenameOrigin(ctx context.Context, opID, commitID, curPath string) (string, bool) {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
+	})
+	if res.Err != nil {
+		return "", false
+	}
+	for _, f := range parseDiffSummary(res.Stdout) {
+		if f.Path == curPath && (f.Status == FileRenamed || f.Status == FileCopied) && f.OldPath != "" && f.OldPath != curPath {
+			return f.OldPath, true
+		}
+	}
+	return "", false
 }
 
 func (c *Client) Evolution(ctx context.Context, opID, commitID string, limit int) ([]EvolutionEntry, error) {
