@@ -154,6 +154,39 @@ func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChang
 		return err
 	}
 	plan := partialEditPlan{Files: files, Restore: first.Action == PartialRestore}
+	return c.runPartialTool(ctx, bin, args, plan, "jj "+string(first.Action))
+}
+
+// RestorePartialFast 跳过多余的预检 jj 调用，直接通过 jj restore 与内置局部编辑器还原单个 @ 文件的指定块。
+// 安全性由 revset（commitID & ::visible_heads() & @）与局部编辑器的 os.Root / 补丁全文校验共同保证。
+// 产生的操作记录为真实的 restore into commit（snapshot=false），在操作历史中立即可见且支持逐块 jj undo。
+func (c *Client) RestorePartialFast(ctx context.Context, change PartialChange) error {
+	if change.Action != PartialRestore {
+		return fmt.Errorf("expected PartialRestore action, got %q", change.Action)
+	}
+	if !(validHexID(change.CommitID, 40) || validHexID(change.CommitID, 64)) {
+		return errors.New("select a concrete revision before restoring hunks")
+	}
+	file := partialEditFile{
+		Path:          change.Path,
+		Patch:         change.Patch,
+		Selected:      change.Selected,
+		SelectedLines: change.SelectedLines,
+	}
+	plan := partialEditPlan{Files: []partialEditFile{file}, Restore: true}
+	if err := plan.validate(); err != nil {
+		return fmt.Errorf("%s: %w", change.Path, err)
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	target := change.CommitID + " & ::visible_heads() & @"
+	args := RestoreArgs(target, change.Path)
+	return c.runPartialTool(ctx, bin, args, plan, "jj restore")
+}
+
+func (c *Client) runPartialTool(ctx context.Context, bin string, args []string, plan partialEditPlan, label string) error {
 	data, err := json.Marshal(plan)
 	if err != nil {
 		return err
@@ -182,7 +215,7 @@ func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChang
 		"--config", key+".edit-args=["+tomlConfigString(PartialEditorFlag)+","+tomlConfigString(encodedPath)+`,"$left","$right","$output"]`,
 	)
 	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args})
-	return resultError("jj "+string(first.Action), res)
+	return resultError(label, res)
 }
 
 func validHexID(id string, length int) bool {
@@ -212,6 +245,35 @@ func (plan partialEditPlan) validate() error {
 		}
 	}
 	return nil
+}
+
+// PreviewPartialRestore 基于单文件旧/新全文与 PartialRestore 变更，纯内存计算还原后的文件全文与剩余补丁。
+// 返回的剩余补丁已重算所有 hunk 的 NewStart，且与 jj 局部编辑器语义字节级一致。
+func PreviewPartialRestore(oldText, newText string, change PartialChange) (updatedText string, remainingPatch editor.FilePatch, err error) {
+	if change.Action != PartialRestore {
+		return "", editor.FilePatch{}, fmt.Errorf("expected PartialRestore action, got %q", change.Action)
+	}
+	file := partialEditFile{
+		Path:          change.Path,
+		Patch:         change.Patch,
+		Selected:      change.Selected,
+		SelectedLines: change.SelectedLines,
+	}
+	plan := partialEditPlan{Files: []partialEditFile{file}, Restore: true}
+	if err := plan.validate(); err != nil {
+		return "", editor.FilePatch{}, err
+	}
+	full, err := file.Patch.Apply(oldText)
+	if err != nil || full != newText {
+		return "", editor.FilePatch{}, errors.New("the displayed diff no longer matches the two revisions; refresh it and try again")
+	}
+	remaining := selectedPartialPatch(file, true)
+	recomputePatchNewStarts(&remaining)
+	updated, err := remaining.Apply(oldText)
+	if err != nil {
+		return "", editor.FilePatch{}, fmt.Errorf("apply remaining hunks: %w", err)
+	}
+	return updated, remaining, nil
 }
 
 // PartialFileHasSelection 报告 change 是否至少选中了一个差异块或变更行。
@@ -429,7 +491,8 @@ func selectedPartialPatch(file partialEditFile, restore bool) editor.FilePatch {
 			}
 			continue
 		}
-		oldPos, newPos := max(0, hunk.OldStart-1), max(0, hunk.NewStart-1)
+		oldPos := patchZeroStart(hunk.OldStart, hunk.OldLines)
+		newPos := patchZeroStart(hunk.NewStart, hunk.NewLines)
 		var lines []string
 		oldCount, newCount := 0, 0
 		startOld, startNew := 0, 0
@@ -494,6 +557,24 @@ func patchRangeStart(position, count int) int {
 		return position
 	}
 	return position + 1
+}
+
+func patchZeroStart(start, count int) int {
+	if count == 0 {
+		return max(0, start)
+	}
+	return max(0, start-1)
+}
+
+func recomputePatchNewStarts(patch *editor.FilePatch) {
+	cumDelta := 0
+	for i := range patch.Hunks {
+		h := &patch.Hunks[i]
+		oldZero := patchZeroStart(h.OldStart, h.OldLines)
+		newZero := oldZero + cumDelta
+		h.NewStart = patchRangeStart(newZero, h.NewLines)
+		cumDelta += h.NewLines - h.OldLines
+	}
 }
 
 func readPartialFile(root *os.Root, path string) (string, fs.FileInfo, error) {

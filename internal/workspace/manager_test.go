@@ -303,6 +303,91 @@ func TestFetchSnapshotAtOpOpsHasMore(t *testing.T) {
 	}
 }
 
+func TestProjectSyncWorkingCopyUpdatesLastOpID(t *testing.T) {
+	t.Parallel()
+	const nextOp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	runner := watcherTestRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			return jj.RunResult{Stdout: nextOp + "\n"}
+		}
+		if len(req.Args) >= 1 && req.Args[0] == "log" {
+			rev := jj.Revision{
+				ChangeID:           "qpvuntsmwlqt",
+				CommitID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				CurrentWorkingCopy: true,
+				Description:        "wip",
+			}
+			b, _ := json.Marshal(rev)
+			return jj.RunResult{Stdout: string(b) + "\n"}
+		}
+		if len(req.Args) >= 1 && req.Args[0] == "diff" {
+			return jj.RunResult{Stdout: "M sample.go\n"}
+		}
+		return jj.RunResult{}
+	})
+
+	ctx := context.Background()
+	p := NewProject(config.ProjectEntry{ID: "sync-wc", Path: t.TempDir()}, runner)
+	res, err := p.SyncWorkingCopy(ctx)
+	if err != nil {
+		t.Fatalf("SyncWorkingCopy: %v", err)
+	}
+	if res.OpID != nextOp || res.WorkingCopy == nil || len(res.WCFiles) != 1 || res.WCFiles[0].Path != "sample.go" {
+		t.Fatalf("unexpected SyncWorkingCopy result: %+v", res)
+	}
+	if p.LastOpID() != nextOp {
+		t.Fatalf("LastOpID = %q, want %q", p.LastOpID(), nextOp)
+	}
+	// 随后监听器检查同一 op_id 不得再误判为外部变更。
+	gotOp, changed, err := p.CheckExternalOpChange(ctx)
+	if err != nil || changed || gotOp != nextOp {
+		t.Fatalf("CheckExternalOpChange = (%q, %v, %v), want (%q, false, nil)", gotOp, changed, err, nextOp)
+	}
+
+	// SyncWorkingCopyHead(snapshot=false, includeFiles=true, opsLimit=2) 应使用 --ignore-working-copy 并返回最新操作。
+	var sawIgnoreWC, sawOpList bool
+	headRunner := watcherTestRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			hasAtOp := false
+			for _, a := range req.Args {
+				if a == "--ignore-working-copy" {
+					sawIgnoreWC = true
+				}
+				if strings.HasPrefix(a, "--at-op=") {
+					hasAtOp = true
+				}
+			}
+			if !hasAtOp {
+				return jj.RunResult{Stdout: nextOp + "\n"}
+			}
+			sawOpList = true
+			var sb strings.Builder
+			for i := 0; i < 3; i++ {
+				b, _ := json.Marshal(jj.Operation{ID: fmt.Sprintf("op-%d", i), Description: fmt.Sprintf("restore %d", i)})
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+			return jj.RunResult{Stdout: sb.String()}
+		}
+		if len(req.Args) >= 1 && req.Args[0] == "log" {
+			b, _ := json.Marshal(jj.Revision{ChangeID: "qpvuntsmwlqt", CommitID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", CurrentWorkingCopy: true})
+			return jj.RunResult{Stdout: string(b) + "\n"}
+		}
+		if len(req.Args) >= 1 && req.Args[0] == "diff" {
+			return jj.RunResult{Stdout: "M sample.go\n"}
+		}
+		return jj.RunResult{}
+	})
+	p2 := NewProject(config.ProjectEntry{ID: "sync-head", Path: t.TempDir()}, headRunner)
+	res2, err := p2.SyncWorkingCopyHead(ctx, false, true, 2)
+	if err != nil {
+		t.Fatalf("SyncWorkingCopyHead: %v", err)
+	}
+	if !sawIgnoreWC || !sawOpList || !res2.OpsHasMore || len(res2.Operations) != 2 || res2.Operations[0].Description != "restore 0" {
+		t.Fatalf("unexpected SyncWorkingCopyHead: ignoreWC=%v opList=%v res=%+v", sawIgnoreWC, sawOpList, res2)
+	}
+}
+
 func TestFetchSnapshotAtOpOpsHasMore_Slow(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow integration test (run without -short or via `make test-slow`)")

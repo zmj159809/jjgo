@@ -337,3 +337,144 @@ func TestPartialFileHasSelectionAndChunkCounts(t *testing.T) {
 		t.Fatalf("overrideAll chunk counts = (%d, %d), want (3, 3)", sel, total)
 	}
 }
+
+func TestPreviewPartialRestore(t *testing.T) {
+	t.Parallel()
+	oldText := strings.Join([]string{
+		"line 1",
+		"line 2",
+		"line 3",
+		"line 4",
+		"line 5",
+		"line 6",
+		"line 7",
+		"line 8",
+		"line 9",
+		"line 10",
+		"",
+	}, "\n")
+	newText := strings.Join([]string{
+		"line 1",
+		"line 2 edited A",
+		"line 2 edited B",
+		"line 3",
+		"line 4",
+		"line 5 edited",
+		"line 6",
+		"line 7",
+		"line 8",
+		"line 9",
+		"line 10 edited",
+		"",
+	}, "\n")
+	patchText := strings.Join([]string{
+		"diff --git a/sample.txt b/sample.txt",
+		"--- a/sample.txt",
+		"+++ b/sample.txt",
+		"@@ -1,7 +1,8 @@",
+		" line 1",
+		"-line 2",
+		"+line 2 edited A",
+		"+line 2 edited B",
+		" line 3",
+		" line 4",
+		"-line 5",
+		"+line 5 edited",
+		" line 6",
+		" line 7",
+		"@@ -8,3 +9,3 @@",
+		" line 8",
+		" line 9",
+		"-line 10",
+		"+line 10 edited",
+		"",
+	}, "\n")
+	patches, err := editor.ParsePatch(patchText)
+	if err != nil || len(patches) != 1 {
+		t.Fatalf("ParsePatch: err=%v len=%d", err, len(patches))
+	}
+
+	// 1. 仅还原第一个 hunk 里的第一块（删 1 行、加 2 行 -> 新行号应整体前移 1 行）。
+	change1 := PartialChange{
+		Path:          "sample.txt",
+		Patch:         patches[0],
+		Selected:      []bool{false, false},
+		SelectedLines: [][]bool{{false, true, true, true, false, false, false, false, false, false}, make([]bool, len(patches[0].Hunks[1].Lines))},
+		Action:        PartialRestore,
+	}
+	after1, rem1, err := PreviewPartialRestore(oldText, newText, change1)
+	if err != nil {
+		t.Fatalf("PreviewPartialRestore #1: %v", err)
+	}
+	wantAfter1 := strings.Join([]string{
+		"line 1",
+		"line 2",
+		"line 3",
+		"line 4",
+		"line 5 edited",
+		"line 6",
+		"line 7",
+		"line 8",
+		"line 9",
+		"line 10 edited",
+		"",
+	}, "\n")
+	if after1 != wantAfter1 {
+		t.Fatalf("after1 =\n%q\nwant:\n%q", after1, wantAfter1)
+	}
+	if len(rem1.Hunks) != 2 {
+		t.Fatalf("expected 2 remaining hunks, got %d: %+v", len(rem1.Hunks), rem1.Hunks)
+	}
+	if rem1.Hunks[0].OldStart != 5 || rem1.Hunks[0].NewStart != 5 {
+		t.Fatalf("remaining hunk 0 = %+v, want OldStart=5 NewStart=5", rem1.Hunks[0])
+	}
+	if rem1.Hunks[1].OldStart != 10 || rem1.Hunks[1].NewStart != 10 {
+		t.Fatalf("remaining hunk 1 = %+v, want OldStart=10 NewStart=10", rem1.Hunks[1])
+	}
+	// 当未逐行展开第 2 个 hunk（SelectedLines[1] == nil）时，保留原上下文并精确重算 NewStart（9 -> 8）。
+	change1NilHunk2 := PartialChange{
+		Path:          "sample.txt",
+		Patch:         patches[0],
+		Selected:      []bool{false, false},
+		SelectedLines: [][]bool{{false, true, true, true, false, false, false, false, false, false}, nil},
+		Action:        PartialRestore,
+	}
+	after1b, rem1b, err := PreviewPartialRestore(oldText, newText, change1NilHunk2)
+	if err != nil || after1b != wantAfter1 || len(rem1b.Hunks) != 2 || rem1b.Hunks[1].OldStart != 8 || rem1b.Hunks[1].NewStart != 8 {
+		t.Fatalf("nil-hunk2 revert: err=%v eq=%v hunks=%+v", err, after1b == wantAfter1, rem1b.Hunks)
+	}
+
+	// 2. 基于 rem1 继续还原剩余全部块 -> 精确恢复 oldText 且剩余 hunk 为空。
+	changeAll := PartialChange{
+		Path:     "sample.txt",
+		Patch:    rem1,
+		Selected: []bool{true, true},
+		Action:   PartialRestore,
+	}
+	afterAll, remAll, err := PreviewPartialRestore(oldText, after1, changeAll)
+	if err != nil {
+		t.Fatalf("PreviewPartialRestore all: %v", err)
+	}
+	if afterAll != oldText || len(remAll.Hunks) != 0 {
+		t.Fatalf("expected full revert to oldText with 0 hunks; got hunks=%d eq=%v", len(remAll.Hunks), afterAll == oldText)
+	}
+
+	// 3. CRLF 换行符原样保留。
+	crlfOld := "a\r\nb\r\nc\r\n"
+	crlfNew := "a\r\nB\r\nc\r\n"
+	crlfPatch, err := editor.ParsePatch("diff --git a/w.txt b/w.txt\n--- a/w.txt\n+++ b/w.txt\n@@ -1,3 +1,3 @@\n a\r\n-b\r\n+B\r\n c\r\n")
+	if err != nil || len(crlfPatch) != 1 {
+		t.Fatalf("ParsePatch CRLF: err=%v", err)
+	}
+	gotCRLF, _, err := PreviewPartialRestore(crlfOld, crlfNew, PartialChange{
+		Path: "w.txt", Patch: crlfPatch[0], Selected: []bool{true}, Action: PartialRestore,
+	})
+	if err != nil || gotCRLF != crlfOld {
+		t.Fatalf("CRLF revert got %q err=%v, want %q", gotCRLF, err, crlfOld)
+	}
+
+	// 4. 文本与补丁不匹配时必须报错（触发安全回退）。
+	if _, _, err := PreviewPartialRestore(oldText, newText+"drift\n", change1); err == nil {
+		t.Fatal("expected error when newText does not match patch")
+	}
+}

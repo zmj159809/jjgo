@@ -216,6 +216,95 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}, nil
 }
 
+// WorkingCopySyncResult 表示轻量级工作副本快照同步的结果。
+type WorkingCopySyncResult struct {
+	OpID        string
+	WorkingCopy *jj.Revision
+	WCFiles     []jj.ChangedFile
+	Operations  []jj.Operation
+	OpsHasMore  bool
+}
+
+// SyncWorkingCopy 触发一次 @ 工作副本快照并原子更新内部 lastOpID，仅拉取最新 @ 修订与变更文件列表。
+// 持有 checkMu 串行化外部 op_heads 检查，防止自有快照再次触发外部监听器全量刷新。
+func (p *Project) SyncWorkingCopy(ctx context.Context) (WorkingCopySyncResult, error) {
+	return p.SyncWorkingCopyHead(ctx, true, true, 0)
+}
+
+// SyncWorkingCopyHead 在当前操作头（可选执行工作副本快照）上并行拉取 @ 修订、可选变更文件与可选最新操作日志。
+// 持有 checkMu 并更新 lastOpID，防止刚完成的自有操作被 op_heads 监听器重复触发全量刷新。
+func (p *Project) SyncWorkingCopyHead(ctx context.Context, snapshot, includeFiles bool, opsLimit int) (WorkingCopySyncResult, error) {
+	p.checkMu.Lock()
+	opID, err := p.Client.CurrentOpID(ctx, snapshot)
+	if err == nil && ctx.Err() == nil {
+		p.mu.Lock()
+		p.lastOpID = opID
+		p.mu.Unlock()
+	}
+	p.checkMu.Unlock()
+	if err != nil {
+		return WorkingCopySyncResult{}, err
+	}
+
+	var (
+		revs     []jj.Revision
+		revsErr  error
+		files    []jj.ChangedFile
+		filesErr error
+		ops      []jj.Operation
+		opsErr   error
+		wg       sync.WaitGroup
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		revs, revsErr = p.Client.LogLite(ctx, opID, "@", 1)
+	}()
+	if includeFiles {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			files, filesErr = p.Client.RevisionFiles(ctx, opID, "@")
+		}()
+	}
+	if opsLimit > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ops, opsErr = p.Client.OpLog(ctx, opID, opsLimit+1)
+		}()
+	}
+	wg.Wait()
+	if revsErr != nil {
+		return WorkingCopySyncResult{}, revsErr
+	}
+	if filesErr != nil {
+		return WorkingCopySyncResult{}, filesErr
+	}
+
+	var wc *jj.Revision
+	if len(revs) == 1 {
+		cp := revs[0]
+		wc = &cp
+	}
+	opsHasMore := false
+	if opsLimit > 0 && opsErr == nil {
+		if len(ops) > opsLimit {
+			ops = ops[:opsLimit]
+			opsHasMore = true
+		}
+	} else {
+		ops = nil
+	}
+	return WorkingCopySyncResult{
+		OpID:        opID,
+		WorkingCopy: wc,
+		WCFiles:     files,
+		Operations:  ops,
+		OpsHasMore:  opsHasMore,
+	}, nil
+}
+
 // CheckExternalOpChange 使用 --ignore-working-copy 查询最新 op_id（绝不写入 op_heads），
 // 仅当与上次已知 op_id 不同时返回 changed=true。
 func (p *Project) CheckExternalOpChange(ctx context.Context) (string, bool, error) {
