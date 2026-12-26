@@ -13,19 +13,19 @@ const defaultOpLogLimit = 100
 
 // Snapshot 表示通过 --at-op 读取的单个操作点一致的仓库状态快照。
 type Snapshot struct {
-	Divergent   []jj.Revision
+	WorkingCopy *jj.Revision
 	OpID        string
+	Divergent   []jj.Revision
 	Revisions   []jj.Revision
 	GraphRows   []jj.GraphRow
-	LogHasMore  bool
-	WorkingCopy *jj.Revision
 	WCFiles     []jj.ChangedFile
 	Bookmarks   []jj.Bookmark
 	Tags        []jj.Tag
 	Remotes     []jj.Remote
 	Operations  []jj.Operation
-	OpsHasMore  bool
 	Workspaces  []jj.Workspace
+	LogHasMore  bool
+	OpsHasMore  bool
 }
 
 // Project 管理单个仓库的 jj.Client、op_heads 监听器及原子快照读取。

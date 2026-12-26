@@ -69,26 +69,26 @@ func (r *RefList) UnmarshalJSON(data []byte) error {
 type Revision struct {
 	ChangeID           string   `json:"change_id"`
 	ChangeIDShort      string   `json:"change_id_short"`
-	ChangeOffset       int      `json:"change_offset"`
 	CommitID           string   `json:"commit_id"`
 	CommitIDShort      string   `json:"commit_id_short"`
 	ContentFingerprint string   `json:"content_fingerprint"`
-	Parents            []string `json:"parents"`
 	Description        string   `json:"description"`
 	AuthorName         string   `json:"author_name"`
 	AuthorEmail        string   `json:"author_email"`
 	AuthorTime         string   `json:"author_time"`
+	Parents            []string `json:"parents"`
+	WorkingCopies      RefList  `json:"working_copies"`
+	LocalBookmarks     RefList  `json:"local_bookmarks"`
+	RemoteBookmarks    RefList  `json:"remote_bookmarks"`
+	Tags               RefList  `json:"tags"`
+	ChangeOffset       int      `json:"change_offset"`
 	Mine               bool     `json:"mine"`
 	CurrentWorkingCopy bool     `json:"current_working_copy"`
-	WorkingCopies      RefList  `json:"working_copies"`
 	Empty              bool     `json:"empty"`
 	Conflict           bool     `json:"conflict"`
 	Immutable          bool     `json:"immutable"`
 	Divergent          bool     `json:"divergent"`
 	Root               bool     `json:"root"`
-	LocalBookmarks     RefList  `json:"local_bookmarks"`
-	RemoteBookmarks    RefList  `json:"remote_bookmarks"`
-	Tags               RefList  `json:"tags"`
 }
 
 // DisplayChangeID 返回 8 字符 Change ID，分叉时附加 /offset。
