@@ -18,6 +18,7 @@
   <a href="https://zmj159809.github.io/jjgo/">官网文档</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#完整功能">完整功能</a> ·
+  <a href="ARCHITECTURE.md">系统架构</a> ·
   <a href="#快捷键">快捷键</a>
 </p>
 
@@ -102,10 +103,10 @@ make release
 
 - 多泳道 DAG 提交图，完整展示 Commit ID、最短唯一 Change ID 前缀、作者、时间、摘要、文件数、冲突、不可变、根提交与分歧状态。
 - **当前工作区 `@`** 使用高对比胶囊徽章、左侧强调竖条和节点光环高亮。
-- 内置 `all()`、`mine()`、`conflicts()`、`::@` 和默认日志预设，支持模糊搜索与 `revset:` 显式转义。
+- 内置 `all()`、`mine()`、`conflicts()`、`::@` 和默认日志预设，支持模糊搜索、`diff_contains()` 改动内容搜索（`Diff` 开关）与 `revset:` 显式转义；`Revset` 按钮仅在点击或回车时执行，避免悬停误触发。
 - 支持按仓库命名、保存、编辑和删除 **自定义 Revset 收藏**，菜单标识当前已应用表达式。
 - 支持书签祖先链快速过滤、分页加载、加载全部，以及外部 `op_heads` 变化监听。
-- 右键提交可执行新建、编辑、说明、复制 Change ID、创建工作区、对比、历史、变更演化、拆分、压合、变基、复制、吸收、书签、标签和放弃。
+- 右键提交可执行新建、编辑、说明、复制 Change ID、创建工作区、对比、历史、变更演化、拆分、压合、变基、复制、吸收、格式化（`jj fix`）、反向生成变更（`jj revert`）、书签、标签和放弃。其中 `jj fix` 作用于选中可变非根提交及其可变后代，`jj revert` 可用于不可变提交并在 `@` 上生成反向变更，二者均先展示影响对象与命令预览确认框。
 
 ### 2. 节点拖放与多父合并
 
@@ -139,10 +140,11 @@ make release
 ### 5. 任意版本对比与文件预览
 
 - 在 `all()` 范围搜索 Change ID、Commit ID、书签或 Revset，选择任意 From / To 版本并一键交换方向。
-- 提供 Split / Unified Diff、渲染预览和并排预览。
+- 对比文件列表支持按路径筛选（`Ctrl+F` 聚焦）与状态筛选（`All` / `M` / `A` / `D` / `R/C`）。
+- 提供 Split / Unified Diff、渲染预览、并排预览、忽略空白（`-w`）开关与外部比较入口（调用 JJ 配置的 `ui.diff-editor`，支持纯工具名或 JSON 命令数组，依次读取仓库与用户配置）。
 - 支持 Markdown、结构化文本、JSON、TOML、SVG、PNG、JPEG 等文件类型的受控预览。
-- 差异顶部注解栏可开启逐行 **Change ID、作者、修改时间**，并独立选择展示字段。
-- 文件右键菜单支持文件历史、逐行归属和变更演化；变更演化可查看改写链并比较相邻版本。
+- 差异顶部注解栏可开启逐行 **Change ID、作者、修改时间**，并独立选择展示字段；点击逐行归属或文件历史/归属中的 Change ID 可直接跳转到日志对应版本（若被筛选或上限隐藏则自动切换精确 revset 查询）。
+- 文件右键菜单支持文件历史、逐行归属和变更演化；文件历史沿 `R`/`C` 重命名/复制链路向后追踪（最多 20 跳）并支持「再加载 200 条」分页；变更演化可与任意已加载快照对比并标记直接前驱。
 - 新增、删除、重命名、复制和二进制文件提供按文件操作入口。
 
 ### 6. 工作区文件与编辑器
@@ -172,7 +174,7 @@ make release
 
 ### 9. 操作历史时间旅行与 JJ 控制台
 
-- `Alt+4` 自动后台加载完整 `jj op log` 直到根操作。
+- `Alt+4` 按需加载并后台拉取完整 `jj op log` 直到根操作（非 Operations 视图初始跳过加载以减少刷新开销）。
 - 支持全部 / 按天 / 按周 / 按月分组，首页、上一页、页码选择、下一页、末页，以及 25 / 50 / 100 条分页。
 - 可隐藏工作副本自动快照，并保留当前时间段和有效页码。
 - 查看 `jj op show` 详情，执行 `op restore` 或 `op revert`；也支持全局 `undo` / `redo`。
@@ -194,7 +196,8 @@ make release
 - 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
 - 6 分页偏好设置：外观、字体、Jujutsu、集成与安全、快捷键、关于。
 - 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
-- Revset 收藏、最近项目、视图、Diff 布局、字体、主题、缩放和仓库偏好持久化。
+- Revset 收藏、最近项目、视图、Diff 布局、8 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
+- 单提交与区间 `diff --summary` / `diff --stat` 并发读取；切换回相同 Diff 跳过重复加载；引用侧栏、未评审计数与操作历史分页均带缓存。
 
 ## 常见工作流
 
@@ -242,6 +245,7 @@ make release
 | `demo-recent-history.gif` | 欢迎页删除最近仓库历史 |
 | `view-*.png` | 四个核心视图静态截图 |
 | `view-code-review.png` | 代码评审状态、备注与文件进度 |
+| `workspace-tracking.png` | 工作区文件树浅/深色状态徽章（`TestCaptureWorkspaceTracking`） |
 
 素材由 [docs_assets_test.go](internal/uiapp/docs_assets_test.go) 从真实 `ui.Tester` 输出。重新生成：
 
@@ -258,7 +262,8 @@ make docs-assets
 | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` / `Alt+5` | 日志 / 工作副本 / 对比 / 操作历史 / 工作区文件 |
 | `Ctrl+Shift+A` / `Ctrl+P` | 全局模糊命令面板 |
 | `Ctrl+,` | 偏好设置 |
-| `Ctrl+F` | 聚焦日志搜索 / Revset |
+| `Ctrl+F` | 聚焦日志搜索 / Revset，或在对比视图聚焦文件路径筛选 |
+| `Alt+Up` / `Alt+Down` | 跳到上一处 / 下一处差异块（Log / Working Copy / Compare） |
 | `Ctrl+S` | 保存当前工作区文件 |
 | `Ctrl+K` | 跳转到工作副本 |
 | `Ctrl+N` | 基于选中提交新建变更 |
@@ -296,32 +301,9 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## 架构与目录
 
-```text
-.
-├── main.go                    # 程序入口与窗口初始化
-├── mygo.json                  # MyGo 打包配置
-├── Makefile                   # 构建、测试、静态检查
-├── resources/                 # 应用图标与 embed
-├── docs/                      # GitHub Pages 官网、截图与动图
-├── internal/
-│   ├── config/                # 便携路径、配置与项目历史
-│   ├── github/                # GitHub 认证、仓库、PR 和检查
-│   ├── i18n/                  # 中文 / English 文案
-│   ├── jj/                    # jj CLI、图、引用、冲突与操作
-│   ├── preview/               # 文件类型检测与渲染器
-│   ├── review/                # Git-ref 评审存储与 MergeGuard
-│   ├── theme/                 # 系统主题、5 套配色与排版
-│   ├── uiapp/                 # MyGo + Onevra 视图与交互
-│   └── workspace/             # 项目快照、工作区与 op_heads 监听
-└── test-repos/                # 隔离测试仓库
-```
+`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口与原生窗口装配，`internal/uiapp` 承载 MyGo + Onevra 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
 
-核心边界：
-
-- `jj` 包保留真实命令行语义、格式化和错误。
-- `workspace` 包隔离项目快照、刷新代次和外部变更监听。
-- `uiapp` 只持有 UI 状态，不在渲染过程中隐式执行仓库写操作。
-- 评审、GitHub、预览与主题都通过独立模块接入，避免界面层复制业务规则。
+完整目录树、模块依赖图、核心数据流与安全不变量已拆分至 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 ## 开发与测试
 

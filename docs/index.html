@@ -259,9 +259,13 @@
           <span class="section-kicker" data-i18n="architecture.kicker">NATIVE ARCHITECTURE</span>
           <h2 data-i18n="architecture.title">Go 逻辑、原生 GPU 界面与清晰的模块边界</h2>
           <p data-i18n="architecture.description">所有仓库操作最终落到 jj CLI；UI 只持有状态与交互，不做隐式 Git 写入。应用按项目隔离刷新、后台任务和窗口状态。</p>
+          <p style="margin-top:0.75rem"><a href="https://github.com/zmj159809/jjgo/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer" data-i18n="architecture.link">查看完整 ARCHITECTURE.md →</a></p>
           <div class="architecture-points" id="architecturePoints"></div>
         </div>
-        <pre class="architecture-tree mono"><code>main.go / mygo.json
+        <pre class="architecture-tree mono"><code>main.go / mygo.json / ARCHITECTURE.md
+resources/      embedded PNG and SVG icons
+scripts/
+  release/      packaging, NSIS installer, SHA256SUMS
 internal/
   config/       portable config + project history
   jj/           CLI commands, graph, refs, conflicts

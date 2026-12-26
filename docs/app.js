@@ -114,6 +114,7 @@
       "architecture.kicker": "NATIVE ARCHITECTURE",
       "architecture.title": "Go 逻辑、原生 GPU 界面与清晰的模块边界",
       "architecture.description": "所有仓库操作最终落到 jj CLI；UI 只持有状态与交互，不做隐式 Git 写入。应用按项目隔离刷新、后台任务和窗口状态。",
+      "architecture.link": "查看完整 ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "源码运行、桌面打包与无头回归测试",
       "quickstart.description": "配置和缓存默认保存在程序旁边的 data/，仓库测试使用隔离的临时 jj 配置。",
@@ -180,6 +181,7 @@
       "architecture.kicker": "NATIVE ARCHITECTURE",
       "architecture.title": "Go logic, native GPU UI, and clear module boundaries",
       "architecture.description": "Repository operations ultimately use the jj CLI. The UI owns interaction and state without hidden Git writes, while refreshes and background jobs stay isolated per project.",
+      "architecture.link": "Read the full ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "Run from source, package the desktop app, and run headless regressions",
       "quickstart.description": "Configuration and cache live beside the binary in data/ by default; repository tests use isolated temporary jj configuration.",
@@ -220,12 +222,12 @@
   ];
 
   const CURRENT = [
-    { titleZh: "自定义 Revset 收藏", titleEn: "Named Revset Favorites", descZh: "按仓库命名、保存、编辑和复用常用 Revset，菜单标识当前已应用表达式。", descEn: "Name, save, edit, and reuse repository-specific Revsets, with the applied expression reflected in the menu." },
-    { titleZh: "最近仓库历史可删除", titleEn: "Removable Recent Repositories", descZh: "欢迎页直接移除历史条目，不删除磁盘仓库文件，并原子持久化配置。", descEn: "Remove a recent entry directly from Welcome without deleting files, with atomic config persistence." },
-    { titleZh: "按行选择局部变更", titleEn: "Hunk and Line Selection", descZh: "选择 Diff 中的行或差异块，执行局部 Split、Squash 或 Restore。", descEn: "Select diff lines or hunks and apply partial split, squash, or restore operations." },
-    { titleZh: "冲突与分歧变更处理", titleEn: "Conflict and Divergence Handling", descZh: "三栏冲突解决、逐块接受，以及分歧 Change ID 的保留/放弃/对比流程。", descEn: "Three-pane conflict resolution with block acceptance and keep/drop/compare flows for divergent Change IDs." },
-    { titleZh: "GitHub Pull Requests", titleEn: "GitHub Pull Requests", descZh: "浏览 PR、检查状态、检出 PR head，或先推送书签再创建新 PR。", descEn: "Browse PRs, inspect checks, check out a PR head, or push a bookmark before creating a new PR." },
-    { titleZh: "更完整的桌面流程", titleEn: "More Complete Desktop Flows", descZh: "文件树编辑、工作区目录打开、JJ Doctor、推送 dry-run 与评审 MergeGuard 全部接入。", descEn: "File-tree editing, workspace folder opening, JJ Doctor, push dry runs, and review MergeGuard are integrated." }
+    { titleZh: "Diff 内容搜索与安全触发", titleEn: "Diff Content Search", descZh: "日志工具栏新增 Diff 开关，生成 diff_contains() 查询；Revset 按钮改为点击或回车触发，避免悬停误刷。", descEn: "New Diff toggle generates diff_contains() queries, and the Revset button runs only on click or Enter instead of hover." },
+    { titleZh: "忽略空白、外部比较与版本跳转", titleEn: "Whitespace, External Diff & Jump", descZh: "Diff 顶栏支持 -w 忽略空白与调用 ui.diff-editor；逐行归属和文件历史中的 Change ID 可直接跳回日志。", descEn: "Diff header adds -w whitespace ignore and ui.diff-editor launch; attribution and history Change IDs jump straight to Log." },
+    { titleZh: "对比文件筛选", titleEn: "Compare File Filtering", descZh: "任意对比视图支持路径筛选框（Ctrl+F 聚焦）和 All / M / A / D / R/C 状态筛选按钮。", descEn: "Compare adds a path filter input (focused by Ctrl+F) and All / M / A / D / R/C status pills." },
+    { titleZh: "重命名历史追踪与演化对比", titleEn: "Rename-Aware History & Evolution", descZh: "文件历史沿 R/C 重命名和复制最多追踪 20 跳并支持分页；变更演化可与任意已加载快照对比并标记直接前驱。", descEn: "File history follows R/C renames and copies up to 20 hops with pagination; evolution compares against any loaded snapshot." },
+    { titleZh: "一键 jj fix 与单提交 jj revert", titleEn: "One-Click jj fix & jj revert", descZh: "日志右键重写菜单新增格式化与反向变更，均先展示影响对象与完整命令预览确认框。", descEn: "Log rewrite menu adds jj fix and jj revert with affected targets and exact command previews before execution." },
+    { titleZh: "分栏持久化与刷新性能优化", titleEn: "Split Persistence & Refresh Speed", descZh: "8 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Eight split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." }
   ];
 
   const DEMOS = [
@@ -309,8 +311,8 @@
       titleEn: "Commit Graph, Change IDs & Revsets",
       descZh: "多泳道 DAG、当前工作区高亮、最短唯一 Change ID、不可变与分歧状态，以及搜索/预设/收藏三类筛选。",
       descEn: "Multi-lane DAG, Current Workspace highlight, shortest unique Change IDs, immutable/divergent states, and search/preset/favorite filters.",
-      bulletsZh: ["all()、mine()、conflicts()、::@ 预设", "命名保存、编辑和复用 Revset 收藏", "节点拖放执行 rebase、插入、squash、合并", "多选 2 个及以上按 Ctrl+M 创建 N 父合并"],
-      bulletsEn: ["all(), mine(), conflicts(), and ::@ presets", "Named, editable, reusable Revset favorites", "Drag nodes for rebase, insert, squash, or merge", "Select 2+ revisions and press Ctrl+M for an N-parent merge"],
+      bulletsZh: ["all()、mine()、conflicts()、::@ 预设与 diff_contains() 内容搜索", "命名保存、编辑和复用 Revset 收藏，点击或回车触发", "节点拖放执行 rebase、插入、squash、合并", "多选 2 个及以上按 Ctrl+M 创建 N 父合并"],
+      bulletsEn: ["all(), mine(), conflicts(), ::@ presets, and diff_contains() search", "Named, editable Revset favorites applied on click or Enter", "Drag nodes for rebase, insert, squash, or merge", "Select 2+ revisions and press Ctrl+M for an N-parent merge"],
       tags: ["DAG", "Revset", "Ctrl+M"]
     },
     {
@@ -320,8 +322,8 @@
       titleEn: "Working Copy and Change Grooming",
       descZh: "从说明、提交、创建、编辑到拆分、压合、吸收和放弃，所有写操作都可配合评审保护与命令预览。",
       descEn: "Describe, commit, create, edit, split, squash, absorb, and abandon with review guards and command previews.",
-      bulletsZh: ["describe、commit、new、edit、duplicate", "按文件勾选 Split 与 Squash", "选择 Diff 行或 hunk 做局部 Split/Squash/Restore", "危险操作二次确认并显示完整 jj 命令"],
-      bulletsEn: ["describe, commit, new, edit, and duplicate", "File-checked split and squash", "Partial split/squash/restore by line or hunk", "Destructive actions confirm and preview the exact jj command"],
+      bulletsZh: ["describe、commit、new、edit、duplicate、fix、revert", "按文件勾选 Split 与 Squash", "选择 Diff 行或 hunk 做局部 Split/Squash/Restore，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
+      bulletsEn: ["describe, commit, new, edit, duplicate, fix, and revert", "File-checked split and squash", "Partial split/squash/restore by line or hunk; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
       tags: ["Split", "Squash", "Absorb"]
     },
     {
@@ -353,8 +355,8 @@
       titleEn: "Arbitrary Compare, Preview & Attribution",
       descZh: "任意两次提交、书签或 Revset 对比，源码 Diff 与渲染预览在同一套面板中切换。",
       descEn: "Compare any commits, bookmarks, or Revsets, switching between source diff and rendered previews in one panel.",
-      bulletsZh: ["Split / Unified Diff 与全量版本搜索", "Markdown、结构化文本、SVG、位图渲染与并排预览", "逐行 Change ID/作者/时间及可选字段", "文件历史、逐行归属与变更演化"],
-      bulletsEn: ["Split/Unified diffs with full revision search", "Rendered Markdown, structured text, SVG, raster images, and side-by-side preview", "Per-line Change ID/author/time with selectable fields", "File history, blame, and change evolution"],
+      bulletsZh: ["Split / Unified Diff、忽略空白 (-w)、外部 ui.diff-editor 与全量版本搜索", "对比文件支持路径筛选（Ctrl+F）与 M/A/D/R/C 状态筛选", "Markdown、结构化文本、SVG、位图渲染与并排预览", "逐行 Change ID/作者/时间支持点击跳转到日志对应版本", "沿重命名/复制链路追踪文件历史（分页加载）与任意快照演化对比"],
+      bulletsEn: ["Split/Unified diffs, ignore-whitespace (-w), external ui.diff-editor, and full revision search", "Compare file list filters by path (Ctrl+F) and M/A/D/R/C status", "Rendered Markdown, structured text, SVG, raster images, and side-by-side preview", "Clickable Change IDs in attribution and history jump directly to Log", "Rename-following file history with pagination and arbitrary evolution snapshot compare"],
       tags: ["Diff", "Preview", "Attribution"]
     },
     {
@@ -386,8 +388,8 @@
       titleEn: "Operation Time Travel, Console & Diagnostics",
       descZh: "自动加载完整 op log，按时间分组和分页浏览，恢复或撤销操作，并从控制台核对真实 jj 调用。",
       descEn: "Load the full op log, group and paginate by time, restore or revert operations, and inspect real jj calls in the console.",
-      bulletsZh: ["按天/周/月分组与 25/50/100 分页", "隐藏自动快照、查看 op show 详情", "op restore、op revert、undo、redo", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
-      bulletsEn: ["Day/week/month buckets and 25/50/100 paging", "Hide snapshots and inspect op show details", "op restore, op revert, undo, and redo", "Command duration, exit code, Change ID hints, and JJ Doctor identity/remote diagnostics"],
+      bulletsZh: ["非操作视图初始跳过加载，切到 Alt+4 后按需拉取完整记录", "按天/周/月分组与 25/50/100 分页，并缓存分页结果", "隐藏自动快照、查看 op show 详情、op restore / revert / undo / redo", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
+      bulletsEn: ["Defers initial op log load until Operations (Alt+4) opens", "Day/week/month buckets, 25/50/100 paging, and cached page slices", "Hide snapshots, inspect op show details, and run restore/revert/undo/redo", "Command duration, exit code, output, and JJ Doctor identity/remote diagnostics"],
       tags: ["Ops", "Console", "Doctor"]
     },
     {
@@ -397,8 +399,8 @@
       titleEn: "Themes, Typography, Bilingual UX & Desktop Integration",
       descZh: "系统跟随与 5 套主题、独立界面/等宽字体、缩放和行高，以及 Windows 融合标题栏、多项目标签和最近历史管理。",
       descEn: "System-aware appearance plus five palettes, independent UI/mono typography, zoom and density, fused Windows chrome, project tabs, and recent-history management.",
-      bulletsZh: ["系统深浅色与 5 套配色实时预览", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "6 分页设置：日志上限、远端超时、预览上限、书签切换模式", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
-      bulletsEn: ["System appearance and five live-preview palettes", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Six-tab settings for log limits, remote timeout, preview limits, and bookmark switch mode", "Bilingual catalogs, removable recent history, and op_heads watching"],
+      bulletsZh: ["系统深浅色与 5 套配色实时预览", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "8 个分栏比例按仓库防抖持久化，diff summary/stat 并发拉取", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
+      bulletsEn: ["System appearance and five live-preview palettes", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Eight split ratios persisted per repo; concurrent diff summary/stat", "Bilingual catalogs, removable recent history, and op_heads watching"],
       tags: ["Themes", "Bilingual", "Preferences"]
     }
   ];
@@ -419,7 +421,7 @@
     { image: "images/view-compare.png", titleZh: "任意版本对比", titleEn: "Arbitrary Compare", descZh: "全量版本选择、源码 Diff、渲染预览和逐行归属。", descEn: "Full revision selection, source diff, rendered preview, and attribution." },
     { image: "images/view-operations.png", titleZh: "操作时间旅行", titleEn: "Operation Time Travel", descZh: "完整 op log、时间分组、分页、快照过滤和 op show。", descEn: "Full op log, time buckets, pagination, snapshot filtering, and op show." },
     { image: "images/view-files.png", titleZh: "工作区文件", titleEn: "Workspace Files", descZh: "文件树、多标签编辑、未保存保护和系统编辑器。", descEn: "File tree, multi-tab editing, unsaved protection, and system editors." },
-    { image: "images/dialog-revset-favorites.png", titleZh: "Revset 收藏管理", titleEn: "Revset Favorites", descZh: "命令、保存、编辑、删除并按仓库复用表达式。", descEn: "Name, save, edit, delete, and reuse expressions per repository." },
+    { image: "images/dialog-revset-favorites.png", titleZh: "Revset 收藏管理", titleEn: "Revset Favorites", descZh: "命名、保存、编辑、删除并按仓库复用表达式。", descEn: "Name, save, edit, delete, and reuse expressions per repository." },
     { image: "images/dialog-command-palette.png", titleZh: "全局命令面板", titleEn: "Global Command Palette", descZh: "模糊搜索视图、仓库、书签、主题与 JJ 操作。", descEn: "Fuzzy search views, repositories, bookmarks, themes, and jj actions." },
     { image: "images/welcome-recent.png", titleZh: "欢迎页与最近历史", titleEn: "Welcome and Recent History", descZh: "打开本地仓库、GitHub 导入、初始化仓库与可删除历史。", descEn: "Open local repos, import GitHub, initialize repos, and remove history." },
     { image: "images/view-code-review.png", titleZh: "代码评审", titleEn: "Code Review", descZh: "三态评审、过期对比、文件进度和 Git-ref 同步。", descEn: "Three review states, stale comparison, file progress, and Git-ref sync." },
@@ -485,7 +487,8 @@
     { keys: "Alt+5", zh: "切换到工作区文件", en: "Switch to Workspace Files" },
     { keys: "Ctrl+Shift+A / Ctrl+P", zh: "打开全局命令面板", en: "Open the global command palette" },
     { keys: "Ctrl+,", zh: "打开偏好设置", en: "Open Preferences" },
-    { keys: "Ctrl+F", zh: "聚焦日志搜索 / Revset", en: "Focus Log search / Revset" },
+    { keys: "Ctrl+F", zh: "聚焦日志搜索或对比文件筛选", en: "Focus Log search or Compare file filter" },
+    { keys: "Alt+Up / Alt+Down", zh: "跳到上一处 / 下一处差异块", en: "Jump to previous / next diff hunk" },
     { keys: "Ctrl+S", zh: "保存当前工作区文件", en: "Save the active workspace file" },
     { keys: "Ctrl+K", zh: "跳转到工作副本视图", en: "Jump to Working Copy" },
     { keys: "Ctrl+N", zh: "基于选中提交新建变更", en: "Create a new change from the selection" },
@@ -548,8 +551,10 @@ make check`
       body: `# Regenerate real screenshots and GIF demos
 make docs-assets
 
-# The target sets JJGO_CAPTURE_DOCS=1 with the current shell,
-# then runs TestGenerateDocsAssets against ui.Tester.`
+# Also refresh workspace-tracking.png (light/dark sidebar badges)
+# PowerShell:
+$env:JJGO_CAPTURE_DOCS='1'
+go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTracking)$" -count=1 -v`
     }
   ];
 
