@@ -124,6 +124,8 @@ func init() {
 		{"sc.compare_sel", "Compare 2 selected revisions", "对比选中的 2 条记录"},
 		{"sc.merge_sel", "Merge 2 selected revisions", "合并选中的 2 条记录"},
 		{"sc.log_search", "Focus Log search box", "聚焦日志搜索框"},
+		{"sc.prev_hunk", "Jump to previous diff hunk", "跳到上一处差异块"},
+		{"sc.next_hunk", "Jump to next diff hunk", "跳到下一处差异块"},
 		{"sc.new_change", "Create new change (jj new)", "基于选中提交新建变更"},
 		{"sc.undo", "Undo last operation (jj undo)", "撤销上一步操作"},
 		{"sc.redo", "Redo operation (jj redo)", "重做操作"},
