@@ -75,11 +75,13 @@ func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, op
 }
 
 // FetchSnapshotAtOp loads a full atomic snapshot at the exact opID without snapshotting or mutating op_heads.
+// Pass opLimit < 0 to skip loading OpLog (marking OpsHasMore=true for lazy loading).
 func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, logLimit, opLimit int) (Snapshot, error) {
 	if opID == "" {
 		return Snapshot{}, errors.New("opID is required")
 	}
-	if opLimit <= 0 {
+	skipOps := opLimit < 0
+	if opLimit == 0 {
 		opLimit = defaultOpLogLimit
 	}
 
@@ -106,7 +108,10 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	opQueryLimit := opLimit + 1
 
 	var divergent []jj.Revision
-	wg.Add(7)
+	wg.Add(6)
+	if !skipOps {
+		wg.Add(1)
+	}
 	go func() {
 		defer wg.Done()
 		// Independent of the log revset: a sibling may be filtered out.
@@ -128,10 +133,12 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		defer wg.Done()
 		remotes, remErr = p.Client.Remotes(ctx, opID)
 	}()
-	go func() {
-		defer wg.Done()
-		ops, opsErr = p.Client.OpLog(ctx, opID, opQueryLimit)
-	}()
+	if !skipOps {
+		go func() {
+			defer wg.Done()
+			ops, opsErr = p.Client.OpLog(ctx, opID, opQueryLimit)
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		workspaces, wsErr = p.Client.Workspaces(ctx, opID)
@@ -178,8 +185,10 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	if remErr != nil {
 		remotes = nil
 	}
-	opsHasMore := false
-	if opsErr != nil {
+	opsHasMore := skipOps
+	if skipOps {
+		ops = nil
+	} else if opsErr != nil {
 		ops = nil
 	} else if len(ops) > opLimit {
 		ops = ops[:opLimit]

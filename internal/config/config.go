@@ -374,19 +374,22 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Save atomically writes cfg as formatted JSON to path.
-func Save(path string, cfg Config) error {
+// Marshal validates defaults and encodes cfg as formatted JSON.
+func Marshal(cfg Config) ([]byte, error) {
 	cfg.applyDefaults()
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("marshal config: %w", err)
+	}
+	return append(data, '\n'), nil
+}
+
+// WriteAtomic atomically writes pre-marshaled JSON bytes to path.
+func WriteAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir %q: %w", dir, err)
 	}
-	data, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return fmt.Errorf("marshal config: %w", err)
-	}
-	data = append(data, '\n')
-
 	tmp, err := os.CreateTemp(dir, "config-*.tmp")
 	if err != nil {
 		return fmt.Errorf("create temp config: %w", err)
@@ -425,6 +428,15 @@ func Save(path string, cfg Config) error {
 		}
 	}
 	return nil
+}
+
+// Save atomically writes cfg as formatted JSON to path.
+func Save(path string, cfg Config) error {
+	data, err := Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	return WriteAtomic(path, data)
 }
 
 // UpsertProject registers or updates a repository path in Projects and marks it active.
