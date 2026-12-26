@@ -297,7 +297,7 @@ func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, a
 		pane = pane.Border(1, t.Border).Radius(t.Radius).Clip()
 	}
 	pane.Children(func() {
-		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, mode, canRender, inPopout)
+		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
@@ -306,10 +306,10 @@ func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, a
 }
 
 func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
-	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, mode, canRender, false)
+	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, false, mode, canRender, false)
 }
 
-func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender, inPopout bool) {
+func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout bool) {
 	t := c.Theme()
 	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
@@ -362,6 +362,22 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 		}
 
 		if mode == PreviewDiff {
+			wsVar := components.ButtonOutline
+			if p.DiffIgnoreWhitespace {
+				wsVar = components.ButtonSecondary
+			}
+			if components.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
+				Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
+				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+				p.DiffIgnoreWhitespace = !p.DiffIgnoreWhitespace
+				if selectedFile != "" {
+					if isRange {
+						a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, false)
+					} else {
+						a.loadSingleFileDiff(p, afterRev, selectedFile, false)
+					}
+				}
+			}
 			ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 				splitVar := components.ButtonOutline
 				unifiedVar := components.ButtonOutline
@@ -380,6 +396,11 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 		}
 
 		if selectedFile != "" {
+			if components.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), components.ButtonGhost).
+				Tooltip(a.tr.T("diff.open_external_tip")).
+				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+				a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange)
+			}
 			if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
 				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 				a.openPreviewFileExternal(p, selectedFile)
@@ -401,6 +422,39 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 				a.openDiffPopout()
 			}
 		}
+	})
+}
+
+func (a *App) openExternalDiffTool(p *ProjectUIState, beforeRev, afterRev, rel string, isRange bool) {
+	if p == nil || p.Project == nil || p.OpID == "" || rel == "" {
+		return
+	}
+	client := p.Project.Client
+	opID := p.OpID
+	ignoreWS := p.DiffIgnoreWhitespace
+	var fromRev, toRev, commitID string
+	if isRange {
+		fromRev, toRev = beforeRev, afterRev
+	} else {
+		commitID = afterRev
+	}
+	ctx := p.bgContext()
+	a.goBG(func() {
+		err := client.OpenExternalDiff(ctx, opID, fromRev, toRev, commitID, rel, ignoreWS)
+		if err == nil {
+			return
+		}
+		a.postUI(func() {
+			if a.isProjectClosed(p) {
+				return
+			}
+			msg := err.Error()
+			if errors.Is(err, jj.ErrNoDiffEditorConfigured) {
+				msg = a.tr.T("diff.external_unconfigured")
+			}
+			p.StatusErr = msg
+			a.pushToast(components.ToastError, msg)
+		})
 	})
 }
 

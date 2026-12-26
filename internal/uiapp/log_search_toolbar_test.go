@@ -81,8 +81,13 @@ func TestLogSearchToolbar_Slow(t *testing.T) {
 	}
 	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
-	waitUntil(t, tt, q, "hover applies revset", func() bool { return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1 })
+	if p.RevsetQuery != "" {
+		t.Fatalf("hovering Revset button unexpectedly applied query %q", p.RevsetQuery)
+	}
+	click("Revset")
+	waitUntil(t, tt, q, "click applies revset", func() bool { return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1 })
 	gen := p.RefreshGen
+	tt.Move(r.X+r.W/2, r.Y+r.H/2)
 	tt.Frame()
 	tt.Frame()
 	if p.RefreshGen != gen {

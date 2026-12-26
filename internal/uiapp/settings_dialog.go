@@ -1090,6 +1090,8 @@ func (a *App) renderSettingsShortcutsTab(c *ui.Context) {
 			}},
 			{"settings.shortcuts.grp.log", [][2]string{
 				{"sc.log_search", "Ctrl + F"},
+				{"sc.prev_hunk", "Alt + Up"},
+				{"sc.next_hunk", "Alt + Down"},
 				{"sc.compare_sel", "Ctrl + D"},
 				{"sc.merge_sel", "Ctrl + M"},
 			}},

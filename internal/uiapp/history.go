@@ -30,19 +30,22 @@ type historyQuery struct {
 }
 
 type historyDialogState struct {
-	open    bool
-	project *ProjectUIState
-	query   historyQuery
-	ctx     context.Context
-	cancel  context.CancelFunc
-	loading bool
-	err     error
-	rows    []jj.EvolutionEntry
-	list    ui.ListState
-	row     int
-	blame   bool
-	base    string
-	detail  *historyDetail
+	open     bool
+	project  *ProjectUIState
+	query    historyQuery
+	ctx      context.Context
+	cancel   context.CancelFunc
+	loading  bool
+	err      error
+	rows     []jj.EvolutionEntry
+	rowPaths map[string]string
+	limit    int
+	hasMore  bool
+	list     ui.ListState
+	row      int
+	blame    bool
+	base     string
+	detail   *historyDetail
 }
 
 type historyDetail struct {
@@ -71,39 +74,85 @@ func (a *App) openHistoryDialog(p *ProjectUIState, commitID, filePath string, bl
 	a.closeHistoryDialog()
 	ctx, cancel := context.WithCancel(p.bgContext())
 	query := historyQuery{opID: p.OpID, commitID: commitID, filePath: filePath}
-	a.historyDlg = historyDialogState{open: true, project: p, query: query, ctx: ctx, cancel: cancel, loading: true, row: -1, blame: blame}
+	a.historyDlg = historyDialogState{
+		open:     true,
+		project:  p,
+		query:    query,
+		ctx:      ctx,
+		cancel:   cancel,
+		loading:  true,
+		limit:    historyLimit,
+		rowPaths: make(map[string]string),
+		row:      -1,
+		blame:    blame,
+	}
+	a.reloadHistoryEntries(true)
+	if blame {
+		a.loadHistoryDetail()
+	}
+}
+
+func (a *App) reloadHistoryEntries(initial bool) {
+	s := &a.historyDlg
+	if !s.open || s.ctx == nil || s.project == nil || s.project.Project == nil {
+		return
+	}
+	ctx := s.ctx
+	query := s.query
+	p := s.project
+	limit := s.limit
+	if limit <= 0 {
+		limit = historyLimit
+	}
+	prevCommit := ""
+	if s.row >= 0 && s.row < len(s.rows) {
+		prevCommit = s.rows[s.row].CommitID
+	} else if s.detail != nil {
+		prevCommit = s.detail.commitID
+	}
+	s.loading = true
+	s.err = nil
 	client := p.Project.Client
 	a.goBG(func() {
 		var rows []jj.EvolutionEntry
+		var rowPaths map[string]string
 		var err error
 		if query.filePath == "" {
-			rows, err = client.Evolution(ctx, query.opID, query.commitID, historyLimit+1)
+			rows, err = client.Evolution(ctx, query.opID, query.commitID, limit+1)
 		} else {
-			var revisions []jj.Revision
-			revisions, err = client.FileHistory(ctx, query.opID, query.commitID, query.filePath, historyLimit+1)
-			for _, revision := range revisions {
-				rows = append(rows, jj.EvolutionEntry{Revision: revision, Time: shortTime(revision.AuthorTime)})
+			var entries []jj.FileHistoryEntry
+			entries, err = client.FileHistoryWithRenames(ctx, query.opID, query.commitID, query.filePath, limit+1)
+			rowPaths = make(map[string]string, len(entries))
+			for _, entry := range entries {
+				rows = append(rows, jj.EvolutionEntry{Revision: entry.Revision, Time: shortTime(entry.AuthorTime)})
+				rowPaths[entry.CommitID] = entry.Path
 			}
+		}
+		hasMore := len(rows) > limit
+		if hasMore {
+			rows = rows[:limit]
 		}
 		a.postUI(func() {
 			state := &a.historyDlg
 			if state.ctx != ctx || !state.open || a.isProjectClosed(p) {
 				return
 			}
-			state.loading, state.rows, state.err = false, rows, err
-			if state.detail != nil && state.blame {
-				state.row = slices.IndexFunc(rows[:min(len(rows), historyLimit)], func(row jj.EvolutionEntry) bool {
-					return row.CommitID == state.detail.commitID
+			state.loading, state.rows, state.rowPaths, state.hasMore, state.err = false, rows, rowPaths, hasMore, err
+			if prevCommit != "" {
+				state.row = slices.IndexFunc(rows, func(row jj.EvolutionEntry) bool {
+					return row.CommitID == prevCommit
 				})
-			} else if len(rows) != 0 {
+			}
+			if initial && state.row < 0 && len(rows) != 0 && !state.blame {
 				state.row = 0
 				a.selectHistoryRevision()
+			} else if initial && state.row < 0 && state.detail != nil && state.blame {
+				state.row = slices.IndexFunc(rows, func(row jj.EvolutionEntry) bool {
+					return row.CommitID == state.detail.commitID
+				})
 			}
 		})
 	})
-	if blame {
-		a.loadHistoryDetail()
-	}
 }
 
 func (a *App) closeHistoryForProject(p *ProjectUIState) {
@@ -138,8 +187,11 @@ func (a *App) loadHistoryDetail() {
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	query, p, blame, base := s.query, s.project, s.blame, s.base
-	if s.row >= 0 {
+	if s.row >= 0 && s.row < len(s.rows) {
 		query.commitID = s.rows[s.row].CommitID
+		if hp := s.rowPaths[query.commitID]; hp != "" {
+			query.filePath = hp
+		}
 	}
 	detail := &historyDetail{cancel: cancel, commitID: query.commitID}
 	s.detail = detail
@@ -224,23 +276,33 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 		components.Text(c, a.tr.T("history.none")).TextColor(t.TextMuted).Padding(t.Space(2))
 		return
 	}
-	count := min(len(s.rows), historyLimit)
-	if count < len(s.rows) {
+	count := len(s.rows)
+	if s.hasMore {
 		components.Text(c, a.tr.Tf("history.limited", count)).TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2))
 	}
 	s.list.Selected, s.list.RowHeight, s.list.SelectionColor = &s.row, 60, t.Selection
-	list := ui.List(c.Key("history-revisions"), &s.list, count).Fill().MinHeight(0).
+	list := ui.List(c.Key("history-revisions"), &s.list, count).FillWidth().Grow(1).MinHeight(0).
 		ItemKey(func(i int) any { return s.rows[i].CommitID }).Rows(func(row ui.ListRow) {
 		entry := s.rows[row.Index]
 		summary := entry.Summary()
 		if summary == "" {
 			summary = a.tr.T("log.no_description")
 		}
+		meta := historyMetadata(entry)
+		if s.query.filePath != "" {
+			if hp := s.rowPaths[entry.CommitID]; hp != "" && hp != s.query.filePath {
+				if meta != "" {
+					meta += " · " + hp
+				} else {
+					meta = hp
+				}
+			}
+		}
 		ui.Column(c).FillWidth().Padding(t.Space(0.5), t.Space(1)).Gap(t.Space(0.3)).Children(func() {
 			components.Text(c, summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
 			components.Text(c, entry.DisplayChangeID()+"  "+entry.Time).
 				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
-			components.Text(c, historyMetadata(entry)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			components.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 		})
 	})
 	list.OnChange(func() {
@@ -248,6 +310,15 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 			a.selectHistoryRevision()
 		}
 	})
+	if s.hasMore {
+		ui.Row(c.Key("history-load-more-wrap")).FillWidth().Padding(t.Space(1)).Justify(ui.Center).Children(func() {
+			components.Button(c.Key("history-load-more"), a.tr.Tf("history.load_more", historyLimit), components.ButtonOutline).
+				Disabled(s.loading).OnClick(func() {
+				s.limit += historyLimit
+				a.reloadHistoryEntries(false)
+			})
+		})
+	}
 }
 
 func historyMetadata(entry jj.EvolutionEntry) string {
@@ -273,7 +344,7 @@ func (a *App) renderHistoryDetail(c *ui.Context, s *historyDialogState) {
 				components.Text(c, historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			}
 		})
-	} else if s.base != "" {
+	} else if s.row >= 0 && s.row < len(s.rows) && (s.base != "" || len(s.rows) > 1) {
 		a.renderHistoryPredecessor(c, s)
 	}
 	if d == nil {
@@ -304,21 +375,51 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 		return
 	}
 	t := c.Theme()
+	cur := s.rows[s.row]
+	seen := make(map[string]bool)
+	var options []string
+	for _, pred := range cur.Predecessors {
+		if pred != "" && pred != cur.CommitID && !seen[pred] {
+			seen[pred] = true
+			options = append(options, pred)
+		}
+	}
+	for _, entry := range s.rows {
+		if entry.CommitID != "" && entry.CommitID != cur.CommitID && !seen[entry.CommitID] {
+			seen[entry.CommitID] = true
+			options = append(options, entry.CommitID)
+		}
+	}
+	if len(options) == 0 {
+		return
+	}
 	ui.Row(c.Key("history-predecessor")).FillWidth().Padding(t.Space(1)).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 		components.Text(c, a.tr.T("history.predecessor")).TextColor(t.TextMuted)
-		predecessors := s.rows[s.row].Predecessors
-		if len(predecessors) == 1 {
+		if len(options) == 1 {
+			if s.base == "" {
+				components.Button(c.Key("history-select-single"), historyChangeLabel(s, options[0]), components.ButtonOutline).
+					OnClick(func() { s.base = options[0]; a.loadHistoryDetail() })
+				return
+			}
 			components.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
 			return
 		}
 		picker := components.Select(c.Key("history-predecessor-select"), &s.base)
+		triggerLabel := a.tr.T("history.select_target")
+		if s.base != "" {
+			triggerLabel = historyChangeLabel(s, s.base)
+		}
 		picker.Trigger.Children(func() {
-			components.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
+			components.Text(c, triggerLabel).Font(a.theme.MonoFont.Family)
 		})
 		picker.Popup(func(_ ui.Element) {
-			for _, predecessor := range predecessors {
-				picker.Item(predecessor).Children(func() {
-					components.Text(c, historyChangeLabel(s, predecessor)).Font(a.theme.MonoFont.Family)
+			for _, candidate := range options {
+				label := historyChangeLabel(s, candidate)
+				if slices.Contains(cur.Predecessors, candidate) {
+					label += " (" + a.tr.T("history.direct_pred") + ")"
+				}
+				picker.Item(candidate).Children(func() {
+					components.Text(c, label).Font(a.theme.MonoFont.Family)
 				})
 			}
 		})
@@ -407,6 +508,17 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 			value = line.Time
 		case 4:
 			value = line.Text
+		}
+		if col == 1 && (line.ChangeID != "" || line.CommitID != "") {
+			proj := a.historyDlg.project
+			commitID, changeID := line.CommitID, line.ChangeID
+			ui.Box(c.Key("attr-chg")).FillWidth().Cursor(ui.CursorPointer).Tooltip(value).OnClick(func() {
+				a.closeHistoryDialog()
+				a.jumpToRevisionByID(proj, commitID, changeID)
+			}).Children(func() {
+				components.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(t.Accent).SingleLine().Ellipsis("…")
+			})
+			return
 		}
 		components.Text(c, value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
 	}).Fill().MinHeight(0)

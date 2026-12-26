@@ -115,7 +115,7 @@ func TestWorkspaceFileMenuActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &ProjectUIState{Path: root, BrowserTreeData: tree, BrowserSelectedRow: -1, FileTreeGen: 1, RefsSplitRatio: 25}
+	p := &ProjectUIState{Path: root, BrowserTreeData: tree, BrowserSelectedRow: -1, FileTreeGen: 1, FileSplitRatio: 25}
 	tt := ui.NewTester(func(c *ui.Context) { a.renderWorkspaceFilesView(c, p) }, 1280, 800)
 	click := func(label string) {
 		t.Helper()

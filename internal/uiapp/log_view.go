@@ -156,7 +156,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
 		// Bind the draft separately: watcher refreshes must not submit half-typed expressions.
 		apply := func() {
-			query := logSearchRevset(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase)
+			query := logSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
 			if query == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
 				return
 			}
@@ -187,9 +187,10 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				}
 				toggle("log.regex", ".*", &p.LogSearchRegex)
 				toggle("log.case", "Aa", &p.LogSearchCase)
-				if !p.LogSearchRegex && isLogRevset(p.LogSearchText) {
+				toggle("log.diff_search", "Diff", &p.LogSearchDiff)
+				if !p.LogSearchRegex && !p.LogSearchDiff && isLogRevset(p.LogSearchText) {
 					run := components.Button(c.Key("apply-revset"), "Revset", components.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
-					if run.Clicked() || (len(p.TrackedGraphBookmarks) == 0 && run.Hovered()) {
+					if run.Clicked() {
 						apply()
 					}
 				}
@@ -479,6 +480,12 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				}
 				if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
 					a.execAbsorb(p, r.CommitID)
+				}
+				if m.Item(a.tr.T("action.fix")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+					a.promptFix(p, r)
+				}
+				if m.Item(a.tr.T("action.revert")).Disabled(p.Loading || r.Root).Chosen() {
+					a.promptRevert(p, r)
 				}
 			})
 			m.Submenu(a.tr.T("log.menu.bookmarks"), func(m *ui.Menu) {

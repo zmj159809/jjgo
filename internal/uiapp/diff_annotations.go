@@ -92,6 +92,7 @@ func (p *ProjectUIState) resetDiffAnnotations() {
 
 func (p *ProjectUIState) clearLoadedDiff() {
 	p.DiffGen++
+	p.diffLoadedKey = diffLoadKey{}
 	p.DiffLoading, p.DiffResult, p.DiffErr = false, nil, ""
 	p.DiffState.SetPatch(editor.FilePatch{})
 	p.resetDiffAnnotations()
@@ -446,8 +447,21 @@ func (a *App) renderDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, width
 				}
 				hint += a.tr.Tf("diff.annotate.after", afterTip)
 			}
-			box.Tooltip(hint).Children(func() {
-				components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			target := line.After
+			if target.ChangeID == "" && target.CommitID == "" {
+				target = line.Before
+			}
+			box.Tooltip(hint)
+			if target.ChangeID != "" || target.CommitID != "" {
+				box.Cursor(ui.CursorPointer).OnClick(func() {
+					a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
+				})
+			}
+			box.Children(func() {
+				text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				if target.ChangeID != "" || target.CommitID != "" {
+					text.TextColor(t.Accent)
+				}
 			})
 		}
 	})

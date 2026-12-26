@@ -33,16 +33,66 @@ func (a *App) opsBucketLabels() opsBucketLabels {
 	}
 }
 
+type opsPageViewCacheKey struct {
+	opID           string
+	lenOps         int
+	firstID        string
+	lastID         string
+	showSnapshots  bool
+	page           int
+	pageSize       int
+	timeUnit       opsTimeUnit
+	selectedBucket string
+	labels         opsBucketLabels
+}
+
+type opsPageViewCache struct {
+	valid bool
+	key   opsPageViewCacheKey
+	view  opsPageView
+}
+
+func (a *App) cachedOpsPageView(p *ProjectUIState) opsPageView {
+	labels := a.opsBucketLabels()
+	var firstID, lastID string
+	if n := len(p.Operations); n > 0 {
+		firstID = p.Operations[0].ID
+		lastID = p.Operations[n-1].ID
+	}
+	key := opsPageViewCacheKey{
+		opID:           p.OpID,
+		lenOps:         len(p.Operations),
+		firstID:        firstID,
+		lastID:         lastID,
+		showSnapshots:  p.OpsShowSnapshots,
+		page:           p.OpsPagination.Page,
+		pageSize:       p.OpsPagination.PageSize,
+		timeUnit:       p.OpsPagination.TimeUnit,
+		selectedBucket: p.OpsPagination.SelectedBucket,
+		labels:         labels,
+	}
+	if p.opsPageCache.valid && p.opsPageCache.key == key {
+		return p.opsPageCache.view
+	}
+	view := buildOpsPageView(p.Operations, p.OpsShowSnapshots, p.OpsPagination, labels)
+	p.opsPageCache = opsPageViewCache{valid: true, key: key, view: view}
+	return view
+}
+
 func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	if len(p.Operations) == 0 {
+		msg := a.tr.T("ops.empty")
+		if p.OpsPagination.LoadingAll {
+			msg = a.tr.T("status.loading")
+		}
 		ui.Column(c).Key("ops-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, a.tr.T("ops.empty")).TextColor(t.TextMuted)
+			components.Text(c, msg).TextColor(t.TextMuted)
 		})
 		return
 	}
 
-	view := buildOpsPageView(p.Operations, p.OpsShowSnapshots, p.OpsPagination, a.opsBucketLabels())
+	view := a.cachedOpsPageView(p)
 	p.OpsPagination.PageSize = view.PageSize
 	if view.Page > 0 {
 		p.OpsPagination.Page = view.Page
@@ -242,7 +292,7 @@ func (a *App) renderOpsTimeToolbar(c *ui.Context, p *ProjectUIState, view opsPag
 			if periodSel.Trigger.Changed() {
 				p.OpsPagination.Page = 1
 				p.OpList.ScrollTo(0, ui.Start)
-				view = buildOpsPageView(p.Operations, p.OpsShowSnapshots, p.OpsPagination, a.opsBucketLabels())
+				view = a.cachedOpsPageView(p)
 			}
 
 			nextKey := ""

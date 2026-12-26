@@ -41,6 +41,9 @@ type openRepoIssue struct {
 }
 
 // ProjectUIState holds isolated per-repository UI, selection, diff, preview, review, and layout state.
+// TODO(refactor): Incrementally split view-scoped fields (Log, Working Copy, Compare, Operations, Files)
+// into dedicated sub-structs following ConflictUI, DoctorUI, OpsPagination, DiffAnnotations, and Preview
+// as each view is modified, keeping ARCHITECTURE.md in sync if package boundaries change.
 type ProjectUIState struct {
 	ConflictUI                    conflictUIState
 	Divergent                     []jj.Revision
@@ -72,11 +75,12 @@ type ProjectUIState struct {
 
 	ActiveView                    ViewKind
 	RevsetQuery                   string // applied JJ expression; never the unsubmitted draft
-	LogSearchText                 string
-	LogSearchRegex, LogSearchCase bool
+	LogSearchText                                string
+	LogSearchRegex, LogSearchCase, LogSearchDiff bool
 	RevsetPreset                  string
 	ReviewFilter                  string // "", "others", "unreviewed", "pending", "confirmed"
 	reviewGraph                   reviewGraphCache
+	reviewCount                   reviewCountCache
 	TrackedGraphBookmarks         map[string]string // bookmark full name → exact JJ revset term
 	CollapsedBookmarkFolders      map[string]bool
 
@@ -151,6 +155,10 @@ type ProjectUIState struct {
 	CompareFiles           []jj.ChangedFile
 	CompareFileTree        ui.OutlineState[string]
 	CompareFileTreeData    fileTreeData
+	CompareFileFilter      string
+	CompareFileStatus      string
+	CompareFilteredTree    fileTreeData
+	compareFilterKey       compareFilterCacheKey
 	CompareFileSelectedRow int
 	CompareSelectedFile    string
 	CompareSplitRatio      float32
@@ -169,11 +177,14 @@ type ProjectUIState struct {
 	OpShowErr        string
 	OpsShowSnapshots bool
 	OpsPagination    opsPaginationState
+	opsPageCache     opsPageViewCache
 
-	DiffAnnotations diffAnnotationState
-	DiffState       editor.DiffState
-	DiffLayout      editor.DiffLayout
-	DiffResult      *jj.DiffResult
+	DiffAnnotations      diffAnnotationState
+	DiffState            editor.DiffState
+	DiffLayout           editor.DiffLayout
+	DiffIgnoreWhitespace bool
+	DiffResult           *jj.DiffResult
+	diffLoadedKey        diffLoadKey
 	DiffLoading     bool
 	DiffErr         string
 	Preview         PreviewState
@@ -183,8 +194,10 @@ type ProjectUIState struct {
 	DetailSplitRatio float32
 	WCSplitRatio     float32
 	OpsSplitRatio    float32
+	savedSplitRatios [8]float32
 
 	RefsSearch         string
+	refsCache          refsSidebarCache
 	WorkspacesExpanded bool
 	LocalExpanded      bool
 	RemotesExpanded    bool
@@ -307,7 +320,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		revsetPreset = "default"
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &ProjectUIState{
+	p := &ProjectUIState{
 		ID:                     proj.ID,
 		Name:                   proj.Name,
 		Path:                   proj.Path,
@@ -345,6 +358,8 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		TagsExpanded:           true,
 		WorkspacesExpanded:     true,
 	}
+	p.savedSplitRatios = p.splitRatioSnapshot()
+	return p
 }
 
 // graphQuery temporarily replaces the ordinary log search while bookmarks are selected.
@@ -456,13 +471,52 @@ func (p *ProjectUIState) evaluateReview(rev jj.Revision, aliases []string) (bool
 	return review.Evaluate(rev, recPtr, aliases)
 }
 
+type diffLoadKey struct {
+	opID             string
+	beforeRev        string
+	afterRev         string
+	filePath         string
+	ignoreWhitespace bool
+}
+
+type compareFilterCacheKey struct {
+	valid   bool
+	source  []jj.ChangedFile
+	query   string
+	status  string
+	matches int
+}
+
+type reviewCountCache struct {
+	valid   bool
+	store   *review.Store
+	aliases []string
+	source  []jj.Revision
+	count   int
+}
+
 func (p *ProjectUIState) unreviewedCount(aliases []string) int {
+	if len(p.Revisions) == 0 {
+		return 0
+	}
+	c := &p.reviewCount
+	if c.valid && c.store == p.ReviewStore && len(c.source) == len(p.Revisions) &&
+		&c.source[0] == &p.Revisions[0] && slices.Equal(c.aliases, aliases) {
+		return c.count
+	}
 	n := 0
 	for _, r := range p.Revisions {
 		isOther, eff := p.evaluateReview(r, aliases)
 		if isOther && eff != review.EffectiveConfirmed {
 			n++
 		}
+	}
+	*c = reviewCountCache{
+		valid:   true,
+		store:   p.ReviewStore,
+		aliases: slices.Clone(aliases),
+		source:  p.Revisions,
+		count:   n,
 	}
 	return n
 }
@@ -902,8 +956,10 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 		p.SelectedFile = ""
 		p.FilesLoadedOpID = ""
 		p.FilesLoadedCommitID = ""
-		p.clearLoadedDiff()
-		p.Preview.resetContent()
+		if p.ActiveView == ViewLog {
+			p.clearLoadedDiff()
+			p.Preview.resetContent()
+		}
 	}
 }
 

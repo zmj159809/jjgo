@@ -69,11 +69,15 @@ func isLogRevset(text string) bool {
 // logSearchRevset returns a single -r argument. Never interpolate this value
 // into a shell command. Regex mode uses JJ's regex engine, not Go's.
 func logSearchRevset(text string, regex, matchCase bool) string {
+	return logSearchRevsetWithScope(text, regex, matchCase, false)
+}
+
+func logSearchRevsetWithScope(text string, regex, matchCase, diffContents bool) string {
 	s := strings.TrimSpace(text)
 	if s == "" {
 		return ""
 	}
-	if !regex && isLogRevset(s) {
+	if !regex && ((!diffContents && isLogRevset(s)) || strings.HasPrefix(s, "revset:")) {
 		return strings.TrimSpace(strings.TrimPrefix(s, "revset:"))
 	}
 	pattern := "substring"
@@ -83,6 +87,9 @@ func logSearchRevset(text string, regex, matchCase bool) string {
 	}
 	if !matchCase {
 		pattern += "-i"
+	}
+	if diffContents {
+		return "diff_contains(" + pattern + ":" + quoteLogLiteral(s) + ")"
 	}
 	q := "description(" + pattern + ":" + quoteLogLiteral(s) + ")"
 	if !regex {

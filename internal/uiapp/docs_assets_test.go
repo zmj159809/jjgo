@@ -295,7 +295,7 @@ func loadDocsView(t *testing.T, app *App, tt *ui.Tester, queue *uiQueue, p *Proj
 	waitUntil(t, tt, queue, fmt.Sprintf("docs view %d loaded", view), func() bool {
 		switch view {
 		case ViewWorkingCopy:
-			return p.ActiveView == view && !p.DiffLoading
+			return p.ActiveView == view && !p.DiffLoading && (len(p.WCFiles) == 0 || p.DiffResult != nil)
 		case ViewCompare:
 			return p.ActiveView == view && !p.CompareLoading && !p.DiffLoading && p.DiffResult != nil && len(p.CompareFiles) > 0
 		case ViewOperations:

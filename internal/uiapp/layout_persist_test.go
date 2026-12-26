@@ -1,0 +1,76 @@
+package uiapp
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui/editor"
+	"jjgo/internal/config"
+	"jjgo/internal/i18n"
+	"jjgo/internal/jj"
+	"jjgo/internal/workspace"
+)
+
+func TestSplitRatiosPersistAndRestore(t *testing.T) {
+	t.Parallel()
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.DefaultConfig()
+	entry := cfg.UpsertProject(t.TempDir(), time.Now())
+	app := NewApp(Options{ConfigPath: cfgPath, Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
+	defer app.Close()
+
+	proj := &workspace.Project{ID: entry.ID, Name: entry.Name, Path: entry.Path}
+	p := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
+	p.RefsSplitRatio = 24
+	p.FileSplitRatio = 37
+	p.LogSplitRatio = 61
+	p.Preview.SideSplitRatio = 44
+
+	app.syncProjectSplitRatios(p)
+	app.flushPendingConfigSave()
+	app.WaitIdle()
+
+	loaded, err := config.Load(cfgPath)
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	gotEntry, ok := loaded.FindProject(entry.ID)
+	if !ok {
+		t.Fatal("missing saved project")
+	}
+	if gotEntry.SplitRatios["refs"] != 24 || gotEntry.SplitRatios["files"] != 37 || gotEntry.SplitRatios["log"] != 61 || gotEntry.SplitRatios["preview_side"] != 44 {
+		t.Fatalf("unexpected persisted ratios: %+v", gotEntry.SplitRatios)
+	}
+
+	restored := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
+	gotEntry.SplitRatios["ops"] = 99 // invalid ratio should be ignored
+	restored.applySavedSplitRatios(gotEntry.SplitRatios)
+	if restored.RefsSplitRatio != 24 || restored.FileSplitRatio != 37 || restored.LogSplitRatio != 61 || restored.Preview.SideSplitRatio != 44 {
+		t.Fatalf("unexpected restored ratios: refs=%v files=%v log=%v preview=%v", restored.RefsSplitRatio, restored.FileSplitRatio, restored.LogSplitRatio, restored.Preview.SideSplitRatio)
+	}
+	if restored.OpsSplitRatio != 48 {
+		t.Fatalf("out-of-range ratio overwrote default: %v", restored.OpsSplitRatio)
+	}
+}
+
+func TestJumpToRevisionByIDSelectsVisibleCommit(t *testing.T) {
+	t.Parallel()
+	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	p := newProjectUIState(&workspace.Project{ID: "p1", Name: "repo", Path: t.TempDir(), Client: jj.NewClient(t.TempDir(), noopTestRunner{})}, nil, editor.DiffSplit, ViewCompare, "default")
+	p.OpID = "op-1"
+	p.Revisions = []jj.Revision{
+		{CommitID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ChangeID: "kpqrstuv", ChangeIDShort: "kp"},
+		{CommitID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ChangeID: "zyxwvuts", ChangeIDShort: "zy"},
+	}
+
+	app.jumpToRevisionByID(p, "", "zy")
+	if p.ActiveView != ViewLog || p.SelectedCommitID != "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" || p.SelectedRow != 1 {
+		t.Fatalf("unexpected jump state: view=%v commit=%q row=%d", p.ActiveView, p.SelectedCommitID, p.SelectedRow)
+	}
+
+	app.jumpToRevisionByID(p, "cccccccccccccccccccccccccccccccccccccccc", "mn")
+	if p.RevsetQuery != "cccccccccccccccccccccccccccccccccccccccc" || p.LogSearchText != "cccccccccccccccccccccccccccccccccccccccc" {
+		t.Fatalf("missing fallback revset query: %q / %q", p.RevsetQuery, p.LogSearchText)
+	}
+}

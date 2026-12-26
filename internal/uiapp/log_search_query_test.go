@@ -3,6 +3,8 @@ package uiapp
 import (
 	"context"
 	"jjgo/internal/jj"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +34,21 @@ func TestLogSearchRevset(t *testing.T) {
 			t.Errorf("unexpected revset: %q", s)
 		}
 	}
+	for _, tc := range []struct {
+		text      string
+		regex, aa bool
+		want      string
+	}{
+		{"needle", false, false, `diff_contains(substring-i:"needle")`},
+		{"Needle", false, true, `diff_contains(substring:"Needle")`},
+		{`foo\d+`, true, false, `diff_contains(regex-i:"foo\\d+")`},
+		{`foo()`, false, true, `diff_contains(substring:"foo()")`},
+		{"revset: all()", false, false, "all()"},
+	} {
+		if got := logSearchRevsetWithScope(tc.text, tc.regex, tc.aa, true); got != tc.want {
+			t.Errorf("diff search %q: got %q, want %q", tc.text, got, tc.want)
+		}
+	}
 }
 
 func TestLogSearchRealJJ_Slow(t *testing.T) {
@@ -46,6 +63,9 @@ func TestLogSearchRealJJ_Slow(t *testing.T) {
 			t.Fatalf("%q: %v: %s", args, res.Err, res.Stderr)
 		}
 		return strings.TrimSpace(res.Stdout)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "needle.txt"), []byte("AlphaNeedle\n"), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	run("describe", "-m", `Fix(ui): MixedCase 中文 "quote" C:\demo`)
 	run("new", "-m", "sentinel")
@@ -62,6 +82,20 @@ func TestLogSearchRealJJ_Slow(t *testing.T) {
 		q := logSearchRevset(tc.text, tc.regex, tc.aa)
 		if got := run("log", "-r", q, "--no-graph", "-T", "commit_id"); got != tc.want {
 			t.Errorf("%q -> %q: got %q want %q", tc.text, q, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		text      string
+		regex, aa bool
+		want      string
+	}{
+		{"alphaneedle", false, false, id},
+		{"alphaneedle", false, true, ""},
+		{`Alpha[A-Z]eedle`, true, true, id},
+	} {
+		q := logSearchRevsetWithScope(tc.text, tc.regex, tc.aa, true)
+		if got := run("log", "-r", q, "--no-graph", "-T", "commit_id"); got != tc.want {
+			t.Errorf("diff %q -> %q: got %q want %q", tc.text, q, got, tc.want)
 		}
 	}
 }

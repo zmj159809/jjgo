@@ -45,7 +45,7 @@ func (a *App) renderConflictView(c *ui.Context, p *ProjectUIState) {
 			components.Text(c, a.tr.T("conflict.confirmText"))
 			ui.Row(c).Gap(6).Children(func() {
 				button("confirmEdit", s.rev.Immutable, func() { a.editConflictRevision(p) })
-				button("cancel", false, func() { p.ActiveView = ViewLog })
+				button("cancel", false, func() { a.setActiveView(p, ViewLog) })
 			})
 			return
 		}

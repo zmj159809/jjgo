@@ -54,8 +54,8 @@ func (a *App) renderStatusBar(c *ui.Context) {
 						if p.ActiveView == ViewLog && p.ReviewFilter == "unreviewed" {
 							p.ReviewFilter = ""
 						} else {
-							p.ActiveView = ViewLog
 							p.ReviewFilter = "unreviewed"
+							a.setActiveView(p, ViewLog)
 						}
 					}
 				}

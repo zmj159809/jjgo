@@ -53,7 +53,7 @@ func TestWorkspaceTrackingMenu(t *testing.T) {
 				run("add", "-f", "--", ".")
 			}
 			app, _, queue := newTestApp(t, i18n.LocaleEn)
-			project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, RefsSplitRatio: 30}
+			project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
 			tester := ui.NewTester(func(ctx *ui.Context) { app.renderWorkspaceFilesView(ctx, project) }, 1060, 620)
 			drain := func() {
 				for {
@@ -138,7 +138,7 @@ func TestWorkspaceTreeTrackingRefresh(t *testing.T) {
 	}
 	git("add", "-f", "--", ".gitignore")
 	app, _, queue := newTestApp(t, i18n.LocaleEn)
-	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, RefsSplitRatio: 30}
+	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
 	project.BrowserTree.Open.Add("src")
 	tester := ui.NewTester(func(ctx *ui.Context) { app.renderWorkspaceFilesView(ctx, project) }, 1060, 304)
 	drain := func() {

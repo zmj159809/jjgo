@@ -177,6 +177,47 @@ func (a *App) runCompare(p *ProjectUIState, fromRev, toRev string) {
 	})
 }
 
+func (p *ProjectUIState) filteredCompareFileTree() (fileTreeData, int) {
+	query := strings.ToLower(strings.TrimSpace(p.CompareFileFilter))
+	status := p.CompareFileStatus
+	if query == "" && status == "" {
+		return p.CompareFileTreeData, len(p.CompareFiles)
+	}
+	ck := &p.compareFilterKey
+	if ck.valid && len(ck.source) == len(p.CompareFiles) &&
+		(len(p.CompareFiles) == 0 || &ck.source[0] == &p.CompareFiles[0]) &&
+		ck.query == query && ck.status == status {
+		return p.CompareFilteredTree, ck.matches
+	}
+	filtered := make([]jj.ChangedFile, 0, len(p.CompareFiles))
+	for _, f := range p.CompareFiles {
+		if status != "" {
+			if status == "R" {
+				if f.Status != jj.FileRenamed && f.Status != jj.FileCopied {
+					continue
+				}
+			} else if string(f.Status) != status {
+				continue
+			}
+		}
+		if query != "" && !strings.Contains(strings.ToLower(f.Path), query) && !strings.Contains(strings.ToLower(f.OldPath), query) {
+			continue
+		}
+		filtered = append(filtered, f)
+	}
+	tree := buildFileTree(filtered)
+	openAllTreeDirs(&p.CompareFileTree, tree)
+	p.CompareFilteredTree = tree
+	*ck = compareFilterCacheKey{
+		valid:   true,
+		source:  p.CompareFiles,
+		query:   query,
+		status:  status,
+		matches: len(filtered),
+	}
+	return tree, len(filtered)
+}
+
 func (a *App) loadCompareFile(p *ProjectUIState, fromRev, toRev, filePath string, force bool) {
 	a.loadRangeSingleFileDiff(p, fromRev, toRev, filePath, force)
 	a.updatePreviewTarget(p, fromRev, toRev, filePath, force)
@@ -352,9 +393,45 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 
 		ui.SplitPercent(c.Key("compare-main-split"), &p.CompareSplitRatio, func() {
 			ui.Column(c).Key("compare-files-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
+				treeData, matchCount := p.filteredCompareFileTree()
+				headerLabel := a.tr.Tf("compare.files_header", len(p.CompareFiles))
+				if strings.TrimSpace(p.CompareFileFilter) != "" || p.CompareFileStatus != "" {
+					headerLabel = a.tr.Tf("compare.files_header_filtered", matchCount, len(p.CompareFiles))
+				}
 				ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
-					components.Text(c, a.tr.Tf("compare.files_header", len(p.CompareFiles))).Bold().FontSize(12)
+					components.Text(c, headerLabel).Bold().FontSize(12)
 				})
+				if len(p.CompareFiles) > 0 {
+					ui.Column(c.Key("compare-files-filter-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
+						components.TextBox(c.Key("compare-file-filter-input"), &p.CompareFileFilter, components.TextBoxOptions{
+							LeadingIcon: lucide.Search(),
+						}).Bind(&a.compareFilterHandle).Placeholder(a.tr.T("compare.filter_placeholder")).FillWidth()
+						ui.Row(c).FillWidth().Gap(t.Space(0.75)).Wrap().AlignItems(ui.Center).Children(func() {
+							for _, st := range []struct {
+								code  string
+								label string
+							}{
+								{"", a.tr.T("compare.status.all")},
+								{"M", "M"},
+								{"A", "A"},
+								{"D", "D"},
+								{"R", "R/C"},
+							} {
+								variant := components.ButtonGhost
+								if p.CompareFileStatus == st.code {
+									variant = components.ButtonSecondary
+								}
+								code := st.code
+								components.Button(c.Key("cmp-st-"+st.code), st.label, variant).
+									Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
+									OnClick(func() {
+										p.CompareFileStatus = code
+										p.CompareFileSelectedRow = -1
+									})
+							}
+						})
+					})
+				}
 				ui.Box(c).FillWidth().Height(1).Background(t.Border)
 				switch {
 				case p.CompareLoading:
@@ -369,8 +446,12 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
 						components.Text(c, a.tr.T("compare.empty")).TextColor(t.TextMuted)
 					})
+				case matchCount == 0:
+					ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
+						components.Text(c, a.tr.T("compare.filter_empty")).TextColor(t.TextMuted)
+					})
 				default:
-					a.renderChangedFileTree(c, &p.CompareFileTree, &p.CompareFileSelectedRow, p.CompareFileTreeData, nil, func(path string) {
+					a.renderChangedFileTree(c, &p.CompareFileTree, &p.CompareFileSelectedRow, treeData, nil, func(path string) {
 						p.CompareSelectedFile = path
 						a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, path, false)
 					})

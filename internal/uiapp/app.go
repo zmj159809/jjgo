@@ -47,6 +47,9 @@ type Options struct {
 }
 
 // App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
+// TODO(refactor): Incrementally group dialog fields, console state, and debounced config persistence
+// into focused sub-structs (matching importUI / diffPopout) as related features are touched, rather
+// than splitting App in a single sweeping change.
 type App struct {
 	importUI      githubImportState
 	cfgPath       string
@@ -96,12 +99,19 @@ type App struct {
 	globalToast     string
 	pendingToasts   []ui.Toast
 
-	logSearchHandle ui.Handle
+	logSearchHandle     ui.Handle
+	compareFilterHandle ui.Handle
 
 	cmdPaletteOpen  bool
 	cmdPaletteState command.State
 
 	bgWG sync.WaitGroup
+
+	cfgSaveMu    sync.Mutex
+	cfgWriteMu   sync.Mutex
+	cfgSaveTimer *time.Timer
+	cfgSaveSeq   uint64
+	cfgSaveDirty bool
 
 	confirmDlg        ConfirmDialogState
 	describeDlg       DescribeDialogState
@@ -217,6 +227,7 @@ func NewApp(opts Options) *App {
 
 // Close releases all background repository watchers and cancels in-flight project jobs.
 func (a *App) Close() {
+	a.flushPendingConfigSave()
 	a.closeDiffPopout()
 	a.cancelGitHubImport()
 	a.cancelGitHubPullDialog()
@@ -460,6 +471,7 @@ func (a *App) ViewContent(c *ui.Context) {
 							a.renderLogView(c, p)
 						}
 					})
+					a.syncProjectSplitRatios(p)
 				})
 			})
 		}
@@ -503,9 +515,13 @@ func (a *App) installShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
 	c.OnWindowShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
 	c.OnWindowShortcut(ui.Ctrl, ui.KeyF, func() {
-		if p.ActiveView == ViewLog {
+		switch p.ActiveView {
+		case ViewLog:
 			a.logSearchHandle.Focus(c)
 			a.logSearchHandle.SelectAll(c)
+		case ViewCompare:
+			a.compareFilterHandle.Focus(c)
+			a.compareFilterHandle.SelectAll(c)
 		}
 	})
 	c.OnWindowShortcut(ui.Ctrl, ui.KeyS, func() {
@@ -564,6 +580,16 @@ func (a *App) installShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
 		if !p.Loading {
 			a.execRedo(p)
+		}
+	})
+	c.OnWindowShortcut(ui.Alt, ui.KeyUp, func() {
+		if p.ActiveView == ViewLog || p.ActiveView == ViewWorkingCopy || p.ActiveView == ViewCompare {
+			a.stepDiffHunk(p, -1)
+		}
+	})
+	c.OnWindowShortcut(ui.Alt, ui.KeyDown, func() {
+		if p.ActiveView == ViewLog || p.ActiveView == ViewWorkingCopy || p.ActiveView == ViewCompare {
+			a.stepDiffHunk(p, 1)
 		}
 	})
 	c.OnWindowShortcut(0, ui.KeyF5, func() {
@@ -762,6 +788,7 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 	}
 
 	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
+	p.applySavedSplitRatios(entry.SplitRatios)
 	p.OpenErrorDialogOnFailure = true
 	if restoring {
 		a.insertRestoredProjectOrder(p.ID)
@@ -881,7 +908,7 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	p.beginRefresh(a.tr.T("status.loading"), true)
 	p.StatusErr = ""
 	ctx := p.bgContext()
-	opLimit := a.initialOpLogLimit()
+	opLimit := a.initialOpLogLimitForView(p)
 
 	a.goBG(func() {
 		snap, err := proj.FetchSnapshot(ctx, revset, limit, opLimit, snapshot)
@@ -924,7 +951,7 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	if !p.writing {
 		p.StatusErr = ""
 	}
-	opLimit := a.initialOpLogLimit()
+	opLimit := a.initialOpLogLimitForView(p)
 
 	a.goBG(func() {
 		snap, err := proj.FetchSnapshotAtOp(ctx, opID, revset, limit, opLimit)
@@ -1110,8 +1137,10 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 				}
 			} else {
 				p.SelectedFile = ""
-				p.clearLoadedDiff()
-				p.Preview.resetContent()
+				if p.ActiveView == ViewLog {
+					p.clearLoadedDiff()
+					p.Preview.resetContent()
+				}
 			}
 		})
 	})
@@ -1170,10 +1199,11 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	}
 	client := p.Project.Client
 	opID := p.OpID
+	ignoreWS := p.DiffIgnoreWhitespace
 	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, err := client.DiffSingleFileGit(ctx, opID, commitID, filePath, maxBytes)
+		res, err := client.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, ignoreWS)
 		var parsed []editor.FilePatch
 		var parseErr error
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
@@ -1195,6 +1225,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 				return
 			}
 			p.DiffResult = &res
+			p.diffLoadedKey = diffLoadKey{opID: opID, afterRev: commitID, filePath: filePath, ignoreWhitespace: ignoreWS}
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
 				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, afterRev: commitID, patch: parsed[0]}
@@ -1218,10 +1249,11 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 	}
 	client := p.Project.Client
 	opID := p.OpID
+	ignoreWS := p.DiffIgnoreWhitespace
 	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, err := client.DiffRangeSingleFileGit(ctx, opID, fromRev, toRev, filePath, maxBytes)
+		res, err := client.DiffRangeSingleFileGitWithOptions(ctx, opID, fromRev, toRev, filePath, maxBytes, ignoreWS)
 		var parsed []editor.FilePatch
 		var parseErr error
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
@@ -1243,12 +1275,23 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 				return
 			}
 			p.DiffResult = &res
+			p.diffLoadedKey = diffLoadKey{opID: opID, beforeRev: fromRev, afterRev: toRev, filePath: filePath, ignoreWhitespace: ignoreWS}
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
 				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, beforeRev: fromRev, afterRev: toRev, patch: parsed[0]}
 			}
 		})
 	})
+}
+
+func (a *App) initialOpLogLimitForView(p *ProjectUIState) int {
+	if a.opLogLimit > 0 {
+		return a.opLogLimit
+	}
+	if p != nil && p.ActiveView == ViewOperations {
+		return defaultOpLogLimit
+	}
+	return -1
 }
 
 func (a *App) initialOpLogLimit() int {
@@ -1817,7 +1860,10 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 		}
 	case ViewLog:
 		if p.SelectedCommitID != "" && p.SelectedFile != "" {
-			a.loadRevisionPreview(p, p.SelectedCommitID, p.SelectedFile, false)
+			want := diffLoadKey{opID: p.OpID, afterRev: p.SelectedCommitID, filePath: p.SelectedFile, ignoreWhitespace: p.DiffIgnoreWhitespace}
+			if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
+				a.loadRevisionPreview(p, p.SelectedCommitID, p.SelectedFile, false)
+			}
 		}
 	case ViewCompare:
 		a.ensureCompareAllRevisions(p)
@@ -1833,7 +1879,10 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 				}
 			}
 		} else if p.CompareSelectedFile != "" {
-			a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
+			want := diffLoadKey{opID: p.OpID, beforeRev: p.CompareFromRev, afterRev: p.CompareToRev, filePath: p.CompareSelectedFile, ignoreWhitespace: p.DiffIgnoreWhitespace}
+			if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
+				a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
+			}
 		}
 	case ViewOperations:
 		a.ensureAllOperationsLoaded(p)
@@ -1856,7 +1905,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.ActiveView = viewName
 	})
-	a.saveConfigQuietly()
+	a.scheduleConfigSave()
 }
 
 func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
@@ -1872,7 +1921,7 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.DiffLayout = val
 	})
-	a.saveConfigQuietly()
+	a.scheduleConfigSave()
 }
 
 func (a *App) initRepoInDirectory() {
@@ -1943,7 +1992,22 @@ func (a *App) saveConfigQuietly() {
 	if a.cfgPath == "" {
 		return
 	}
-	_ = config.Save(a.cfgPath, a.cfg)
+	a.cfgSaveMu.Lock()
+	if a.cfgSaveTimer != nil {
+		a.cfgSaveTimer.Stop()
+		a.cfgSaveTimer = nil
+	}
+	a.cfgSaveDirty = false
+	a.cfgSaveSeq++
+	a.cfgSaveMu.Unlock()
+
+	data, err := config.Marshal(a.cfg)
+	if err != nil {
+		return
+	}
+	a.cfgWriteMu.Lock()
+	defer a.cfgWriteMu.Unlock()
+	_ = config.WriteAtomic(a.cfgPath, data)
 }
 
 func (a *App) setError(msg string) {

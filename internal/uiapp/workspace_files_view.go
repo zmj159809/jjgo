@@ -14,7 +14,7 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 	}
 	a.loadWorkspaceFileTree(p, false)
 	t := c.Theme()
-	ui.SplitPercent(c.Key("workspace-files-split"), &p.RefsSplitRatio, func() {
+	ui.SplitPercent(c.Key("workspace-files-split"), &p.FileSplitRatio, func() {
 		a.renderWorkspaceFileSidebar(c, p)
 	}, func() {
 		ui.Column(c).Key("workspace-files-editor-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {

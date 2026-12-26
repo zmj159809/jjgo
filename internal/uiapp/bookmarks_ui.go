@@ -11,6 +11,102 @@ import (
 	"jjgo/internal/jj"
 )
 
+type refsSidebarCacheKey struct {
+	opID    string
+	hideGit bool
+	query   string
+	wsLen   int
+	bmLen   int
+	tagLen  int
+	digest  uint64
+}
+
+type refsSidebarCache struct {
+	valid      bool
+	key        refsSidebarCacheKey
+	workspaces []jj.Workspace
+	local      []jj.Bookmark
+	localTree  *bookmarkTree
+	remote     []jj.Bookmark
+	remoteTree *bookmarkTree
+	tags       []mergedTag
+}
+
+func mixFNV(h uint64, s string) uint64 {
+	const prime = 1099511628211
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime
+	}
+	h ^= 0xff
+	h *= prime
+	return h
+}
+
+func mixFNVBool(h uint64, b bool) uint64 {
+	const prime = 1099511628211
+	if b {
+		h ^= 1
+	}
+	return h * prime
+}
+
+func refsDigest(p *ProjectUIState) uint64 {
+	h := uint64(14695981039346656037)
+	for _, ws := range p.Workspaces {
+		h = mixFNV(h, ws.Name)
+		h = mixFNV(h, ws.TargetCommitID)
+		h = mixFNV(h, ws.TargetChangeID)
+		h = mixFNV(h, ws.TargetDescription)
+		h = mixFNVBool(h, ws.Current)
+	}
+	for _, bm := range p.Bookmarks {
+		h = mixFNV(h, bm.Name)
+		h = mixFNV(h, bm.Remote)
+		h = mixFNV(h, bm.TargetCommitID)
+		h = mixFNVBool(h, bm.Present)
+		h = mixFNVBool(h, bm.Conflict)
+		h = mixFNVBool(h, bm.Tracked)
+		h = mixFNVBool(h, bm.Synced)
+	}
+	for _, tg := range p.Tags {
+		h = mixFNV(h, tg.Name)
+		h = mixFNV(h, tg.Remote)
+		h = mixFNV(h, tg.TargetCommitID)
+		h = mixFNVBool(h, tg.Present)
+		h = mixFNVBool(h, tg.Conflict)
+	}
+	return h
+}
+
+func (a *App) cachedRefsSidebar(p *ProjectUIState, query string) *refsSidebarCache {
+	key := refsSidebarCacheKey{
+		opID:    p.OpID,
+		hideGit: a.cfg.HideGitTrackingRefs,
+		query:   query,
+		wsLen:   len(p.Workspaces),
+		bmLen:   len(p.Bookmarks),
+		tagLen:  len(p.Tags),
+		digest:  refsDigest(p),
+	}
+	if p.refsCache.valid && p.refsCache.key == key {
+		return &p.refsCache
+	}
+	local := filterBookmarks(p.localBookmarks(), query)
+	remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
+	p.refsCache = refsSidebarCache{
+		valid:      true,
+		key:        key,
+		workspaces: filterWorkspaces(p.Workspaces, query),
+		local:      local,
+		localTree:  buildBookmarkTree(local),
+		remote:     remote,
+		remoteTree: buildBookmarkTree(remote),
+		tags:       filterMergedTags(mergeTags(p.visibleTags(a.cfg.HideGitTrackingRefs)), query),
+	}
+	return &p.refsCache
+}
+
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Column(c).Key("refs-sidebar").FillWidth().Grow(1).MinHeight(0).Background(a.theme.SidebarBg).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
@@ -39,10 +135,11 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
-		workspaces := filterWorkspaces(p.Workspaces, query)
-		local := filterBookmarks(p.localBookmarks(), query)
-		remote := filterBookmarks(p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs), query)
-		tags := filterMergedTags(mergeTags(p.visibleTags(a.cfg.HideGitTrackingRefs)), query)
+		refs := a.cachedRefsSidebar(p, query)
+		workspaces := refs.workspaces
+		local := refs.local
+		remote := refs.remote
+		tags := refs.tags
 
 		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
 			a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
@@ -72,7 +169,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				if len(local) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 				} else {
-					a.renderBookmarkTree(c, p, "local:", buildBookmarkTree(local), 0, query != "")
+					a.renderBookmarkTree(c, p, "local:", refs.localTree, 0, query != "")
 				}
 			}
 
@@ -84,7 +181,7 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 				if len(remote) == 0 {
 					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 				} else {
-					a.renderBookmarkTree(c, p, "remote:", buildBookmarkTree(remote), 0, query != "")
+					a.renderBookmarkTree(c, p, "remote:", refs.remoteTree, 0, query != "")
 				}
 			}
 
