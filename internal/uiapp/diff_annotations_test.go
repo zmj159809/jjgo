@@ -95,31 +95,27 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 	app, _, queue := newTestApp(t, i18n.LocaleEn)
 	p := newProjectUIState(&workspace.Project{Client: client}, nil, editor.DiffSplit, ViewLog, "")
 	p.OpID = op
+	curFile := "file.txt"
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { app.renderDiffBody(c, p, "", "", "", false) })
-	}, 900, 500)
-	choose := func(hint, action string) {
+		ui.Column(c).Fill().Children(func() { app.renderPreviewPane(c, p, before[0].CommitID, after[0].CommitID, curFile, false) })
+	}, 1100, 540)
+	choose := func(targetKey, action string) {
 		t.Helper()
-		row, ok := tt.Find(app.tr.T(hint))
+		row, ok := tt.Find(app.tr.T(targetKey))
 		if !ok {
-			t.Fatalf("menu target %s not found: %q", hint, tt.Texts())
+			t.Fatalf("menu target %s not found: %q", targetKey, tt.Texts())
 		}
-		tt.RightClickAt(row.X+4, row.Y+row.H/2)
+		tt.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
 		if err := tt.ChooseMenuItem(app.tr.T(action)); err != nil {
 			t.Fatalf("choose %s: %v (menu %q)", action, err, tt.Menu())
 		}
 	}
 	app.loadSingleFileDiff(p, after[0].CommitID, "file.txt", false)
-	waitUntil(t, tt, queue, "historical diff with context target", func() bool { return tt.HasText(app.tr.T("diff.annotate.hint")) })
-	// 悬停在旧窗格装订线上以显示其历史按钮。
-	hint, _ := tt.Find(app.tr.T("diff.annotate.hint"))
-	for y := hint.Y + hint.H + 6; y < hint.Y+hint.H+100; y += 4 {
-		tt.Move(8, y)
-		if tt.HasText(app.tr.T("diff.annotate.show")) {
-			break
-		}
+	waitUntil(t, tt, queue, "historical diff with blame header button", func() bool { return tt.HasText(app.tr.T("diff.blame")) })
+	if tt.HasText(app.tr.T("diff.annotate.hint")) {
+		t.Fatal("annotation header should be hidden when blame is off")
 	}
-	choose("diff.annotate.show", "diff.annotate.show")
+	choose("diff.blame", "diff.annotate.show")
 
 	assertBoth := func() {
 		t.Helper()
@@ -144,12 +140,13 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 	}
 
 	app.loadRangeSingleFileDiff(p, before[0].CommitID, after[0].CommitID, "file.txt", false)
-	waitUntil(t, tt, queue, "range diff", func() bool { return tt.HasText(app.tr.T("diff.annotate.hint")) })
-	choose("diff.annotate.hint", "diff.annotate.show")
+	waitUntil(t, tt, queue, "range diff", func() bool { return tt.HasText(app.tr.T("diff.blame")) && !p.DiffLoading })
+	choose("diff.blame", "diff.annotate.show")
 	assertBoth()
+	curFile = "second.txt"
 	app.loadRangeSingleFileDiff(p, before[0].CommitID, after[0].CommitID, "second.txt", false)
-	waitUntil(t, tt, queue, "new file without inherited annotations", func() bool { return tt.HasText(app.tr.T("diff.annotate.hint")) && !p.DiffAnnotations.shown })
-	choose("diff.annotate.hint", "diff.annotate.show")
+	waitUntil(t, tt, queue, "new file without inherited annotations", func() bool { return tt.HasText(app.tr.T("diff.blame")) && !p.DiffAnnotations.shown && !p.DiffLoading })
+	choose("diff.blame", "diff.annotate.show")
 	waitUntil(t, tt, queue, "added file annotation", func() bool { return !p.DiffAnnotations.loading && len(p.DiffAnnotations.lines.after) != 0 })
 	if lines := p.DiffAnnotations.lines; len(lines.before) != 0 || len(lines.after) != 1 {
 		t.Fatalf("added file annotations = %#v", lines)

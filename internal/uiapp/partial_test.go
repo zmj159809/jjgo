@@ -28,10 +28,10 @@ func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
 	project.DiffAnnotations.source = diffAnnotationSource{opID: project.OpID, afterRev: "child", patch: patches[0]}
 	view := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
-			app.renderDiffBody(c, project, "parent", "child", "notes.txt", false)
+			app.renderPreviewPane(c, project, "parent", "child", "notes.txt", false)
 			app.renderPartialDialog(c)
 		})
-	}, 1000, 760)
+	}, 1280, 760)
 	if err := view.Click("Select Hunks or Lines…"); err != nil {
 		t.Fatal(err)
 	}
@@ -175,10 +175,10 @@ func TestPartialDualSideCrossHunkAndPerLineDialog(t *testing.T) {
 
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Children(func() {
-			app.renderDiffBodyEx(c, p, "p0", "wc1", "notes.txt", false, false)
+			app.renderPreviewPaneEx(c, p, "p0", "wc1", "notes.txt", false, false, false)
 			app.renderPartialDialog(c)
 		})
-	}, 1000, 760)
+	}, 1280, 760)
 	if err := tt.Click("Select Hunks or Lines…"); err != nil {
 		t.Fatal(err)
 	}

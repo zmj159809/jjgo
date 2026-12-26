@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
 
 	"jjgo/internal/jj"
 )
@@ -61,13 +60,23 @@ type diffAnnotationState struct {
 	mergedParent   bool
 	err            error
 	lines          diffAnnotationLines
+	oldByLine      map[int]jj.FileAnnotation
+	newByLine      map[int]jj.FileAnnotation
 	widths         annotationWidths
+	splitWidths    splitAnnotationWidths
 }
 
 type annotationWidths struct {
 	fields              diffAnnotationFields
 	before, after, both float32
 	valid               bool
+}
+
+type splitAnnotationWidths struct {
+	fields        diffAnnotationFields
+	fullFile      bool
+	before, after float32
+	valid         bool
 }
 
 func (s *diffAnnotationState) columnWidths(fields diffAnnotationFields) annotationWidths {
@@ -80,6 +89,25 @@ func (s *diffAnnotationState) columnWidths(fields diffAnnotationFields) annotati
 		}
 	}
 	return s.widths
+}
+
+func (s *diffAnnotationState) splitColumnWidths(fields diffAnnotationFields, fullFile bool) (before, after float32) {
+	if !s.splitWidths.valid || s.splitWidths.fields != fields || s.splitWidths.fullFile != fullFile {
+		bw := annotationColumnWidth(s.lines.before, fields)
+		aw := annotationColumnWidth(s.lines.after, fields)
+		if fullFile {
+			bw = max(bw, annotationMapColumnWidth(s.oldByLine, fields))
+			aw = max(aw, annotationMapColumnWidth(s.newByLine, fields))
+		}
+		s.splitWidths = splitAnnotationWidths{
+			fields:   fields,
+			fullFile: fullFile,
+			before:   bw,
+			after:    aw,
+			valid:    true,
+		}
+	}
+	return s.splitWidths.before, s.splitWidths.after
 }
 
 func (p *ProjectUIState) resetDiffAnnotations() {
@@ -96,6 +124,7 @@ func (p *ProjectUIState) clearLoadedDiff() {
 	p.DiffLoading, p.DiffResult, p.DiffErr = false, nil, ""
 	p.DiffState.SetPatch(editor.FilePatch{})
 	p.DiffState.SetSelectedLines(editor.DiffLineRange{}, false)
+	p.SplitDiff.reset()
 	p.resetDiffAnnotations()
 }
 
@@ -110,7 +139,9 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 			s.cancel()
 		}
 		s.cancel, s.err, s.lines = nil, nil, diffAnnotationLines{}
+		s.oldByLine, s.newByLine = nil, nil
 		s.widths.valid = false
+		s.splitWidths.valid = false
 		s.shown, s.loading, s.mergedParent = false, false, false
 		return
 	}
@@ -120,7 +151,7 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 	s.cancel, s.shown, s.loading = cancel, true, true
 	a.goBG(func() {
 		defer cancel()
-		annotations, mergedParent, err := fetchDiffAnnotations(ctx, client, source)
+		annotations, oldMap, newMap, mergedParent, err := fetchDiffAnnotations(ctx, client, source)
 		a.postUI(func() {
 			if a.isProjectClosed(p) || p.DiffGen != generation || s.request != request || !s.shown {
 				return
@@ -128,12 +159,48 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 			s.cancel, s.loading = nil, false
 			s.err, s.mergedParent = err, mergedParent
 			s.lines = annotations
+			s.oldByLine, s.newByLine = oldMap, newMap
 			s.widths.valid = false
+			s.splitWidths.valid = false
 		})
 	})
 }
 
-func fetchDiffAnnotations(ctx context.Context, client *jj.Client, source diffAnnotationSource) (diffAnnotationLines, bool, error) {
+// refreshDiffAnnotationsSilent 在不闪出加载提示、不隐藏现有归属列的前提下静默更新逐行归属。
+func (a *App) refreshDiffAnnotationsSilent(p *ProjectUIState) {
+	if p == nil || p.Project == nil {
+		return
+	}
+	s := &p.DiffAnnotations
+	if !s.shown || len(s.source.patch.Hunks) == 0 {
+		return
+	}
+	s.request++
+	if s.cancel != nil {
+		s.cancel()
+	}
+	source, request, generation := s.source, s.request, p.DiffGen
+	client := p.Project.Client
+	ctx, cancel := context.WithCancel(p.bgContext())
+	s.cancel = cancel
+	a.goBG(func() {
+		defer cancel()
+		annotations, oldMap, newMap, mergedParent, err := fetchDiffAnnotations(ctx, client, source)
+		a.postUI(func() {
+			if a.isProjectClosed(p) || p.DiffGen != generation || s.request != request || !s.shown {
+				return
+			}
+			s.cancel = nil
+			s.err, s.mergedParent = err, mergedParent
+			s.lines = annotations
+			s.oldByLine, s.newByLine = oldMap, newMap
+			s.widths.valid = false
+			s.splitWidths.valid = false
+		})
+	})
+}
+
+func fetchDiffAnnotations(ctx context.Context, client *jj.Client, source diffAnnotationSource) (diffAnnotationLines, map[int]jj.FileAnnotation, map[int]jj.FileAnnotation, bool, error) {
 	patch, oldRev := source.patch, source.beforeRev
 	var old, new map[int]jj.FileAnnotation
 	var oldErr, newErr error
@@ -154,7 +221,7 @@ func fetchDiffAnnotations(ctx context.Context, client *jj.Client, source diffAnn
 	if patch.NewName != "" {
 		new, newErr = client.FileAnnotate(ctx, source.opID, source.afterRev, patch.NewName)
 	}
-	return diffLineAnnotations(patch, old, new), mergedParent, errors.Join(oldErr, newErr)
+	return diffLineAnnotations(patch, old, new), old, new, mergedParent, errors.Join(oldErr, newErr)
 }
 
 type diffAnnotationLine struct {
@@ -238,6 +305,29 @@ func (l diffAnnotationLine) text(f diffAnnotationFields) string {
 
 type diffAnnotationLines struct {
 	before, after, unified []diffAnnotationLine
+}
+
+func annotationMapColumnWidth(byLine map[int]jj.FileAnnotation, f diffAnnotationFields) float32 {
+	var width float32
+	for _, ann := range byLine {
+		txt := formatSingleAnnotation(ann, f)
+		if txt == "" {
+			continue
+		}
+		var textW float32
+		for _, r := range txt {
+			if r <= unicode.MaxASCII {
+				textW += 7.0
+			} else {
+				textW += 12.0
+			}
+		}
+		width = max(width, 22+textW)
+	}
+	if width > 320 {
+		return 320
+	}
+	return width
 }
 
 func annotationColumnWidth(lines []diffAnnotationLine, f diffAnnotationFields) float32 {
@@ -333,77 +423,171 @@ func (a *App) attachDiffAnnotationsMenu(target ui.Element, p *ProjectUIState) {
 }
 
 func (a *App) renderDiffAnnotations(c *ui.Context, p *ProjectUIState) {
+	p.DiffState.OnGutterButton = nil
+	p.DiffState.RenderGutterButton = nil
+
 	s := &p.DiffAnnotations
 	if len(s.source.patch.Hunks) == 0 {
 		return
 	}
+	// 未开启归属且无加载/错误/合并父提示时不占用任何垂直高度。
+	if !s.shown && !s.loading && s.err == nil && !s.mergedParent {
+		return
+	}
 	t := c.Theme()
-	fields := a.annotateFields()
-	widths := s.columnWidths(fields)
-
-	header := ui.Row(c.Key("diff-annotation-header")).FillWidth().Gap(0).Direction(ui.LeftToRight).AlignItems(ui.Center)
+	header := ui.Row(c.Key("diff-annotation-header")).FillWidth().Padding(t.Space(0.75), t.Space(2)).Gap(t.Space(2)).Direction(ui.LeftToRight).AlignItems(ui.Center).Background(t.Background)
 	a.attachDiffAnnotationsMenu(header, p)
 	header.Children(func() {
-		if p.DiffLayout == editor.DiffSplit {
-			for _, pane := range []struct {
-				key   string
-				width float32
-			}{
-				{"diff.annotate.old_column", widths.before},
-				{"diff.annotate.new_column", widths.after},
-			} {
-				if pane.width > 0 {
-					ui.Box(c.Key(pane.key)).Width(pane.width).Clip().Padding(0, 6).Children(func() {
-						components.Text(c, a.tr.T(pane.key)).TextColor(t.TextMuted).FontSize(11)
-					})
-				}
-			}
-		}
-		label := "diff.annotate.hint"
-		if s.shown {
-			label = "diff.annotate.active"
-		}
+		label := "diff.annotate.active"
 		if s.loading {
 			label = "diff.annotate.loading"
 		}
-		ui.Box(c.Key("diff-annotation-instruction")).FillWidth().Padding(t.Space(1)).Children(func() {
-			components.Text(c, a.tr.T(label)).TextColor(t.TextMuted).FontSize(11)
-		})
-	})
-	if s.mergedParent {
-		components.Text(c, a.tr.T("diff.annotate.merged_parent")).TextColor(t.TextMuted)
-	}
-	if s.err != nil {
-		components.Text(c, a.tr.Tf("diff.annotate.error", s.err)).TextColor(t.Danger)
-	}
-
-	p.DiffState.OnGutterButton = func(editor.DiffLineRange) { a.toggleDiffAnnotations(p) }
-	p.DiffState.RenderGutterButton = func(c *ui.Context, btn ui.Element, _ editor.DiffLineRange) {
-		label := "diff.annotate.show"
-		if s.shown {
-			label = "diff.annotate.hide"
+		if s.shown || s.loading {
+			components.Text(c.Key("diff-annotation-instruction"), a.tr.T(label)).TextColor(t.TextMuted).FontSize(11).SingleLine()
 		}
-		t := c.Theme()
-		btn.Center().Radius(4).Background(t.Accent).Label(a.tr.T(label)).Tooltip(a.tr.T(label)).Children(func() {
-			components.Icon(c, lucide.Clock3()).Size(11, 11).TextColor(t.AccentText)
-		})
-		a.attachDiffAnnotationsMenu(btn, p)
-	}
+		if s.mergedParent {
+			components.Text(c, a.tr.T("diff.annotate.merged_parent")).TextColor(t.TextMuted).FontSize(11).SingleLine()
+		}
+		if s.err != nil {
+			components.Text(c, a.tr.Tf("diff.annotate.error", s.err)).TextColor(t.Danger).FontSize(11).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		}
+	})
 }
 
 func (a *App) renderAnnotatedDiff(c *ui.Context, p *ProjectUIState) {
+	a.renderAnnotatedDiffEx(c, p, "", "", false)
+}
+
+func (a *App) renderAnnotatedDiffEx(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, partialEnabled bool) {
+	if p.DiffLayout == editor.DiffSplit {
+		ui.Row(c.Key("annotated-diff")).FillWidth().Grow(1).MinHeight(0).Gap(0).Direction(ui.LeftToRight).Children(func() {
+			a.renderSplitDiffView(c, p, afterRev, selectedFile, partialEnabled)
+		})
+		return
+	}
 	d := &p.DiffState
 	lines := &p.DiffAnnotations.lines
 	fields := a.annotateFields()
 	widths := p.DiffAnnotations.columnWidths(fields)
 	ui.Row(c.Key("annotated-diff")).FillWidth().Grow(1).MinHeight(0).Gap(0).Direction(ui.LeftToRight).Children(func() {
-		if p.DiffLayout == editor.DiffUnified {
-			a.renderDiffAnnotationColumn(c.Key("unified-change-ids"), p, widths.both, lines.unified, fields)
-		} else {
-			a.renderDiffAnnotationColumn(c.Key("before-change-ids"), p, widths.before, lines.before, fields)
-			a.renderDiffAnnotationColumn(c.Key("after-change-ids"), p, widths.after, lines.after, fields)
-		}
+		a.renderDiffAnnotationColumn(c.Key("unified-change-ids"), p, widths.both, lines.unified, fields)
 		editor.DiffView(c.Key("diff-editor"), d).FillHeight().Grow(1).MinWidth(0)
+	})
+}
+
+func (a *App) renderSplitDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, side editor.DiffSide, width float32, ed *editor.State, fileNums []int, lineCount int, fullFile bool, fields diffAnnotationFields) {
+	if width <= 0 || lineCount <= 0 {
+		return
+	}
+	t := c.Theme()
+	col := ui.Box(c).Width(width).FillHeight().Shrink(0).Clip().Background(t.Surface)
+	a.attachDiffAnnotationsMenu(col, p)
+	col.Children(func() {
+		vh := ed.ViewportHeight()
+		if vh <= 0 {
+			vh = 480
+		}
+		const labelHeight = 16
+		scroll := ed.ScrollY()
+
+		var byLine map[int]jj.FileAnnotation
+		var compactLines []diffAnnotationLine
+		if side == editor.DiffOld {
+			byLine = p.DiffAnnotations.oldByLine
+			compactLines = p.DiffAnnotations.lines.before
+		} else {
+			byLine = p.DiffAnnotations.newByLine
+			compactLines = p.DiffAnnotations.lines.after
+		}
+
+		// 若持有逐行 map（来自真实 FileAnnotate），直接按可见缓冲行映射真实文件行号（支持全文折叠展开）。
+		if len(byLine) > 0 {
+			first, last := splitVisibleLineRange(ed, lineCount, scroll, vh)
+			for i := first; i <= last; i++ {
+				top := ed.LineTop(i)
+				if ed.LineTop(i+1)-top <= 0.5 {
+					continue
+				}
+				y := top - scroll
+				if y+labelHeight < 0 || y >= vh {
+					continue
+				}
+				fileNo := splitDiffDisplayLineNum(fileNums, i)
+				ann, ok := byLine[fileNo]
+				if !ok {
+					continue
+				}
+				txt := formatSingleAnnotation(ann, fields)
+				if txt == "" {
+					continue
+				}
+				var hint string
+				if tip := formatTooltipAnnotation(ann); tip != "" {
+					if side == editor.DiffOld {
+						hint = a.tr.Tf("diff.annotate.before", tip)
+					} else {
+						hint = a.tr.Tf("diff.annotate.after", tip)
+					}
+				}
+				box := ui.Box(c.Key(i)).Absolute().Left(6).Top(float32(y) + 1).Width(width - 12).Height(labelHeight).Justify(ui.Start).AlignItems(ui.Center)
+				box.Tooltip(hint)
+				if ann.ChangeID != "" || ann.CommitID != "" {
+					target := ann
+					box.Cursor(ui.CursorPointer).OnClick(func() {
+						a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
+					})
+				}
+				box.Children(func() {
+					text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+					if ann.ChangeID != "" || ann.CommitID != "" {
+						text.TextColor(a.theme.SelectedAccent)
+					}
+				})
+			}
+			return
+		}
+
+		// 回退：使用紧凑补丁行坐标（兼容直接注入 DiffAnnotations.lines 的测试场景）。
+		if len(compactLines) == 0 || fullFile {
+			return
+		}
+		first := sort.Search(len(compactLines), func(i int) bool {
+			return ed.LineTop(compactLines[i].Line) >= scroll-labelHeight
+		})
+		for i := first; i < len(compactLines); i++ {
+			line := compactLines[i]
+			y := ed.LineTop(line.Line) - scroll
+			if y >= vh {
+				break
+			}
+			txt := line.text(fields)
+			if txt == "" {
+				continue
+			}
+			box := ui.Box(c.Key(i)).Absolute().Left(6).Top(float32(y) + 1).Width(width - 12).Height(labelHeight).Justify(ui.Start).AlignItems(ui.Center)
+			target := line.After
+			if side == editor.DiffOld || (target.ChangeID == "" && target.CommitID == "") {
+				target = line.Before
+			}
+			if tip := formatTooltipAnnotation(target); tip != "" {
+				if side == editor.DiffOld {
+					box.Tooltip(a.tr.Tf("diff.annotate.before", tip))
+				} else {
+					box.Tooltip(a.tr.Tf("diff.annotate.after", tip))
+				}
+			}
+			if target.ChangeID != "" || target.CommitID != "" {
+				box.Cursor(ui.CursorPointer).OnClick(func() {
+					a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
+				})
+			}
+			box.Children(func() {
+				text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				if target.ChangeID != "" || target.CommitID != "" {
+					text.TextColor(a.theme.SelectedAccent)
+				}
+			})
+		}
 	})
 }
 
@@ -413,7 +597,7 @@ func (a *App) renderDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, width
 	}
 	t := c.Theme()
 	d := &p.DiffState
-	col := ui.Box(c).Width(width).FillHeight().Clip().Background(t.Surface)
+	col := ui.Box(c).Width(width).FillHeight().Shrink(0).Clip().Background(t.Surface)
 	a.attachDiffAnnotationsMenu(col, p)
 	col.Children(func() {
 		// DiffView 负责滚动、补丁头、自动换行与分栏对齐。

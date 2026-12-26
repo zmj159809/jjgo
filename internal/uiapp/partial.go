@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"jjgo/internal/jj"
+	"jjgo/internal/workspace"
 )
 
 type partialDialog struct {
@@ -372,6 +373,93 @@ func (a *App) clearPartialSelections(projectID string) {
 	}
 }
 
+// rebindPartialSelections 在轻量工作副本同步后将有效文件的部分勾选迁移至新的 opID 与 commitID，
+// 仅裁剪已恢复干净（不再出现在 wcFiles）的文件，避免单块还原清空其他文件或同文件其他块的已选行。
+func (a *App) rebindPartialSelections(p *ProjectUIState, newOpID, newCommitID string, wcFiles []jj.ChangedFile, pruneMissing bool) {
+	if p == nil || newOpID == "" || newCommitID == "" {
+		return
+	}
+	byPath := a.partialSelections[p.ID]
+	if len(byPath) == 0 {
+		return
+	}
+	var present map[string]struct{}
+	if pruneMissing {
+		present = make(map[string]struct{}, len(wcFiles))
+		for _, f := range wcFiles {
+			present[f.Path] = struct{}{}
+		}
+	}
+	for path, ch := range byPath {
+		if pruneMissing {
+			if _, ok := present[path]; !ok {
+				delete(byPath, path)
+				continue
+			}
+		}
+		ch.OpID = newOpID
+		ch.CommitID = newCommitID
+		byPath[path] = ch
+	}
+	if len(byPath) == 0 {
+		delete(a.partialSelections, p.ID)
+	}
+	if a.partialDlg.open && a.partialDlg.projectID == p.ID {
+		a.partialDlg.change.OpID = newOpID
+		a.partialDlg.change.CommitID = newCommitID
+		for i := range a.partialDlg.changes {
+			a.partialDlg.changes[i].OpID = newOpID
+			a.partialDlg.changes[i].CommitID = newCommitID
+		}
+	}
+}
+
+// remapPartialSelectionAfterRevert 将原文件的逐行勾选状态保序映射到单块还原后的剩余补丁上。
+func remapPartialSelectionAfterRevert(saved, revertChange jj.PartialChange, remainingPatch editor.FilePatch) (jj.PartialChange, bool) {
+	if len(remainingPatch.Hunks) == 0 {
+		return jj.PartialChange{}, false
+	}
+	var survivingSelected []bool
+	for hi, h := range revertChange.Patch.Hunks {
+		for li, line := range h.Lines {
+			if !isChangedPatchLine(line) {
+				continue
+			}
+			if partialLineSelected(revertChange, hi, li) {
+				continue
+			}
+			survivingSelected = append(survivingSelected, partialLineSelected(saved, hi, li))
+		}
+	}
+
+	mapped := jj.PartialChange{
+		OpID:          saved.OpID,
+		CommitID:      saved.CommitID,
+		Path:          saved.Path,
+		Patch:         remainingPatch,
+		Selected:      make([]bool, len(remainingPatch.Hunks)),
+		SelectedLines: make([][]bool, len(remainingPatch.Hunks)),
+	}
+	cursor := 0
+	for hi, h := range remainingPatch.Hunks {
+		row := make([]bool, len(h.Lines))
+		for li, line := range h.Lines {
+			if !isChangedPatchLine(line) {
+				continue
+			}
+			if cursor < len(survivingSelected) {
+				row[li] = survivingSelected[cursor]
+				cursor++
+			}
+		}
+		mapped.SelectedLines[hi] = row
+	}
+	if cursor != len(survivingSelected) {
+		return jj.PartialChange{}, false
+	}
+	return mapped, true
+}
+
 func partialFileHasSelection(change jj.PartialChange) bool {
 	return jj.PartialFileHasSelection(change)
 }
@@ -506,6 +594,9 @@ func (a *App) execPartialDialog(p *ProjectUIState, action jj.PartialAction) {
 	if !s.open || p.ID != s.projectID || p.Loading || a.blockPartialDraft(p) {
 		return
 	}
+	if p.deferAfterChunkRevert(a.tr.T("status.loading"), func() { a.execPartialDialog(p, action) }) {
+		return
+	}
 	if action == jj.PartialSquash && !s.canSquash {
 		return
 	}
@@ -558,4 +649,508 @@ func (a *App) execPartialDialog(p *ProjectUIState, action jj.PartialAction) {
 		return
 	}
 	run()
+}
+
+func partialLineSelected(change jj.PartialChange, hunkIdx, lineIdx int) bool {
+	if hunkIdx < 0 || hunkIdx >= len(change.Patch.Hunks) {
+		return false
+	}
+	if hunkIdx < len(change.Selected) && change.Selected[hunkIdx] {
+		return true
+	}
+	if hunkIdx < len(change.SelectedLines) && lineIdx >= 0 && lineIdx < len(change.SelectedLines[hunkIdx]) {
+		return change.SelectedLines[hunkIdx][lineIdx]
+	}
+	return false
+}
+
+// isSplitLineSelected 返回双栏 Diff 中某变更行当前是否被选中用于提交。
+func (a *App) isSplitLineSelected(p *ProjectUIState, path string, hunkIdx, lineIdx int) bool {
+	if p == nil || path == "" {
+		return false
+	}
+	if ch, ok := a.wcPartialChange(p, path); ok {
+		return partialLineSelected(ch, hunkIdx, lineIdx)
+	}
+	return *p.wcCheckPtr(path)
+}
+
+// toggleSplitDiffLine 切换双栏 Diff 中单个变更行的勾选状态，并与左侧三态文件树双向同步。
+func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, lineIdx int) {
+	if p == nil || p.writing || p.guardOps > 0 || path == "" {
+		return
+	}
+	wcCommit := a.wcPartialCommitID(p)
+	if wcCommit == "" || rev != wcCommit || p.OpID == "" {
+		return
+	}
+	patch := p.SplitDiff.model.patch
+	if !jj.SupportsPartialChange(path, patch) {
+		return
+	}
+	ch, ok := a.wcPartialChange(p, path)
+	if !ok {
+		ch = jj.PartialChange{
+			OpID:     p.OpID,
+			CommitID: wcCommit,
+			Path:     path,
+			Patch:    patch,
+			Selected: make([]bool, len(patch.Hunks)),
+		}
+		if *p.wcCheckPtr(path) {
+			*p.wcCheckPtr(path) = false
+			for i := range ch.Selected {
+				ch.Selected[i] = true
+			}
+		}
+	}
+	togglePartialLine(&ch, hunkIdx, lineIdx)
+	sel, total := jj.PartialChangeChunkCounts(ch)
+	switch {
+	case sel == 0:
+		a.deletePartialSelection(p.ID, path)
+		*p.wcCheckPtr(path) = false
+	case total > 0 && sel == total:
+		a.deletePartialSelection(p.ID, path)
+		*p.wcCheckPtr(path) = true
+	default:
+		*p.wcCheckPtr(path) = false
+		a.rememberPartialChange(p, ch)
+	}
+}
+
+// requestRevertSplitChunk 响应双栏 Diff 中 >> 单块还原按钮。
+// 默认弹出确认框（允许勾选不再询问）；若已关闭确认则直接执行还原。
+func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch splitDiffChunk) {
+	if p == nil || p.writing || p.guardOps > 0 || path == "" || p.OpID == "" {
+		return
+	}
+	if a.blockPartialDraft(p) {
+		return
+	}
+	wcCommit := a.wcPartialCommitID(p)
+	if wcCommit == "" || rev != wcCommit {
+		return
+	}
+	patch := p.SplitDiff.model.patch
+	if !jj.SupportsPartialChange(path, patch) {
+		return
+	}
+	change := splitDiffChunkRevertChange(p.OpID, wcCommit, path, patch, ch)
+	if !jj.PartialFileHasSelection(change) {
+		return
+	}
+	oldRange := [2]int{ch.oldStart, ch.oldEnd}
+	if a.cfg.SkipChunkRevertConfirm {
+		a.execRevertSplitChunk(p, change, oldRange)
+		return
+	}
+	lineRange := formatSplitChunkLineRange(p.SplitDiff.model, ch)
+	affected := path
+	if lineRange != "" {
+		affected = fmt.Sprintf("%s (%s)", path, lineRange)
+	}
+	a.confirmDlg = ConfirmDialogState{
+		Open:           true,
+		ProjectID:      p.ID,
+		Title:          a.tr.T("diff.revert_chunk_title"),
+		Message:        a.tr.Tf("diff.revert_chunk_msg", path),
+		Affected:       []string{affected},
+		DontAskLabel:   a.tr.T("diff.revert_chunk_dont_ask"),
+		DontAskChecked: false,
+		OnConfirm: func() {
+			if a.confirmDlg.DontAskChecked {
+				a.cfg.SkipChunkRevertConfirm = true
+				a.saveConfigQuietly()
+			}
+			a.execRevertSplitChunk(p, change, oldRange)
+		},
+	}
+}
+
+func formatSplitChunkLineRange(m splitDiffModel, ch splitDiffChunk) string {
+	var start, end int
+	if ch.newEnd > ch.newStart {
+		start = splitDiffDisplayLineNum(m.newFileNums, ch.newStart)
+		end = splitDiffDisplayLineNum(m.newFileNums, ch.newEnd-1)
+	} else if ch.oldEnd > ch.oldStart {
+		start = splitDiffDisplayLineNum(m.oldFileNums, ch.oldStart)
+		end = splitDiffDisplayLineNum(m.oldFileNums, ch.oldEnd-1)
+	}
+	if start <= 0 {
+		return ""
+	}
+	if end <= start {
+		return fmt.Sprintf("L%d", start)
+	}
+	return fmt.Sprintf("L%d–L%d", start, end)
+}
+
+func (a *App) execRevertSplitChunk(p *ProjectUIState, change jj.PartialChange, oldRange [2]int) {
+	if a.isProjectClosed(p) || p.writing || p.guardOps > 0 {
+		return
+	}
+	if p.OpID != change.OpID && !p.chunkRevert.active {
+		p.StatusErr = a.tr.T("partial.stale")
+		return
+	}
+	if a.tryOptimisticRevertSplitChunk(p, change, oldRange) {
+		return
+	}
+	// 非全文模式或特殊文件安全回退至标准 jj restore 流程。
+	if p.Loading {
+		return
+	}
+	a.runWriteOp(p, "toast.restored", func(ctx context.Context, client *jj.Client) error {
+		return client.ApplyPartialChanges(ctx, []jj.PartialChange{change})
+	})
+}
+
+// tryOptimisticRevertSplitChunk 在全文模式下执行 GoLand 级 0ms 原地单块还原：
+// 1. 纯内存计算还原后全文与剩余补丁（与 jj 局部编辑器字节级一致）；
+// 2. 原地增量更新右侧编辑器与左侧文件树三态勾选，锚定左侧视口位置且保持还原区域展开；
+// 3. 经串行队列调用快速直连 jj restore（生成真实可见的 restore into commit 操作记录，支持逐块 Ctrl+Z），
+//    并在完成后通过无快照 SyncWorkingCopyHead 并行刷新 @ 与最新 op_log。
+func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.PartialChange, oldRange [2]int) bool {
+	if p == nil || p.Project == nil || p.Path == "" || p.DiffIgnoreWhitespace {
+		return false
+	}
+	m := p.SplitDiff.model
+	if !p.SplitDiff.ready() || !m.fullFile || m.filePath != change.Path {
+		return false
+	}
+	updatedRawNew, remainingPatch, err := jj.PreviewPartialRestore(m.rawOldText, m.rawNewText, change)
+	if err != nil {
+		return false
+	}
+
+	p.StatusErr = ""
+	path := change.Path
+	prevRawNew := m.rawNewText
+
+	// 1. 同步迁移本文件其余变更块的勾选状态与左侧文件树三态。
+	if len(remainingPatch.Hunks) == 0 {
+		a.deletePartialSelection(p.ID, path)
+		a.removeOptimisticCleanWCFile(p, path)
+	} else {
+		if saved, ok := a.wcPartialChange(p, path); ok {
+			if mapped, ok := remapPartialSelectionAfterRevert(saved, change, remainingPatch); ok {
+				sel, total := jj.PartialChangeChunkCounts(mapped)
+				switch {
+				case sel == 0:
+					a.deletePartialSelection(p.ID, path)
+					*p.wcCheckPtr(path) = false
+				case total > 0 && sel == total:
+					a.deletePartialSelection(p.ID, path)
+					*p.wcCheckPtr(path) = true
+				default:
+					*p.wcCheckPtr(path) = false
+					a.rememberPartialChange(p, mapped)
+				}
+			} else {
+				a.deletePartialSelection(p.ID, path)
+			}
+		}
+
+		nextModel := buildFullFileSplitModel(path, remainingPatch, m.rawOldText, updatedRawNew)
+		p.SplitDiff.updateModelPreservingView(nextModel, [][2]int{oldRange})
+		p.DiffState.SetPatch(remainingPatch)
+		p.DiffAnnotations.source.patch = remainingPatch
+	}
+
+	// 2. 将真实 jj restore 请求按 FIFO 逐块入队，不合并点击，保证每次还原都有独立可见的 oplog。
+	a.enqueueChunkRevert(p, clonePartialChange(change), prevRawNew, updatedRawNew)
+	return true
+}
+
+func (a *App) removeOptimisticCleanWCFile(p *ProjectUIState, path string) {
+	if p == nil {
+		return
+	}
+	nextFiles := make([]jj.ChangedFile, 0, len(p.WCFiles))
+	removedIdx := -1
+	for i, f := range p.WCFiles {
+		if f.Path == path {
+			removedIdx = i
+			continue
+		}
+		nextFiles = append(nextFiles, f)
+	}
+	p.WCFiles = nextFiles
+	p.WCFileTreeData = buildFileTree(nextFiles)
+	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	p.syncWCCheckboxes(nextFiles)
+	if len(nextFiles) == 0 {
+		p.WCSelectedFile = ""
+		p.WCFileSelectedRow = -1
+		p.clearLoadedDiff()
+		p.Preview.resetContent()
+		return
+	}
+	if p.WCSelectedFile == path {
+		nextIdx := min(max(0, removedIdx), len(nextFiles)-1)
+		target := nextFiles[nextIdx].Path
+		p.WCSelectedFile = target
+		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, target)
+		if p.WorkingCopy != nil {
+			a.loadRevisionPreview(p, p.WorkingCopy.CommitID, target, false)
+		}
+	} else {
+		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
+	}
+}
+
+func (a *App) enqueueChunkRevert(p *ProjectUIState, change jj.PartialChange, expectedDisk, targetDisk string) {
+	q := &p.chunkRevert
+	q.seq++
+	q.pending = append(q.pending, chunkRevertTask{
+		change:       change,
+		expectedDisk: expectedDisk,
+		targetDisk:   targetDisk,
+	})
+	if !q.active {
+		q.active = true
+		q.nextOpID = p.OpID
+		q.nextCommitID = ""
+		if p.WorkingCopy != nil {
+			q.nextCommitID = p.WorkingCopy.CommitID
+		}
+		a.pumpChunkRevertQueue(p)
+	}
+}
+
+func (a *App) chunkRevertOpsFetchLimit(p *ProjectUIState) int {
+	if !p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID != "" && len(p.Operations) > 0 {
+		return 20
+	}
+	return a.initialOpLogLimit()
+}
+
+func (a *App) pumpChunkRevertQueue(p *ProjectUIState) {
+	if a.isProjectClosed(p) {
+		p.chunkRevert = chunkRevertQueue{}
+		return
+	}
+	q := &p.chunkRevert
+	if len(q.pending) == 0 {
+		q.active = false
+		q.nextOpID = ""
+		q.nextCommitID = ""
+		needRefresh := q.needFullRefresh
+		q.needFullRefresh = false
+		if needRefresh {
+			a.RefreshProject(p, true)
+		}
+		a.drainChunkRevertAfterSync(p)
+		return
+	}
+
+	task := q.pending[0]
+	q.pending = q.pending[1:]
+	if q.nextCommitID != "" {
+		task.change.CommitID = q.nextCommitID
+	}
+	if q.nextOpID != "" {
+		task.change.OpID = q.nextOpID
+	}
+	syncSeq := q.seq
+	hasQueuedAfter := len(q.pending) > 0
+	opsLimit := 0
+	if !hasQueuedAfter {
+		opsLimit = a.chunkRevertOpsFetchLimit(p)
+	}
+
+	q.syncing = true
+	proj := p.Project
+	client := proj.Client
+	ctx := p.bgContext()
+	a.goBG(func() {
+		err := client.RestorePartialFast(ctx, task.change)
+		var res workspace.WorkingCopySyncResult
+		if err == nil {
+			res, err = proj.SyncWorkingCopyHead(ctx, false, !hasQueuedAfter, opsLimit)
+		}
+		a.postUI(func() {
+			q.syncing = false
+			if a.isProjectClosed(p) {
+				p.chunkRevert = chunkRevertQueue{}
+				return
+			}
+			if err != nil {
+				q.pending = nil
+				q.active = false
+				q.nextOpID = ""
+				q.nextCommitID = ""
+				q.needFullRefresh = false
+				p.StatusErr = a.localizeRemoteError(err)
+				a.pushToast(components.ToastError, p.StatusErr)
+				a.drainChunkRevertAfterSync(p)
+				a.RefreshProject(p, true)
+				return
+			}
+			// 若工作区文件编辑器打开了同一文件且无未保存草稿，同步其内存缓冲。
+			if doc := p.FileDocuments[task.change.Path]; doc != nil && doc.Editor.Buffer != nil &&
+				!doc.Editor.Buffer.Modified() && doc.Original == task.expectedDisk {
+				doc.Original = task.targetDisk
+				doc.Editor.Buffer.Reset(task.targetDisk)
+			}
+			a.applyWorkingCopySync(p, res, syncSeq, hasQueuedAfter)
+		})
+	})
+}
+
+func (a *App) mergeSyncedOperations(p *ProjectUIState, res workspace.WorkingCopySyncResult) {
+	if len(res.Operations) == 0 {
+		p.OpsPagination.HasMore = true
+		p.OpsPagination.LoadedOpID = ""
+		return
+	}
+	if !p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID != "" && len(p.Operations) > 0 {
+		prevHead := p.Operations[0].ID
+		if idx := slices.IndexFunc(res.Operations, func(op jj.Operation) bool { return op.ID == prevHead }); idx >= 0 {
+			if idx > 0 {
+				merged := make([]jj.Operation, 0, idx+len(p.Operations))
+				merged = append(merged, res.Operations[:idx]...)
+				merged = append(merged, p.Operations...)
+				p.Operations = merged
+			}
+			p.OpsPagination.LoadedOpID = res.OpID
+			return
+		}
+	}
+	p.Operations = res.Operations
+	p.OpsPagination.HasMore = res.OpsHasMore
+	if !res.OpsHasMore {
+		p.OpsPagination.LoadedOpID = res.OpID
+	} else {
+		p.OpsPagination.LoadedOpID = ""
+	}
+}
+
+func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopySyncResult, syncSeq uint64, partialSync bool) {
+	q := &p.chunkRevert
+	oldWCCommit := ""
+	if p.WorkingCopy != nil {
+		oldWCCommit = p.WorkingCopy.CommitID
+	}
+
+	p.OpID = res.OpID
+	q.nextOpID = res.OpID
+	p.WorkingCopy = res.WorkingCopy
+	if res.WorkingCopy != nil {
+		q.nextCommitID = res.WorkingCopy.CommitID
+		for i := range p.Revisions {
+			if p.Revisions[i].CurrentWorkingCopy || (oldWCCommit != "" && p.Revisions[i].CommitID == oldWCCommit) {
+				p.Revisions[i] = *res.WorkingCopy
+				break
+			}
+		}
+		if p.SelectedCommitID != "" && p.SelectedCommitID == oldWCCommit {
+			p.SelectedCommitID = res.WorkingCopy.CommitID
+			p.FilesLoadedOpID = ""
+		}
+	}
+
+	hasMore := partialSync || len(q.pending) > 0 || q.seq != syncSeq
+	if res.WorkingCopy != nil {
+		a.rebindPartialSelections(p, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore)
+	}
+
+	// 若仍有后续还原任务排队，或本次仅做了轻同步（未拉取文件与操作历史）：
+	// 继续执行下一块 restore 或补拉一次无快照头信息，绝不覆盖当前乐观 UI。
+	if hasMore {
+		if len(q.pending) > 0 {
+			a.pumpChunkRevertQueue(p)
+			return
+		}
+		syncSeq = q.seq
+		opsLimit := a.chunkRevertOpsFetchLimit(p)
+		q.syncing = true
+		proj := p.Project
+		ctx := p.bgContext()
+		a.goBG(func() {
+			nextRes, err := proj.SyncWorkingCopyHead(ctx, false, true, opsLimit)
+			a.postUI(func() {
+				q.syncing = false
+				if a.isProjectClosed(p) {
+					p.chunkRevert = chunkRevertQueue{}
+					return
+				}
+				if err != nil {
+					q.pending = nil
+					q.active = false
+					q.nextOpID = ""
+					q.nextCommitID = ""
+					q.needFullRefresh = false
+					p.StatusErr = a.localizeRemoteError(err)
+					a.drainChunkRevertAfterSync(p)
+					a.RefreshProject(p, true)
+					return
+				}
+				a.applyWorkingCopySync(p, nextRes, syncSeq, false)
+			})
+		})
+		return
+	}
+
+	a.mergeSyncedOperations(p, res)
+	p.WCFiles = res.WCFiles
+	p.WCFileTreeData = buildFileTree(res.WCFiles)
+	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	p.syncWCCheckboxes(res.WCFiles)
+
+	if p.ActiveView == ViewWorkingCopy && res.WorkingCopy != nil {
+		inWC := false
+		for _, f := range res.WCFiles {
+			if f.Path == p.WCSelectedFile {
+				inWC = true
+				break
+			}
+		}
+		if inWC && !p.DiffLoading && p.DiffResult != nil && p.DiffResult.Path == p.WCSelectedFile &&
+			p.SplitDiff.ready() && p.SplitDiff.model.filePath == p.WCSelectedFile {
+			a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
+			p.diffLoadedKey = diffLoadKey{
+				opID:             res.OpID,
+				afterRev:         res.WorkingCopy.CommitID,
+				filePath:         p.WCSelectedFile,
+				ignoreWhitespace: p.DiffIgnoreWhitespace,
+			}
+			p.DiffAnnotations.source.opID = res.OpID
+			p.DiffAnnotations.source.afterRev = res.WorkingCopy.CommitID
+			if p.DiffAnnotations.shown {
+				a.refreshDiffAnnotationsSilent(p)
+			}
+		} else {
+			a.ensureWorkingCopyDiffSelected(p, res.WorkingCopy.CommitID)
+		}
+	}
+
+	q.active = false
+	q.nextOpID = ""
+	q.nextCommitID = ""
+	needRefresh := q.needFullRefresh
+	q.needFullRefresh = false
+	if needRefresh {
+		a.RefreshProject(p, true)
+	}
+	a.drainChunkRevertAfterSync(p)
+}
+
+func (a *App) drainChunkRevertAfterSync(p *ProjectUIState) {
+	if p == nil {
+		return
+	}
+	q := &p.chunkRevert
+	cbs := q.afterSync
+	q.afterSync = nil
+	if q.waitingWrite {
+		q.waitingWrite = false
+		p.syncLoading("")
+	}
+	for _, fn := range cbs {
+		if fn != nil {
+			fn()
+		}
+	}
 }

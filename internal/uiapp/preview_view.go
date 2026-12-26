@@ -362,13 +362,81 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 			}
 
 			hunks := p.DiffState.Hunks()
-			if len(hunks) > 0 {
-				components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf("diff.hunk_count", len(hunks)))
+			chunkCount := len(hunks)
+			badgeKey := "diff.hunk_count"
+			if p.DiffLayout == editor.DiffSplit && p.SplitDiff.ready() {
+				chunkCount = len(p.SplitDiff.model.chunks)
+				badgeKey = "diff.chunk_count"
+			}
+			if chunkCount > 0 {
+				components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
 				if components.Button(c, a.tr.T("diff.prev_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 					a.stepDiffHunk(p, -1)
 				}
 				if components.Button(c, a.tr.T("diff.next_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 					a.stepDiffHunk(p, 1)
+				}
+			}
+
+			// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
+			if len(p.DiffAnnotations.source.patch.Hunks) > 0 {
+				blameVar := components.ButtonOutline
+				blameTip := a.tr.T("diff.annotate.show")
+				if p.DiffAnnotations.shown {
+					blameVar = components.ButtonSecondary
+					blameTip = a.tr.T("diff.annotate.hide")
+				}
+				blameBtn := components.Button(c.Key("diff-blame-toggle"), "", blameVar).
+					Padding(t.Space(0.75), t.Space(1.5)).
+					Label(a.tr.T("diff.blame")).
+					Tooltip(blameTip).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.Clock3()).Size(13, 13)
+							components.Text(c, a.tr.T("diff.blame")).FontSize(12)
+						})
+					})
+				a.attachDiffAnnotationsMenu(blameBtn, p)
+				if blameBtn.Clicked() {
+					a.toggleDiffAnnotations(p)
+				}
+			}
+
+			if p.DiffLayout == editor.DiffSplit && p.SplitDiff.hasCollapsibleGaps() {
+				allExp := p.SplitDiff.allGapsExpanded()
+				foldLabel := a.tr.T("diff.expand_all")
+				foldIcon := lucide.UnfoldVertical()
+				if allExp {
+					foldLabel = a.tr.T("diff.collapse_all")
+					foldIcon = lucide.FoldVertical()
+				}
+				if components.Button(c.Key("diff-fold-toggle"), "", components.ButtonGhost).
+					Padding(t.Space(0.75), t.Space(1.5)).
+					Label(foldLabel).
+					Tooltip(foldLabel).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, foldIcon).Size(13, 13)
+							components.Text(c, foldLabel).FontSize(12)
+						})
+					}).Clicked() {
+					p.SplitDiff.setAllGapsExpanded(!allExp)
+				}
+			}
+
+			partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
+			if partialEnabled {
+				components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
+					Padding(t.Space(0.75), t.Space(1.5)).
+					Disabled(p.Loading).
+					OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
+			}
+			if !readOnly {
+				if count := a.partialSelectionCount(p.ID); count > 0 {
+					components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.actions_short", count), components.ButtonPrimary).
+						Padding(t.Space(0.75), t.Space(1.5)).
+						Disabled(p.Loading).
+						OnClick(func() { a.openPartialBatchDialog(p) })
 				}
 			}
 		}

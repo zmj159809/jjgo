@@ -181,6 +181,7 @@ type ProjectUIState struct {
 
 	DiffAnnotations      diffAnnotationState
 	DiffState            editor.DiffState
+	SplitDiff            splitDiffState
 	DiffLayout           editor.DiffLayout
 	DiffIgnoreWhitespace bool
 	DiffResult           *jj.DiffResult
@@ -203,11 +204,12 @@ type ProjectUIState struct {
 	RemotesExpanded    bool
 	TagsExpanded       bool
 
-	Loading    bool
-	writing    bool
-	refreshing bool
-	guardOps   int
-	BusyMsg    string
+	Loading     bool
+	writing     bool
+	refreshing  bool
+	guardOps    int
+	chunkRevert chunkRevertQueue
+	BusyMsg     string
 	StatusErr  string
 	ToastMsg   string
 	RefreshGen uint64
@@ -241,13 +243,44 @@ func (p *ProjectUIState) cancelJobs() {
 	}
 }
 
+type chunkRevertTask struct {
+	change       jj.PartialChange
+	expectedDisk string
+	targetDisk   string
+}
+
+type chunkRevertQueue struct {
+	active          bool
+	syncing         bool
+	waitingWrite    bool
+	needFullRefresh bool
+	seq             uint64
+	nextOpID        string
+	nextCommitID    string
+	pending         []chunkRevertTask
+	afterSync       []func()
+}
+
 func (p *ProjectUIState) syncLoading(busyMsg string) {
-	p.Loading = p.writing || p.refreshing || p.guardOps > 0
+	p.Loading = p.writing || p.refreshing || p.guardOps > 0 || p.chunkRevert.waitingWrite
 	if !p.Loading {
 		p.BusyMsg = ""
 	} else if p.BusyMsg == "" && busyMsg != "" {
 		p.BusyMsg = busyMsg
 	}
+}
+
+func (p *ProjectUIState) deferAfterChunkRevert(busyMsg string, fn func()) bool {
+	if p == nil || !p.chunkRevert.active {
+		return false
+	}
+	if p.chunkRevert.waitingWrite {
+		return true
+	}
+	p.chunkRevert.waitingWrite = true
+	p.chunkRevert.afterSync = append(p.chunkRevert.afterSync, fn)
+	p.syncLoading(busyMsg)
+	return true
 }
 
 func (p *ProjectUIState) beginWrite(busyMsg string) bool {

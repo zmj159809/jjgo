@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 )
 
@@ -64,21 +65,15 @@ func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afte
 	p.DiffState.Font = a.theme.MonoFont
 	partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
 	p.DiffState.LineSelection = partialEnabled
-	if partialEnabled {
-		components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
-			Disabled(p.Loading).OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
-	}
-	if !readOnly {
-		if count := a.partialSelectionCount(p.ID); count > 0 {
-			components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.apply_files", count), components.ButtonPrimary).
-				Disabled(p.Loading).OnClick(func() { a.openPartialBatchDialog(p) })
-		}
-	}
 	a.renderDiffAnnotations(c, p)
-	a.renderAnnotatedDiff(c, p)
+	a.renderAnnotatedDiffEx(c, p, afterRev, selectedFile, partialEnabled)
 }
 
 func (a *App) stepDiffHunk(p *ProjectUIState, delta int) {
+	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.ready() {
+		p.SplitDiff.stepChunk(delta)
+		return
+	}
 	hunks := p.DiffState.Hunks()
 	if len(hunks) == 0 {
 		return

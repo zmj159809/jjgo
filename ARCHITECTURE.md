@@ -89,11 +89,11 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
 | `main.go` | 初始化存储路径、配置、语言、执行器与 `uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `theme`, `uiapp`, `workspace`, `resources` |
-| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
-| `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取与 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
+| `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取（含 `opLimit < 0` 按需跳过操作历史）、`SyncWorkingCopy` / `SyncWorkingCopyHead` 轻量 `@` 与操作历史同步及 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
 | `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
-| `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
-| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史、窗口背景材质偏好（`WindowBackdrop`）与其他偏好 | 无 |
+| `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装及纯内存 `PreviewPartialRestore` 预览（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
+| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史、窗口背景材质偏好（`WindowBackdrop`）、单块还原确认偏好（`SkipChunkRevertConfirm`）与其他偏好 | 无 |
 | `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | `procutil` |
 | `internal/procutil` | 跨平台子进程树生命周期管理：Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
@@ -113,20 +113,21 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 1. `workspace.MyGoWatcherFactory` 通过 `mygo.WatchFiles` 监听 `.jj/repo/op_heads`（200ms 防抖，600ms 最大延迟）。
 2. 监听回调调用 `Project.CheckExternalOpChange`，使用 `--ignore-working-copy` 读取最新 `op_id`，避免读取行为触发工作副本快照并造成刷新死循环。
-3. 主动刷新通过 `Project.FetchSnapshot` 先解析当前 `op_id`（仅在需要时快照一次 `@`），再由 `FetchSnapshotAtOp` 固定 `--at-op=<opID>` 并发读取日志、分叉提交、书签、标签、远端、操作历史与工作区列表，保证单次刷新来自同一仓库操作视图。
-4. 文件补丁、富媒体预览、逐行归属与变更演化均按用户选择在后台按需拉取，并受 `MaxPreviewBytes` 与二进制检查保护。
+3. 主动刷新通过 `Project.FetchSnapshot` 先解析当前 `op_id`（仅在需要时快照一次 `@`），再由 `FetchSnapshotAtOp` 固定 `--at-op=<opID>` 并发读取日志、分叉提交、书签、标签、远端与工作区列表，保证单次刷新来自同一仓库操作视图。非 `ViewOperations` 视图下，`initialOpLogLimitForView` 传入 `opLimit < 0` 跳过初始操作历史读取并置 `OpsHasMore=true`，待切换到操作历史视图时再按需全量加载。
+4. 文件补丁、双栏平滑 Diff 全文上下文（`fetchSplitDiffFullFiles` / `buildSplitDiffModel`）、富媒体预览、逐行归属与变更演化均按用户选择在后台按需拉取，并受 `MaxPreviewBytes` 与二进制检查保护；同文件 Diff 重载通过 `updateModelPreservingView` 原地增量更新缓冲区并保持视口锚点与展开状态。
 
 ### 3. 写操作编排与多项目并发隔离
 
-1. `ProjectUIState` 将 `writing`、`refreshing`、`guardOps` 三类忙碌状态分开维护并派生 `Loading`，读刷新结束或守卫查询完成不会提前释放写锁。
-2. 写操作前统一校验不可变提交、未保存提交说明草稿、`review.MergeGuard` 评审阻塞状态，以及 Push 预演的 `pushDryRunSeq` 代次；破坏性操作在确认框展示目标对象与完整 `jj` 命令预览。
-3. 所有后台任务绑定项目级 `context.Context`；结果通过 `postUI` 回到 UI 线程后必须校验项目未关闭及对应代次（`RefreshGen`、`DiffGen`、`Preview.Gen`、`OpShowGen` 等），防止过期回调覆写界面或跨仓库串扰。
+1. `ProjectUIState.syncLoading` 将 `writing`、`refreshing`、`guardOps` 与 `chunkRevert.waitingWrite` 合并派生 `Loading`，读刷新结束或守卫查询完成不会提前释放写锁。
+2. 工作副本全文双栏 Diff 的高频单块还原（`tryOptimisticRevertSplitChunk`）采用原地乐观链路：先通过 `jj.PreviewPartialRestore` 纯内存计算还原后全文与剩余补丁，同步更新右侧编辑器与左侧三态文件树；再经 `chunkRevertQueue` FIFO 串行队列逐块调用 `jj.Client.RestorePartialFast`（跳过多余预检，复用 `--jjgo-partial-editor` 与 `os.Root` 补丁全文校验，生成真实可见的 `restore into commit` 操作记录且不合并点击，支持逐块 `jj undo`），并在完成后调用 `Project.SyncWorkingCopyHead`（无快照）并行更新 `@`、变更文件与最新 `op_log`（持 `checkMu` 原子更新 `lastOpID`，防止自有操作触发外部监听器二次全量刷新）。队列活跃期间的新全量刷新会被合并标记为 `needFullRefresh`，其他写操作（含即时 `Ctrl+Z`）经 `deferAfterChunkRevert` 延后至同步完成；非全文模式、忽略空白模式或特殊情形安全回退至 `ApplyPartialChanges`。
+3. 写操作前统一校验不可变提交、未保存提交说明草稿、`review.MergeGuard` 评审阻塞状态，以及 Push 预演的 `pushDryRunSeq` 代次；破坏性操作在确认框展示目标对象与完整 `jj` 命令预览。
+4. 所有后台任务绑定项目级 `context.Context`；结果通过 `postUI` 回到 UI 线程后必须校验项目未关闭及对应代次（`RefreshGen`、`DiffGen`、`Preview.Gen`、`OpShowGen` 等），防止过期回调覆写界面或跨仓库串扰。
 
 ### 4. 数据、评审与文件存储边界
 
 - **评审引用。** `review.GitRefBackend` 直接使用 Git 底层对象命令维护 `refs/jjgo/review`，每条记录按 `<reviewerKey>/<ChangeID>.json` 存放，不触碰工作区文件和 Git index。打开仓库时自动把旧版 `data/reviews/` 迁移至该引用。
 - **配置与缓存。** 便携运行写入程序旁 `data/`。检测到受管安装目录（如 Windows `Program Files`、NSIS 安装目录、macOS `.app` 或系统只读路径）或目录不可写时，程序自动回落到操作系统用户配置与缓存目录。配置写入采用原子替换，损坏配置不会被静默覆盖。
-- **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内，文本保存采用同目录临时文件 `Sync` 后原子重命名。
+- **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内；文本保存（`writeWorkspaceTextFile`）执行 `expectedOriginal` 磁盘内容比对（CAS）并采用同目录临时文件 `Sync` 后原子重命名。
 
 ## 架构不变量
 

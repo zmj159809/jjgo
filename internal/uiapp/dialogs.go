@@ -14,6 +14,8 @@ type ConfirmDialogState struct {
 	Message        string
 	Affected       []string
 	CommandPreview string
+	DontAskLabel   string
+	DontAskChecked bool
 	OnConfirm      func()
 }
 
@@ -84,6 +86,9 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 				components.Text(c, a.tr.T("dialog.danger.command_preview")).Bold().FontSize(12).TextColor(t.TextMuted)
 				components.Text(c, a.confirmDlg.CommandPreview).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
 			})
+		}
+		if a.confirmDlg.DontAskLabel != "" {
+			components.Checkbox(c.Key("danger-confirm-dont-ask"), &a.confirmDlg.DontAskChecked, a.confirmDlg.DontAskLabel)
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			// 取消按钮放在第一位并自动聚焦，避免误按 Enter 触发破坏性操作。

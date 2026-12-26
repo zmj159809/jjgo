@@ -55,6 +55,7 @@ type SettingsDialogState struct {
 
 	BookmarkMode         string
 	HideGitTrackingRefs  bool
+	ConfirmChunkRevert   bool
 	AnnotateShowChangeID bool
 	AnnotateShowAuthor   bool
 	AnnotateShowTime     bool
@@ -80,6 +81,7 @@ type SettingsDialogState struct {
 	OrigUIZoom               float32
 	OrigRowDensity           string
 	OrigHideGitTrackingRefs  bool
+	OrigConfirmChunkRevert   bool
 	OrigAnnotateShowChangeID bool
 	OrigAnnotateShowAuthor   bool
 	OrigAnnotateShowTime     bool
@@ -139,6 +141,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		DefaultDiffLayout:        a.cfg.DefaultDiffLayout,
 		BookmarkMode:             a.cfg.BookmarkSwitchMode,
 		HideGitTrackingRefs:      a.cfg.HideGitTrackingRefs,
+		ConfirmChunkRevert:       !a.cfg.SkipChunkRevertConfirm,
 		AnnotateShowChangeID:     a.cfg.AnnotateShowChangeID,
 		AnnotateShowAuthor:       a.cfg.AnnotateShowAuthor,
 		AnnotateShowTime:         a.cfg.AnnotateShowTime,
@@ -159,6 +162,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		OrigUIZoom:               a.cfg.UIZoom,
 		OrigRowDensity:           a.cfg.RowDensity,
 		OrigHideGitTrackingRefs:  a.cfg.HideGitTrackingRefs,
+		OrigConfirmChunkRevert:   !a.cfg.SkipChunkRevertConfirm,
 		OrigAnnotateShowChangeID: a.cfg.AnnotateShowChangeID,
 		OrigAnnotateShowAuthor:   a.cfg.AnnotateShowAuthor,
 		OrigAnnotateShowTime:     a.cfg.AnnotateShowTime,
@@ -252,6 +256,7 @@ func (a *App) previewSettings() {
 		a.cfg.RowDensity = a.settingsDlg.RowDensity
 	}
 	a.cfg.HideGitTrackingRefs = a.settingsDlg.HideGitTrackingRefs
+	a.cfg.SkipChunkRevertConfirm = !a.settingsDlg.ConfirmChunkRevert
 	if a.settingsDlg.AnnotateShowChangeID || a.settingsDlg.AnnotateShowAuthor || a.settingsDlg.AnnotateShowTime {
 		a.cfg.AnnotateShowChangeID = a.settingsDlg.AnnotateShowChangeID
 		a.cfg.AnnotateShowAuthor = a.settingsDlg.AnnotateShowAuthor
@@ -271,6 +276,7 @@ func (a *App) revertSettingsPreview() {
 	a.cfg.UIZoom = a.settingsDlg.OrigUIZoom
 	a.cfg.RowDensity = a.settingsDlg.OrigRowDensity
 	a.cfg.HideGitTrackingRefs = a.settingsDlg.OrigHideGitTrackingRefs
+	a.cfg.SkipChunkRevertConfirm = !a.settingsDlg.OrigConfirmChunkRevert
 	a.cfg.AnnotateShowChangeID = a.settingsDlg.OrigAnnotateShowChangeID
 	a.cfg.AnnotateShowAuthor = a.settingsDlg.OrigAnnotateShowAuthor
 	a.cfg.AnnotateShowTime = a.settingsDlg.OrigAnnotateShowTime
@@ -295,6 +301,7 @@ func (a *App) applySettings() bool {
 	next.UIZoom = a.settingsDlg.UIZoom
 	next.RowDensity = a.settingsDlg.RowDensity
 	next.HideGitTrackingRefs = a.settingsDlg.HideGitTrackingRefs
+	next.SkipChunkRevertConfirm = !a.settingsDlg.ConfirmChunkRevert
 	next.AnnotateShowChangeID = a.settingsDlg.AnnotateShowChangeID
 	next.AnnotateShowAuthor = a.settingsDlg.AnnotateShowAuthor
 	next.AnnotateShowTime = a.settingsDlg.AnnotateShowTime
@@ -1006,6 +1013,10 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 	a.settingsSectionCard(c, "sec-jj-behavior", a.tr.T("settings.jj.behavior_section"), func() {
 		chk := components.Checkbox(c.Key("settings-hide-git-refs"), &a.settingsDlg.HideGitTrackingRefs, a.tr.T("settings.jj.hide_git_refs"))
 		if chk.Changed() {
+			a.previewSettings()
+		}
+		revertChk := components.Checkbox(c.Key("settings-confirm-chunk-revert"), &a.settingsDlg.ConfirmChunkRevert, a.tr.T("settings.jj.confirm_chunk_revert"))
+		if revertChk.Changed() {
 			a.previewSettings()
 		}
 

@@ -959,6 +959,10 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	if p == nil || p.Project == nil {
 		return
 	}
+	if p.chunkRevert.active {
+		p.chunkRevert.needFullRefresh = true
+		return
+	}
 	p.RefreshGen++
 	gen := p.RefreshGen
 	revset, limit := p.graphQuery(a.cfg.LogLimit)
@@ -998,6 +1002,10 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 
 func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 	if p == nil || p.Project == nil || opID == "" {
+		return
+	}
+	if p.chunkRevert.active {
+		p.chunkRevert.needFullRefresh = true
 		return
 	}
 	p.RefreshGen++
@@ -1249,14 +1257,73 @@ func (a *App) loadRevisionPreview(p *ProjectUIState, commitID, filePath string, 
 	a.updatePreviewTarget(p, p.parentCommitOf(commitID), commitID, filePath, force)
 }
 
+func fetchSplitDiffFullFiles(ctx context.Context, client *jj.Client, opID, beforeRev, afterRev string, patch editor.FilePatch, maxBytes int64, knownParents []string, hasKnownParents bool) (oldText, newText string, hasFull bool) {
+	if patch.Binary || len(patch.Hunks) == 0 {
+		return "", "", false
+	}
+	oldRev := beforeRev
+	if patch.OldName != "" && oldRev == "" {
+		if hasKnownParents {
+			if len(knownParents) == 1 {
+				oldRev = knownParents[0]
+			} else {
+				return "", "", false
+			}
+		} else {
+			parents, err := client.LogLite(ctx, opID, "parents(("+afterRev+"))", 2)
+			if err != nil || len(parents) != 1 {
+				return "", "", false
+			}
+			oldRev = parents[0].CommitID
+		}
+	}
+
+	var oldRes, newRes jj.FileContentResult
+	var oldErr, newErr error
+	var wg sync.WaitGroup
+	if patch.OldName != "" && oldRev != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			oldRes, oldErr = client.FileShowBytes(ctx, opID, oldRev, patch.OldName, maxBytes)
+		}()
+	}
+	if patch.NewName != "" && afterRev != "" {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			newRes, newErr = client.FileShowBytes(ctx, opID, afterRev, patch.NewName, maxBytes)
+		}()
+	}
+	wg.Wait()
+	if oldErr != nil || newErr != nil || oldRes.Truncated || newRes.Truncated {
+		return "", "", false
+	}
+	if patch.OldName != "" && oldRes.Missing {
+		return "", "", false
+	}
+	if patch.NewName != "" && newRes.Missing {
+		return "", "", false
+	}
+	return string(oldRes.Data), string(newRes.Data), true
+}
+
 func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, force bool) {
 	if p == nil || p.Project == nil || p.OpID == "" || commitID == "" || filePath == "" {
 		return
 	}
-	p.clearLoadedDiff()
+	preserveView := !force && p.DiffLayout == editor.DiffSplit &&
+		p.SplitDiff.ready() && p.SplitDiff.model.filePath == filePath &&
+		p.DiffResult != nil && p.DiffResult.Path == filePath && p.DiffErr == ""
+	if preserveView {
+		p.DiffGen++
+		p.DiffErr = ""
+	} else {
+		p.clearLoadedDiff()
+		p.DiffLoading = true
+		p.DiffErr = ""
+	}
 	gen := p.DiffGen
-	p.DiffLoading = true
-	p.DiffErr = ""
 
 	maxBytes := a.cfg.MaxPreviewBytes
 	if force {
@@ -1265,14 +1332,34 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	client := p.Project.Client
 	opID := p.OpID
 	ignoreWS := p.DiffIgnoreWhitespace
+	var knownParents []string
+	hasKnownParents := false
+	if rev := p.findRevisionByCommitID(commitID); rev != nil {
+		knownParents = append([]string(nil), rev.Parents...)
+		hasKnownParents = true
+	} else if p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID {
+		knownParents = append([]string(nil), p.WorkingCopy.Parents...)
+		hasKnownParents = true
+	}
 	ctx := p.bgContext()
 
 	a.goBG(func() {
 		res, err := client.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, ignoreWS)
 		var parsed []editor.FilePatch
 		var parseErr error
+		var splitModel splitDiffModel
+		hasModel := false
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
 			parsed, parseErr = editor.ParsePatch(res.Patch)
+			if parseErr == nil && len(parsed) > 0 {
+				var oldFull, newFull string
+				var hasFull bool
+				if !ignoreWS {
+					oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, "", commitID, parsed[0], maxBytes, knownParents, hasKnownParents)
+				}
+				splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
+				hasModel = true
+			}
 		}
 		a.postUI(func() {
 			if a.isProjectClosed(p) || gen != p.DiffGen {
@@ -1294,6 +1381,22 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
 				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, afterRev: commitID, patch: parsed[0]}
+				if hasModel {
+					if preserveView {
+						p.SplitDiff.updateModelPreservingView(splitModel, nil)
+					} else {
+						p.SplitDiff.setModel(splitModel)
+					}
+				} else {
+					p.SplitDiff.reset()
+				}
+				if preserveView && p.DiffAnnotations.shown {
+					a.refreshDiffAnnotationsSilent(p)
+				}
+			} else if preserveView {
+				p.DiffState.SetPatch(editor.FilePatch{})
+				p.SplitDiff.reset()
+				p.resetDiffAnnotations()
 			}
 		})
 	})
@@ -1321,8 +1424,19 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 		res, err := client.DiffRangeSingleFileGitWithOptions(ctx, opID, fromRev, toRev, filePath, maxBytes, ignoreWS)
 		var parsed []editor.FilePatch
 		var parseErr error
+		var splitModel splitDiffModel
+		hasModel := false
 		if err == nil && !res.Binary && !res.Truncated && res.Patch != "" {
 			parsed, parseErr = editor.ParsePatch(res.Patch)
+			if parseErr == nil && len(parsed) > 0 {
+				var oldFull, newFull string
+				var hasFull bool
+				if !ignoreWS {
+					oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, fromRev, toRev, parsed[0], maxBytes, nil, false)
+				}
+				splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
+				hasModel = true
+			}
 		}
 		a.postUI(func() {
 			if a.isProjectClosed(p) || gen != p.DiffGen {
@@ -1344,6 +1458,9 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 			if len(parsed) > 0 {
 				p.DiffState.SetPatch(parsed[0])
 				p.DiffAnnotations.source = diffAnnotationSource{opID: opID, beforeRev: fromRev, afterRev: toRev, patch: parsed[0]}
+				if hasModel {
+					p.SplitDiff.setModel(splitModel)
+				}
 			}
 		})
 	})
@@ -1457,6 +1574,11 @@ func (a *App) runWriteOp(p *ProjectUIState, toastKey string, fn func(context.Con
 }
 
 func (a *App) runWriteOpInternal(p *ProjectUIState, toastKey string, clearWCDesc bool, fn func(context.Context, *jj.Client) error) {
+	if p.deferAfterChunkRevert(a.tr.T("status.loading"), func() {
+		a.runWriteOpInternal(p, toastKey, clearWCDesc, fn)
+	}) {
+		return
+	}
 	if !p.beginWrite(a.tr.T("status.loading")) {
 		return
 	}
@@ -1509,6 +1631,11 @@ func (a *App) execDescribe(p *ProjectUIState, commitID, msg string) {
 }
 
 func (a *App) execCommit(p *ProjectUIState, msg string) {
+	if p.deferAfterChunkRevert(a.tr.T("status.loading"), func() {
+		a.execCommit(p, msg)
+	}) {
+		return
+	}
 	summary := a.wcSelectionSummary(p)
 	if len(summary.partialChanges) == 0 {
 		paths := summary.fullPaths
