@@ -129,6 +129,8 @@ var enMessages = map[string]string{
 	"diff.dock_back":                           "Dock Back",
 	"diff.popped_out_notice":                   "Diff preview is open in a floating window.",
 	"diff.popout_title":                        "Diff Preview",
+	"diff.readonly_badge":                      "Read-only",
+	"diff.open_in_wc":                          "Open in Working Copy",
 	"dialog.cancel":                            "Cancel",
 	"dialog.close":                             "Close",
 	"status.config_load_failed":                "Settings are read-only this session. %s",

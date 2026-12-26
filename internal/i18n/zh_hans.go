@@ -129,6 +129,8 @@ var zhHansMessages = map[string]string{
 	"diff.dock_back":                           "放回主窗口",
 	"diff.popped_out_notice":                   "差异预览已在独立浮动窗口中打开。",
 	"diff.popout_title":                        "差异预览",
+	"diff.readonly_badge":                      "只读",
+	"diff.open_in_wc":                          "在工作副本中操作",
 	"dialog.cancel":                            "取消",
 	"dialog.close":                             "关闭",
 	"status.config_load_failed":                "本次会话无法保存设置。%s",

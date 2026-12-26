@@ -95,6 +95,7 @@ func (p *ProjectUIState) clearLoadedDiff() {
 	p.diffLoadedKey = diffLoadKey{}
 	p.DiffLoading, p.DiffResult, p.DiffErr = false, nil, ""
 	p.DiffState.SetPatch(editor.FilePatch{})
+	p.DiffState.SetSelectedLines(editor.DiffLineRange{}, false)
 	p.resetDiffAnnotations()
 }
 

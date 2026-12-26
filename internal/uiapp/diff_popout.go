@@ -276,7 +276,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 					})
 					return
 				}
-				a.renderPreviewPaneEx(c, p, target.beforeRev, target.afterRev, target.selectedFile, target.isRange, true)
+				a.renderPreviewPaneEx(c, p, target.beforeRev, target.afterRev, target.selectedFile, target.isRange, true, p.ActiveView == ViewLog)
 			})
 		})
 		// 消费浮动面板内的点击事件，防止穿透到后方元素。

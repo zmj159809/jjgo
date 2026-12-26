@@ -276,10 +276,10 @@ func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string,
 }
 
 func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
-	a.renderPreviewPaneEx(c, p, beforeRev, afterRev, selectedFile, isRange, false)
+	a.renderPreviewPaneEx(c, p, beforeRev, afterRev, selectedFile, isRange, false, false)
 }
 
-func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
+func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout, readOnly bool) {
 	t := c.Theme()
 	if a.diffPopout.open && !inPopout {
 		ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
@@ -297,19 +297,19 @@ func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, a
 		pane = pane.Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
 	}
 	pane.Children(func() {
-		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout)
+		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout, readOnly)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode)
+			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode, readOnly)
 		})
 	})
 }
 
 func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
-	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, false, mode, canRender, false)
+	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, false, mode, canRender, false, false)
 }
 
-func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout bool) {
+func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout, readOnly bool) {
 	t := c.Theme()
 	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
 		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
@@ -318,6 +318,18 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 			title = selectedFile
 		}
 		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+
+		if readOnly && selectedFile != "" {
+			components.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), components.BadgeOptions{})
+			if p.WorkingCopy != nil && afterRev == p.WorkingCopy.CommitID {
+				if components.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), components.ButtonOutline).
+					Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+					p.WCSelectedFile = selectedFile
+					a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, selectedFile)
+					a.setActiveView(p, ViewWorkingCopy)
+				}
+			}
+		}
 
 		if canRender {
 			ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
@@ -483,7 +495,7 @@ func (a *App) openPreviewFileExternal(p *ProjectUIState, rel string) {
 	})
 }
 
-func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode) {
+func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, readOnly bool) {
 	t := c.Theme()
 	if selectedFile == "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
@@ -493,7 +505,7 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	}
 
 	if mode == PreviewDiff {
-		a.renderDiffBody(c, p, beforeRev, afterRev, selectedFile, isRange)
+		a.renderDiffBodyEx(c, p, beforeRev, afterRev, selectedFile, isRange, readOnly)
 		return
 	}
 

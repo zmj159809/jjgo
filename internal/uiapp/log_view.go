@@ -775,7 +775,7 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 	ui.SplitVerticalPercent(c.Key("log-detail-split"), &p.DetailSplitRatio, func() {
 		a.renderRevisionDetailTop(c, p, *rev)
 	}, func() {
-		a.renderPreviewPane(c, p, p.parentCommitOf(rev.CommitID), rev.CommitID, p.SelectedFile, false)
+		a.renderPreviewPaneEx(c, p, p.parentCommitOf(rev.CommitID), rev.CommitID, p.SelectedFile, false, false, true)
 	}).SplitReset(40).Fill()
 }
 

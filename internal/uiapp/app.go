@@ -642,12 +642,12 @@ func (a *App) installShortcuts(c *ui.Context) {
 		}
 	})
 	c.OnWindowShortcut(ui.Alt, ui.KeyUp, func() {
-		if p.ActiveView == ViewLog || p.ActiveView == ViewWorkingCopy || p.ActiveView == ViewCompare {
+		if p.activePreviewTarget().selectedFile != "" {
 			a.stepDiffHunk(p, -1)
 		}
 	})
 	c.OnWindowShortcut(ui.Alt, ui.KeyDown, func() {
-		if p.ActiveView == ViewLog || p.ActiveView == ViewWorkingCopy || p.ActiveView == ViewCompare {
+		if p.activePreviewTarget().selectedFile != "" {
 			a.stepDiffHunk(p, 1)
 		}
 	})
@@ -1229,7 +1229,10 @@ func (a *App) ensureWorkingCopyDiffSelected(p *ProjectUIState, wcCommitID string
 	}
 	p.WCSelectedFile = target
 	a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, target)
-	a.loadRevisionPreview(p, wcCommitID, target, false)
+	want := diffLoadKey{opID: p.OpID, afterRev: wcCommitID, filePath: target, ignoreWhitespace: p.DiffIgnoreWhitespace}
+	if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
+		a.loadRevisionPreview(p, wcCommitID, target, false)
+	}
 }
 
 func (a *App) selectOutlinePath(state *ui.OutlineState[string], sel *int, target string) {
@@ -1922,6 +1925,9 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	case ViewWorkingCopy:
 		if p.WorkingCopy != nil {
 			a.ensureWorkingCopyDiffSelected(p, p.WorkingCopy.CommitID)
+		} else {
+			p.clearLoadedDiff()
+			p.Preview.resetContent()
 		}
 	case ViewLog:
 		if p.SelectedCommitID != "" && p.SelectedFile != "" {
@@ -1929,25 +1935,33 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 			if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
 				a.loadRevisionPreview(p, p.SelectedCommitID, p.SelectedFile, false)
 			}
+		} else {
+			p.clearLoadedDiff()
+			p.Preview.resetContent()
 		}
 	case ViewCompare:
 		a.ensureCompareAllRevisions(p)
 		if p.CompareFromRev == "" && p.CompareToRev == "" {
+			fromRev, toRev := "", ""
 			if p.SelectedCommitID != "" {
-				fromRev := p.parentCommitOf(p.SelectedCommitID)
-				if fromRev != "" {
-					a.openCompare(p, fromRev, p.SelectedCommitID)
-				}
+				fromRev, toRev = p.parentCommitOf(p.SelectedCommitID), p.SelectedCommitID
 			} else if p.WorkingCopy != nil {
-				if fromRev := p.parentCommitOf(p.WorkingCopy.CommitID); fromRev != "" {
-					a.openCompare(p, fromRev, p.WorkingCopy.CommitID)
-				}
+				fromRev, toRev = p.parentCommitOf(p.WorkingCopy.CommitID), p.WorkingCopy.CommitID
+			}
+			if fromRev != "" {
+				a.openCompare(p, fromRev, toRev)
+			} else {
+				p.clearLoadedDiff()
+				p.Preview.resetContent()
 			}
 		} else if p.CompareSelectedFile != "" {
 			want := diffLoadKey{opID: p.OpID, beforeRev: p.CompareFromRev, afterRev: p.CompareToRev, filePath: p.CompareSelectedFile, ignoreWhitespace: p.DiffIgnoreWhitespace}
 			if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
 				a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, false)
 			}
+		} else {
+			p.clearLoadedDiff()
+			p.Preview.resetContent()
 		}
 	case ViewOperations:
 		a.ensureAllOperationsLoaded(p)
