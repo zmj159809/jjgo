@@ -16,7 +16,7 @@ const workspaceJSONLTemplate = `"{\"name\":" ++ json(name) ++ ` +
 	`",\"target_change_id\":" ++ json(target.change_id()) ++ ` +
 	`",\"target_description\":" ++ json(target.description()) ++ "}\n"`
 
-// Workspaces lists all Jujutsu workspaces atomically at opID.
+// Workspaces 在 opID 快照上原子列出所有 Jujutsu 工作区。
 func (c *Client) Workspaces(ctx context.Context, opID string) ([]Workspace, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic Workspaces read")
@@ -52,13 +52,13 @@ func (c *Client) Workspaces(ctx context.Context, opID string) ([]Workspace, erro
 	return items, nil
 }
 
-// WorkspaceRemoveResult reports how a workspace removal completed.
+// WorkspaceRemoveResult 报告工作区移除的完成方式。
 type WorkspaceRemoveResult struct {
 	UsedForget bool
 	Root       string
 }
 
-// WorkspaceAddArgs returns CLI args for jj workspace add.
+// WorkspaceAddArgs 返回 jj workspace add 的 CLI 参数。
 func WorkspaceAddArgs(dest, name, revision string) []string {
 	args := []string{"workspace", "add"}
 	if trimmed := strings.TrimSpace(name); trimmed != "" {
@@ -73,7 +73,7 @@ func WorkspaceAddArgs(dest, name, revision string) []string {
 	return args
 }
 
-// WorkspaceAdd creates a new Jujutsu workspace at dest, optionally named and rooted at revision.
+// WorkspaceAdd 在 dest 创建新的 Jujutsu 工作区，可选指定名称和基准修订。
 func (c *Client) WorkspaceAdd(ctx context.Context, dest, name, revision string) error {
 	dest = strings.TrimSpace(dest)
 	name = strings.TrimSpace(name)
@@ -97,12 +97,12 @@ func (c *Client) WorkspaceAdd(ctx context.Context, dest, name, revision string) 
 	return resultError("jj workspace add", res)
 }
 
-// WorkspaceRemoveArgs returns CLI args for jj workspace remove.
+// WorkspaceRemoveArgs 返回 jj workspace remove 的 CLI 参数。
 func WorkspaceRemoveArgs(name string) []string {
 	return []string{"workspace", "remove", "--", strings.TrimSpace(name)}
 }
 
-// WorkspaceForgetArgs returns CLI args for jj workspace forget.
+// WorkspaceForgetArgs 返回 jj workspace forget 的 CLI 参数。
 func WorkspaceForgetArgs(name string) []string {
 	return []string{"workspace", "forget", "--", strings.TrimSpace(name)}
 }
@@ -125,8 +125,7 @@ func isWorkspaceRemoveUnsupported(res RunResult) bool {
 	return false
 }
 
-// WorkspaceRemove removes a non-default workspace from the repository and disk,
-// falling back to jj workspace forget when the installed jj binary lacks remove.
+// WorkspaceRemove 从仓库与磁盘移除非默认工作区；若已安装的 jj 不支持 remove 则回退到 jj workspace forget。
 func (c *Client) WorkspaceRemove(ctx context.Context, name, knownRoot string) (WorkspaceRemoveResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.ContainsAny(name, "\x00\r\n") {

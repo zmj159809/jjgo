@@ -32,11 +32,11 @@ func (a *App) renderStandaloneHeader(c *ui.Context) {
 	})
 }
 
-// ViewHeaderLeading renders the Windows top-left app icon, menu, settings button, and integrated project tabs.
+// ViewHeaderLeading 渲染 Windows 左上角应用图标、菜单、设置按钮及一体化项目标签页。
 func (a *App) ViewHeaderLeading(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c.Key("header-brand-and-tabs")).FillWidth().FillHeight().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		// Top-left Windows application icon + menu
+		// 左上角 Windows 应用图标与菜单
 		appBtn := components.Button(c.Key("app-menu-btn"), "", components.ButtonGhost).
 			Height(30).Padding(0, t.Space(1.5)).Radius(t.Radius).
 			Label(a.tr.T("app.menu")).
@@ -81,19 +81,19 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 			}
 		})
 
-		// Top-left direct Preferences button (keeps key "btn-settings" and label "Settings")
+		// 左上角直达偏好设置按钮（保留 key "btn-settings" 与标签 "Settings"）
 		a.toolbarIcon(c, "settings", lucide.Settings(), false, func() {
 			a.openSettingsDialog(SettingsTabAppearance)
 		})
 
 		ui.Box(c).Width(1).Height(18).Background(a.theme.PanelDivider)
 
-		// Integrated Windows-Terminal-style project tabs
+		// 一体化 Windows Terminal 风格项目标签页
 		a.renderProjectTabsInline(c)
 	})
 }
 
-// ViewHeaderActions renders top-right header controls (before Windows caption buttons).
+// ViewHeaderActions 渲染右上角标题栏控件（位于 Windows 窗口控制按钮之前）。
 func (a *App) ViewHeaderActions(c *ui.Context) {
 	t := c.Theme()
 	width, _ := c.Size()

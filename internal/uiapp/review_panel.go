@@ -47,7 +47,7 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 
 			ui.Spacer(c)
 
-			// 3-state segmented pill: Unreviewed | Confirmed | Pending
+			// 三态分段按钮：Unreviewed | Confirmed | Pending
 			ui.Row(c.Key("rev-state-group")).Padding(2, 3).Gap(2).AlignItems(ui.Center).
 				Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 				stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {

@@ -6,7 +6,7 @@ import (
 	"regexp"
 )
 
-// NodeAction operates on the confirmed working-copy commit, never on a moving @.
+// NodeAction 作用于已确认的工作副本提交，绝不作用于移动中的 @。
 type NodeAction uint8
 
 const RebaseHere NodeAction = iota
@@ -17,8 +17,8 @@ func (action NodeAction) Args(expectedWC, target string) ([]string, error) {
 	if !fullNodeID.MatchString(expectedWC) || !fullNodeID.MatchString(target) || expectedWC == target {
 		return nil, errors.New("two distinct full commit IDs are required")
 	}
-	// JJ snapshots uncommitted disk edits before evaluating these revsets. Make
-	// the guards part of the mutation itself, not just an earlier CLI preflight.
+	// JJ 在求值这些 revset 前会对磁盘上未提交的编辑进行快照。将守卫直接写入变更操作本身，
+	// 而非仅依赖先前的 CLI 预检。
 	wc := "exactly(@ & commit_id(" + expectedWC + ") & mutable(), 1)"
 	selected := "exactly(commit_id(" + target + ") & visible(), 1)"
 	switch action {

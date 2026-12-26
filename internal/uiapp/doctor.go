@@ -100,8 +100,8 @@ func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
 			a.checkDoctor(p)
 		}
 		components.Text(c, a.tr.T("doctor.remotes")).Bold()
-		// Use the refreshed project snapshot as the source of truth. Never apply
-		// a stale selection to a newly opened repository or a deleted remote.
+		// 以刷新后的项目快照作为单一事实来源。切勿将过期的选择
+		// 应用到新打开的仓库或已删除的远端。
 		var remote *jj.Remote
 		for i := range p.Remotes {
 			if p.Remotes[i].Name == s.Selected {

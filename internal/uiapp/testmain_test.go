@@ -15,8 +15,8 @@ import (
 	"jjgo/internal/workspace"
 )
 
-// markSlowTest marks a heavy real-jj/git integration test so `go test -short`
-// skips it and `make test-slow` can run marked `_Slow` tests separately.
+// markSlowTest 标记耗时的真实 jj/git 集成测试，使 `go test -short`
+// 跳过它们，并可由 `make test-slow` 单独运行带 `_Slow` 标记的测试。
 func markSlowTest(t *testing.T) {
 	t.Helper()
 	if testing.Short() {

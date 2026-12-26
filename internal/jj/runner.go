@@ -23,7 +23,7 @@ const (
 	defaultMaxStderrBytes = 1 << 20
 )
 
-// RunRequest describes one jj CLI invocation.
+// RunRequest 描述一次 jj CLI 调用。
 type RunRequest struct {
 	Dir            string
 	Args           []string
@@ -34,7 +34,7 @@ type RunRequest struct {
 	MaxStderrBytes int
 }
 
-// RunResult holds the output and exit status of a jj invocation.
+// RunResult 保存一次 jj 调用的输出与退出状态。
 type RunResult struct {
 	Stdout          string
 	Stderr          string
@@ -46,7 +46,7 @@ type RunResult struct {
 	Err             error
 }
 
-// CommandLogEntry records an executed command for the collapsible JJ console.
+// CommandLogEntry 为可折叠的 JJ 控制台记录一次已执行命令。
 type CommandLogEntry struct {
 	ID            uint64
 	Timestamp     time.Time
@@ -60,12 +60,12 @@ type CommandLogEntry struct {
 	Err           string
 }
 
-// Runner executes jj CLI requests.
+// Runner 执行 jj CLI 请求。
 type Runner interface {
 	Run(ctx context.Context, req RunRequest) RunResult
 }
 
-// ExecRunner executes real jj processes without spawning visible console windows on Windows.
+// ExecRunner 执行真实的 jj 进程，且在 Windows 上不弹出可见控制台窗口。
 type ExecRunner struct {
 	Binary         string
 	DefaultTimeout time.Duration
@@ -77,7 +77,7 @@ type ExecRunner struct {
 	onLogged func(CommandLogEntry)
 }
 
-// NewExecRunner constructs an ExecRunner with default timeouts.
+// NewExecRunner 使用默认超时构造一个 ExecRunner。
 func NewExecRunner(binary string) *ExecRunner {
 	if strings.TrimSpace(binary) == "" {
 		binary = "jj"
@@ -89,14 +89,14 @@ func NewExecRunner(binary string) *ExecRunner {
 	}
 }
 
-// SetOnCommand sets a callback invoked when a recorded operation finishes.
+// SetOnCommand 设置在已记录操作完成时调用的回调。
 func (r *ExecRunner) SetOnCommand(fn func(CommandLogEntry)) {
 	r.mu.Lock()
 	r.onLogged = fn
 	r.mu.Unlock()
 }
 
-// SetConfig updates binary path and remote timeout safely across goroutines.
+// SetConfig 跨 goroutine 安全地更新可执行文件路径与远端超时时间。
 func (r *ExecRunner) SetConfig(binary string, remoteTimeout time.Duration) {
 	r.mu.Lock()
 	if strings.TrimSpace(binary) != "" {
@@ -110,7 +110,7 @@ func (r *ExecRunner) SetConfig(binary string, remoteTimeout time.Duration) {
 	r.mu.Unlock()
 }
 
-// Logs returns a snapshot copy of recorded command log entries (newest last).
+// Logs 返回已记录命令日志条目的快照副本（最新在后）。
 func (r *ExecRunner) Logs() []CommandLogEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -119,14 +119,14 @@ func (r *ExecRunner) Logs() []CommandLogEntry {
 	return out
 }
 
-// ClearLogs clears all recorded command entries.
+// ClearLogs 清空所有已记录的命令条目。
 func (r *ExecRunner) ClearLogs() {
 	r.mu.Lock()
 	r.logs = nil
 	r.mu.Unlock()
 }
 
-// Run executes the requested jj command with --no-pager --color=never and hidden window.
+// Run 使用 --no-pager --color=never 和隐藏窗口执行请求的 jj 命令。
 func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	r.mu.RLock()
 	binary := r.Binary
@@ -252,8 +252,8 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	return res
 }
 
-// limitedBuffer captures at most limit bytes (unbounded when limit <= 0) while
-// discarding excess writes cleanly so child processes never fail with EPIPE.
+// limitedBuffer 最多捕获 limit 字节（limit <= 0 时不限制），并丢弃超出字节，
+// 确保子进程不会因 EPIPE 异常失败。
 type limitedBuffer struct {
 	data      []byte
 	limit     int
@@ -302,7 +302,7 @@ func buildCLIArgs(req RunRequest) []string {
 	return args
 }
 
-// FormatCommandPreview formats jj arguments into a readable command preview string.
+// FormatCommandPreview 将 jj 参数格式化为可读的命令预览字符串。
 func FormatCommandPreview(args ...string) string {
 	var b strings.Builder
 	b.WriteString("jj")
@@ -319,7 +319,7 @@ func FormatCommandPreview(args ...string) string {
 	return b.String()
 }
 
-// NonInteractiveGitEnv disables credential prompts for Git transports used by JJ and Git.
+// NonInteractiveGitEnv 禁用 JJ 和 Git 使用的 Git 传输协议的凭据提示。
 func NonInteractiveGitEnv(base []string) []string {
 	env := make([]string, 0, len(base)+7)
 	hasSSH := false
@@ -342,7 +342,7 @@ func NonInteractiveGitEnv(base []string) []string {
 	return env
 }
 
-// Unknown commands are unlogged so new refresh queries cannot flood the console.
+// 未知命令不予记录，避免新增的刷新查询淹没控制台。
 func logOperation(args []string) bool {
 	if len(args) == 0 {
 		return false
@@ -381,13 +381,13 @@ var (
 	consoleCommitOrOpID = regexp.MustCompile(`\b(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40})\b`)
 	consoleFullCommitID = regexp.MustCompile(`\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b`)
 	consoleFullChangeID = regexp.MustCompile(`\b[k-z]{32}\b`)
-	// JJ's default commit summary prints the 8-character change ID followed by the commit ID.
+	// JJ 的默认提交摘要会输出 8 字符 change ID 后接 commit ID。
 	consoleSummaryID = regexp.MustCompile(`\b[k-z]{8}[ \t]+[0-9a-f]{8,64}\b`)
 	consoleURL       = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"<>]+`)
 )
 
-// consoleChangePrefixes asks JJ to resolve IDs in the repository, not just in
-// the visible log or console entries. Unresolved IDs retain their original text.
+// consoleChangePrefixes 请求 JJ 在仓库内解析 ID，而非仅依赖当前可见日志或控制台条目。
+// 无法解析的 ID 保留原文。
 func (r *ExecRunner) consoleChangePrefixes(ctx context.Context, req RunRequest, command, stdout, stderr string) map[string]string {
 	if req.Dir == "" {
 		return nil
@@ -465,8 +465,8 @@ func shortenConsoleChangeIDs(s string, prefixes map[string]string, includeSummar
 	})
 }
 
-// Resolve exact commit selectors before a mutation can hide their revisions.
-// This lookup is read-only and never changes the arguments passed to JJ.
+// 在变更操作可能隐藏相关修订之前，先解析精确提交选择器。
+// 该查询为只读操作，不会修改传给 JJ 的参数。
 func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) map[string]string {
 	if req.Dir == "" || len(req.Args) == 0 {
 		return nil
@@ -536,7 +536,7 @@ func consoleChangeLabels(command string, targets map[string]string) string {
 	return strings.Join(labels, ", ")
 }
 
-// RedactRemoteURLs removes URLs that may contain credentials or signed parameters.
+// RedactRemoteURLs 移除可能包含凭据或签名参数的 URL。
 func RedactRemoteURLs(s string) string {
 	return consoleURL.ReplaceAllStringFunc(s, func(raw string) string {
 		if !RemoteURLSafeForLog(raw) {
@@ -559,7 +559,7 @@ func truncateCaptured(s string) string {
 	return s[:n] + "…"
 }
 
-// RemoteErrorKind classifies common non-interactive remote sync failures.
+// RemoteErrorKind 对常见的非交互式远端同步失败进行分类。
 type RemoteErrorKind uint8
 
 const (
@@ -568,7 +568,7 @@ const (
 	RemoteErrorAuth
 )
 
-// ClassifyRemoteError inspects a failed remote RunResult for timeout or authentication hints.
+// ClassifyRemoteError 检查失败的远端 RunResult 中是否包含超时或认证提示。
 func ClassifyRemoteError(res RunResult) RemoteErrorKind {
 	if res.Err != nil && (errors.Is(res.Err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(res.Err.Error()), "timed out")) {
 		return RemoteErrorTimeout
@@ -596,7 +596,7 @@ func ClassifyRemoteError(res RunResult) RemoteErrorKind {
 	return RemoteErrorOther
 }
 
-// FormatRemoteError wraps a remote command failure with user-actionable diagnostics.
+// FormatRemoteError 为远端命令失败包装用户可操作的诊断信息。
 func FormatRemoteError(op string, res RunResult) error {
 	base := resultError(op, res)
 	if base == nil {

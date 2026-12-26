@@ -55,7 +55,7 @@ func TestMigrateLegacyStorePreservesNewerGitReview_Slow(t *testing.T) {
 		t.Fatalf("migration changed newer review: %v, %v", records, err)
 	}
 
-	// A failed write must not publish an unpersisted state to the UI or ref.
+	// 写入失败时不得将未持久化的状态暴露给 UI 或引用。
 	lockPath := filepath.Join(gitDir, filepath.FromSlash(ReviewRef+".lock"))
 	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -118,8 +118,8 @@ func TestEditGitRecordsIsolatesPerReviewerState_Slow(t *testing.T) {
 		return out
 	}
 
-	// Alice updates her note via EditGitRecords after Bob's newer Confirmed record exists.
-	// Alice must keep her own Pending status and files without inheriting Bob's Confirmed state or files.
+	// Bob 已存在更新的 Confirmed 记录后，Alice 通过 EditGitRecords 更新备注。
+	// Alice 必须保留自己的 Pending 状态和文件列表，不得继承 Bob 的 Confirmed 状态或文件。
 	afterNote, err := EditGitRecords(ctx, backend, func(store *Store) error {
 		return store.SetNote(rev, "alice updated note", "alice@example.com")
 	})
@@ -139,8 +139,8 @@ func TestEditGitRecordsIsolatesPerReviewerState_Slow(t *testing.T) {
 		t.Fatalf("bob record changed by alice SetNote: %+v", bob)
 	}
 
-	// Alice toggles a reviewed file via EditGitRecords: still preserves her Pending status and note,
-	// never inherits Bob's files or Confirmed status.
+	// Alice 通过 EditGitRecords 切换已审文件：仍保留其 Pending 状态与备注，
+	// 不得继承 Bob 的文件或 Confirmed 状态。
 	afterFile, err := EditGitRecords(ctx, backend, func(store *Store) error {
 		return store.SetFileReviewed(rev, "shared.go", "alice@example.com", true)
 	})
@@ -160,8 +160,8 @@ func TestEditGitRecordsIsolatesPerReviewerState_Slow(t *testing.T) {
 		t.Fatalf("bob record changed by alice SetFileReviewed: %+v", bob)
 	}
 
-	// A new reviewer (Charlie) with no prior record calling SetFileReviewed starts fresh
-	// as StatusUnreviewed and never inherits Alice's or Bob's fields.
+	// 没有历史记录的新评审人（Charlie）调用 SetFileReviewed 时从 StatusUnreviewed 开始，
+	// 不得继承 Alice 或 Bob 的字段。
 	afterCharlie, err := EditGitRecords(ctx, backend, func(store *Store) error {
 		return store.SetFileReviewed(rev, "charlie.go", "charlie@example.com", true)
 	})

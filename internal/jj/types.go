@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// RepoKind identifies whether a directory is a JJ repo, plain Git repo, or neither.
+// RepoKind 标识目录是 JJ 仓库、普通 Git 仓库还是非仓库。
 type RepoKind uint8
 
 const (
@@ -15,7 +15,7 @@ const (
 	RepoKindGit
 )
 
-// FileStatus represents how a file changed in a revision.
+// FileStatus 表示文件在某个修订中的变更类型。
 type FileStatus string
 
 const (
@@ -27,7 +27,7 @@ const (
 	FileUnknown  FileStatus = "?"
 )
 
-// RefList unmarshals jj JSON reference arrays whether jj emits plain strings or ref objects.
+// RefList 兼容解析 jj 输出的 JSON 引用数组（纯字符串或引用对象）。
 type RefList []string
 
 func (r *RefList) UnmarshalJSON(data []byte) error {
@@ -65,7 +65,7 @@ func (r *RefList) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Revision describes one Jujutsu commit/change parsed from jj log JSONL.
+// Revision 描述从 jj log JSONL 解析出的一条 Jujutsu 提交/变更。
 type Revision struct {
 	ChangeID           string   `json:"change_id"`
 	ChangeIDShort      string   `json:"change_id_short"`
@@ -91,7 +91,7 @@ type Revision struct {
 	Tags               RefList  `json:"tags"`
 }
 
-// DisplayChangeID returns an 8-character Change ID with /offset appended when divergent.
+// DisplayChangeID 返回 8 字符 Change ID，分叉时附加 /offset。
 func (r Revision) DisplayChangeID() string {
 	id := r.ChangeID
 	if len(id) > 8 {
@@ -106,7 +106,7 @@ func (r Revision) DisplayChangeID() string {
 	return id
 }
 
-// ShortCommitID returns an 8-character Commit ID prefix.
+// ShortCommitID 返回 8 字符 Commit ID 前缀。
 func (r Revision) ShortCommitID() string {
 	if len(r.CommitID) > 8 {
 		return r.CommitID[:8]
@@ -114,7 +114,7 @@ func (r Revision) ShortCommitID() string {
 	return r.CommitID
 }
 
-// Summary returns the first non-empty line of the revision description.
+// Summary 返回修订描述中的第一条非空行。
 func (r Revision) Summary() string {
 	for _, line := range strings.Split(r.Description, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -125,7 +125,7 @@ func (r Revision) Summary() string {
 	return ""
 }
 
-// ChangedFile describes a modified path in a revision.
+// ChangedFile 描述修订中的一个变更路径。
 type ChangedFile struct {
 	Path    string
 	OldPath string
@@ -135,7 +135,7 @@ type ChangedFile struct {
 	Binary  bool
 }
 
-// DiffResult holds the output of a single-file git diff query.
+// DiffResult 保存单文件 git diff 查询的输出。
 type DiffResult struct {
 	Path      string
 	Patch     string
@@ -144,7 +144,7 @@ type DiffResult struct {
 	Binary    bool
 }
 
-// Bookmark represents a local or remote Jujutsu bookmark parsed from jj bookmark list.
+// Bookmark 表示从 jj bookmark list 解析出的本地或远端 Jujutsu 书签。
 type Bookmark struct {
 	Name              string `json:"name"`
 	Remote            string `json:"remote"`
@@ -157,12 +157,12 @@ type Bookmark struct {
 	TargetDescription string `json:"target_description"`
 }
 
-// IsRemote reports whether this bookmark belongs to a remote.
+// IsRemote 报告该书签是否属于远端。
 func (b Bookmark) IsRemote() bool {
 	return b.Remote != ""
 }
 
-// FullName returns name or name@remote for remote bookmarks.
+// FullName 返回 name，远端书签则返回 name@remote。
 func (b Bookmark) FullName() string {
 	if b.Remote != "" {
 		return b.Name + "@" + b.Remote
@@ -170,7 +170,7 @@ func (b Bookmark) FullName() string {
 	return b.Name
 }
 
-// TargetSummary returns the first non-empty line of the target revision description.
+// TargetSummary 返回目标修订描述中的第一条非空行。
 func (b Bookmark) TargetSummary() string {
 	for _, line := range strings.Split(b.TargetDescription, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
@@ -180,7 +180,7 @@ func (b Bookmark) TargetSummary() string {
 	return ""
 }
 
-// ShortChangeID returns an 8-character target Change ID prefix.
+// ShortChangeID 返回 8 字符目标 Change ID 前缀。
 func (b Bookmark) ShortChangeID() string {
 	if len(b.TargetChangeID) > 8 {
 		return b.TargetChangeID[:8]
@@ -188,7 +188,7 @@ func (b Bookmark) ShortChangeID() string {
 	return b.TargetChangeID
 }
 
-// Tag represents a local or remote Jujutsu tag parsed from jj tag list.
+// Tag 表示从 jj tag list 解析出的本地或远端 Jujutsu 标签。
 type Tag struct {
 	Name           string `json:"name"`
 	Remote         string `json:"remote"`
@@ -200,12 +200,12 @@ type Tag struct {
 	TargetChangeID string `json:"target_change_id"`
 }
 
-// IsRemote reports whether this tag belongs to a remote.
+// IsRemote 报告该标签是否属于远端。
 func (t Tag) IsRemote() bool {
 	return t.Remote != ""
 }
 
-// FullName returns name or name@remote for remote tags.
+// FullName 返回 name，远端标签则返回 name@remote。
 func (t Tag) FullName() string {
 	if t.Remote != "" {
 		return t.Name + "@" + t.Remote
@@ -213,7 +213,7 @@ func (t Tag) FullName() string {
 	return t.Name
 }
 
-// Workspace represents a Jujutsu workspace parsed from jj workspace list.
+// Workspace 表示从 jj workspace list 解析出的 Jujutsu 工作区。
 type Workspace struct {
 	Name              string `json:"name"`
 	Current           bool   `json:"current"`
@@ -223,7 +223,7 @@ type Workspace struct {
 	TargetDescription string `json:"target_description"`
 }
 
-// ShortChangeID returns an 8-character target Change ID prefix.
+// ShortChangeID 返回 8 字符目标 Change ID 前缀。
 func (w Workspace) ShortChangeID() string {
 	if len(w.TargetChangeID) > 8 {
 		return w.TargetChangeID[:8]
@@ -231,7 +231,7 @@ func (w Workspace) ShortChangeID() string {
 	return w.TargetChangeID
 }
 
-// TargetSummary returns the first non-empty line of the target revision description.
+// TargetSummary 返回目标修订描述中的第一条非空行。
 func (w Workspace) TargetSummary() string {
 	for _, line := range strings.Split(w.TargetDescription, "\n") {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
@@ -241,13 +241,13 @@ func (w Workspace) TargetSummary() string {
 	return ""
 }
 
-// Remote represents a configured Git remote.
+// Remote 表示已配置的 Git 远端。
 type Remote struct {
 	Name string
 	URL  string
 }
 
-// Operation represents one repository operation entry from jj op log.
+// Operation 表示从 jj op log 读取的一条仓库操作记录。
 type Operation struct {
 	ID            string `json:"id"`
 	IDShort       string `json:"id_short"`
@@ -261,7 +261,7 @@ type Operation struct {
 	WorkspaceName string `json:"workspace_name"`
 }
 
-// ShortID returns IDShort or an 8/12-character prefix of ID.
+// ShortID 返回 IDShort 或 ID 的 8/12 字符前缀。
 func (o Operation) ShortID() string {
 	if o.IDShort != "" {
 		return o.IDShort
@@ -272,7 +272,7 @@ func (o Operation) ShortID() string {
 	return o.ID
 }
 
-// SquashOptions configures jj squash.
+// SquashOptions 配置 jj squash。
 type SquashOptions struct {
 	FromCommitID   string
 	IntoCommitID   string
@@ -282,7 +282,7 @@ type SquashOptions struct {
 	KeepEmptied    bool
 }
 
-// SplitOptions configures non-interactive file-based jj split.
+// SplitOptions 配置非交互式按文件拆分的 jj split。
 type SplitOptions struct {
 	CommitID     string
 	Paths        []string
@@ -293,7 +293,7 @@ type SplitOptions struct {
 	InsertBefore string
 }
 
-// RebaseOptions configures jj rebase.
+// RebaseOptions 配置 jj rebase。
 type RebaseOptions struct {
 	Mode            string // "revision", "source", "branch"
 	TargetCommitID  string
@@ -303,7 +303,7 @@ type RebaseOptions struct {
 	SimplifyParents bool
 }
 
-// GitPushOptions configures jj git push and dry-run previews.
+// GitPushOptions 配置 jj git push 及 dry-run 预览。
 type GitPushOptions struct {
 	Remote                string
 	Bookmarks             []string
@@ -317,7 +317,7 @@ type GitPushOptions struct {
 	DryRun                bool
 }
 
-// FileContentResult holds raw file bytes retrieved at a specific revision via jj file show.
+// FileContentResult 保存通过 jj file show 在指定修订获取的原始文件字节。
 type FileContentResult struct {
 	Path      string
 	Data      []byte

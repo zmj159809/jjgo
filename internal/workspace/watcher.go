@@ -10,11 +10,11 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// WatcherFactory starts watching dir and calls onChange whenever files inside dir change.
-// Returning a stop function that releases all watch handles and waits for completion.
+// WatcherFactory 启动对 dir 的监听，在目录内文件发生变化时调用 onChange。
+// 返回的 stop 函数负责释放全部监听句柄并等待后台协程结束。
 type WatcherFactory func(ctx context.Context, dir string, onChange func()) (stop func(), err error)
 
-// MyGoWatcherFactory returns the production WatcherFactory backed by mygo.WatchFiles.
+// MyGoWatcherFactory 返回基于 mygo.WatchFiles 实现的生产环境 WatcherFactory。
 func MyGoWatcherFactory() WatcherFactory {
 	return func(ctx context.Context, dir string, onChange func()) (func(), error) {
 		watchCtx, cancel := context.WithCancel(ctx)

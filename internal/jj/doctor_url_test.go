@@ -28,7 +28,7 @@ func TestDoctorRemoteCredentialsNeverLogged(t *testing.T) {
 			t.Errorf("rejected %q", u)
 		}
 	}
-	// Simulate an externally configured repository, bypassing the app's validation.
+	// 模拟绕过应用校验的外部仓库配置。
 	raw := "https://" + token + "@example.invalid/repo"
 	cmd := exec.Command("jj", "git", "remote", "add", "origin", raw)
 	cmd.Dir = dir

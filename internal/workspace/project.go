@@ -11,7 +11,7 @@ import (
 
 const defaultOpLogLimit = 100
 
-// Snapshot represents a consistent, single-operation repository state read via --at-op.
+// Snapshot 表示通过 --at-op 读取的单个操作点一致的仓库状态快照。
 type Snapshot struct {
 	Divergent   []jj.Revision
 	OpID        string
@@ -28,7 +28,8 @@ type Snapshot struct {
 	Workspaces  []jj.Workspace
 }
 
-// Project owns the jj.Client, op_heads watcher, and atomic snapshot reader for one repository.
+// Project 管理单个仓库的 jj.Client、op_heads 监听器及原子快照读取。
+// checkMu 串行化外部 op_id 轮询，watchGen 防止旧监听启动流程覆盖已停止的新状态。
 type Project struct {
 	ID     string
 	Name   string
@@ -42,7 +43,7 @@ type Project struct {
 	watchGen  uint64
 }
 
-// NewProject builds a Project from a config entry and jj.Runner.
+// NewProject 根据配置条目与 jj.Runner 构建 Project。
 func NewProject(entry config.ProjectEntry, runner jj.Runner) *Project {
 	return &Project{
 		ID:     entry.ID,
@@ -52,14 +53,14 @@ func NewProject(entry config.ProjectEntry, runner jj.Runner) *Project {
 	}
 }
 
-// LastOpID returns the last observed operation ID for this project.
+// LastOpID 返回该项目最后观测到的操作 ID。
 func (p *Project) LastOpID() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.lastOpID
 }
 
-// FetchSnapshot resolves the current op_id (optionally snapshotting @ once) and reads all views atomically.
+// FetchSnapshot 解析当前 op_id（可选对 @ 执行一次快照）并原子读取各视图数据。
 func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, opLimit int, snapshot bool) (Snapshot, error) {
 	lastOp := p.LastOpID()
 	opID, err := p.Client.CurrentOpID(ctx, snapshot)
@@ -74,8 +75,8 @@ func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, op
 	return p.FetchSnapshotAtOp(ctx, opID, revset, logLimit, opLimit)
 }
 
-// FetchSnapshotAtOp loads a full atomic snapshot at the exact opID without snapshotting or mutating op_heads.
-// Pass opLimit < 0 to skip loading OpLog (marking OpsHasMore=true for lazy loading).
+// FetchSnapshotAtOp 在精确的 opID 处加载完整原子快照，不触发工作区快照也不修改 op_heads。
+// 传入 opLimit < 0 可跳过 OpLog 加载（并将 OpsHasMore 标记为 true 以便懒加载）。
 func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, logLimit, opLimit int) (Snapshot, error) {
 	if opID == "" {
 		return Snapshot{}, errors.New("opID is required")
@@ -114,7 +115,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}
 	go func() {
 		defer wg.Done()
-		// Independent of the log revset: a sibling may be filtered out.
+		// 独立于日志 revset 查询：分叉的兄弟节点可能被当前过滤条件排除。
 		divergent, _ = p.Client.LogLite(ctx, opID, "divergent()", 0)
 	}()
 	go func() {
@@ -175,7 +176,7 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 		wcFiles, _ = p.Client.RevisionFiles(ctx, opID, wc.CommitID)
 	}
 
-	// Non-fatal metadata errors degrade cleanly if core Log succeeded.
+	// 核心 Log 成功时，非致命元数据错误应优雅降级。
 	if bmsErr != nil {
 		bms = nil
 	}
@@ -215,8 +216,8 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	}, nil
 }
 
-// CheckExternalOpChange queries the latest op_id with --ignore-working-copy (never touching op_heads)
-// and reports changed=true only if it differs from the last known op_id.
+// CheckExternalOpChange 使用 --ignore-working-copy 查询最新 op_id（绝不写入 op_heads），
+// 仅当与上次已知 op_id 不同时返回 changed=true。
 func (p *Project) CheckExternalOpChange(ctx context.Context) (string, bool, error) {
 	p.checkMu.Lock()
 	defer p.checkMu.Unlock()
@@ -242,7 +243,7 @@ func (p *Project) CheckExternalOpChange(ctx context.Context) (string, bool, erro
 	return "", false, ctx.Err()
 }
 
-// StartWatch begins watching .jj/repo/op_heads using factory and calls onOpChanged when an external op change occurs.
+// StartWatch 使用 factory 开始监听 .jj/repo/op_heads，并在检测到外部操作变更时调用 onOpChanged。
 func (p *Project) StartWatch(factory WatcherFactory, onOpChanged func(projectID, newOpID string)) error {
 	if factory == nil {
 		return nil
@@ -308,7 +309,7 @@ func (p *Project) StartWatch(factory WatcherFactory, onOpChanged func(projectID,
 	return nil
 }
 
-// StopWatch stops the active op_heads watcher if running.
+// StopWatch 停止当前正在运行的 op_heads 监听器（若存在）。
 func (p *Project) StopWatch() {
 	p.mu.Lock()
 	stop := p.watchStop

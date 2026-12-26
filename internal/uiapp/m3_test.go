@@ -80,7 +80,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Compare @- with @.
+	// 对比 @- 与 @。
 	var v1ID, v2ID string
 	for _, r := range p.Revisions {
 		if r.Summary() == "feat: v1 assets" {
@@ -124,7 +124,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Switch to Side-by-Side Preview and inspect Markdown, JSON, and SVG.
+	// 切换到并排预览并检查 Markdown、JSON 和 SVG。
 	if err := tt.Click("Side-by-Side Preview"); err != nil {
 		t.Fatalf("click Side-by-Side Preview: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 		}
 	}
 
-	// Verify PNG image decoding in Log Render Preview.
+	// 验证 Log 渲染预览中的 PNG 图片解码。
 	app.setActiveView(p, ViewLog)
 	app.onSelectLogRevision(p, 1, p.Revisions[1])
 	waitUntil(t, tt, q, "v1 files loaded", func() bool {
@@ -162,7 +162,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 		t.Fatalf("unexpected PNG preview: kind=%v size=%dx%d", p.Preview.Kind, p.Preview.AfterBitmapW, p.Preview.AfterBitmapH)
 	}
 
-	// Swap direction button swaps From and To.
+	// 交换方向按钮会互换 From 与 To。
 	app.setActiveView(p, ViewCompare)
 	tt.Frame()
 	beforeFrom, beforeTo := p.CompareFromRev, p.CompareToRev
@@ -199,7 +199,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Find Alice's commit and select it.
+	// 找到 Alice 的提交并选中它。
 	aliceIdx := -1
 	var aliceRev jj.Revision
 	for i, r := range p.Revisions {
@@ -220,7 +220,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 		t.Fatalf("expected Review Panel and Unreviewed badge, texts=%q", tt.Texts())
 	}
 
-	// Mark Pending -> Confirmed + save multi-line note + check file reviewed.
+	// 标记 Pending -> Confirmed + 保存多行备注 + 勾选文件已审核。
 	if err := tt.Click("Mark Pending"); err != nil {
 		t.Fatalf("click Mark Pending: %v", err)
 	}
@@ -245,8 +245,8 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 		t.Fatalf("expected Reviewed: 1 / 1 badge, texts=%q", tt.Texts())
 	}
 
-	// Description-only update externally -> CommitID changes but content is unchanged, so the
-	// review must stay confirmed rather than becoming stale.
+	// 外部仅更新描述 -> CommitID 改变但内容未变，因此
+	// 审核状态必须保持 confirmed，而不是变为 stale。
 	if err := client.Describe(ctx, aliceRev.CommitID, "feat: alice endpoint v2"); err != nil {
 		t.Fatalf("Describe alice: %v", err)
 	}
@@ -259,7 +259,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 		t.Fatalf("description-only update must not make the review stale, texts=%q", tt.Texts())
 	}
 
-	// Actual content change -> Stale.
+	// 实际内容发生变更 -> Stale。
 	describedRev := p.selectedRevision()
 	if describedRev == nil {
 		t.Fatal("expected a selected revision after description update")
@@ -270,8 +270,8 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "api.go"), []byte("package api\nfunc V1() {}\nfunc V2() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Describe @ so the working-copy snapshot and the description happen in one revision;
-	// targeting the pre-edit commit ID here would diverge the change.
+	// 对 @ 执行 describe，使工作副本快照与描述在同一个修订中完成；
+	// 在此处指定编辑前的 commit ID 会导致 change 分叉。
 	if err := client.Describe(ctx, "@", "feat: alice endpoint v3"); err != nil {
 		t.Fatalf("Describe alice content update: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 		t.Fatalf("expected Needs Re-review (Stale) indicator, texts=%q", tt.Texts())
 	}
 
-	// Clicking Compare Reviewed ↔ Current opens Compare View with old vs new CommitID.
+	// 点击 Compare Reviewed ↔ Current 会以旧/新 CommitID 打开 Compare 视图。
 	if err := tt.Click("Compare Reviewed ↔ Current"); err != nil {
 		t.Fatalf("click Compare Reviewed ↔ Current: %v, texts=%q", err, tt.Texts())
 	}
@@ -292,7 +292,7 @@ func TestNonSelfReviewLifecycleAndStaleDetection_Slow(t *testing.T) {
 		return p.ActiveView == ViewCompare && !p.CompareLoading && p.CompareFromRev == aliceRev.CommitID
 	})
 
-	// Add alice@example.com to SelfEmailAliases -> Alice's commit is now treated as self.
+	// 将 alice@example.com 添加到 SelfEmailAliases -> Alice 的提交现视为本人提交。
 	app.setActiveView(p, ViewLog)
 	app.openSettingsDialog(SettingsTabIntegrations)
 	app.settingsDlg.SelfAliasesText = "alice@example.com"
@@ -315,7 +315,7 @@ func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
 	dir, runner, client := createShortM3Repo(t, "guard-repo")
 	ctx := context.Background()
 
-	// Self main commit
+	// 本人的 main 提交
 	if err := os.WriteFile(filepath.Join(dir, "main.txt"), []byte("main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -329,7 +329,7 @@ func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Non-self branch feat/alice
+	// 非本人分支 feat/alice
 	if err := client.New(ctx, mainID); err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Open Merge dialog -> merge feat/alice into main -> MergeGuard must intercept.
+	// 打开 Merge 对话框 -> 将 feat/alice 合并到 main -> MergeGuard 必须拦截。
 	app.openMergeDialog(p, "main", "feat/alice")
 	app.mergeDlg.Description = "merge: main + feat/alice"
 	tt.Frame()
@@ -371,7 +371,7 @@ func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
 		t.Fatalf("expected MergeGuard dialog title, texts=%q", tt.Texts())
 	}
 
-	// Click "Review" to jump straight to Alice's commit in Log.
+	// 点击 "Review" 直接跳转到 Log 中 Alice 的提交。
 	if err := tt.Click("Review"); err != nil {
 		t.Fatalf("click Review jump button: %v", err)
 	}
@@ -379,7 +379,7 @@ func TestMergeGuardInterceptionAndFlows_Slow(t *testing.T) {
 		t.Fatalf("expected guardDlg closed and jumped to aliceID=%q, got selected=%q", aliceID, p.SelectedCommitID)
 	}
 
-	// Re-trigger Merge -> Confirm All & Continue -> batch confirms Alice & creates 2-parent merge commit.
+	// 重新触发 Merge -> Confirm All & Continue -> 批量确认 Alice 并创建双父合并提交。
 	app.runMergeWithGuard(p, []string{"main", "feat/alice"}, "merge: main + feat/alice")
 	waitUntil(t, tt, q, "MergeGuard re-opened", func() bool {
 		return app.guardDlg.Open
@@ -440,7 +440,7 @@ func TestReviewGitRefSyncAndPush_Slow(t *testing.T) {
 		t.Fatalf("alice revision not found in %+v", p.Revisions)
 	}
 
-	// Simulate an old installation's JSON appearing before the first review push.
+	// 模拟首次审核推送前出现旧版本安装的 JSON 文件。
 	legacy, err := review.LoadStore(app.reviewsDir, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -454,8 +454,8 @@ func TestReviewGitRefSyncAndPush_Slow(t *testing.T) {
 	}
 	tt.Frame()
 
-	// Block the local ref update. Sync must show a failure instead of treating
-	// the absent local and remote refs as a successful empty sync.
+	// 阻塞本地引用更新。Sync 必须显示失败，而非将缺失的
+	// 本地与远端引用视为成功的空同步。
 	lock := filepath.Join(p.GitRefBackend.GitDir(), filepath.FromSlash(review.ReviewRef+".lock"))
 	if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
 		t.Fatal(err)
@@ -502,7 +502,7 @@ func TestReviewGitRefSyncAndPush_Slow(t *testing.T) {
 		return !p.ReviewBusy && err == nil && len(recs) == 1 && recs[0].ChangeID == aliceRev.ChangeID && recs[0].Status == review.StatusConfirmed
 	})
 
-	// Push to the bare remote with the default review option.
+	// 使用默认审核选项推送到裸远端。
 	if err := tt.Click("Push"); err != nil {
 		t.Fatalf("click Push: %v", err)
 	}
@@ -525,7 +525,7 @@ func TestReviewGitRefSyncAndPush_Slow(t *testing.T) {
 		t.Fatalf("expected confirmed review on bare remote after push, got %v, %v", recs, err)
 	}
 
-	// A relocated exe has a different portable data directory. No copying is needed.
+	// 移动后的可执行文件具有独立的便携数据目录，无需复制。
 	fresh, freshUI, freshQ := newTestApp(t, i18n.LocaleEn)
 	fresh.OpenDirectory(dir)
 	waitUntil(t, freshUI, freshQ, "repo reopens from new data directory", func() bool {

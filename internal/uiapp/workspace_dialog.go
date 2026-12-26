@@ -13,7 +13,7 @@ import (
 	"jjgo/internal/jj"
 )
 
-// WorkspaceCreateDialogState holds state for creating a new workspace via jj workspace add.
+// WorkspaceCreateDialogState 保存通过 jj workspace add 创建新工作区的状态。
 type WorkspaceCreateDialogState struct {
 	Open          bool
 	ProjectID     string
@@ -27,7 +27,7 @@ type WorkspaceCreateDialogState struct {
 	OpenAfter     bool
 }
 
-// WorkspaceForgetNoticeState informs the user to delete a directory manually after jj workspace forget fallback.
+// WorkspaceForgetNoticeState 在 jj workspace forget 回退后提示用户手动删除目录。
 type WorkspaceForgetNoticeState struct {
 	Open          bool
 	WorkspaceName string

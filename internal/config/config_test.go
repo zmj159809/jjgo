@@ -179,7 +179,7 @@ func TestOpenProjectTabManagement(t *testing.T) {
 	p2 := cfg.UpsertProject(`D:\repos\two`, t1.Add(time.Minute))
 	p3 := cfg.UpsertProject(`D:\repos\three`, t1.Add(2*time.Minute))
 
-	cfg.AddOpenProject(p1.ID) // duplicate should be ignored
+	cfg.AddOpenProject(p1.ID) // 重复添加应被忽略
 	cfg.AddOpenProject("")
 	if len(cfg.OpenProjectIDs) != 3 {
 		t.Fatalf("OpenProjectIDs = %v, want 3 unique items", cfg.OpenProjectIDs)
@@ -188,19 +188,19 @@ func TestOpenProjectTabManagement(t *testing.T) {
 		t.Fatalf("ActiveProjectID = %q, want %q", cfg.ActiveProjectID, p3.ID)
 	}
 
-	// Removing active middle/last tab selects adjacent tab.
+	// 移除活动的中间/末尾标签页时应选中相邻标签页。
 	cfg.RemoveOpenProject(p3.ID)
 	if cfg.ActiveProjectID != p2.ID {
 		t.Fatalf("ActiveProjectID after removing p3 = %q, want %q", cfg.ActiveProjectID, p2.ID)
 	}
 
-	// Removing non-active tab keeps active unchanged.
+	// 移除非活动标签页时保持当前活动标签页不变。
 	cfg.RemoveOpenProject(p1.ID)
 	if cfg.ActiveProjectID != p2.ID || len(cfg.OpenProjectIDs) != 1 {
 		t.Fatalf("unexpected state after removing p1: active=%q open=%v", cfg.ActiveProjectID, cfg.OpenProjectIDs)
 	}
 
-	// Removing last tab clears ActiveProjectID.
+	// 移除最后一个标签页时应清空 ActiveProjectID。
 	cfg.RemoveOpenProject(p2.ID)
 	if cfg.ActiveProjectID != "" || len(cfg.OpenProjectIDs) != 0 {
 		t.Fatalf("expected empty open state, active=%q open=%v", cfg.ActiveProjectID, cfg.OpenProjectIDs)
@@ -309,8 +309,7 @@ func TestUpsertProjectDeduplicatesAndOrdersRecentFirst(t *testing.T) {
 		t.Fatalf("unexpected order after 2 inserts: %+v", cfg.Projects)
 	}
 
-	// Re-open alpha with a trailing separator everywhere and Windows case
-	// variation where paths are case-insensitive.
+	// 在所有平台带尾部分隔符重新打开 alpha，并在 Windows 大小写不敏感路径上测试大小写变化。
 	reopenedAlphaPath := strings.ToUpper(alphaPath) + string(filepath.Separator)
 	cfg.UpsertProject(reopenedAlphaPath, t3)
 	wantCount := 2
@@ -495,7 +494,7 @@ func TestEnsurePortablePathsReadOnlyFallback(t *testing.T) {
 		if err := os.MkdirAll(portableDir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		// Occupying <portable>/data with a regular file forces os.MkdirAll to fail on all OSes.
+		// 用普通文件占用 <portable>/data，使 os.MkdirAll 在所有操作系统上都会失败。
 		if err := os.WriteFile(filepath.Join(portableDir, DefaultDataDirName), []byte("blocked"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -600,7 +599,7 @@ func TestConfigUpperBoundClamping(t *testing.T) {
 		t.Fatalf("RemoteTimeoutSec = %d, want clamped %d", got.RemoteTimeoutSec, MaxAllowedRemoteTimeoutSec)
 	}
 
-	// Verify Save also clamps excessive values and preserves values at the exact upper bound.
+	// 验证 Save 也会截断超限值，并保留恰好处于上限边界的值。
 	cfg := DefaultConfig()
 	cfg.LogLimit = MaxAllowedLogLimit + 1
 	cfg.MaxPreviewBytes = MaxAllowedPreviewBytes + 1
@@ -616,7 +615,7 @@ func TestConfigUpperBoundClamping(t *testing.T) {
 		t.Fatalf("Save/Load failed to clamp upper bounds: log=%d preview=%d timeout=%d", reloaded.LogLimit, reloaded.MaxPreviewBytes, reloaded.RemoteTimeoutSec)
 	}
 
-	// Verify exact valid values within bounds are preserved.
+	// 验证处于合法上限边界内的精确值不会被改动。
 	cfg.LogLimit = MaxAllowedLogLimit
 	cfg.MaxPreviewBytes = MaxAllowedPreviewBytes
 	cfg.RemoteTimeoutSec = MaxAllowedRemoteTimeoutSec

@@ -22,7 +22,7 @@ import (
 	"jjgo/internal/theme"
 )
 
-// SettingsTab selects the active section in the 6-tab Preferences dialog.
+// SettingsTab 选择 6 标签偏好设置对话框中的当前分区。
 type SettingsTab uint8
 
 const (
@@ -34,7 +34,7 @@ const (
 	SettingsTabAbout
 )
 
-// SettingsDialogState holds editable preferences, live-preview rollback snapshots, and async JJ diagnostics.
+// SettingsDialogState 保存可编辑偏好设置、实时预览回滚快照与异步 JJ 诊断信息。
 type SettingsDialogState struct {
 	Open    bool
 	WasOpen bool
@@ -69,7 +69,7 @@ type SettingsDialogState struct {
 
 	ShortcutQuery string
 
-	// Rollback snapshot taken when opening Settings for Cancel/Escape reversion.
+	// 打开设置时拍摄的回滚快照，用于 Cancel/Escape 还原。
 	OrigThemeID              string
 	OrigUIFontFamily         string
 	OrigUIFontSize           float32
@@ -82,10 +82,10 @@ type SettingsDialogState struct {
 	OrigAnnotateShowAuthor   bool
 	OrigAnnotateShowTime     bool
 
-	// Async JJ / GitHub environment diagnostics.
+	// 异步 JJ / GitHub 环境诊断。
 	LoadGen       uint64
 	JJVersion     string
-	JJConfigScope string // "user" or "repo"
+	JJConfigScope string // "user" 或 "repo"
 	JJUserName    string
 	JJUserEmail   string
 	JJDiffEditor  string
@@ -446,7 +446,7 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 		panel.Width(820).Height(560).Padding(0).Gap(0).Radius(t.Radius * 1.5).Clip()
 
 		ui.Row(c).Fill().Children(func() {
-			// Left navigation rail
+			// 左侧导航栏
 			ui.Column(c.Key("settings-nav-rail")).Width(198).FillHeight().Background(a.theme.SidebarBg).Padding(t.Space(3), t.Space(2)).Gap(t.Space(2)).Children(func() {
 				ui.Row(c).Padding(t.Space(0.5), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 					a.renderAppLogo(c, 22)
@@ -499,7 +499,7 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 
 			ui.Box(c).Width(1).FillHeight().Background(a.theme.PanelDivider)
 
-			// Right content column
+			// 右侧内容列
 			ui.Column(c.Key("settings-body-col")).Grow(1).MinWidth(0).FillHeight().Background(t.Background).Children(func() {
 				a.renderSettingsTabHeader(c)
 				ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
@@ -605,7 +605,7 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 						Background(t.Background).Border(1, cardBorder).
 						Children(func() {
 							ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-								// Mini palette swatch preview
+								// 迷你色板预览
 								ui.Row(c).Padding(3).Gap(2).Background(bg).Border(1, a.theme.SubtleBorder).Radius(4).AlignItems(ui.Center).Children(func() {
 									ui.Box(c).Size(10, 14).Radius(2).Background(surf)
 									ui.Box(c).Size(10, 14).Radius(2).Background(acc)
@@ -651,7 +651,7 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 
 		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 
-		// Interface Zoom
+		// 界面缩放
 		components.Text(c, a.tr.T("settings.appearance.zoom")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
 			for _, z := range []float32{0.85, 0.90, 1.00, 1.10, 1.25} {
@@ -669,7 +669,7 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 			}
 		})
 
-		// Row Density
+		// 行密度
 		components.Text(c, a.tr.T("settings.appearance.density")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Children(func() {
 			for _, d := range []struct{ id, key string }{
@@ -688,7 +688,7 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 			}
 		})
 
-		// Default Diff Layout
+		// 默认 Diff 布局
 		components.Text(c, a.tr.T("settings.appearance.diff_layout")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Children(func() {
 			for _, l := range []struct{ id, key string }{

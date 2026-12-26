@@ -2,12 +2,12 @@ package resources
 
 import _ "embed"
 
-// AppIconPNG holds the embedded 512x512 RGBA PNG application icon.
+// AppIconPNG 保存内嵌的 512x512 RGBA PNG 应用图标。
 //
 //go:embed icon.png
 var AppIconPNG []byte
 
-// AppIconSVG holds the embedded vector SVG source for the application icon.
+// AppIconSVG 保存内嵌的应用图标矢量 SVG 源码。
 //
 //go:embed icon.svg
 var AppIconSVG []byte

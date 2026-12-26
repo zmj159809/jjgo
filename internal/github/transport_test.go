@@ -15,7 +15,8 @@ import (
 	"time"
 )
 
-// Verify the installed JJ transport consumes our ephemeral, URL-scoped Authorization header. A local smart-HTTP advertisement describes an empty repo. Never use real host config or credentials.
+// 验证已安装的 JJ 传输层会消费我们临时的、限定于 URL 的 Authorization 请求头。
+// 本地 smart-HTTP 广播描述一个空仓库；绝不使用真实宿主配置或凭据。
 func TestRealJJAuthenticatedLoopback(t *testing.T) {
 	bin, e := exec.LookPath("jj")
 	if e != nil {

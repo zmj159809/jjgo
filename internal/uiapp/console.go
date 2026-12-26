@@ -151,7 +151,7 @@ func (a *App) renderConsoleDrawer(c *ui.Context) {
 
 func (a *App) renderConsoleList(c *ui.Context) {
 	t := c.Theme()
-	// Show newest entries first.
+	// 最新条目显示在最前。
 	n := len(a.commandLogs)
 	a.consoleList.RowHeight = 24
 	a.consoleList.Selected = &a.consoleSelectedRow

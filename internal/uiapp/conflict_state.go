@@ -136,7 +136,7 @@ func loadConflictDocument(ctx context.Context, c *jj.Client, root string, head j
 	return d, nil
 }
 
-// The button explicitly confirms changing @; simply opening a historical change never edits it.
+// 按钮显式确认修改 @；仅打开历史变更绝不会编辑它。
 func (a *App) editConflictRevision(p *ProjectUIState) {
 	s := &p.ConflictUI
 	if s.busy || !s.loaded || s.rev.Immutable || s.rev.CommitID == s.head.Commit {
@@ -175,7 +175,7 @@ func (a *App) editConflictRevision(p *ProjectUIState) {
 	})
 }
 
-// Verification snapshots the write and requires both logical change identity and removal of the exact path.
+// 校验会对写入结果拍摄快照，并要求逻辑变更身份一致且该精确路径已移除。
 func verifyConflictResolved(ctx context.Context, c *jj.Client, head jj.ConflictHead, path string) (jj.ConflictHead, error) {
 	h, err := c.ConflictHead(ctx)
 	if err != nil {

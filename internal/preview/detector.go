@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Kind identifies how a file should be previewed.
+// Kind 标识文件的预览方式。
 type Kind uint8
 
 const (
@@ -18,7 +18,7 @@ const (
 	KindBinary
 )
 
-// DetectKind classifies filePath (and optional sample bytes) into a preview Kind.
+// DetectKind 根据 filePath（及可选的采样字节）分类返回预览 Kind。
 func DetectKind(filePath string, data []byte) Kind {
 	ext := strings.ToLower(path.Ext(strings.ReplaceAll(strings.TrimSpace(filePath), `\`, `/`)))
 	switch ext {
@@ -37,7 +37,7 @@ func DetectKind(filePath string, data []byte) Kind {
 	return KindCode
 }
 
-// SupportsRenderPreview reports whether kind has a rich non-diff rendered preview.
+// SupportsRenderPreview 报告 kind 是否支持非差异的富文本/可视化渲染预览。
 func SupportsRenderPreview(k Kind) bool {
 	switch k {
 	case KindMarkdown, KindImage, KindSVG, KindStructured:
@@ -47,7 +47,7 @@ func SupportsRenderPreview(k Kind) bool {
 	}
 }
 
-// IsBinaryData inspects up to the first 8 KiB for NUL bytes.
+// IsBinaryData 检查前 8 KiB 数据中是否包含 NUL 字节。
 func IsBinaryData(data []byte) bool {
 	if len(data) == 0 {
 		return false
@@ -59,8 +59,8 @@ func IsBinaryData(data []byte) bool {
 	return bytes.IndexByte(sample, 0) >= 0
 }
 
-// ResolveMarkdownAssetPath resolves a relative image URL inside mdFilePath to a clean repository path.
-// External URLs (http/https/data/mailto), fragments (#...), and paths escaping repo root return ok=false.
+// ResolveMarkdownAssetPath 将 mdFilePath 中的相对图片 URL 解析为规范的仓库内路径。
+// 外部 URL（http/https/data/mailto）、页内锚点（#...）以及逃逸出仓库根目录的路径都会返回 ok=false。
 func ResolveMarkdownAssetPath(mdFilePath, imgURL string) (string, bool) {
 	u := strings.TrimSpace(imgURL)
 	if u == "" || strings.HasPrefix(u, "#") {

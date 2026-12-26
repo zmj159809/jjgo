@@ -11,13 +11,14 @@ import (
 	"unsafe"
 )
 
+// CanRemember 报告当前平台是否支持持久化加密保存 GitHub PAT。
 const CanRemember = true
 
 func hideWindow(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }
 
-// Only the current Windows user can decrypt; never opt in to CRYPTPROTECT_LOCAL_MACHINE.
+// 仅当前 Windows 用户可解密；绝不启用 CRYPTPROTECT_LOCAL_MACHINE。
 func dpapi(data []byte, encrypt bool) ([]byte, error) {
 	if len(data) == 0 || len(data) > 16384 {
 		return nil, errors.New("invalid credential blob")
@@ -38,6 +39,7 @@ func dpapi(data []byte, encrypt bool) ([]byte, error) {
 	defer clear(b)
 	return append([]byte(nil), b...), nil
 }
+// Seal 使用 Windows DPAPI 加密 GitHub PAT 并返回 Base64 编码字符串。
 func Seal(t string) (string, error) {
 	if !validToken(t) {
 		return "", errors.New("invalid GitHub PAT")
@@ -47,6 +49,7 @@ func Seal(t string) (string, error) {
 	cipher, e := dpapi(b, true)
 	return base64.StdEncoding.EncodeToString(cipher), e
 }
+// Unseal 使用 Windows DPAPI 解密此前通过 Seal 保存的 Base64 编码 GitHub PAT。
 func Unseal(s string) (string, error) {
 	if len(s) > 24000 {
 		return "", errors.New("invalid saved PAT")

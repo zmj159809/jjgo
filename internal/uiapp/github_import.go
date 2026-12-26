@@ -25,7 +25,7 @@ type githubImportState struct {
 	page                                            int
 	generation                                      uint64
 	cancel                                          context.CancelFunc
-	backend                                         githubBackend // tests can supply a fully offline implementation
+	backend                                         githubBackend // 测试可注入完全离线的实现
 }
 
 func (a *App) cancelGitHubImport() {
@@ -174,7 +174,7 @@ func (a *App) saveGitHubPAT(forget bool) {
 	})
 }
 
-// renderGitHubImportDialog does not access credentials or the network until Browse or Clone is requested.
+// renderGitHubImportDialog 在用户请求 Browse 或 Clone 前不会访问凭据或网络。
 func (a *App) renderGitHubImportDialog(c *ui.Context) {
 	s := &a.importUI
 	t := a.tr.T

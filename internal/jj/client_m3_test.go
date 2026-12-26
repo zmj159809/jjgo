@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// 1x1 transparent PNG bytes.
+// 1x1 透明 PNG 字节数据。
 const testPNG1x1Base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
 
 func initShortTestJJRepo(t *testing.T) (string, *ExecRunner, *Client) {
@@ -33,7 +33,7 @@ func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Commit 1 (base)
+	// 提交 1（基准）
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
 	baseRevs, _ := client.Log(ctx, op1, "@-", 1)
 	baseCommit := baseRevs[0].CommitID
 
-	// Commit 2 (target)
+	// 提交 2（目标）
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# v2\nupdated\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
 	v2Revs, _ := client.Log(ctx, op2, "@-", 1)
 	v2Commit := v2Revs[0].CommitID
 
-	// 1. DiffRangeFiles & DiffRangeSingleFileGit
+	// 1. DiffRangeFiles 与 DiffRangeSingleFileGit
 	files, err := client.DiffRangeFiles(ctx, op2, baseCommit, v2Commit)
 	if err != nil {
 		t.Fatalf("DiffRangeFiles: %v", err)
@@ -75,7 +75,7 @@ func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("DiffRangeSingleFileGit: res=%+v err=%v", diffRes, err)
 	}
 
-	// 2. FileShowBytes: text, binary PNG, missing in base, and size truncation
+	// 2. FileShowBytes：文本、二进制 PNG、基准中缺失以及大小截断
 	mdRes, err := client.FileShowBytes(ctx, op2, v2Commit, "README.md", 1024*1024)
 	if err != nil || mdRes.Missing || mdRes.Truncated || !strings.Contains(string(mdRes.Data), "updated") {
 		t.Fatalf("FileShowBytes README.md: res=%+v err=%v", mdRes, err)
@@ -96,7 +96,7 @@ func TestRangeDiffFileShowAndMergeWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected Truncated=true when maxBytes=3, got res=%+v err=%v", truncRes, err)
 	}
 
-	// 3. Merge creates multi-parent commit
+	// 3. Merge 创建多父提交
 	if err := client.New(ctx, baseCommit); err != nil {
 		t.Fatalf("New side branch: %v", err)
 	}

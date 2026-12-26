@@ -63,8 +63,8 @@ func addWorkspaceIgnoreRule(root, item string, directory bool) (string, error) {
 	return text, writeWorkspaceTextFile(root, name, text, original)
 }
 
-// A UI-supplied name is one component, never an absolute path, traversal,
-// Windows alternate stream, device name or spelling aliased by Windows.
+// 由 UI 提供的名称必须是单个路径分量，绝不能是绝对路径、路径穿越、
+// Windows 备用数据流、设备名或 Windows 下会混淆的拼写别名。
 func workspaceEntryName(name string) error {
 	if name == "" || name == "." || name == ".." || isRepoMetadata(name) ||
 		strings.ContainsAny(name, `/\:*?"<>|`) || strings.TrimSpace(name) != name || strings.HasSuffix(name, ".") ||
@@ -79,9 +79,8 @@ func workspaceEntryName(name string) error {
 	return nil
 }
 
-// Workspace paths use slash-separated fs paths. Refuse links and other
-// non-regular nodes; os.Root also refuses traversal outside the workspace if
-// a path is swapped after validation.
+// 工作区路径使用斜杠分隔的 fs 路径。拒绝链接及其他非常规节点；
+// 若路径在校验后被替换，os.Root 也会拒绝穿越出工作区之外。
 func checkedWorkspaceEntry(root *os.Root, rel string) (string, fs.FileInfo, error) {
 	if !fs.ValidPath(rel) {
 		return "", nil, fmt.Errorf("invalid workspace path: %q", rel)
@@ -171,8 +170,8 @@ func copyWorkspaceEntry(root, source, parent string) error {
 		return err
 	}
 	defer dstDir.Close()
-	// Check physical identity rather than case-sensitive spelling. In
-	// particular, don't descend into a newly created copy of the source.
+	// 校验物理身份而非区分大小写的拼写。尤其是不要递归进入
+	// 新创建的源目录副本之中。
 	if info.IsDir() {
 		for ancestor := parent; ; ancestor = path.Dir(ancestor) {
 			_, dirInfo, err := checkedWorkspaceEntry(r, ancestor)
@@ -216,7 +215,7 @@ func copyWorkspaceNode(src *os.Root, source string, info fs.FileInfo, dst *os.Ro
 			defer to.Close()
 			for _, entry := range entries {
 				child := entry.Name()
-				// Repository metadata is never copied, even from nested repositories.
+				// 仓库元数据绝不会被复制，即使来自嵌套仓库。
 				if isRepoMetadata(child) {
 					continue
 				}

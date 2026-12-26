@@ -61,8 +61,7 @@ func TestCommitOnlySelectedPaths(t *testing.T) {
 	if err := client.Commit(ctx, "feat: only keep", "keep.txt"); err != nil {
 		t.Fatal(err)
 	}
-	// The checked file lands in the commit; the rest stays in the new
-	// working-copy commit.
+	// 已勾选文件进入提交，其余保留在新的工作副本提交中。
 	assertPartialText(t, client, "@-", "keep.txt", "keep changed\n")
 	assertPartialText(t, client, "@-", "move.txt", "move\n")
 	assertPartialText(t, client, "@", "keep.txt", "keep changed\n")
@@ -176,7 +175,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 
-	// Create nested file and commit it.
+	// 创建嵌套文件并提交。
 	subDir := filepath.Join(dir, "pkg", "hello")
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -190,12 +189,12 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Commit: %v", err)
 	}
 
-	// Add a bookmark and tag on the parent commit (@-) to test refList unmarshaling.
+	// 在父提交（@-）上添加书签和标签以测试 refList 反序列化。
 	if r := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"bookmark", "create", "main", "-r", "@-"}}); r.Err != nil {
 		t.Fatalf("bookmark create: %v (%s)", r.Err, r.Stderr)
 	}
 
-	// Modify file in new @ and create another file.
+	// 在新的 @ 中修改文件并创建另一个文件。
 	if err := os.WriteFile(fileA, []byte("hello\njujutsu\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +231,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected bookmark 'main' on parentRev, got %v", parentRev.LocalBookmarks)
 	}
 
-	// Two-stage file list & single-file diff using CommitID + --at-op.
+	// 使用 CommitID 与 --at-op 进行两阶段文件列表及单文件 diff 读取。
 	files, err := client.RevisionFiles(ctx, opID, wc.CommitID)
 	if err != nil {
 		t.Fatalf("RevisionFiles: %v", err)
@@ -249,7 +248,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("unexpected diff result: %+v", diffRes)
 	}
 
-	// Verify size threshold truncation protection.
+	// 验证大小阈值截断保护。
 	truncRes, err := client.DiffSingleFileGit(ctx, opID, wc.CommitID, files[0].Path, 10)
 	if err != nil {
 		t.Fatalf("DiffSingleFileGit truncated: %v", err)
@@ -258,7 +257,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected Truncated=true when maxBytes=10, got %+v", truncRes)
 	}
 
-	// Test Restore on single file (note: jj restore rewrites @ into a new CommitID).
+	// 测试单文件 Restore（注意：jj restore 会将 @ 重写为新的 CommitID）。
 	if err := client.Restore(ctx, wc.CommitID, files[0].Path); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
@@ -279,7 +278,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected 0 changed files after restore, got %+v", filesAfter)
 	}
 
-	// Test Undo and Redo.
+	// 测试 Undo 与 Redo。
 	if err := client.Undo(ctx); err != nil {
 		t.Fatalf("Undo: %v", err)
 	}
@@ -293,7 +292,7 @@ func TestClientCoreWorkflowWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Redo: %v", err)
 	}
 
-	// Test New, Edit, and Abandon.
+	// 测试 New、Edit 与 Abandon。
 	if err := client.New(ctx, parentRev.CommitID); err != nil {
 		t.Fatalf("New: %v", err)
 	}

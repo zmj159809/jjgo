@@ -35,8 +35,8 @@ const (
 	appStorageDirName          = "jjgo"
 )
 
-// PortablePaths holds all application storage paths for portable or installed runs.
-// ReviewsDir names the legacy JSON storage location for migration only.
+// PortablePaths 保存便携模式或安装模式下应用所需的全部存储路径。
+// ReviewsDir 仅用于标示旧版 JSON 存储位置以支持迁移。
 type PortablePaths struct {
 	BaseDir    string
 	DataDir    string
@@ -46,13 +46,13 @@ type PortablePaths struct {
 	ConfigPath string
 }
 
-// RevsetFavorite is a user-named Revset expression saved for one repository.
+// RevsetFavorite 表示为单个仓库保存的自定义命名 Revset 表达式。
 type RevsetFavorite struct {
 	Name       string `json:"name"`
 	Expression string `json:"expression"`
 }
 
-// ProjectEntry stores per-repository preferences and view state.
+// ProjectEntry 保存单个仓库的偏好设置与视图状态。
 type ProjectEntry struct {
 	ID              string             `json:"id"`
 	Name            string             `json:"name"`
@@ -66,7 +66,7 @@ type ProjectEntry struct {
 	SplitRatios     map[string]float32 `json:"split_ratios,omitempty"`
 }
 
-// Config holds persisted user preferences and opened projects.
+// Config 保存持久化的用户偏好与已打开的项目列表。
 type Config struct {
 	Projects             []ProjectEntry `json:"projects"`
 	OpenProjectIDs       []string       `json:"open_project_ids,omitempty"`
@@ -96,7 +96,7 @@ type Config struct {
 	EncryptedGitHubPAT   string         `json:"encrypted_github_pat,omitempty"`
 }
 
-// DefaultConfig returns a Config populated with application defaults.
+// DefaultConfig 返回填充了应用默认值的 Config。
 func DefaultConfig() Config {
 	return Config{
 		ThemeID:              DefaultThemeID,
@@ -118,10 +118,9 @@ func DefaultConfig() Config {
 	}
 }
 
-// ResolvePortablePaths resolves application data, cache, logs, and config paths.
-// Portable runs store state in a "data" directory next to the executable (or working
-// directory under temporary `go run` / `go test` builds). Packaged or system-installed
-// binaries resolve directly to OS user config/cache directories.
+// ResolvePortablePaths 解析应用的数据、缓存、日志与配置文件路径。
+// 便携运行模式下将状态存放在可执行文件旁的 "data" 目录中（在 `go run` / `go test`
+// 临时构建下则使用工作目录）。打包或系统安装的二进制文件直接解析到操作系统的用户配置/缓存目录。
 func ResolvePortablePaths() (PortablePaths, error) {
 	paths, _, err := resolveCurrentPortablePaths()
 	return paths, err
@@ -139,9 +138,8 @@ func resolveCurrentPortablePaths() (PortablePaths, bool, error) {
 	return resolvePortablePathsWith(exe, wd, runtime.GOOS, hasNSISUninstaller, resolveUserFallbackPaths)
 }
 
-// EnsurePortablePaths resolves storage paths, creates DataDir/CacheDir/LogsDir,
-// and probes DataDir writability. If a portable directory is unwritable, it falls
-// back automatically to OS user config/cache directories.
+// EnsurePortablePaths 解析存储路径，创建 DataDir/CacheDir/LogsDir 并探测 DataDir 可写性。
+// 若便携目录不可写，则自动回退到操作系统的用户配置/缓存目录。
 func EnsurePortablePaths() (PortablePaths, error) {
 	return ensurePortablePathsWith(resolveCurrentPortablePaths, resolveUserFallbackPaths, ensureDirsAndProbeWritable)
 }
@@ -345,7 +343,7 @@ func isGoBuildTempDir(dir string) bool {
 	return false
 }
 
-// DefaultPath resolves <AppBaseDir>/data/config.json.
+// DefaultPath 解析 <AppBaseDir>/data/config.json 路径。
 func DefaultPath() (string, error) {
 	paths, err := ResolvePortablePaths()
 	if err != nil {
@@ -354,7 +352,7 @@ func DefaultPath() (string, error) {
 	return paths.ConfigPath, nil
 }
 
-// Load reads config from path, returning DefaultConfig when the file does not exist.
+// Load 从 path 读取配置；文件不存在时返回 DefaultConfig。
 func Load(path string) (Config, error) {
 	cfg := DefaultConfig()
 	data, err := os.ReadFile(path)
@@ -374,7 +372,7 @@ func Load(path string) (Config, error) {
 	return cfg, nil
 }
 
-// Marshal validates defaults and encodes cfg as formatted JSON.
+// Marshal 校验默认值并将 cfg 编码为格式化后的 JSON 字节。
 func Marshal(cfg Config) ([]byte, error) {
 	cfg.applyDefaults()
 	data, err := json.MarshalIndent(cfg, "", "  ")
@@ -384,7 +382,8 @@ func Marshal(cfg Config) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// WriteAtomic atomically writes pre-marshaled JSON bytes to path.
+// WriteAtomic 将预先序列化的 JSON 字节原子写入 path。
+// 先写入同目录临时文件并 fsync，再通过 os.Rename 替换目标文件（非 Windows 平台同时同步父目录）。
 func WriteAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -430,7 +429,7 @@ func WriteAtomic(path string, data []byte) error {
 	return nil
 }
 
-// Save atomically writes cfg as formatted JSON to path.
+// Save 将 cfg 作为格式化 JSON 原子写入 path。
 func Save(path string, cfg Config) error {
 	data, err := Marshal(cfg)
 	if err != nil {
@@ -439,7 +438,7 @@ func Save(path string, cfg Config) error {
 	return WriteAtomic(path, data)
 }
 
-// UpsertProject registers or updates a repository path in Projects and marks it active.
+// UpsertProject 在 Projects 中注册或更新仓库路径，并将其设为当前活动项目。
 func (c *Config) UpsertProject(repoPath string, now time.Time) ProjectEntry {
 	clean := filepath.Clean(repoPath)
 	id := projectIDForPath(clean)
@@ -480,7 +479,7 @@ func (c *Config) UpsertProject(repoPath string, now time.Time) ProjectEntry {
 	return existing
 }
 
-// AddOpenProject appends id to OpenProjectIDs if non-empty and not already present.
+// AddOpenProject 在 id 非空且尚未存在时将其追加到 OpenProjectIDs。
 func (c *Config) AddOpenProject(id string) {
 	if id == "" || slices.Contains(c.OpenProjectIDs, id) {
 		return
@@ -488,7 +487,7 @@ func (c *Config) AddOpenProject(id string) {
 	c.OpenProjectIDs = append(c.OpenProjectIDs, id)
 }
 
-// RemoveOpenProject removes id from OpenProjectIDs and updates ActiveProjectID if needed.
+// RemoveOpenProject 从 OpenProjectIDs 中移除 id，并在需要时更新 ActiveProjectID。
 func (c *Config) RemoveOpenProject(id string) {
 	idx := slices.Index(c.OpenProjectIDs, id)
 	if idx >= 0 {
@@ -505,7 +504,7 @@ func (c *Config) RemoveOpenProject(id string) {
 	}
 }
 
-// FindProject returns the ProjectEntry matching id, if present.
+// FindProject 返回与 id 匹配的 ProjectEntry（若存在）。
 func (c *Config) FindProject(id string) (ProjectEntry, bool) {
 	for _, p := range c.Projects {
 		if p.ID == id {
@@ -515,7 +514,7 @@ func (c *Config) FindProject(id string) (ProjectEntry, bool) {
 	return ProjectEntry{}, false
 }
 
-// RemoveProject deletes a recent repository entry and clears stale open-tab state.
+// RemoveProject 删除最近仓库条目，并清理对应的打开标签页状态。
 func (c *Config) RemoveProject(id string) bool {
 	idx := slices.IndexFunc(c.Projects, func(project ProjectEntry) bool {
 		return project.ID == id
@@ -528,7 +527,7 @@ func (c *Config) RemoveProject(id string) bool {
 	return true
 }
 
-// UpdateProject mutates the entry matching id if present.
+// UpdateProject 在存在与 id 匹配的条目时调用 fn 对其进行修改。
 func (c *Config) UpdateProject(id string, fn func(*ProjectEntry)) bool {
 	for i := range c.Projects {
 		if c.Projects[i].ID == id {
@@ -599,8 +598,7 @@ func (c *Config) applyDefaults() {
 	}
 }
 
-// SameRevsetFavoriteName compares favorite names with the same trimming and
-// case-insensitive rules used when configuration is loaded and saved.
+// SameRevsetFavoriteName 使用与配置加载和保存一致的去首尾空白及不区分大小写规则比较收藏名称。
 func SameRevsetFavoriteName(a, b string) bool {
 	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
@@ -634,7 +632,7 @@ func projectIDForPath(cleanPath string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// SameProjectPath handles spelling differences on case-insensitive volumes.
+// SameProjectPath 在不区分大小写的卷上兼容路径拼写差异。
 func SameProjectPath(a, b string) bool {
 	a, b = filepath.Clean(a), filepath.Clean(b)
 	if a == b {

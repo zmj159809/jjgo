@@ -17,15 +17,17 @@ import (
 
 var repoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,100}$`)
 
-// Keep clone destinations portable and reject device names even when an import originates off Windows.
+// 保持克隆目标目录名跨平台可移植，即使导入请求源自非 Windows 系统也拒绝设备保留名。
 var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
 
+// Source 表示经校验规范化后的 GitHub 仓库来源。
 type Source struct {
 	Name, URL string
 	SSH       bool
 }
 
-// Parse accepts only canonicalizable GitHub HTTPS/SSH or owner/repo input. Never accept credentials, flags, local paths, or arbitrary transports.
+// Parse 仅接受可规范化的 GitHub HTTPS/SSH 地址或 owner/repo 输入。
+// 严禁接受内嵌凭据、命令行标志、本地路径或任意传输协议。
 func Parse(input string) (Source, error) {
 	bad := errors.New("expected owner/repo or a GitHub.com HTTPS/SSH clone URL")
 	s := strings.TrimSpace(input)
@@ -98,7 +100,7 @@ func cloneEnv(src Source, auth Auth) []string {
 	return env
 }
 
-// Progress deliberately emits only known stages and numeric percentages, never remote-controlled output, auth headers, or credential-helper diagnostics.
+// progressSink 仅输出已知阶段名与数字百分比，绝不透传远端可控文本、认证头或凭据助手诊断信息。
 type progressSink struct {
 	partial []byte
 	emit    func(string)
@@ -143,7 +145,7 @@ func (p *progressSink) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-// Clone reserves a new directory atomically. Never reuse or recursively remove a directory (including on failure).
+// Clone 以原子方式预留新目录，绝不复用或递归删除任何目录（失败时亦然）。
 func (s Service) Clone(ctx context.Context, input, parent string, auth Auth, progress func(string)) (string, error) {
 	src, err := Parse(input)
 	if err != nil {

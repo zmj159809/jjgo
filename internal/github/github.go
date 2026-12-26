@@ -1,4 +1,4 @@
-// Package github integrates with GitHub.com without placing credentials in URLs or command logs.
+// Package github 集成 GitHub.com 能力，且绝不将凭据写入 URL 或命令日志。
 package github
 
 import (
@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Service owns the external boundaries; its zero value uses GitHub.com and system executables.
+// Service 封装外部边界依赖；零值默认使用 GitHub.com 与系统可执行文件。
 type Service struct {
 	JJ         string
 	httpClient *http.Client
@@ -25,9 +25,10 @@ type Service struct {
 	runClone   cloneRunner
 }
 
+// Auth 保存已通过验证的 GitHub 访问令牌及其登录用户名。
 type Auth struct{ token, login string }
 
-// Login returns the authenticated GitHub username when available.
+// Login 返回已认证的 GitHub 用户名（若可用）。
 func (a Auth) Login() string { return a.login }
 
 var ownerName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
@@ -59,7 +60,7 @@ func (b *cappedOutput) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 
-// Prevent io.Copy from bypassing the output cap through bytes.Buffer.ReadFrom.
+// 防止 io.Copy 经由 bytes.Buffer.ReadFrom 绕过输出大小上限。
 func (b *cappedOutput) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{b}, r)
 }
@@ -105,8 +106,8 @@ func (s Service) request(ctx context.Context, method, path, token string, body i
 	return resp.Header, nil
 }
 
-// Authenticate prefers gh unless an explicit PAT was supplied; a rejected or absent gh login falls back to a saved PAT.
-// With optional=true a missing credential permits an anonymous HTTPS clone.
+// Authenticate 优先使用 gh CLI（除非显式提供了 PAT）；gh 失败或未登录时回退到已保存的 PAT。
+// 当 optional=true 且缺少凭据时，允许匿名 HTTPS 克隆。
 func (s Service) Authenticate(ctx context.Context, manual, sealed string, optional bool) (Auth, error) {
 	try := func(token string) (Auth, error) {
 		if !validToken(token) {
@@ -164,12 +165,13 @@ func (s Service) Authenticate(ctx context.Context, manual, sealed string, option
 	return Auth{}, errors.New("sign in with gh or enter a GitHub PAT")
 }
 
+// Repo 表示 GitHub API 返回的仓库摘要信息。
 type Repo struct {
 	FullName string `json:"full_name"`
 	Private  bool   `json:"private"`
 }
 
-// Repos browses the signed-in user's own repositories, or searches them by name.
+// Repos 浏览当前登录用户拥有的仓库，或按名称搜索这些仓库。
 func (s Service) Repos(ctx context.Context, a Auth, query string, page int) ([]Repo, bool, error) {
 	if !ownerName.MatchString(a.login) || !validToken(a.token) || page < 1 {
 		return nil, false, errors.New("invalid repository list request")

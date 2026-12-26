@@ -166,7 +166,7 @@ func TestCloneErrorNeverEchoesSecret(t *testing.T) {
 	}
 }
 
-// Exercise the actual installed JJ clone locally; substitute only the remote URL, not executable, destination, flags or subprocess stream handling.
+// 在本地直接运行已安装的 JJ 克隆命令；仅替换远端 URL，不替换可执行文件、目标目录、参数或子进程流处理逻辑。
 func TestRealJJLocalClone(t *testing.T) {
 	bin, e := exec.LookPath("jj")
 	if e != nil {

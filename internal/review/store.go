@@ -22,7 +22,7 @@ type storeFile struct {
 	Records  map[string]Record `json:"records"`
 }
 
-// Store manages per-repository review records persisted outside the repository directory.
+// Store 管理持久化在仓库目录之外的单仓库评审记录。
 type Store struct {
 	mu         sync.RWMutex
 	path       string
@@ -33,7 +33,7 @@ type Store struct {
 	onChange   func([]Record)
 }
 
-// SetOnChange registers a callback invoked after local review mutations persist.
+// SetOnChange 注册在本地评审变更持久化后调用的回调。
 func (s *Store) SetOnChange(fn func([]Record)) {
 	if s == nil {
 		return
@@ -43,8 +43,8 @@ func (s *Store) SetOnChange(fn func([]Record)) {
 	s.mu.Unlock()
 }
 
-// MergeRecords merges incoming review records into Store, preserving per-reviewer records
-// separately and deriving the merged per-ChangeID view with latest UpdatedAt precedence.
+// MergeRecords 将传入的评审记录合并到 Store 中，按评审人分别保留记录，
+// 并以 UpdatedAt 最新者优先派生按 ChangeID 合并的视图。
 func (s *Store) MergeRecords(incoming []Record) (bool, error) {
 	if s == nil || len(incoming) == 0 {
 		return false, nil
@@ -84,7 +84,7 @@ func (s *Store) MergeRecords(incoming []Record) (bool, error) {
 	return changed, err
 }
 
-// StorePath computes the deterministic JSON store path for repoPath inside reviewsDir.
+// StorePath 计算 repoPath 在 reviewsDir 下对应的确定性 JSON 存储路径。
 func StorePath(reviewsDir, repoPath string) string {
 	norm := filepath.ToSlash(filepath.Clean(repoPath))
 	return reviewStorePath(reviewsDir, "project:"+norm)
@@ -95,7 +95,7 @@ func reviewStorePath(reviewsDir, key string) string {
 	return filepath.Join(reviewsDir, hex.EncodeToString(sum[:8])+".json")
 }
 
-// LoadStore loads (or initializes an empty) review Store for repoPath.
+// LoadStore 为 repoPath 加载（或初始化一个空的）评审 Store。
 func LoadStore(reviewsDir, repoPath string) (*Store, error) {
 	cleanRepo := filepath.Clean(repoPath)
 	var filePath string
@@ -149,9 +149,8 @@ func LoadStore(reviewsDir, repoPath string) (*Store, error) {
 	return s, nil
 }
 
-// EmptyStore returns an in-memory Store with no persistence path, used when the on-disk store
-// cannot be loaded (e.g. corrupted JSON) so review features stay available without silently
-// overwriting the damaged file.
+// EmptyStore 返回不带持久化路径的内存 Store，用于在磁盘存储无法加载（如 JSON 损坏）时
+// 保持评审功能可用，同时避免静默覆盖损坏文件。
 func EmptyStore(repoPath string) *Store {
 	return &Store{
 		repoPath:   filepath.Clean(repoPath),
@@ -160,7 +159,7 @@ func EmptyStore(repoPath string) *Store {
 	}
 }
 
-// Records returns a defensive snapshot of the store, including reviews outside the current log view.
+// Records 返回存储的防御性快照，包含当前日志视图之外的评审记录。
 func (s *Store) Records() []Record {
 	if s == nil {
 		return nil
@@ -170,7 +169,7 @@ func (s *Store) Records() []Record {
 	return recordsFromMap(s.records)
 }
 
-// Get returns a defensive copy of the Record for changeID if present.
+// Get 返回 changeID 对应 Record 的防御性副本（若存在）。
 func (s *Store) Get(changeID string) (Record, bool) {
 	if s == nil || changeID == "" {
 		return Record{}, false
@@ -184,7 +183,7 @@ func (s *Store) Get(changeID string) (Record, bool) {
 	return cloneRecord(rec), true
 }
 
-// SetStatus updates the review status for rev, recording its current CommitID and content snapshots.
+// SetStatus 更新 rev 的评审状态，并记录其当前 CommitID 与内容指纹快照。
 func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error {
 	if s == nil || rev.ChangeID == "" {
 		return nil
@@ -208,7 +207,7 @@ func (s *Store) SetStatus(rev jj.Revision, status Status, reviewer string) error
 	return err
 }
 
-// SetNote updates the multi-line review note for rev and attributes it to reviewer.
+// SetNote 更新 rev 的多行评审备注并归属到 reviewer。
 func (s *Store) SetNote(rev jj.Revision, note, reviewer string) error {
 	if s == nil || rev.ChangeID == "" {
 		return nil
@@ -220,8 +219,7 @@ func (s *Store) SetNote(rev jj.Revision, note, reviewer string) error {
 	if rec.Status == "" {
 		rec.Status = StatusUnreviewed
 	}
-	// Only snapshot the revision when creating the record. Re-saving a note on an
-	// already-reviewed record must not silently clear a stale state.
+	// 仅在创建记录时快照修订信息。在已有评审记录上重新保存备注不得静默清除过期状态。
 	if rec.ReviewedCommitID == "" {
 		rec.ReviewedCommitID = rev.CommitID
 		if rev.ContentFingerprint != "" {
@@ -241,7 +239,7 @@ func (s *Store) SetNote(rev jj.Revision, note, reviewer string) error {
 	return err
 }
 
-// SetFileReviewed toggles the per-file reviewed flag for filePath in rev and attributes it to reviewer.
+// SetFileReviewed 切换 rev 中 filePath 的已审标记并归属到 reviewer。
 func (s *Store) SetFileReviewed(rev jj.Revision, filePath, reviewer string, reviewed bool) error {
 	if s == nil || rev.ChangeID == "" || filePath == "" {
 		return nil
@@ -279,7 +277,7 @@ func (s *Store) SetFileReviewed(rev jj.Revision, filePath, reviewer string, revi
 	return err
 }
 
-// BatchConfirm marks every revision in revs as StatusConfirmed with its current CommitID.
+// BatchConfirm 将 revs 中的每条修订连同其当前 CommitID 标记为 StatusConfirmed。
 func (s *Store) BatchConfirm(revs []jj.Revision, reviewer string) error {
 	if s == nil || len(revs) == 0 {
 		return nil
@@ -318,7 +316,7 @@ func (s *Store) BatchConfirm(revs []jj.Revision, reviewer string) error {
 	return err
 }
 
-// ReviewedFileCount returns (reviewedCount, totalCount) across files for changeID.
+// ReviewedFileCount 返回 changeID 对应文件列表的 (已审数, 总数)。
 func (s *Store) ReviewedFileCount(changeID string, files []jj.ChangedFile) (int, int) {
 	if len(files) == 0 {
 		return 0, 0
@@ -350,7 +348,8 @@ func (s *Store) saveRecordsLocked(records []Record) error {
 
 func (s *Store) snapshotForSaveLocked() func() {
 	if s.path == "" {
-		return nil
+		// 返回空操作闭包，避免后续错误处理误调 nil 函数引发 panic。
+		return func() {}
 	}
 	records := maps.Clone(s.records)
 	reviewers := make(map[string]map[string]Record, len(s.byReviewer))
@@ -460,9 +459,8 @@ func nextRecordTimestamp(now, prev time.Time) time.Time {
 	return now
 }
 
-// recordWins defines a strict, deterministic precedence order between two records
-// for the same ChangeID: newer UpdatedAt wins; equal timestamps break ties by
-// normalized reviewer key, status rank, and remaining metadata fields.
+// recordWins 定义同一 ChangeID 两条记录之间的严格确定性优先级：
+// UpdatedAt 较新者胜出；时间戳相同时依次按规范化评审人键、状态权重及剩余元数据决胜。
 func recordWins(candidate, current Record) bool {
 	if candidate.UpdatedAt.After(current.UpdatedAt) {
 		return true

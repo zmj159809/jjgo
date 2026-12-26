@@ -50,7 +50,7 @@ func historyCommitID(id string) bool {
 	return err == nil
 }
 
-// FileHistoryEntry pairs a revision with the path the file had at that revision.
+// FileHistoryEntry 将修订与文件在该修订时所处的路径配对。
 type FileHistoryEntry struct {
 	Revision
 	Path string
@@ -64,7 +64,7 @@ func (c *Client) FileHistory(ctx context.Context, opID, commitID, filePath strin
 	return c.LogLite(ctx, opID, revset, limit)
 }
 
-// FileHistoryWithRenames follows rename/copy origins backwards across commits.
+// FileHistoryWithRenames 跨提交向后追踪重命名/复制来源。
 func (c *Client) FileHistoryWithRenames(ctx context.Context, opID, commitID, filePath string, limit int) ([]FileHistoryEntry, error) {
 	if opID == "" || !historyCommitID(commitID) || filePath == "" {
 		return nil, errors.New("file history requires an operation ID, a full commit ID and a file path")

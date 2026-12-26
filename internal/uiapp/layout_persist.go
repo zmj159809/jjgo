@@ -159,7 +159,7 @@ func (a *App) jumpToRevisionByID(p *ProjectUIState, commitID, changeID string) {
 		p.LogList.ScrollTo(matchRow, 0)
 		return
 	}
-	// If hidden by current filter or limit, switch to an exact revset query.
+	// 若被当前筛选或数量上限隐藏，则切换为精确的 revset 查询。
 	query := commitID
 	if query == "" {
 		query = changeID

@@ -2,7 +2,7 @@ package i18n
 
 func init() {
 	for _, m := range [][3]string{
-		// Header, app menu, and toolbar
+		// 标题栏、应用菜单与工具栏
 		{"app.menu", "Application Menu", "应用菜单"},
 		{"app.tagline", "Native Jujutsu Desktop Client for Windows", "Windows 原生 Jujutsu 桌面客户端"},
 		{"toolbar.commands", "Commands", "命令面板"},
@@ -10,7 +10,7 @@ func init() {
 		{"toolbar.exit", "Exit", "退出"},
 		{"toolbar.doctor_ok", "Healthy", "状态正常"},
 
-		// Welcome view
+		// 欢迎视图
 		{"welcome.init_btn", "Initialize JJ Repo…", "初始化 JJ 仓库…"},
 		{"welcome.quick_links", "Quick Access", "快捷入口"},
 		{"welcome.shortcuts", "Keyboard Shortcuts", "键盘快捷键"},
@@ -18,7 +18,7 @@ func init() {
 		{"welcome.remove_recent_named", "Remove %s from recent repositories", "从最近仓库中移除 %s"},
 		{"welcome.remove_recent_hint", "Removes this history entry without deleting files on disk.", "仅移除这条历史记录，不会删除磁盘上的仓库文件。"},
 
-		// Revision detail & working copy enhancements
+		// 提交详情与工作副本增强
 		{"detail.copy_change", "Copy Change ID", "复制 Change ID"},
 		{"workspace.open_issue.title", "Could not open repository", "无法打开仓库"},
 		{"workspace.open_issue.message", "The repository could not be loaded. Review the error and apply a suggested repair if available.", "仓库加载失败。请查看错误信息，并执行可用的修复方案。"},
@@ -36,7 +36,7 @@ func init() {
 		{"wc.group.primary", "Commit", "提交"},
 		{"wc.group.history", "History", "整理"},
 
-		// 6-tab Settings navigation
+		// 6 个设置标签页导航
 		{"settings.subtitle", "Customize appearance, typography, Jujutsu defaults, and shortcuts.", "自定义外观主题、字体排版、Jujutsu 配置与快捷键。"},
 		{"settings.tab.appearance", "Appearance", "外观"},
 		{"settings.tab.appearance_desc", "Choose theme presets, interface language, zoom scale, and list density.", "设置界面主题、显示语言、全局缩放比例与列表密度。"},
@@ -51,7 +51,7 @@ func init() {
 		{"settings.tab.about", "About", "关于"},
 		{"settings.tab.about_desc", "Version details, runtime diagnostics, and open-source credits.", "版本信息、运行环境诊断与开源组件说明。"},
 
-		// Settings: Appearance
+		// 设置：外观
 		{"settings.appearance.zoom", "Interface Scale", "界面缩放"},
 		{"settings.appearance.density", "Row Density", "列表行高密度"},
 		{"settings.appearance.density_compact", "Compact", "紧凑"},
@@ -59,7 +59,7 @@ func init() {
 		{"settings.appearance.density_spacious", "Spacious", "宽松"},
 		{"settings.appearance.diff_layout", "Default Diff Layout", "默认差异视图"},
 
-		// Settings: Fonts
+		// 设置：字体
 		{"settings.fonts.ui_section", "Interface Font", "界面字体"},
 		{"settings.fonts.mono_section", "Monospace / Code Font", "等宽 / 代码字体"},
 		{"settings.fonts.family", "Font Family", "字体名称 / 字体栈"},
@@ -68,7 +68,7 @@ func init() {
 		{"settings.fonts.preview_title", "Live Typography Preview", "实时排版预览"},
 		{"settings.fonts.preview_ui", "Interface text: Inspect changes, bookmarks, and conflicts smoothly.", "界面文字示例：高效浏览变更图、书签与冲突解决面板。"},
 
-		// Settings: Jujutsu Config
+		// 设置：Jujutsu 配置
 		{"settings.jj.env_section", "JJ Executable & Environment", "JJ 可执行环境"},
 		{"settings.jj.detect", "Detect", "检测版本"},
 		{"settings.jj.browse", "Browse…", "浏览…"},
@@ -93,7 +93,7 @@ func init() {
 		{"settings.jj.annotate_fields", "Line Attribution Columns (Diff)", "逐行归属展示字段 (Diff)"},
 		{"settings.jj.hide_git_refs", "Hide local @git tracking refs in Remotes and Log", "隐藏本地 @git 虚拟追踪引用（侧边栏远端与提交图）"},
 
-		// Settings: Integrations
+		// 设置：集成与安全
 		{"settings.int.github_title", "GitHub Integration", "GitHub 仓库集成"},
 		{"settings.int.gh_checking", "Checking GitHub CLI (gh) status…", "正在检测 GitHub CLI (gh) 登录状态…"},
 		{"settings.int.gh_connected", "gh CLI authenticated as %s", "gh CLI 已登录：%s"},
@@ -105,7 +105,7 @@ func init() {
 		{"settings.int.safety_title", "Safety & Review Behavior", "安全确认与评审规则"},
 		{"settings.int.safety_hint", "Dangerous actions (Abandon, Restore, Op Restore, Remote Delete) always require confirmation.", "高危操作（放弃、还原、恢复操作点、推送删除）始终弹出二次确认框。"},
 
-		// Settings: Shortcuts
+		// 设置：键盘快捷键
 		{"settings.shortcuts.search", "Search shortcuts or keys…", "搜索功能名称或快捷键…"},
 		{"settings.shortcuts.empty", "No matching shortcuts found.", "未找到匹配的快捷键。"},
 		{"settings.shortcuts.grp.nav", "Navigation & Global", "导航与全局"},
@@ -134,7 +134,7 @@ func init() {
 		{"sc.save_file", "Save active workspace file", "保存当前编辑的文件"},
 		{"sc.refresh", "Refresh repository snapshot", "手动刷新仓库快照"},
 
-		// Settings: About
+		// 设置：关于
 		{"settings.about.diag_title", "Environment & Diagnostics", "运行环境与诊断信息"},
 		{"settings.about.app_version", "jjgo Version", "jjgo 版本"},
 		{"settings.about.go_version", "Go Runtime", "Go 运行时"},
@@ -145,7 +145,7 @@ func init() {
 		{"settings.about.credits_title", "Built With", "技术底座与致谢"},
 		{"settings.about.credits_body", "Powered by Jujutsu (jj), Go, MyGo native GPU UI, Onevra components, and Lucide icons.", "基于 Jujutsu (jj)、Go、MyGo 原生 GPU 界面引擎、Onevra 组件库与 Lucide 矢量图标构建。"},
 
-		// Command Palette
+		// 全局命令面板
 		{"palette.title", "Command Palette", "全局命令面板"},
 		{"palette.placeholder", "Type a command, view, bookmark, or theme…", "输入命令、视图、书签或主题名称…"},
 		{"palette.group.nav", "Navigation", "视图导航"},

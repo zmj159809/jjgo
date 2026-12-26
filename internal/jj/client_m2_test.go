@@ -16,7 +16,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 
-	// Create bare git remote for real push/fetch/track tests.
+	// 创建裸 git 远端以执行真实的 push/fetch/track 测试。
 	bareDir := filepath.Join(t.TempDir(), "remote.git")
 	if out, err := exec.Command("git", "init", "--bare", bareDir).CombinedOutput(); err != nil {
 		t.Skipf("git init --bare unavailable: %v (%s)", err, string(out))
@@ -25,13 +25,13 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("git remote add: %v (%s)", res.Err, res.Stderr)
 	}
 
-	// Verify op_heads resolver works on primary repo.
+	// 验证 op_heads 解析器在主仓库上正常工作。
 	opHeadsDir, err := ResolveOpHeadsDir(dir)
 	if err != nil || opHeadsDir == "" {
 		t.Fatalf("ResolveOpHeadsDir: dir=%q err=%v", opHeadsDir, err)
 	}
 
-	// Commit base file and second file.
+	// 提交基础文件和第二个文件。
 	if err := os.WriteFile(filepath.Join(dir, "base.txt"), []byte("v1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 	}
 	baseCommitID := revs[0].CommitID
 
-	// Create bookmark -> set -> advance -> rename -> push dry-run & push -> track/untrack -> delete/forget.
+	// 创建书签 -> set -> advance -> rename -> push dry-run 与 push -> track/untrack -> delete/forget。
 	if err := client.BookmarkCreate(ctx, "main", baseCommitID); err != nil {
 		t.Fatalf("BookmarkCreate: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("BookmarkRename: %v", err)
 	}
 
-	// Verify Remotes, Bookmarks, Tags, OpLog, OpShow at opID.
+	// 在 opID 快照上验证 Remotes、Bookmarks、Tags、OpLog、OpShow。
 	opID, _ = client.CurrentOpID(ctx, false)
 	remotes, err := client.Remotes(ctx, opID)
 	if err != nil || len(remotes) != 1 || remotes[0].Name != "origin" {
@@ -94,7 +94,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Tags: %v", err)
 	}
 
-	// Push dry-run & real push --all.
+	// 推送 dry-run 与真实 push --all。
 	dryOut, err := client.GitPush(ctx, GitPushOptions{Remote: "origin", All: true, DryRun: true})
 	if err != nil || !strings.Contains(dryOut, "main") {
 		t.Fatalf("GitPush dry-run: out=%q err=%v", dryOut, err)
@@ -106,7 +106,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("GitFetch: %v", err)
 	}
 
-	// Untrack and re-track main@origin.
+	// 取消跟踪并重新跟踪 main@origin。
 	if err := client.BookmarkUntrack(ctx, "main", "origin"); err != nil {
 		t.Fatalf("BookmarkUntrack: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("BookmarkTrack: %v", err)
 	}
 
-	// Forget renamed-bm, delete main.
+	// 忘记 renamed-bm，删除 main。
 	if err := client.BookmarkForget(ctx, "renamed-bm", false); err != nil {
 		t.Fatalf("BookmarkForget: %v", err)
 	}
@@ -122,7 +122,7 @@ func TestBookmarkRemoteAndOpTimeTravelWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("BookmarkDelete: %v", err)
 	}
 
-	// OpLog + OpShow + OpRestore back to opAfterBase.
+	// OpLog + OpShow + OpRestore 回退到 opAfterBase。
 	opID, _ = client.CurrentOpID(ctx, false)
 	ops, err := client.OpLog(ctx, opID, 20)
 	if err != nil || len(ops) < 3 {
@@ -203,7 +203,7 @@ func TestConsoleChangePrefix(t *testing.T) {
 	if res.Err != nil {
 		t.Fatalf("jj new: %v (%s)", res.Err, res.Stderr)
 	}
-	// Compare against the same shortest-prefix template used by the log view.
+	// 与日志视图使用的最短前缀模板进行对比。
 	lookup := runner.Run(ctx, RunRequest{Dir: dir, Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", "@", "-T",
 		`change_id.short(8) ++ " " ++ change_id.shortest().prefix() ++ " " ++ commit_id.short(8)`}})
 	fields := strings.Fields(lookup.Stdout)
@@ -267,7 +267,7 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
 
-	// Create commit A with alpha.txt
+	// 创建包含 alpha.txt 的提交 A。
 	if err := os.WriteFile(filepath.Join(dir, "alpha.txt"), []byte("a1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Commit alpha: %v", err)
 	}
 
-	// Create commit B (@) modifying alpha.txt and adding beta.txt + gamma.txt
+	// 创建提交 B（@），修改 alpha.txt 并新增 beta.txt 与 gamma.txt。
 	if err := os.WriteFile(filepath.Join(dir, "alpha.txt"), []byte("a1\na2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Describe: %v", err)
 	}
 
-	// Split beta.txt into a separate first commit non-interactively.
+	// 非交互式地将 beta.txt 拆分到独立的首个提交。
 	opID, _ := client.CurrentOpID(ctx, true)
 	revs, _ := client.Log(ctx, opID, "@", 1)
 	wcCommitID := revs[0].CommitID
@@ -311,13 +311,13 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected only beta.txt in split commit, got %+v", parentFiles)
 	}
 
-	// Absorb alpha.txt from @ into ancestor "feat: alpha" (leaving gamma.txt in @).
+	// 将 alpha.txt 从 @ 吸收到祖先提交 "feat: alpha"（将 gamma.txt 留在 @）。
 	wcNow, _ := client.Log(ctx, opID, "@", 1)
 	if err := client.Absorb(ctx, wcNow[0].CommitID, "alpha.txt"); err != nil {
 		t.Fatalf("Absorb: %v", err)
 	}
 
-	// Duplicate @- and Rebase it onto root's child (feat: alpha).
+	// 复制 @- 并将其变基到 root 的子提交（feat: alpha）之上。
 	opID, _ = client.CurrentOpID(ctx, false)
 	allRevs, _ := client.Log(ctx, opID, "", 20)
 	var alphaRev, splitRev *Revision
@@ -338,7 +338,7 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Duplicate: %v", err)
 	}
 
-	// Squash @ into @- (using destination message).
+	// 将 @ 压缩合入 @-（使用目标提交信息）。
 	opID, _ = client.CurrentOpID(ctx, false)
 	wcBeforeSquash, _ := client.Log(ctx, opID, "@", 1)
 	splitNow, _ := client.Log(ctx, opID, "@-", 1)
@@ -350,7 +350,7 @@ func TestHistoryRewritingWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Squash: %v", err)
 	}
 
-	// Rebase the squashed commit onto alphaRev.
+	// 将压缩后的提交变基到 alphaRev 之上。
 	opID, _ = client.CurrentOpID(ctx, false)
 	targetRev, _ := client.Log(ctx, opID, "@-", 1)
 	if err := client.Rebase(ctx, RebaseOptions{

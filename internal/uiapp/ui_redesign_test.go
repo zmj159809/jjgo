@@ -39,21 +39,21 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	if app.appIcon == nil {
 		t.Fatal("expected embedded appIcon decoded in NewApp")
 	}
-	// Welcome view shows primary CTAs.
+	// 欢迎视图显示主要操作按钮。
 	for _, want := range []string{"Open Local Repository…", "Import GitHub", "Initialize JJ Repo…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("welcome view missing CTA %q, texts=%q", want, tt.Texts())
 		}
 	}
 
-	// Open Preferences via Ctrl+, shortcut.
+	// 通过 Ctrl+, 快捷键打开偏好设置。
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Frame()
 	if !app.settingsDlg.Open {
 		t.Fatal("Ctrl+, did not open Preferences dialog")
 	}
 
-	// Live preview theme + font size, then Cancel -> must roll back!
+	// 实时预览主题与字号，然后取消 -> 必须回滚！
 	if err := tt.Click("Tokyo Night"); err != nil {
 		t.Fatalf("click Tokyo Night: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 		t.Fatalf("Cancel did not roll back live preview: theme=%q mono=%q", app.cfg.ThemeID, app.cfg.MonoFontFamily)
 	}
 
-	// Re-open via top-left Settings button and inspect all remaining tabs, then Save.
+	// 通过左上角设置按钮重新打开，检查其余所有标签页，然后保存。
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatalf("click Settings: %v", err)
 	}
@@ -199,7 +199,7 @@ func TestCtrlDCompareAndCtrlSSaveFile_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Select 2 non-root revisions in LogSelection and press Ctrl+D.
+	// 在 LogSelection 中选中 2 个非根修订并按 Ctrl+D。
 	p.LogSelection.Clear()
 	p.LogSelection.Add(p.Revisions[0].CommitID)
 	p.LogSelection.Add(p.Revisions[1].CommitID)
@@ -212,7 +212,7 @@ func TestCtrlDCompareAndCtrlSSaveFile_Slow(t *testing.T) {
 		t.Fatalf("unexpected Compare revisions after Ctrl+D: from=%q to=%q", p.CompareFromRev, p.CompareToRev)
 	}
 
-	// Switch to Files view, modify hello.txt, and press Ctrl+S to save.
+	// 切换到 Files 视图，修改 hello.txt，然后按 Ctrl+S 保存。
 	if err := tt.Click("Files"); err != nil {
 		t.Fatalf("click Files: %v", err)
 	}
@@ -269,12 +269,12 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	// @git tracking ref must be hidden by default in both Remotes sidebar and Log summary badges.
+	// @git 跟踪引用默认必须在 Remotes 侧边栏和 Log 摘要徽章中都隐藏。
 	if tt.HasText("main@git") {
 		t.Fatalf("expected main@git hidden by default, texts=%q", tt.Texts())
 	}
 
-	// Open Settings -> Jujutsu, uncheck Hide local @git tracking refs, verify live preview, Cancel rolls back.
+	// 打开 Settings -> Jujutsu，取消勾选隐藏本地 @git 跟踪引用，验证实时预览，取消后回滚。
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
@@ -300,7 +300,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 		t.Fatalf("expected Cancel to roll back HideGitTrackingRefs")
 	}
 
-	// Re-open, uncheck, and Save -> persists false and keeps main@git visible.
+	// 重新打开、取消勾选并保存 -> 持久化为 false 并保持 main@git 可见。
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
@@ -440,7 +440,7 @@ func TestAddRepoMenuShowsAndReopensRecentRepo_Slow(t *testing.T) {
 	})
 	id2 := app.activeProject().ID
 
-	// Close second repo tab so it becomes available under Recent Repositories in the "+" menu.
+	// 关闭第二个仓库标签，使其出现在 "+" 菜单的最近仓库列表中。
 	app.closeProject(id2)
 	tt.Frame()
 	if len(app.projectOrder) != 1 || app.projects[id2] != nil {

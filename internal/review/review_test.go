@@ -74,13 +74,13 @@ func TestReviewStoreLifecycleStaleAndAliases(t *testing.T) {
 		t.Fatal("expected aliasRev to match SelfEmailAliases case-insensitively")
 	}
 
-	// Unreviewed by default.
+	// 默认为未评审状态。
 	isOther, eff := Evaluate(aliceRev, nil, nil)
 	if !isOther || eff != EffectiveUnreviewed {
 		t.Fatalf("Evaluate nil = (%v, %v), want (true, unreviewed)", isOther, eff)
 	}
 
-	// Pending -> Note -> File Reviewed -> Confirmed -> Reload -> Stale when CommitID changes.
+	// Pending -> 备注 -> 文件已审 -> Confirmed -> 重载 -> CommitID 变更后变为 Stale。
 	if err := store.SetStatus(aliceRev, StatusPending, "self@example.com"); err != nil {
 		t.Fatalf("SetStatus pending: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestReviewStoreLifecycleStaleAndAliases(t *testing.T) {
 		t.Fatalf("ReviewedFileCount = (%d, %d), want (1, 2)", done, total)
 	}
 
-	// CommitID changed on same ChangeID -> Stale.
+	// 同一 ChangeID 的 CommitID 发生变更 -> Stale。
 	aliceUpdated := aliceRev
 	aliceUpdated.CommitID = "c3-rebased"
 	_, effStale := Evaluate(aliceUpdated, &rec, nil)
@@ -136,14 +136,14 @@ func TestEvaluateUsesContentFingerprintWhenPresent(t *testing.T) {
 		ContentFingerprint: "fp1",
 	}
 
-	// Rebase/description-only edit: CommitID changes but content fingerprint does not.
+	// rebase 或仅修改描述：CommitID 变化但内容指纹不变。
 	rebased := base
 	rebased.CommitID = "c2"
 	if _, eff := Evaluate(rebased, &rec, nil); eff != EffectiveConfirmed {
 		t.Fatalf("same content fingerprint should stay confirmed, got %v", eff)
 	}
 
-	// Actual content change invalidates the review.
+	// 实际内容变更会使评审失效。
 	changed := base
 	changed.CommitID = "c2"
 	changed.ContentFingerprint = "fp2"
@@ -151,7 +151,7 @@ func TestEvaluateUsesContentFingerprintWhenPresent(t *testing.T) {
 		t.Fatalf("changed content fingerprint should be stale, got %v", eff)
 	}
 
-	// Legacy records without a fingerprint keep the CommitID fallback.
+	// 不含指纹的旧版记录保留 CommitID 回退比较。
 	legacy := rec
 	legacy.ContentFingerprint = ""
 	if _, eff := Evaluate(base, &legacy, nil); eff != EffectiveConfirmed {
@@ -208,7 +208,7 @@ func TestRevisionContentFingerprintWithRealJJ_Slow(t *testing.T) {
 		t.Fatal("expected a non-empty content fingerprint")
 	}
 
-	// Description-only edit must not change the fingerprint.
+	// 仅修改描述不得改变指纹。
 	if err := client.Describe(ctx, original.CommitID, "feat: fingerprint renamed"); err != nil {
 		t.Fatalf("Describe: %v", err)
 	}
@@ -224,14 +224,14 @@ func TestRevisionContentFingerprintWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("description-only edit changed fingerprint: %s -> %s", original.ContentFingerprint, afterDesc[0].ContentFingerprint)
 	}
 
-	// Changing the file content must change the fingerprint.
+	// 修改文件内容必须改变指纹。
 	if err := client.Edit(ctx, original.ChangeID); err != nil {
 		t.Fatalf("Edit: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "fingerprint.txt"), []byte("v2\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Snapshot the working copy so the edit is visible at the logged operation.
+	// 对工作副本拍摄快照，使编辑在日志操作中可见。
 	op3, _ := client.CurrentOpID(ctx, true)
 	afterEdit, err := client.Log(ctx, op3, original.ChangeID, 1)
 	if err != nil || len(afterEdit) != 1 {
@@ -258,7 +258,7 @@ func TestMergeGuardWithRealJJ_Slow(t *testing.T) {
 	mainRevs, _ := client.Log(ctx, op1, "@-", 1)
 	mainID := mainRevs[0].CommitID
 
-	// Create branch from root's child (or main) authored by Alice (!mine()).
+	// 从 root 的子提交（或 main）创建由 Alice 撰写（!mine()）的分支。
 	if err := client.New(ctx, mainID); err != nil {
 		t.Fatalf("New alice branch: %v", err)
 	}
@@ -280,7 +280,7 @@ func TestMergeGuardWithRealJJ_Slow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// MergeGuard blocks unreviewed Alice commit.
+	// MergeGuard 会拦截未评审的 Alice 提交。
 	res, err := CheckMerge(ctx, client, op2, mainID, aliceRev.CommitID, store, nil)
 	if err != nil {
 		t.Fatalf("CheckMerge: %v", err)
@@ -289,13 +289,13 @@ func TestMergeGuardWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected 1 unreviewed blocking issue, got %+v", res)
 	}
 
-	// With alice@example.com in SelfEmailAliases, MergeGuard allows it.
+	// 将 alice@example.com 加入 SelfEmailAliases 后，MergeGuard 放行。
 	resAlias, err := CheckMerge(ctx, client, op2, mainID, aliceRev.CommitID, store, []string{"alice@example.com"})
 	if err != nil || resAlias.HasBlocking() {
 		t.Fatalf("expected no blocking issues with SelfEmailAliases, got %+v err=%v", resAlias, err)
 	}
 
-	// BatchConfirm resolves the block without aliases.
+	// 不配置别名时，BatchConfirm 可解除拦截。
 	if err := store.BatchConfirm([]jj.Revision{aliceRev}, "self@example.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -305,9 +305,8 @@ func TestMergeGuardWithRealJJ_Slow(t *testing.T) {
 	}
 }
 
-// TestMergeGuardMultiCommitSourceWithSelfTip guards against the original revset bug where only
-// the source tip was inspected: a branch with two Alice commits topped by a self commit must
-// still report both Alice commits as blocking.
+// TestMergeGuardMultiCommitSourceWithSelfTip_Slow 防护最初仅检查源分支末端的 revset 缺陷：
+// 即使分支包含两条 Alice 提交且顶端是本人提交，仍必须将两条 Alice 提交都报告为阻塞项。
 func TestMergeGuardMultiCommitSourceWithSelfTip_Slow(t *testing.T) {
 	markSlowTest(t)
 	t.Parallel()
@@ -350,8 +349,7 @@ func TestMergeGuardMultiCommitSourceWithSelfTip_Slow(t *testing.T) {
 	}
 	makeAlice("@-")
 
-	// Tip of the source branch is authored by self, which previously made the whole
-	// revset empty and let every Alice commit through.
+	// 源分支末端由本人撰写，此前这会导致整个 revset 为空并放过所有 Alice 提交。
 	writeFile("self.txt", "self\n")
 	if err := client.Commit(ctx, "feat: self tip"); err != nil {
 		t.Fatalf("Commit self tip: %v", err)
@@ -413,8 +411,8 @@ func TestEvaluateRejectsUnboundConfirmedRecord(t *testing.T) {
 		}
 	}
 
-	// A fingerprint-only confirmed record confirms when the revision has the matching
-	// fingerprint, but stays stale when the revision lacks a fingerprint to compare against.
+	// 仅含指纹的确认记录在修订具有匹配指纹时确认为通过，
+	// 但在修订缺少可比指纹时保持过期状态。
 	fpOnly := Record{
 		ChangeID:           "chg1",
 		Status:             StatusConfirmed,
@@ -470,15 +468,15 @@ func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ_Slow(t *testing.T) {
 
 	base := commitAt("", "base.txt", "feat: base", false)
 
-	// Target branch has an unreviewed Alice commit that is already part of target.
+	// 目标分支包含一条已是 target 一部分的未评审 Alice 提交。
 	targetAlice := commitAt(base.CommitID, "target_alice.txt", "feat: target alice", true)
 	targetTip := commitAt(targetAlice.CommitID, "target_self.txt", "feat: target self", false)
 
-	// Branch A: unreviewed Alice ancestor topped by a self commit.
+	// 分支 A：未评审的 Alice 祖先提交顶端叠加一条本人提交。
 	aliceA := commitAt(base.CommitID, "alice_a.txt", "feat: alice a", true)
 	tipA := commitAt(aliceA.CommitID, "self_a.txt", "feat: self a", false)
 
-	// Branch B: unreviewed Alice ancestor topped by a self commit.
+	// 分支 B：未评审的 Alice 祖先提交顶端叠加一条本人提交。
 	aliceB := commitAt(base.CommitID, "alice_b.txt", "feat: alice b", true)
 	tipB := commitAt(aliceB.CommitID, "self_b.txt", "feat: self b", false)
 
@@ -501,7 +499,7 @@ func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("unexpected issues for union source: got %+v, want {%s, %s} without %s", found, aliceA.ChangeID, aliceB.ChangeID, targetAlice.ChangeID)
 	}
 
-	// Union target revset excludes both targetTip and tipA ancestors, leaving only aliceB.
+	// 目标并集 revset 排除 targetTip 和 tipA 的祖先，仅保留 aliceB。
 	unionTarget := targetTip.CommitID + " | " + tipA.CommitID
 	resUnionTarget, err := CheckMerge(ctx, client, opID, unionTarget, unionSource, store, nil)
 	if err != nil {
@@ -511,7 +509,7 @@ func TestCheckMergeParenthesizesUnionRevsetsWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected only aliceB (%s) unreviewed with union target, got %+v", aliceB.ChangeID, resUnionTarget)
 	}
 
-	// Empty targetRev with union source also inspects ancestors of every branch in the union.
+	// targetRev 为空配合源并集时，同样会检查并集中每条分支的祖先。
 	resNoTarget, err := CheckMerge(ctx, client, opID, "", unionSource, store, nil)
 	if err != nil {
 		t.Fatalf("CheckMerge union without target: %v", err)
@@ -548,7 +546,7 @@ func TestMergeRecordsAndRecordsFromMapDeterministicTieBreak(t *testing.T) {
 		if err != nil || !changed {
 			t.Fatalf("iter %d storeAB MergeRecords: changed=%v err=%v", i, changed, err)
 		}
-		// Re-merging identical records must be a no-op.
+		// 重复合并相同记录必须是空操作。
 		if changedAgain, err := storeAB.MergeRecords([]Record{alice, bob}); err != nil || changedAgain {
 			t.Fatalf("iter %d repeated MergeRecords: changed=%v err=%v", i, changedAgain, err)
 		}

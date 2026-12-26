@@ -32,7 +32,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		t.Fatalf("expected empty remotes guidance, texts=%q", tt.Texts())
 	}
 
-	// Reject URL containing embedded credentials.
+	// 拒绝包含内嵌凭据的 URL。
 	app.remotesDlg.URL = "https://user:secret@example.invalid/repo.git"
 	tt.Frame()
 	if !tt.HasText(app.tr.T("remotes.err_unsafe_url")) {
@@ -44,7 +44,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		t.Fatalf("unsafe URL must not be added: %+v", p.Remotes)
 	}
 
-	// Add clean origin remote.
+	// 添加干净的 origin 远端。
 	app.remotesDlg.URL = "https://example.invalid/origin.git"
 	tt.Frame()
 	if err := tt.Click(app.tr.T("remotes.add_submit")); err != nil {
@@ -60,7 +60,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		t.Fatalf("expected origin URL displayed in list, texts=%q", tt.Texts())
 	}
 
-	// Copy URL to clipboard.
+	// 复制 URL 到剪贴板。
 	if err := tt.Click(app.tr.T("remotes.copy_url") + " origin"); err != nil {
 		t.Fatalf("click Copy remote URL: %v", err)
 	}
@@ -68,7 +68,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		t.Fatalf("clipboard = %q, want %q", got, "https://example.invalid/origin.git")
 	}
 
-	// Switch to New Remote mode and test duplicate name guard, then add backup.
+	// 切换到新建远端模式，测试重名守卫，然后添加 backup。
 	if err := tt.Click(app.tr.T("remotes.new_btn")); err != nil {
 		t.Fatalf("click New Remote: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		return !p.Loading && len(p.Remotes) == 2
 	})
 
-	// Select origin, rename + change URL in one save.
+	// 选中 origin，在一次保存中同时重命名并修改 URL。
 	if err := tt.Click("origin"); err != nil {
 		t.Fatalf("select origin: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		t.Fatalf("expected upstream selected after save, state=%+v", app.remotesDlg)
 	}
 
-	// Remove upstream through confirmation dialog.
+	// 通过确认对话框移除 upstream。
 	if err := tt.Click(app.tr.T("remotes.remove_btn") + " upstream"); err != nil {
 		t.Fatalf("click remove upstream: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 		return !p.Loading && findRemote(p.Remotes, "upstream") == nil && len(p.Remotes) == 1
 	})
 
-	// Close, run extra frames, and reopen to verify element lifetime stability.
+	// 关闭、运行额外帧并重新打开，以验证元素生命周期稳定性。
 	if err := tt.Click(app.tr.T("dialog.close")); err != nil {
 		t.Fatalf("close remotes dialog: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestRemotesDialogEntryFromPushAndPalette(t *testing.T) {
 	})
 	tt.Frame()
 
-	// Open Push dialog and jump to Manage Remotes…
+	// 打开 Push 对话框并跳转到管理远端…
 	if err := tt.Click(app.tr.T("toolbar.push")); err != nil {
 		t.Fatalf("click Push: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestRemotesDialogEntryFromPushAndPalette(t *testing.T) {
 	}
 	tt.Frame()
 
-	// Open via Command Palette.
+	// 通过命令面板打开。
 	tt.Key(ui.Ctrl|ui.Shift, ui.KeyA)
 	tt.Frame()
 	if !app.cmdPaletteOpen {

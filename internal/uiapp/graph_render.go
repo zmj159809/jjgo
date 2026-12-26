@@ -49,13 +49,13 @@ func drawGraphCell(p *ui.Painter, bounds ui.Rect, row jj.GraphRow, th theme.AppT
 	botY := bounds.Y + bounds.H
 	midY := bounds.Y + bounds.H*0.5
 
-	// 1. Vertical pass-through lanes.
+	// 1. 垂直贯穿泳道线。
 	for _, lane := range row.PassLanes {
 		x := laneX(bounds, lane.Column)
 		p.Line(x, topY, x, botY, graphStrokeWidth, laneColor(th, lane.ColorIdx))
 	}
 
-	// 2. Incoming edges from top edge to commit node center.
+	// 2. 从顶边连向提交节点中心的入边。
 	nodeX := laneX(bounds, row.Column)
 	for _, e := range row.InEdges {
 		fromX := laneX(bounds, e.FromCol)
@@ -67,7 +67,7 @@ func drawGraphCell(p *ui.Painter, bounds ui.Rect, row jj.GraphRow, th theme.AppT
 		}
 	}
 
-	// 3. Outgoing edges from commit node center to bottom edge.
+	// 3. 从提交节点中心连向底边的出边。
 	for _, e := range row.OutEdges {
 		toX := laneX(bounds, e.ToCol)
 		c := laneColor(th, e.ColorIdx)
@@ -83,7 +83,7 @@ func drawGraphCell(p *ui.Painter, bounds ui.Rect, row jj.GraphRow, th theme.AppT
 		}
 	}
 
-	// 4. Commit node marker.
+	// 4. 提交节点标记。
 	drawGraphNode(p, nodeX, midY, row, th)
 }
 
@@ -94,7 +94,7 @@ func drawBezierConnector(p *ui.Painter, x0, y0, x1, y1, width float32, c ui.Colo
 	for i := 0; i <= steps; i++ {
 		t := float32(i) / float32(steps)
 		u := 1 - t
-		// Cubic Bezier with vertical tangents: P0=(x0,y0), P1=(x0,cy), P2=(x1,cy), P3=(x1,y1)
+		// 垂直切线三次贝塞尔曲线：P0=(x0,y0)，P1=(x0,cy)，P2=(x1,cy)，P3=(x1,y1)
 		x := u*u*u*x0 + 3*u*u*t*x0 + 3*u*t*t*x1 + t*t*t*x1
 		y := u*u*u*y0 + 3*u*u*t*cy + 3*u*t*t*cy + t*t*t*y1
 		pts = append(pts, [2]float32{x, y})

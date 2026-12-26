@@ -9,9 +9,8 @@ import (
 	"strings"
 )
 
-// MigrateLegacyStore imports the old app-local JSON and archives it after Git
-// accepts the records. Repeated imports are idempotent: Git's same-reviewer
-// record wins when its timestamp is equal or newer.
+// MigrateLegacyStore 导入旧版应用本地 JSON 评审记录，并在 Git 接受后将其归档。
+// 重复导入具有幂等性：当 Git 中同一评审人的记录时间戳不早于本地记录时以 Git 为准。
 func MigrateLegacyStore(ctx context.Context, backend *GitRefBackend, reviewsDir, repoPath string) error {
 	if strings.TrimSpace(reviewsDir) == "" {
 		return nil
@@ -35,8 +34,8 @@ func MigrateLegacyStore(ctx context.Context, backend *GitRefBackend, reviewsDir,
 	if err := backend.UpsertRecords(ctx, records); err != nil {
 		return fmt.Errorf("import review store %q: %w", StorePath(reviewsDir, repoPath), err)
 	}
-	// Move the JSON out of the active filename only once Git has accepted it.
-	// Preserve an earlier backup if an old app later recreates the JSON.
+	// 仅在 Git 成功接受后才将 JSON 移出活动文件名。
+	// 若旧版应用后续重建了 JSON，则保留先前已有的备份。
 	path := StorePath(reviewsDir, repoPath)
 	if store.legacyPath != "" {
 		path = store.legacyPath
@@ -53,9 +52,8 @@ func MigrateLegacyStore(ctx context.Context, backend *GitRefBackend, reviewsDir,
 	return nil
 }
 
-// EditGitRecords evaluates an edit against a fresh Git snapshot and persists
-// only the modified records. The caller never observes uncommitted edits.
-// Run this off the UI thread.
+// EditGitRecords 基于最新的 Git 快照执行编辑，并仅持久化发生变更的记录。
+// 调用方永远不会观察到未提交的编辑。请在非 UI 线程调用此函数。
 func EditGitRecords(ctx context.Context, backend *GitRefBackend, edit func(*Store) error) ([]Record, error) {
 	if backend.GitDir() == "" {
 		return nil, errors.New("Git review storage is unavailable")
@@ -79,6 +77,6 @@ func EditGitRecords(ctx context.Context, backend *GitRefBackend, edit func(*Stor
 	if err := backend.UpsertRecords(ctx, changed); err != nil {
 		return nil, err
 	}
-	// Read back persisted truth (a concurrent writer may have a newer record).
+	// 回读持久化后的真实状态（并发写入方可能已写入更新的记录）。
 	return backend.LoadAll(ctx)
 }

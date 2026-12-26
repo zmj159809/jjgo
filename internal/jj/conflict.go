@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// ConflictHead pairs an immutable commit with the logical change being edited.
+// ConflictHead 将不可变提交 ID 与当前编辑的逻辑变更配对。
 type ConflictHead struct{ Commit, Change string }
 type ConflictEntry struct {
 	Path   string
@@ -55,7 +55,7 @@ func (c *Client) ConflictEntries(ctx context.Context, id string) ([]ConflictEntr
 	}
 	return entries, nil
 }
-// ConflictSnapshot asks JJ for complete side snapshots regardless of the user's on-disk marker style.
+// ConflictSnapshot 请求 JJ 返回完整的多方快照，不受用户磁盘冲突标记风格影响。
 func (c *Client) ConflictSnapshot(ctx context.Context, id, path string) (string, error) {
 	if !conflictID.MatchString(id) {
 		return "", fmt.Errorf("expected full commit id")
@@ -64,7 +64,7 @@ func (c *Client) ConflictSnapshot(ctx context.Context, id, path string) (string,
 	return r.Stdout, resultError("jj file show", r)
 }
 
-// ResolveConflictFile pins the mutation to the exact commit, never to a moving @.
+// ResolveConflictFile 将操作锁定到精确提交 ID，绝不作用于移动中的 @。
 func (c *Client) ResolveConflictFile(ctx context.Context, id, path, tool string) error {
 	if !conflictID.MatchString(id) {
 		return fmt.Errorf("expected full commit id")

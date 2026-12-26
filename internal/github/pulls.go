@@ -15,6 +15,7 @@ import (
 	"strings"
 )
 
+// PullRequest 表示 GitHub 拉取请求的核心元数据。
 type PullRequest struct {
 	Number   int     `json:"number"`
 	Title    string  `json:"title"`
@@ -28,12 +29,14 @@ type PullRequest struct {
 	} `json:"user"`
 }
 
+// PullRef 描述拉取请求的一端（head 或 base）引用及其所属仓库。
 type PullRef struct {
 	Name     string `json:"ref"`
 	CommitID string `json:"sha"`
 	Repo     Repo   `json:"repo"`
 }
 
+// PullRequestDraft 保存创建新拉取请求所需的表单字段。
 type PullRequestDraft struct {
 	HeadRepo string
 	Head     string
@@ -53,6 +56,7 @@ func pullRepositoryPath(repo string) (string, error) {
 	return "/repos/" + repo, nil
 }
 
+// URL 返回该拉取请求在 GitHub.com 上的网页链接；参数非法时返回空字符串。
 func (pr PullRequest) URL(repo string) string {
 	if _, err := pullRepositoryPath(repo); err != nil || pr.Number < 1 {
 		return ""
@@ -60,6 +64,7 @@ func (pr PullRequest) URL(repo string) string {
 	return "https://github.com/" + repo + "/pull/" + strconv.Itoa(pr.Number)
 }
 
+// PullRequests 分页查询指定仓库与状态的拉取请求列表。
 func (s Service) PullRequests(ctx context.Context, a Auth, repo, state string, page int) ([]PullRequest, bool, error) {
 	path, err := pullRepositoryPath(repo)
 	if err != nil {
@@ -82,6 +87,7 @@ func (s Service) PullRequests(ctx context.Context, a Auth, repo, state string, p
 	return rows, strings.Contains(headers.Get("Link"), `rel="next"`), nil
 }
 
+// CreatePullRequest 在目标仓库创建拉取请求（支持同仓或跨 Fork 分支）。
 func (s Service) CreatePullRequest(ctx context.Context, a Auth, repo string, draft PullRequestDraft) (PullRequest, error) {
 	path, err := pullRepositoryPath(repo)
 	if err != nil {
@@ -132,11 +138,13 @@ func validPullBranch(branch string) bool {
 	return branch != "" && strings.TrimSpace(branch) == branch && !strings.ContainsAny(branch, ":\x00\r\n")
 }
 
+// PullCheckSummary 汇总提交对应的检查运行（check runs）与状态（statuses）计数。
 type PullCheckSummary struct {
 	Passed, Failed, Pending int
 	Partial                 bool
 }
 
+// PullChecks 查询指定提交的检查运行与状态并汇总结果。
 func (s Service) PullChecks(ctx context.Context, a Auth, repo, commitID string) (PullCheckSummary, error) {
 	path, err := pullRepositoryPath(repo)
 	if err != nil {
@@ -188,6 +196,7 @@ func (s Service) PullChecks(ctx context.Context, a Auth, repo, commitID string) 
 	return summary, nil
 }
 
+// FetchPullHead 将指定 PR 的 head 引用安全拉取到本地临时引用 refs/remotes/jjgo-pull-*/head。
 func (s Service) FetchPullHead(ctx context.Context, a Auth, source Source, number int, gitDir, destRef string) error {
 	verified, err := Parse(source.URL)
 	if err != nil || verified != source || number < 1 || !filepath.IsAbs(gitDir) || !temporaryPullRef.MatchString(destRef) {

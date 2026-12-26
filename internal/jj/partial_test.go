@@ -151,7 +151,7 @@ func TestApplyPartialChangeToVisibleHistoricalRevision_Slow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// JJ can still read the pre-rewrite commit by ID, even after it is hidden.
+	// 即使重写前提交已被隐藏，JJ 仍可通过 ID 读取它。
 	assertPartialText(t, client, change.CommitID, change.Path, original)
 	if err := client.ApplyPartialChange(ctx, change); err == nil {
 		t.Fatal("restore accepted a hidden revision")

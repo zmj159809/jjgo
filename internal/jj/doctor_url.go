@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// RemoteURLSafeForLog reports whether a remote target may be shown or logged.
-// A signed query can carry secrets under arbitrary parameter names, so decline
-// every URL query/fragment. SSH usernames and scp-style paths remain supported.
+// RemoteURLSafeForLog 报告远端目标 URL 是否允许展示或写入日志。
+// 签名查询参数可能以任意参数名携带密钥，因此拒绝所有包含查询或片段的 URL；
+// SSH 用户名与 scp 风格路径仍受支持。
 func RemoteURLSafeForLog(raw string) bool {
 	s := strings.TrimSpace(raw)
 	if strings.ContainsAny(s, "?#\r\n\x00") {

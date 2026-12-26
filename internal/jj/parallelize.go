@@ -7,8 +7,7 @@ import (
 	"strings"
 )
 
-// ParallelizeArgs returns CLI args that make commitIDs siblings, each a child
-// of the set's common ancestor.
+// ParallelizeArgs 返回将 commitIDs 变为同级兄弟节点（共同祖先的子节点）的 CLI 参数。
 func ParallelizeArgs(commitIDs []string) ([]string, error) {
 	ids := make([]string, 0, len(commitIDs))
 	seen := make(map[string]struct{}, len(commitIDs))
@@ -26,9 +25,8 @@ func ParallelizeArgs(commitIDs []string) ([]string, error) {
 	if len(ids) < 2 {
 		return nil, errors.New("at least two commit ids are required")
 	}
-	// One revset makes the guards part of the mutation itself: a stale,
-	// hidden, or divergent set fails the count instead of rewriting other
-	// revisions.
+	// 单个 revset 将守卫直接纳入变更操作本身：过期、隐藏或分叉的集合会因数量不匹配而失败，
+	// 不会误改其他修订。
 	terms := make([]string, len(ids))
 	for i, id := range ids {
 		terms[i] = "commit_id(" + id + ")"
@@ -37,7 +35,7 @@ func ParallelizeArgs(commitIDs []string) ([]string, error) {
 	return []string{"parallelize", revset}, nil
 }
 
-// Parallelize moves the given commits so that they share one parent.
+// Parallelize 移动给定提交，使它们共享同一个父提交。
 func (c *Client) Parallelize(ctx context.Context, commitIDs []string) error {
 	args, err := ParallelizeArgs(commitIDs)
 	if err != nil {

@@ -21,7 +21,7 @@ func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
 	if rest, ok := strings.CutPrefix(id, prefix); ok {
 		return prefix, rest
 	}
-	// The normal display shows eight characters; keep longer unique prefixes intact.
+	// 常规显示 8 个字符；保留更长的唯一前缀。
 	if len(prefix) > 8 && strings.HasPrefix(rev.ChangeID, prefix) {
 		return prefix, id[8:]
 	}
@@ -154,7 +154,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	p.logDropHover = ""
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-		// Bind the draft separately: watcher refreshes must not submit half-typed expressions.
+		// 单独绑定草稿：watcher 刷新不得提交输入到一半的表达式。
 		apply := func() {
 			query := logSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
 			if query == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
@@ -340,7 +340,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 				})
 			})
 
-			// Compare Base pinned or 2-row multi-selection action banner
+			// 固定对比基线或双行多选操作横幅
 			if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
 				ui.Row(c).Key("multi-sel-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
 					AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
@@ -776,7 +776,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 	isOther := !review.IsSelf(rev, a.cfg.SelfEmailAliases)
 
 	ui.Column(c).Key("revision-detail-top").Fill().Gap(t.Space(1.5)).Children(func() {
-		// Metadata + actions card
+		// 元数据与操作卡片
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
 				components.Text(c, a.tr.T("detail.change_id")+": "+rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
@@ -823,7 +823,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 			a.renderReviewPanel(c, p, rev)
 		}
 
-		// Changed files Outline tree
+		// 变更文件 Outline 树
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
 				components.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)

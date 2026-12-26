@@ -42,7 +42,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 	tt := ui.NewTester(app.View, 1200, 800)
 	tt.Frame()
 
-	// Pop out from inline header.
+	// 从内联标题栏弹出浮动窗口。
 	if err := tt.Click(app.tr.T("diff.popout")); err != nil {
 		t.Fatalf("click popout: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("expected docked-out placeholder in inline pane, got texts=%v", tt.Texts())
 	}
 
-	// Verify initial centered bounds (0.72 * 1200 = 864, 0.72 * 800 = 576).
+	// 验证初始居中边界（0.72 * 1200 = 864，0.72 * 800 = 576）。
 	if !approxEq(app.diffPopout.w, 864) || !approxEq(app.diffPopout.h, 576) {
 		t.Fatalf("unexpected initial size: got (%.2f, %.2f), want (864, 576)", app.diffPopout.w, app.diffPopout.h)
 	}
@@ -62,7 +62,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("unexpected initial position: got (%.2f, %.2f), want (168, 112)", app.diffPopout.x, app.diffPopout.y)
 	}
 
-	// Drag title bar to move window.
+	// 拖动标题栏以移动窗口。
 	dragStartX := app.diffPopout.x + 120
 	dragStartY := app.diffPopout.y + 18
 	tt.Press(dragStartX, dragStartY)
@@ -72,7 +72,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("expected moved position (208, 142), got (%.2f, %.2f)", app.diffPopout.x, app.diffPopout.y)
 	}
 
-	// Drag bottom-right resize handle inward past min size; origin stays anchored, size clamps to minW/minH.
+	// 将右下角调整手柄向内拖动超过最小尺寸；原点保持固定，尺寸钳制到 minW/minH。
 	brX := app.diffPopout.x + app.diffPopout.w - 3
 	brY := app.diffPopout.y + app.diffPopout.h - 3
 	tt.Press(brX, brY)
@@ -85,7 +85,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("expected min size (%.1f, %.1f), got (%.2f, %.2f)", diffPopoutMinW, diffPopoutMinH, app.diffPopout.w, app.diffPopout.h)
 	}
 
-	// Drag top-left resize handle outward; opposite (right/bottom) edge stays anchored.
+	// 将左上角调整手柄向外拖动；对角（右/下）边缘保持固定。
 	rightAnchor := app.diffPopout.x + app.diffPopout.w
 	bottomAnchor := app.diffPopout.y + app.diffPopout.h
 	tlX := app.diffPopout.x + 3
@@ -101,7 +101,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 			rightAnchor, bottomAnchor, app.diffPopout.x+app.diffPopout.w, app.diffPopout.y+app.diffPopout.h)
 	}
 
-	// Maximize and restore previous bounds.
+	// 最大化并恢复先前的窗口边界。
 	savedX, savedY, savedW, savedH := app.diffPopout.x, app.diffPopout.y, app.diffPopout.w, app.diffPopout.h
 	if err := tt.Click(app.tr.T("diff.popout.maximize")); err != nil {
 		t.Fatalf("click maximize: %v", err)
@@ -122,7 +122,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 			savedX, savedY, savedW, savedH, app.diffPopout.x, app.diffPopout.y, app.diffPopout.w, app.diffPopout.h)
 	}
 
-	// Open partialDlg ("Select Hunks") and verify it renders above the floating diff overlay and receives input.
+	// 打开 partialDlg（"Select Hunks"），并验证其渲染在浮动 diff 浮层之上且能接收输入。
 	patches, err := editor.ParsePatch(p.DiffResult.Patch)
 	if err != nil || len(patches) == 0 {
 		t.Fatalf("parse patch: err=%v len=%d", err, len(patches))
@@ -152,7 +152,7 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("expected partial dialog closed after clicking cancel")
 	}
 
-	// Dock back closes the floating overlay and restores the inline diff pane.
+	// 停靠回去会关闭浮动浮层并恢复内联 diff 窗格。
 	if err := tt.Click(app.tr.T("diff.dock_back")); err != nil {
 		t.Fatalf("click dock back: %v", err)
 	}

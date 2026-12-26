@@ -12,7 +12,7 @@ import (
 	"jjgo/internal/config"
 )
 
-// RevsetFavoriteDialogState owns the editable form and selected saved Revset.
+// RevsetFavoriteDialogState 持有可编辑表单和当前选中的已保存 Revset。
 type RevsetFavoriteDialogState struct {
 	Open         bool
 	ProjectID    string

@@ -13,7 +13,7 @@ import (
 
 type logRowDrag struct {
 	ProjectID string
-	CommitIDs []string // ordered by row index (newest-first in log)
+	CommitIDs []string // 按行索引排序（在日志中最新优先）
 }
 
 type dropAction string
@@ -36,7 +36,7 @@ var allDropActions = []dropAction{
 	dropMerge,
 }
 
-// DropActionDialogState holds state for choosing an operation after dropping log rows onto a target node.
+// DropActionDialogState 保存将日志行拖放到目标节点后选择操作的状态。
 type DropActionDialogState struct {
 	Open           bool
 	ProjectID      string

@@ -26,8 +26,8 @@ func launchWorkspacePath(absolute string, directory, edit bool) error {
 		return exec.Command("/usr/bin/open", absolute).Run()
 	}
 	if edit {
-		// On Unix use the configured editor or the system editor alternative.
-		// Do not interpret an environment variable or repository path as shell code.
+		// 在 Unix 上使用配置的编辑器或系统默认编辑器替代项。
+		// 不要将环境变量或仓库路径当作 shell 代码解释。
 		editor := os.Getenv("VISUAL")
 		if editor == "" {
 			editor = os.Getenv("EDITOR")

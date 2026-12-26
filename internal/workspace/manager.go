@@ -8,7 +8,7 @@ import (
 	"jjgo/internal/jj"
 )
 
-// Manager coordinates multiple open repository projects, their active selection, and op_heads watchers.
+// Manager 协调多个已打开的仓库项目、当前活动项选择及 op_heads 文件监听。
 type Manager struct {
 	mu      sync.RWMutex
 	factory WatcherFactory
@@ -17,7 +17,7 @@ type Manager struct {
 	active  string
 }
 
-// NewManager creates a Manager using factory for repository op_heads watching (nil disables watching).
+// NewManager 使用 factory 创建负责监听仓库 op_heads 的 Manager（传 nil 表示禁用监听）。
 func NewManager(factory WatcherFactory) *Manager {
 	return &Manager{
 		factory: factory,
@@ -25,8 +25,9 @@ func NewManager(factory WatcherFactory) *Manager {
 	}
 }
 
-// Open registers (or activates if already open) entry and starts its op_heads watcher.
-// It returns the Project and whether it was newly added.
+// Open 注册（若已打开则直接激活）entry 并启动其 op_heads 监听。
+// 返回对应的 Project 以及本次是否为新打开。
+// 监听回调与 StopWatch 校验均在锁外执行，避免与 Close/Open 竞态产生死锁或幽灵通知。
 func (m *Manager) Open(entry config.ProjectEntry, runner jj.Runner, onOpChanged func(project *Project, newOpID string)) (*Project, bool) {
 	m.mu.Lock()
 	if existing, ok := m.byID[entry.ID]; ok {
@@ -55,7 +56,7 @@ func (m *Manager) Open(entry config.ProjectEntry, runner jj.Runner, onOpChanged 
 	return proj, true
 }
 
-// SetActive switches the active project to id if open.
+// SetActive 若 id 已打开，则将其设为当前活动项目。
 func (m *Manager) SetActive(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -66,7 +67,7 @@ func (m *Manager) SetActive(id string) bool {
 	return true
 }
 
-// Close stops watching id, removes it from the open tab list, and returns the new active project ID.
+// Close 停止监听 id，将其从打开标签页列表移除，并返回新的活动项目 ID。
 func (m *Manager) Close(id string) string {
 	m.mu.Lock()
 	proj, ok := m.byID[id]
@@ -96,7 +97,7 @@ func (m *Manager) Close(id string) string {
 	return nextActive
 }
 
-// CloseAll stops watchers for all open projects.
+// CloseAll 停止所有已打开项目的监听器。
 func (m *Manager) CloseAll() {
 	m.mu.Lock()
 	all := make([]*Project, 0, len(m.byID))
@@ -113,21 +114,21 @@ func (m *Manager) CloseAll() {
 	}
 }
 
-// Active returns the currently active Project, or nil if none.
+// Active 返回当前活动 Project；无活动项目时返回 nil。
 func (m *Manager) Active() *Project {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.byID[m.active]
 }
 
-// Get returns the open Project with id, or nil if not open.
+// Get 返回指定 id 的已打开 Project；未打开时返回 nil。
 func (m *Manager) Get(id string) *Project {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.byID[id]
 }
 
-// List returns all open projects in tab order.
+// List 按标签页顺序返回所有已打开的项目。
 func (m *Manager) List() []*Project {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

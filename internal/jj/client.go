@@ -46,7 +46,7 @@ const (
 		`",\"content_fingerprint\":" ++ json(hash(stringify(self.diff().git()))) ++ "}\n"`
 )
 
-// ErrStaleWorkingCopy identifies a Jujutsu error that can be repaired with workspace update-stale.
+// ErrStaleWorkingCopy 标识可通过 workspace update-stale 修复的 Jujutsu 工作副本过期错误。
 var ErrStaleWorkingCopy = errors.New("stale working copy")
 
 type staleWorkingCopyError struct {
@@ -62,13 +62,13 @@ var (
 	statBinaryRe  = regexp.MustCompile(`^(.+?)\s+\|\s+\(binary\)`)
 )
 
-// Client wraps jj 0.47+ CLI operations for one repository root.
+// Client 封装单个仓库根目录下的 jj 0.47+ CLI 操作。
 type Client struct {
 	RepoPath string
 	Runner   Runner
 }
 
-// NewClient constructs a Client bound to repoPath.
+// NewClient 构造一个绑定到 repoPath 的 Client。
 func NewClient(repoPath string, runner Runner) *Client {
 	return &Client{
 		RepoPath: filepath.Clean(repoPath),
@@ -76,7 +76,7 @@ func NewClient(repoPath string, runner Runner) *Client {
 	}
 }
 
-// DetectRepo inspects dir (and ancestors) to distinguish JJ, plain Git, or non-repository folders.
+// DetectRepo 检查 dir 及其祖先目录，以区分 JJ 仓库、普通 Git 仓库或非仓库目录。
 func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, string, error) {
 	clean := filepath.Clean(dir)
 	if abs, err := filepath.Abs(clean); err == nil {
@@ -90,8 +90,7 @@ func DetectRepo(ctx context.Context, runner Runner, dir string) (RepoKind, strin
 		clean = filepath.Dir(clean)
 	}
 
-	// Walk upwards looking for the nearest .jj or .git boundary so an inner plain Git repo
-	// is never shadowed by an outer enclosing Jujutsu repository.
+	// 向上遍历查找最近的 .jj 或 .git 边界，避免内层普通 Git 仓库被外层 Jujutsu 仓库遮蔽。
 	cur := clean
 	for {
 		if jjInfo, err := os.Stat(filepath.Join(cur, ".jj")); err == nil && jjInfo.IsDir() {
@@ -134,7 +133,7 @@ func sameDirectory(a, b string) bool {
 	return os.SameFile(infoA, infoB)
 }
 
-// GitInitColocate initializes Jujutsu in an existing Git repository using --colocate.
+// GitInitColocate 在现有 Git 仓库中使用 --colocate 初始化 Jujutsu。
 func GitInitColocate(ctx context.Context, runner Runner, dir string) error {
 	clean := filepath.Clean(dir)
 	res := runner.Run(ctx, RunRequest{
@@ -145,7 +144,7 @@ func GitInitColocate(ctx context.Context, runner Runner, dir string) error {
 	return resultError("jj git init --colocate", res)
 }
 
-// CurrentOpID fetches the latest operation ID. When snapshot is true, working copy is snapshotted once.
+// CurrentOpID 获取最新操作 ID。当 snapshot 为 true 时会对工作副本执行一次快照。
 func (c *Client) CurrentOpID(ctx context.Context, snapshot bool) (string, error) {
 	args := []string{"op", "log", "--no-graph", "-n", "1", "-T", `id ++ "\n"`}
 	if !snapshot {
@@ -167,12 +166,12 @@ func (c *Client) CurrentOpID(ctx context.Context, snapshot bool) (string, error)
 	return "", errors.New("jj op log returned empty operation id")
 }
 
-// Log reads revisions atomically at opID using revset and limit, including content fingerprints.
+// Log 在 opID 快照上按 revset 与 limit 原子读取修订列表（含内容指纹）。
 func (c *Client) Log(ctx context.Context, opID, revset string, limit int) ([]Revision, error) {
 	return c.logWithTemplate(ctx, opID, revset, limit, logJSONLTemplate)
 }
 
-// LogLite reads revisions atomically at opID without computing expensive per-commit diff fingerprints.
+// LogLite 在 opID 快照上原子读取修订列表，但不计算昂贵的逐提交 diff 指纹。
 func (c *Client) LogLite(ctx context.Context, opID, revset string, limit int) ([]Revision, error) {
 	return c.logWithTemplate(ctx, opID, revset, limit, logLiteJSONLTemplate)
 }
@@ -218,7 +217,7 @@ func (c *Client) logWithTemplate(ctx context.Context, opID, revset string, limit
 	return revs, nil
 }
 
-// ContentFingerprints computes content diff hashes for the specified commitIDs atomically at opID.
+// ContentFingerprints 在 opID 快照上为指定的 commitIDs 原子计算内容差异哈希。
 func (c *Client) ContentFingerprints(ctx context.Context, opID string, commitIDs []string) (map[string]string, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for ContentFingerprints")
@@ -270,7 +269,7 @@ func (c *Client) ContentFingerprints(ctx context.Context, opID string, commitIDs
 	return out, nil
 }
 
-// RevisionFiles loads the changed files summary and line stats for commitID at opID.
+// RevisionFiles 在 opID 快照上加载 commitID 的变更文件摘要与行数统计。
 func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]ChangedFile, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required")
@@ -315,12 +314,12 @@ func (c *Client) RevisionFiles(ctx context.Context, opID, commitID string) ([]Ch
 	return files, nil
 }
 
-// DiffSingleFileGit loads the git-format diff for a single path at commitID & opID with byte limit protection.
+// DiffSingleFileGit 在 opID 与 commitID 快照上加载单文件 git 格式差异，并受字节上限保护。
 func (c *Client) DiffSingleFileGit(ctx context.Context, opID, commitID, filePath string, maxBytes int64) (DiffResult, error) {
 	return c.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, false)
 }
 
-// DiffSingleFileGitWithOptions loads the git-format diff with optional whitespace ignoring (-w).
+// DiffSingleFileGitWithOptions 加载单文件 git 格式差异，并支持忽略空白字符（-w）。
 func (c *Client) DiffSingleFileGitWithOptions(ctx context.Context, opID, commitID, filePath string, maxBytes int64, ignoreWhitespace bool) (DiffResult, error) {
 	if strings.TrimSpace(opID) == "" {
 		return DiffResult{}, errors.New("opID is required")
@@ -350,7 +349,7 @@ func (c *Client) DiffSingleFileGitWithOptions(ctx context.Context, opID, commitI
 	return buildDiffResult(normPath, res, maxBytes), nil
 }
 
-// Describe updates the description of commitID.
+// Describe 更新 commitID 的描述信息。
 func (c *Client) Describe(ctx context.Context, commitID, message string) error {
 	commitID = strings.TrimSpace(commitID)
 	if commitID == "" {
@@ -363,15 +362,14 @@ func (c *Client) Describe(ctx context.Context, commitID, message string) error {
 	return resultError("jj describe", res)
 }
 
-// Commit commits the current working copy with message and starts a new change.
-// When paths are given, only those files go into the commit and the remaining
-// changes stay in the new working copy.
+// Commit 提交当前工作副本并创建新变更。若指定了 paths，则仅提交这些文件，
+// 其余变更保留在新的工作副本中。
 func (c *Client) Commit(ctx context.Context, message string, paths ...string) error {
 	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: CommitArgs(message, paths...)})
 	return resultError("jj commit", res)
 }
 
-// CommitArgs returns the CLI args for Commit.
+// CommitArgs 返回 Commit 对应的 CLI 参数列表。
 func CommitArgs(message string, paths ...string) []string {
 	args := []string{"commit", "-m", message}
 	if clean := normalizeFilesetPaths(paths); len(clean) > 0 {
@@ -381,7 +379,7 @@ func CommitArgs(message string, paths ...string) []string {
 	return args
 }
 
-// New creates a new empty change on top of parentCommitIDs (or @ if empty).
+// New 在 parentCommitIDs（为空时为 @）之上创建一个新的空变更。
 func (c *Client) New(ctx context.Context, parentCommitIDs ...string) error {
 	args := []string{"new"}
 	var parents []string
@@ -401,7 +399,7 @@ func (c *Client) New(ctx context.Context, parentCommitIDs ...string) error {
 	return resultError("jj new", res)
 }
 
-// Edit sets the working copy to commitID.
+// Edit 将工作副本切换到 commitID。
 func (c *Client) Edit(ctx context.Context, commitID string) error {
 	commitID = strings.TrimSpace(commitID)
 	if commitID == "" {
@@ -414,7 +412,7 @@ func (c *Client) Edit(ctx context.Context, commitID string) error {
 	return resultError("jj edit", res)
 }
 
-// Restore discards changes made in commitID (for specific paths, or all paths if empty).
+// Restore 丢弃 commitID 中的变更（若指定 paths 则仅恢复这些路径，否则恢复全部）。
 func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) error {
 	if strings.TrimSpace(commitID) == "" {
 		return errors.New("commitID is required")
@@ -430,7 +428,7 @@ func (c *Client) Restore(ctx context.Context, commitID string, paths ...string) 
 	return resultError("jj restore", res)
 }
 
-// SimplifyParents removes redundant parent edges from commitID.
+// SimplifyParents 移除 commitID 上冗余的父提交边。
 func (c *Client) SimplifyParents(ctx context.Context, commitID string) error {
 	if !validHexID(strings.TrimSpace(commitID), 40) && !validHexID(strings.TrimSpace(commitID), 64) {
 		return errors.New("a full commit ID is required")
@@ -439,7 +437,7 @@ func (c *Client) SimplifyParents(ctx context.Context, commitID string) error {
 	return resultError("jj simplify-parents", res)
 }
 
-// RestoreArgs returns the CLI args for Restore so dialogs can show an exact command preview.
+// RestoreArgs 返回 Restore 对应的 CLI 参数列表，供对话框展示精确命令预览。
 func RestoreArgs(commitID string, paths ...string) []string {
 	args := []string{"restore", "--changes-in", strings.TrimSpace(commitID)}
 	if clean := normalizeFilesetPaths(paths); len(clean) > 0 {
@@ -449,7 +447,7 @@ func RestoreArgs(commitID string, paths ...string) []string {
 	return args
 }
 
-// Abandon abandons commitID.
+// Abandon 放弃 commitID。
 func (c *Client) Abandon(ctx context.Context, commitID string) error {
 	if strings.TrimSpace(commitID) == "" {
 		return errors.New("commitID is required")
@@ -461,12 +459,12 @@ func (c *Client) Abandon(ctx context.Context, commitID string) error {
 	return resultError("jj abandon", res)
 }
 
-// AbandonArgs returns the CLI args for Abandon so dialogs can show an exact command preview.
+// AbandonArgs 返回 Abandon 对应的 CLI 参数列表，供对话框展示精确命令预览。
 func AbandonArgs(commitID string) []string {
 	return []string{"abandon", "--", strings.TrimSpace(commitID)}
 }
 
-// Undo undoes the last repository operation.
+// Undo 撤销上一次仓库操作。
 func (c *Client) Undo(ctx context.Context) error {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -475,7 +473,7 @@ func (c *Client) Undo(ctx context.Context) error {
 	return resultError("jj undo", res)
 }
 
-// Redo redoes the last undone operation.
+// Redo 重做上一次被撤销的操作。
 func (c *Client) Redo(ctx context.Context) error {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -484,7 +482,7 @@ func (c *Client) Redo(ctx context.Context) error {
 	return resultError("jj redo", res)
 }
 
-// UpdateStaleWorkspace asks Jujutsu to reconcile this workspace with the latest operation.
+// UpdateStaleWorkspace 请求 Jujutsu 将当前工作区与最新操作对齐。
 func (c *Client) UpdateStaleWorkspace(ctx context.Context) error {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,
@@ -518,8 +516,8 @@ func normalizeRepoPath(p string) string {
 	return p
 }
 
-// filesetPath quotes a repo-relative path as a literal JJ root-file fileset expression
-// so fileset operators (~, &, |, (), etc.) in filenames are never evaluated.
+// filesetPath 将仓库相对路径转义为字面量 JJ root-file fileset 表达式，
+// 确保文件名中的 fileset 运算符（~、&、|、() 等）绝不会被求值。
 func filesetPath(path string) string {
 	return "root-file:" + quoteJJString(path)
 }
@@ -622,7 +620,7 @@ func parseDiffSummary(out string) []ChangedFile {
 }
 
 func parseRenamePair(s string) (string, string) {
-	// Handles "dir/{old.go => new.go}" and "old.go => new.go"
+	// 处理 "dir/{old.go => new.go}" 和 "old.go => new.go"
 	if lBrace := strings.IndexByte(s, '{'); lBrace >= 0 {
 		if rBrace := strings.IndexByte(s[lBrace:], '}'); rBrace >= 0 {
 			rBrace += lBrace
@@ -675,7 +673,7 @@ func mergeDiffStat(files []ChangedFile, statOut string) {
 					files[idx].Added = plus
 					files[idx].Deleted = minus
 				} else if total > 0 {
-					// Proportional estimate when jj scales the +/- histogram bar.
+					// 当 jj 对 +/- 直方图进行缩放时，按比例估算增删行数。
 					files[idx].Added = (total*plus + (plus+minus)/2) / (plus + minus)
 					files[idx].Deleted = total - files[idx].Added
 				}

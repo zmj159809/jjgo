@@ -141,7 +141,7 @@ func TestConflictRealThreePaneAndTools_Slow(t *testing.T) {
 	if got := run("log", "-r", "@", "--no-graph", "-T", "conflict"); got != "false" {
 		t.Fatalf("remaining: %s", got)
 	}
-	// Another process rewrites the same path; even a retained draft cannot overwrite it.
+	// 另一个进程重写了同一路径；即使保留了草稿也不能覆盖它。
 	if err := os.WriteFile(filepath.Join(root, paths[0]), []byte("later edit\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestConflictRealThreePaneAndTools_Slow(t *testing.T) {
 	}
 }
 
-// Invoked only by JJ with the temporary merge-output path.
+// 仅由 JJ 带临时合并输出路径调用。
 func TestConflictExternalHelper(t *testing.T) {
 	if len(os.Args) < 4 || os.Args[len(os.Args)-3] != "--" || os.Args[len(os.Args)-2] != "jjgo-conflict-helper" {
 		t.Skip("subprocess helper")

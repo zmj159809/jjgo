@@ -108,7 +108,7 @@ func TestMultiProjectTabsAndExternalWatcherRefresh_Slow(t *testing.T) {
 		t.Fatalf("expected 2 open tabs, got %d", len(app.projectOrder))
 	}
 
-	// Switch beta to Working Copy, then click alpha-repo tab -> alpha stays on Log view.
+	// 将 beta 切换到 Working Copy，然后点击 alpha-repo 标签 -> alpha 仍停留在 Log 视图。
 	if err := tt.Click("Working Copy"); err != nil {
 		t.Fatalf("click Working Copy: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestMultiProjectTabsAndExternalWatcherRefresh_Slow(t *testing.T) {
 		t.Fatalf("expected alpha-repo in ViewLog, got name=%q view=%v", alphaProj.Name, alphaProj.ActiveView)
 	}
 
-	// Simulate external jj CLI change in alpha-repo and fire its watcher.
+	// 模拟 alpha-repo 中的外部 jj CLI 变更并触发其 watcher。
 	runner := jj.NewExecRunner("jj")
 	if err := jj.NewClient(dirAlpha, runner).Describe(context.Background(), "@", "alpha external update"); err != nil {
 		t.Fatalf("external describe: %v", err)
@@ -140,7 +140,7 @@ func TestMultiProjectTabsAndExternalWatcherRefresh_Slow(t *testing.T) {
 		return alphaProj.WorkingCopy != nil && alphaProj.WorkingCopy.Summary() == "alpha external update"
 	})
 
-	// Close alpha-repo tab -> beta-repo becomes active and remembers ViewWorkingCopy.
+	// 关闭 alpha-repo 标签 -> beta-repo 变为活动标签并保留 ViewWorkingCopy。
 	app.closeProject(alphaProj.ID)
 	tt.Frame()
 	if len(app.projectOrder) != 1 || app.activeProject().Name != "beta-repo" || app.activeProject().ActiveView != ViewWorkingCopy {
@@ -162,7 +162,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Revision actions live on the graph row, not in the details card.
+	// 修订操作位于提交图行上，而非详情卡片中。
 	if tt.HasText("New Here") {
 		t.Fatal("duplicate detail action")
 	}
@@ -220,7 +220,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 		return !p.Loading && p.WorkingCopy != nil && p.WorkingCopy.CommitID != oldWC
 	})
 
-	// Delete bookmark via unified Danger Confirm Dialog.
+	// 通过统一的危险确认对话框删除书签。
 	app.promptBookmarkDelete(p, p.localBookmarks()[0])
 	tt.Frame()
 	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != jj.FormatCommandPreview(jj.BookmarkDeleteArgs("feat/m2")...) {
@@ -248,7 +248,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// Switch to Working Copy and select all files, then uncheck b.txt before opening Split dialog.
+	// 切换到 Working Copy 并全选文件，然后在打开 Split 对话框前取消勾选 b.txt。
 	if err := tt.Click("Working Copy"); err != nil {
 		t.Fatalf("click Working Copy: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 		t.Fatalf("checkedWCPaths = %v, want [a.txt]", got)
 	}
 
-	// Open Split dialog -> a.txt prechecked -> confirm split.
+	// 打开 Split 对话框 -> a.txt 已预勾选 -> 确认拆分。
 	if err := tt.Click("Split..."); err != nil {
 		t.Fatalf("click Split...: %v", err)
 	}
@@ -277,7 +277,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 		return !p.Loading && len(p.WCFiles) == 1 && p.WCFiles[0].Path == "b.txt"
 	})
 
-	// Open Operations view -> verify op log & op show loaded -> trigger Restore confirm dialog.
+	// 打开 Operations 视图 -> 验证操作日志与详情已加载 -> 触发恢复确认对话框。
 	if err := tt.Click("Operations"); err != nil {
 		t.Fatalf("click Operations: %v", err)
 	}
@@ -288,7 +288,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 		t.Fatalf("expected Operations header, texts=%q", tt.Texts())
 	}
 
-	// Select an older operation (index 1, non-current) and restore it via Danger Confirm Dialog.
+	// 选择更早的操作（索引 1，非当前）并通过危险确认对话框恢复它。
 	p.OpSelectedRow = 1
 	p.SelectedOpID = p.Operations[1].ID
 	aTargetOp := p.Operations[1].ID
@@ -322,7 +322,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 		return !p.Loading && len(p.WCFiles) == 2
 	})
 
-	// Open Settings dialog and switch theme live to Nord + save.
+	// 打开设置对话框，实时将主题切换为 Nord 并保存。
 	app.openSettingsDialog()
 	tt.Frame()
 	if !tt.HasText("Settings") {
@@ -371,14 +371,14 @@ func TestPushDialogDryRunAndDeletedDangerConfirm_Slow(t *testing.T) {
 		return app.pushDlg.Open && !app.pushDlg.DryRunLoading
 	})
 
-	// Switch scope to --all so dry-run shows main bookmark.
+	// 将范围切换为 --all，使 dry-run 显示 main 书签。
 	app.pushDlg.Scope = "all"
 	app.runPushDryRun(app.activeProject())
 	waitUntil(t, tt, q, "push dry-run all completed", func() bool {
 		return !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "main")
 	})
 
-	// Switch scope to --deleted and verify clicking Push Now opens Danger Confirm Dialog.
+	// 将范围切换为 --deleted，并验证点击 Push Now 会打开危险确认对话框。
 	app.pushDlg.Scope = "deleted"
 	tt.Frame()
 	if err := tt.Click("Push Now"); err != nil {

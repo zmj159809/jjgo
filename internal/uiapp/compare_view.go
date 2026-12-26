@@ -319,7 +319,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	services := c.Services()
 	ui.Column(c).Key("compare-view").Fill().Gap(t.Space(2)).Children(func() {
-		// Compare control bar
+		// 对比控制栏
 		ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Wrap().
 			Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 			components.Icon(c, lucide.ArrowLeftRight()).Size(15, 15).TextColor(t.Accent)

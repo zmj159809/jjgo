@@ -17,6 +17,7 @@ import (
 	"jjgo/resources"
 )
 
+// syncMyGoThemeSource 将应用主题设置同步到 MyGo 全局主题源。
 func syncMyGoThemeSource(dark, followSystem bool) {
 	if followSystem {
 		mygo.Theme.SetSource(mygo.ThemeSystem)
@@ -29,6 +30,7 @@ func syncMyGoThemeSource(dark, followSystem bool) {
 	mygo.Theme.SetSource(mygo.ThemeLight)
 }
 
+// startupRepoPath 从启动参数中提取可选的初始仓库路径（兼容 `-- <path>` 形式）。
 func startupRepoPath(args []string) string {
 	if len(args) == 0 {
 		return ""

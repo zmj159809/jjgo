@@ -10,7 +10,7 @@ import (
 	"jjgo/internal/jj"
 )
 
-// TagDialogState holds state for creating or moving a local tag.
+// TagDialogState 保存创建或移动本地标签的状态。
 type TagDialogState struct {
 	Open           bool
 	ProjectID      string

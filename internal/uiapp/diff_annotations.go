@@ -115,13 +115,13 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 	}
 	source, request, generation := s.source, s.request, p.DiffGen
 	client := p.Project.Client
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(p.bgContext())
 	s.cancel, s.shown, s.loading = cancel, true, true
 	a.goBG(func() {
 		defer cancel()
 		annotations, mergedParent, err := fetchDiffAnnotations(ctx, client, source)
 		a.postUI(func() {
-			if p.DiffGen != generation || s.request != request || !s.shown {
+			if a.isProjectClosed(p) || p.DiffGen != generation || s.request != request || !s.shown {
 				return
 			}
 			s.cancel, s.loading = nil, false
@@ -144,7 +144,7 @@ func fetchDiffAnnotations(ctx context.Context, client *jj.Client, source diffAnn
 		case 1:
 			oldRev = parents[0].CommitID
 		case 2:
-			mergedParent = true // There is no real commit for the synthetic merged parent.
+			mergedParent = true // 合成的合并父提交没有对应的真实提交。
 		}
 	}
 	if patch.OldName != "" && oldRev != "" {
@@ -290,7 +290,7 @@ func diffLineAnnotations(patch editor.FilePatch, old, new map[int]jj.FileAnnotat
 				newNumber++
 				newCompact++
 			}
-			// One label per visual row; show both origins when shared text was changed independently.
+			// 每个可见行一个标签；共享文本被两侧独立修改时同时显示两个来源。
 			line := before
 			if row[0] == ' ' || row[0] == '+' {
 				line = after
@@ -415,8 +415,8 @@ func (a *App) renderDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, width
 	col := ui.Box(c).Width(width).FillHeight().Clip().Background(t.Surface)
 	a.attachDiffAnnotationsMenu(col, p)
 	col.Children(func() {
-		// DiffView owns scrolling, patch headers, line wrapping and split alignment.
-		// Follow its coordinates rather than guessing a fixed logical-line pitch.
+		// DiffView 负责滚动、补丁头、自动换行与分栏对齐。
+		// 跟随其实际坐标，而非猜测固定的逻辑行高。
 		if d.ViewportHeight() <= 0 {
 			return
 		}

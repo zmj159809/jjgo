@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// Only infer revsets with recognizable syntax. In particular, bare bookmark
-// names and Conventional Commit subjects like "fix(ui): title" are text.
-// JJ itself parses revsets; revset: is the escape hatch for unusual aliases.
+// 仅对具有可识别语法的表达式推断为 revset。特别是裸书签名
+// 以及类似 "fix(ui): title" 的约定式提交标题均视为纯文本。
+// revset 由 JJ 自身解析；遇到非常规别名时可使用 revset: 前缀绕过推断。
 const logSymbol = `[a-zA-Z0-9_@./-]+`
 
 var (
@@ -24,8 +24,8 @@ func isLogRevset(text string) bool {
 	if strings.HasPrefix(s, "revset:") {
 		return true
 	}
-	// Reduce complete function calls to a placeholder symbol. This recognizes
-	// combinations such as tags()..@ while leaving "fix(ui): description" as text.
+	// 将完整的函数调用归约为占位符符号。这样可识别 tags()..@ 等组合，
+	// 同时将 "fix(ui): description" 保留为纯文本。
 	var reduced strings.Builder
 	for {
 		loc := logFunction.FindStringIndex(s)
@@ -66,8 +66,8 @@ func isLogRevset(text string) bool {
 	return logTraversal.MatchString(s) || logUnary.MatchString(s) || logSetExpr.MatchString(s)
 }
 
-// logSearchRevset returns a single -r argument. Never interpolate this value
-// into a shell command. Regex mode uses JJ's regex engine, not Go's.
+// logSearchRevset 返回单个 -r 参数。切勿将该值拼接到 shell 命令中。
+// 正则模式使用的是 JJ 的正则引擎，而非 Go 的正则引擎。
 func logSearchRevset(text string, regex, matchCase bool) string {
 	return logSearchRevsetWithScope(text, regex, matchCase, false)
 }
@@ -93,7 +93,7 @@ func logSearchRevsetWithScope(text string, regex, matchCase, diffContents bool) 
 	}
 	q := "description(" + pattern + ":" + quoteLogLiteral(s) + ")"
 	if !regex {
-		// Unlike a bare symbol, *_id() resolves an unknown ID to the empty set.
+		// 与裸符号不同，*_id() 会将未知 ID 解析为空集。
 		switch {
 		case logCommitPrefix.MatchString(s):
 			q += " | commit_id(" + quoteLogLiteral(strings.ToLower(s)) + ")"
@@ -104,7 +104,7 @@ func logSearchRevsetWithScope(text string, regex, matchCase, diffContents bool) 
 	return q
 }
 
-// JJ accepts UTF-8 and byte escapes, but not Go's \\u, \\a or \\v escapes.
+// JJ 支持 UTF-8 与字节转义，但不支持 Go 的 \\u、\\a 或 \\v 转义。
 func quoteLogLiteral(s string) string {
 	const hex = "0123456789abcdef"
 	var b strings.Builder

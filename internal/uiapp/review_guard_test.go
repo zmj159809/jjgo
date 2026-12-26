@@ -66,7 +66,7 @@ func TestReviewFilterAndPresetRepeatClickToggle_Slow(t *testing.T) {
 	})
 	p := a.activeProject()
 
-	// Left preset: click "Mine" to select, click "Mine" again to toggle back to default.
+	// 左侧预设：点击 "Mine" 选中，再次点击 "Mine" 切回默认。
 	if err := tt.Click(a.tr.T("log.preset.mine")); err != nil {
 		t.Fatalf("click Mine: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestReviewFilterAndPresetRepeatClickToggle_Slow(t *testing.T) {
 		return !p.Loading && p.RevsetPreset == "default" && p.RevsetQuery == ""
 	})
 
-	// Right review filter dropdown: verify no duplicate "All" or "Stale" items, select "Pending", then click again to clear.
+	// 右侧审核筛选下拉框：验证没有重复的 "All" 或 "Stale" 项，选中 "Pending"，再点击一次清除。
 	countText := func(target string) int {
 		n := 0
 		for _, txt := range tt.Texts() {

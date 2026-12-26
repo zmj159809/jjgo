@@ -92,7 +92,7 @@ func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 		t.Fatalf("root revision clipped outside visible table viewport (statusY=%.1f): rootRect=%+v", statusRect.Y, rootRect)
 	}
 
-	// Verify console drawer + divergent banner also keep the status bar inside the window.
+	// 验证同时打开控制台抽屉和分叉横幅时，状态栏仍保持在窗口内。
 	app.consoleOpen = true
 	p.Divergent = []jj.Revision{
 		{ChangeID: "divchange1", CommitID: "1111111111111111111111111111111111111111", Divergent: true, ChangeOffset: 0},
@@ -156,7 +156,7 @@ func TestLogLoadMoreAndLoadAll_Slow(t *testing.T) {
 		t.Fatalf("pagination bar should hide after loading all revisions, texts=%q", tt.Texts())
 	}
 
-	// Exact limit matching total count must not show Load More / Load All.
+	// 上限恰好等于总数时不得显示 Load More / Load All。
 	exact := len(p.Revisions)
 	a.cfg.LogLimit = exact
 	p.LogLimitOverride = 0
@@ -168,7 +168,7 @@ func TestLogLoadMoreAndLoadAll_Slow(t *testing.T) {
 		t.Fatalf("exact limit (%d) must not report LogHasMore: hasMore=%v texts=%q", exact, p.LogHasMore, tt.Texts())
 	}
 
-	// Switching preset resets the per-query limit override.
+	// 切换预设会重置单次查询的上限覆盖。
 	a.cfg.LogLimit = 2
 	if err := tt.Click("Default"); err != nil {
 		t.Fatalf("click Default preset: %v", err)

@@ -19,7 +19,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// PartialEditorFlag starts the app in the subprocess mode used by JJ's diff editor.
+// PartialEditorFlag 以 JJ diff 编辑器使用的子进程模式启动应用。
 const PartialEditorFlag = "--jjgo-partial-editor"
 
 const (
@@ -35,7 +35,7 @@ const (
 	PartialRestore PartialAction = "restore"
 )
 
-// PartialChange identifies a displayed file diff and its selected hunks or changed lines.
+// PartialChange 标识所展示的文件差异及其选中的 hunk 或变更行。
 type PartialChange struct {
 	OpID          string
 	CommitID      string
@@ -63,7 +63,7 @@ type partialEditFile struct {
 	SelectedLines [][]bool
 }
 
-// SupportsPartialChange reports whether a patch has text hunks for a single existing path.
+// SupportsPartialChange 报告补丁是否包含单个现有路径的文本 hunk。
 func SupportsPartialChange(path string, patch editor.FilePatch) bool {
 	if !fs.ValidPath(path) || path == "." || normalizeRepoPath(path) != path ||
 		patch.Binary || patch.OldName != path || patch.NewName != path ||
@@ -74,12 +74,12 @@ func SupportsPartialChange(path string, patch editor.FilePatch) bool {
 	return err == nil
 }
 
-// ApplyPartialChange applies a single file's selected diff through JJ's diff editor.
+// ApplyPartialChange 通过 JJ 的 diff 编辑器应用单个文件的选中差异。
 func (c *Client) ApplyPartialChange(ctx context.Context, change PartialChange) error {
 	return c.ApplyPartialChanges(ctx, []PartialChange{change})
 }
 
-// ApplyPartialChanges applies selected hunks from one or more files in one JJ operation.
+// ApplyPartialChanges 在单次 JJ 操作中应用一个或多个文件的选中 hunk。
 func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChange) error {
 	if len(changes) == 0 {
 		return errors.New("select at least one file before applying hunks")
@@ -241,7 +241,7 @@ func (plan partialEditPlan) files() []partialEditFile {
 	return []partialEditFile{{Path: plan.Path, Patch: plan.Patch, Selected: plan.Selected, SelectedLines: plan.SelectedLines}}
 }
 
-// RunPartialEditor writes selected file diffs to JJ's temporary diff-editor output.
+// RunPartialEditor 将选中的文件差异写入 JJ 的临时 diff 编辑器输出目录。
 func RunPartialEditor(args []string) error {
 	if len(args) != 4 {
 		return errors.New("expected a hunk plan and three JJ diff directories")

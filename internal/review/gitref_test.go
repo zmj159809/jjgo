@@ -147,7 +147,7 @@ func TestGitRefBackendColocatedAndNonColocated_Slow(t *testing.T) {
 				t.Fatalf("unexpected loaded records: %+v", loaded)
 			}
 
-			// Verify working tree, jj status, git branches, and jj bookmarks are untouched.
+			// 验证工作树、jj status、git 分支和 jj 书签均未被触碰。
 			if tc.name == "colocated" {
 				out, err := exec.Command("git", "-C", repoDir, "status", "--porcelain").CombinedOutput()
 				if err != nil {
@@ -367,7 +367,7 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins_Slow(t *testing.T) {
 		t.Fatalf("backendA SyncRemote: %v", err)
 	}
 
-	// B writes its own record and an updated review for chg_shared at t2 > t1.
+	// B 写入自己的记录以及 chg_shared 在 t2 > t1 时的更新评审。
 	if err := backendB.UpsertRecords(ctx, []Record{
 		{ChangeID: "chg_b", ReviewedCommitID: "c2", Status: StatusConfirmed, Reviewer: "bob@example.com", UpdatedAt: t2},
 		{ChangeID: "chg_shared", ReviewedCommitID: "c3", Status: StatusConfirmed, Reviewer: "bob@example.com", UpdatedAt: t2},
@@ -382,7 +382,7 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins_Slow(t *testing.T) {
 		t.Fatalf("expected 4 per-reviewer records after B sync, got %d (%+v)", len(recsB), recsB)
 	}
 
-	// A syncs back and merges into local Store with latest UpdatedAt winning.
+	// A 拉回并合并到本地 Store，以 UpdatedAt 最新者为准。
 	recsA, err := backendA.SyncRemote(ctx, "origin")
 	if err != nil {
 		t.Fatalf("backendA SyncRemote 2: %v", err)
@@ -402,8 +402,8 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins_Slow(t *testing.T) {
 		t.Fatalf("expected chg_shared latest UpdatedAt (bob, confirmed), got %+v ok=%v", got, ok)
 	}
 
-	// Alice edits her local note after pulling Bob's newer record: the write must be
-	// attributed to Alice and must not overwrite Bob's file in the ref.
+	// Alice 在拉取 Bob 的更新记录后编辑本地备注：写入必须归属 Alice，
+	// 且不得覆盖引用中 Bob 的文件。
 	if err := storeA.SetNote(jj.Revision{ChangeID: "chg_shared", CommitID: "c3"}, "alice local note", "alice@example.com"); err != nil {
 		t.Fatalf("SetNote: %v", err)
 	}
@@ -467,7 +467,7 @@ func TestGitRefBackendUpsertSucceedsWithoutGitIdentity(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git binary not found in PATH")
 	}
-	// Isolate Git config completely so no user.name/user.email is configured.
+	// 完全隔离 Git 配置，确保未配置 user.name/user.email。
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	for _, key := range []string{"GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"} {
@@ -505,7 +505,7 @@ func TestGitRefBackendUpsertSucceedsWithoutGitIdentity(t *testing.T) {
 		t.Fatalf("unexpected fallback commit identity: %q", got)
 	}
 
-	// When a real Git identity is configured in the repo, UpsertRecords must preserve it.
+	// 仓库中配置了真实 Git 身份时，UpsertRecords 必须予以保留。
 	if out, err := exec.Command("git", "--git-dir", backend.GitDir(), "config", "user.name", "Real Dev").CombinedOutput(); err != nil {
 		t.Fatalf("git config user.name: %v (%s)", err, out)
 	}
@@ -591,7 +591,7 @@ func TestGitRefBackendCancelTerminatesProcessTreeAndReleasesLock(t *testing.T) {
 		t.Fatal("git-remote-http child outlived cancellation")
 	}
 
-	// Verify backend.mu was released and subsequent commands work cleanly.
+	// 验证 backend.mu 已释放，且后续命令能正常执行。
 	if _, err := backend.LoadAll(context.Background()); err != nil {
 		t.Fatalf("LoadAll after cancelled SyncRemote failed: %v", err)
 	}

@@ -262,7 +262,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 				a.renderDiffPopoutResizeHandles(c, vw, vh, drawW, drawH)
 			}
 		})
-		// Consume clicks inside the floating panel so they don't fall through to elements behind it.
+		// 消费浮动面板内的点击事件，防止穿透到后方元素。
 		_ = panel.Clicked()
 	})
 }

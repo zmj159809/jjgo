@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	// ReviewRef is the hidden Git ref storing review records without affecting branches or working trees.
+	// ReviewRef 是用于存储评审记录的隐藏 Git 引用，不会影响分支或工作树。
 	ReviewRef = "refs/jjgo/review"
 
 	reviewRemoteTempRefPrefix = "refs/jjgo/review-sync-tmp-"
@@ -33,11 +33,12 @@ const (
 	defaultGitWaitDelay       = 2 * time.Second
 	defaultRemoteSync         = 120 * time.Second
 
-	// maxReviewBlobBytes caps a single review record blob; maxReviewTotalBytes caps the
-	// aggregate of all blobs read from a ref so a malicious or accidentally huge ref cannot
-	// exhaust memory. Oversized blobs are skipped without failing the whole load.
+	// maxReviewBlobBytes 限制单个评审记录 Blob 大小；maxReviewTotalBytes 限制单次读取引用时的总大小；
+	// maxGitStdoutBytes / maxGitStderrBytes 限制底层 git 子进程输出缓冲上限，防止异常或恶意引用耗尽内存。
 	maxReviewBlobBytes  = int64(1 << 20)   // 1 MiB
 	maxReviewTotalBytes = int64(100 << 20) // 100 MiB
+	maxGitStdoutBytes   = int(128 << 20)   // 128 MiB（给 cat-file 头部及单次批处理留出余量）
+	maxGitStderrBytes   = int(1 << 20)     // 1 MiB
 )
 
 var errReviewRefChanged = errors.New("review ref changed concurrently")
@@ -48,7 +49,7 @@ type treeEntry struct {
 	sha  string
 }
 
-// GitRefBackend stores and syncs per-reviewer review records in refs/jjgo/review via Git plumbing.
+// GitRefBackend 通过 Git 底层命令在 refs/jjgo/review 中存储和同步按评审人隔离的评审记录。
 type GitRefBackend struct {
 	gitBinary     string
 	gitDir        string
@@ -56,7 +57,7 @@ type GitRefBackend struct {
 	mu            sync.Mutex
 }
 
-// NewGitRefBackend creates a GitRefBackend bound to gitDir (from `jj git root` or `.git`).
+// NewGitRefBackend 创建一个绑定到 gitDir（来自 `jj git root` 或 `.git`）的 GitRefBackend。
 func NewGitRefBackend(gitDir string, remoteTimeout time.Duration) *GitRefBackend {
 	if remoteTimeout <= 0 {
 		remoteTimeout = defaultRemoteSync
@@ -68,7 +69,7 @@ func NewGitRefBackend(gitDir string, remoteTimeout time.Duration) *GitRefBackend
 	}
 }
 
-// GitDir returns the configured Git repository directory.
+// GitDir 返回配置的 Git 仓库目录。
 func (b *GitRefBackend) GitDir() string {
 	if b == nil {
 		return ""
@@ -76,7 +77,7 @@ func (b *GitRefBackend) GitDir() string {
 	return b.gitDir
 }
 
-// LoadAll reads all review records stored under refs/jjgo/review.
+// LoadAll 读取存储在 refs/jjgo/review 下的所有评审记录。
 func (b *GitRefBackend) LoadAll(ctx context.Context) ([]Record, error) {
 	if b == nil || b.gitDir == "" {
 		return nil, nil
@@ -90,7 +91,7 @@ func (b *GitRefBackend) LoadAll(ctx context.Context) ([]Record, error) {
 	return recordsFromMap(recs), nil
 }
 
-// UpsertRecords writes or updates records in refs/jjgo/review without touching the working tree or index.
+// UpsertRecords 在不触碰工作树或索引的情况下，向 refs/jjgo/review 写入或更新记录。
 func (b *GitRefBackend) UpsertRecords(ctx context.Context, records []Record) error {
 	if b == nil || b.gitDir == "" || len(records) == 0 {
 		return nil
@@ -108,7 +109,7 @@ func (b *GitRefBackend) UpsertRecords(ctx context.Context, records []Record) err
 	return b.upsertLocked(ctx, valid, 0)
 }
 
-// PushRemote pushes refs/jjgo/review to the specified Git remote (defaults to "origin").
+// PushRemote 将 refs/jjgo/review 推送到指定的 Git 远端（默认为 "origin"）。
 func (b *GitRefBackend) PushRemote(ctx context.Context, remote string) error {
 	if b == nil || b.gitDir == "" {
 		return nil
@@ -128,8 +129,8 @@ func (b *GitRefBackend) PushRemote(ctx context.Context, remote string) error {
 	return b.pushRefLocked(ctx, remote)
 }
 
-// SyncRemote fetches remote refs/jjgo/review, merges records (latest UpdatedAt wins), and pushes back.
-// A push failure returns the records already available locally along with the error.
+// SyncRemote 拉取远端 refs/jjgo/review，合并记录（UpdatedAt 最新者优先）并推回。
+// 推送失败时会连同错误一并返回本地已有的记录。
 func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record, error) {
 	if b == nil || b.gitDir == "" {
 		return nil, nil
@@ -142,7 +143,7 @@ func (b *GitRefBackend) SyncRemote(ctx context.Context, remote string) ([]Record
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	// The mutex protects this backend, not other processes sharing the Git directory.
+	// 该互斥锁仅保护当前 backend 实例，不保护共享同一 Git 目录的其他进程。
 	tempRef := reviewRemoteTempRefPrefix + strings.ToLower(rand.Text())
 	defer func() {
 		_ = b.deleteRefLocked(context.Background(), tempRef)
@@ -257,7 +258,7 @@ func (b *GitRefBackend) upsertLocked(ctx context.Context, records []Record, atte
 	changed := false
 	for _, rec := range records {
 		relPath := reviewerKey(rec.Reviewer) + "/" + rec.ChangeID + ".json"
-		// A local snapshot can lag a Git ref updated by another sync or review edit.
+		// 本地快照可能落后于被其他同步或评审编辑更新后的 Git 引用。
 		if prev, ok := existing[relPath]; ok && !rec.UpdatedAt.After(prev.UpdatedAt) {
 			continue
 		}
@@ -320,8 +321,7 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 		return "", nil, nil, err
 	}
 
-	// -l adds the object size, letting us reject oversized records before cat-file
-	// materialises them in memory.
+	// -l 会附加对象大小，以便在 cat-file 将对象载入内存前拒绝超大记录。
 	stdout, stderr, _, err := b.runGit(ctx, false, nil, "ls-tree", "-r", "-l", "-z", commitSHA)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("git ls-tree %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
@@ -361,7 +361,7 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 			}
 			if size >= 0 && ((maxReviewBlobBytes > 0 && size > maxReviewBlobBytes) ||
 				(maxReviewTotalBytes > 0 && totalSize+size > maxReviewTotalBytes)) {
-				// Oversized record: keep its tree entry but never load its contents.
+				// 超大记录：保留其树条目，但绝不加载其内容。
 				shaToPaths[ent.sha] = append(shaToPaths[ent.sha], path)
 				continue
 			}
@@ -429,7 +429,7 @@ func parseCatFileBatch(data []byte, maxBlobSize, maxTotalSize int64) (map[string
 		if convErr != nil || size < 0 {
 			return nil, fmt.Errorf("invalid git cat-file size in %q", header)
 		}
-		// Skip oversized blobs without buffering their payload into memory.
+		// 跳过超大 blob，避免将其载荷缓冲到内存中。
 		if (maxBlobSize > 0 && int64(size) > maxBlobSize) || (maxTotalSize > 0 && total+int64(size) > maxTotalSize) {
 			if _, discardErr := io.CopyN(io.Discard, r, int64(size)); discardErr != nil {
 				return nil, fmt.Errorf("discard oversized git cat-file body: %w", discardErr)
@@ -441,7 +441,7 @@ func parseCatFileBatch(data []byte, maxBlobSize, maxTotalSize int64) (map[string
 		if _, readErr := io.ReadFull(r, buf); readErr != nil {
 			return nil, fmt.Errorf("read git cat-file body: %w", readErr)
 		}
-		// Consume trailing newline after object payload.
+		// 消费对象载荷之后的结尾换行符。
 		_, _ = r.ReadByte()
 		out[parts[0]] = buf
 		total += int64(size)
@@ -531,8 +531,8 @@ func (b *GitRefBackend) commitTreeLocked(ctx context.Context, treeSHA string, pa
 	args = append(args, "-m", msg)
 	stdout, stderr, code, err := b.runGit(ctx, false, nil, args...)
 	if err != nil && code == 128 && ctx.Err() == nil {
-		// Retry with a deterministic fallback author/committer identity for JJ-only
-		// environments (or user.useConfigOnly=true) that lack Git user.name/user.email.
+		// 针对缺少 Git user.name/user.email 的纯 JJ 环境（或 user.useConfigOnly=true），
+		// 使用确定的回退作者/提交者身份重试。
 		fallbackOut, fallbackStderr, _, fallbackErr := b.runGitWithEnv(ctx, false, withFallbackGitIdentityEnv(os.Environ()), nil, args...)
 		if fallbackErr == nil {
 			stdout, stderr, err = fallbackOut, fallbackStderr, nil
@@ -552,7 +552,7 @@ func (b *GitRefBackend) updateRefCASLocked(ctx context.Context, ref, newCommit, 
 	args := []string{"update-ref", ref, newCommit, oldCommit}
 	var input []byte
 	if oldCommit == "" {
-		// The create transaction expresses a missing old value in either object format.
+		// create 事务在任一对象格式（SHA-1/SHA-256）下均可表达旧值不存在。
 		args = []string{"update-ref", "--stdin"}
 		input = []byte("create " + ref + " " + newCommit + "\n")
 	}
@@ -624,11 +624,15 @@ func (b *GitRefBackend) execGit(ctx context.Context, remote bool, env []string, 
 		cmd.Env = nonInteractiveGitEnv(os.Environ())
 	}
 
-	var stdout, stderr bytes.Buffer
+	stdout := cappedBuffer{limit: maxGitStdoutBytes}
+	stderr := cappedBuffer{limit: maxGitStderrBytes}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
 	err := runGitProcess(runCtx, cmd)
+	if stdout.truncated {
+		return nil, stderr.data, -1, fmt.Errorf("git output exceeded %d bytes", maxGitStdoutBytes)
+	}
 	exitCode := 0
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -638,7 +642,31 @@ func (b *GitRefBackend) execGit(ctx context.Context, remote bool, env []string, 
 			exitCode = -1
 		}
 	}
-	return stdout.Bytes(), stderr.Bytes(), exitCode, err
+	return stdout.data, stderr.data, exitCode, err
+}
+
+// cappedBuffer 限制最多保留 limit 字节的输出，同时丢弃多余字节避免子进程因 EPIPE 异常退出。
+type cappedBuffer struct {
+	data      []byte
+	limit     int
+	truncated bool
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if b.limit <= 0 {
+		b.data = append(b.data, p...)
+		return n, nil
+	}
+	remain := b.limit - len(b.data)
+	take := min(n, remain)
+	if take > 0 {
+		b.data = append(b.data, p[:take]...)
+	}
+	if take < n {
+		b.truncated = true
+	}
+	return n, nil
 }
 
 func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, args ...string) (string, string, int, error) {
@@ -701,8 +729,7 @@ func nonInteractiveGitEnv(base []string) []string {
 	return jj.NonInteractiveGitEnv(env)
 }
 
-// isStripGitEnv reports whether an environment variable (already upper-cased, including '=')
-// should be removed before running remote Git plumbing.
+// isStripGitEnv 报告某环境变量（已转为大写且包含 '='）在执行远端 Git 底层命令前是否应被剥离。
 func isStripGitEnv(upper string) bool {
 	return strings.HasPrefix(upper, "GIT_CONFIG_") ||
 		strings.HasPrefix(upper, "GIT_TRACE") ||
@@ -736,6 +763,7 @@ func reviewerKey(reviewer string) string {
 	return p + "-" + hex.EncodeToString(sum[:4])
 }
 
+// isSafeID 校验评审记录 ChangeID 不为空且不含路径分隔符、NUL 或上级目录片段。
 func isSafeID(id string) bool {
 	if id == "" || strings.ContainsAny(id, "/\\\x00") || strings.Contains(id, "..") {
 		return false

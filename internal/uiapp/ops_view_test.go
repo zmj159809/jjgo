@@ -53,7 +53,7 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 		t.Fatalf("expected default selected op to be non-snapshot, got %+v", sel)
 	}
 
-	// Click Show Snapshots -> snapshots become visible and button switches to Hide Snapshots.
+	// 点击 Show Snapshots -> 快照变为可见，按钮切换为 Hide Snapshots。
 	if err := tt.Click(showLabel); err != nil {
 		t.Fatalf("click Show Snapshots: %v", err)
 	}
@@ -62,7 +62,7 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 		t.Fatalf("expected snapshots visible, show=%v texts=%q", p.OpsShowSnapshots, tt.Texts())
 	}
 
-	// Click Hide Snapshots -> snapshots are hidden again.
+	// 点击 Hide Snapshots -> 快照再次隐藏。
 	if err := tt.Click(hideLabel); err != nil {
 		t.Fatalf("click Hide Snapshots: %v", err)
 	}

@@ -107,8 +107,8 @@ func (d fileTreeData) baseName(item string) string {
 	return path.Base(item)
 }
 
-// checkStateUnder reports whether every, some, or none of the changed
-// files at or below item are checked.
+// checkStateUnder 返回 item 及其下方的变更文件是全部、部分
+// 还是都未被勾选。
 func (d fileTreeData) checkStateUnder(item string, checked func(string) bool) ui.CheckState {
 	files := d.filesUnder(item)
 	if len(files) == 0 {
@@ -129,7 +129,7 @@ func (d fileTreeData) checkStateUnder(item string, checked func(string) bool) ui
 	return ui.CheckOff
 }
 
-// filesUnder returns the changed-file paths at or below item.
+// filesUnder 返回 item 及其下方的变更文件路径。
 func (d fileTreeData) filesUnder(item string) []string {
 	var out []string
 	var walk func(string)

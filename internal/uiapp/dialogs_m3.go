@@ -12,7 +12,7 @@ import (
 	"jjgo/internal/review"
 )
 
-// MergeDialogState holds state for creating a multi-parent merge revision (jj new <p1> <p2> ...).
+// MergeDialogState 保存创建多父合并修订（jj new <p1> <p2> ...）的状态。
 type MergeDialogState struct {
 	Open         bool
 	ProjectID    string
@@ -22,7 +22,7 @@ type MergeDialogState struct {
 	Description  string
 }
 
-// MergeGuardDialogState warns the user when unreviewed/pending/stale non-self changes are about to be integrated.
+// MergeGuardDialogState 在即将合并未审核/待处理/过期的非本人变更时向用户发出警告。
 type MergeGuardDialogState struct {
 	Open       bool
 	ProjectID  string
@@ -267,9 +267,8 @@ func (a *App) runMergeWithGuard(p *ProjectUIState, parents []string, description
 	})
 }
 
-// guardNonSelfRewrite warns when a rewrite (rebase/squash) would affect non-self revisions that are
-// unreviewed, pending, or stale. revset selects the affected revisions, e.g. "<target>::" for a
-// rebase (target plus its descendants) or "<from> | <into>" for a squash.
+// guardNonSelfRewrite 在重写操作（rebase/squash）会影响未审核、待处理或过期的非本人修订时发出警告。
+// revset 选择受影响的修订，例如 rebase 使用 "<target>::"（目标及其后代），squash 使用 "<from> | <into>"。
 func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed func()) {
 	if p == nil || p.Project == nil || p.writing || p.guardOps > 0 || p.Loading {
 		return
@@ -325,12 +324,11 @@ func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed fu
 	})
 }
 
-// rebaseAffectedRevset returns the revset of revisions rewritten by a rebase.
-//   - -r/-s: the target commit and all of its descendants;
-//   - -b: the branch commits relative to the destination's ancestors (`target ~ ::dest`)
-//     and their descendants, which can include ancestors of the target;
-//   - -B (insert before): also includes dest and its descendants (`dest::`);
-//   - -A (insert after): also includes dest's strict descendants (`dest:: ~ dest`).
+// rebaseAffectedRevset 返回会被 rebase 重写的修订 revset。
+//   - -r/-s：目标提交及其所有后代；
+//   - -b：相对于目标祖先的分支提交（`target ~ ::dest`）及其后代，可能包含目标的祖先；
+//   - -B（插入到之前）：还包含 dest 及其后代（`dest::`）；
+//   - -A（插入到之后）：还包含 dest 的严格后代（`dest:: ~ dest`）。
 func rebaseAffectedRevset(mode, destMode, targetCommitID, destRev string) string {
 	target := strings.TrimSpace(targetCommitID)
 	if target == "" {
@@ -354,8 +352,8 @@ func rebaseAffectedRevset(mode, destMode, targetCommitID, destRev string) string
 	}
 }
 
-// squashAffectedRevset returns the revset of revisions rewritten by a squash: the source plus the
-// destination (its parent when no explicit --into is given).
+// squashAffectedRevset 返回会被 squash 重写的修订 revset：源提交与目标提交
+//（未显式指定 --into 时为其父提交）。
 func squashAffectedRevset(p *ProjectUIState, fromCommitID, intoCommitID string) string {
 	from := strings.TrimSpace(fromCommitID)
 	into := strings.TrimSpace(intoCommitID)

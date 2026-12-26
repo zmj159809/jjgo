@@ -178,7 +178,7 @@ func TestOpenRealJJRepoLogAndDiff_Slow(t *testing.T) {
 		t.Fatalf("expected patch content, got %q", p.DiffResult.Patch)
 	}
 
-	// Toggle Diff layout to Unified and back to Split.
+	// 将 Diff 布局切换为 Unified，再切回 Split。
 	if err := tt.Click("Unified"); err != nil {
 		t.Fatalf("click Unified: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestWorkingCopyDescribeAndConsole_Slow(t *testing.T) {
 		return !p.Loading && p.WorkingCopy != nil && p.WorkingCopy.Summary() == "feat: updated from working copy"
 	})
 
-	// Open JJ Console drawer from status bar.
+	// 从状态栏打开 JJ 控制台抽屉。
 	var consoleBtnText string
 	for _, txt := range tt.Texts() {
 		if strings.HasPrefix(txt, "JJ Console (") {
@@ -263,7 +263,7 @@ func TestDangerConfirmDialogCancelAndConfirm_Slow(t *testing.T) {
 		return !p.DiffLoading && p.WCSelectedFile == "hello.txt"
 	})
 
-	// Trigger Restore File -> must open confirmation dialog with exact jj command preview.
+	// 触发恢复文件 -> 必须打开带精确 jj 命令预览的确认对话框。
 	if err := tt.Click("Restore File"); err != nil {
 		t.Fatalf("click Restore File: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestDangerConfirmDialogCancelAndConfirm_Slow(t *testing.T) {
 		t.Fatalf("expected danger confirm dialog with command preview, dlg=%+v texts=%q", app.confirmDlg, tt.Texts())
 	}
 
-	// Clicking Cancel dismisses without modifying files.
+	// 点击取消会关闭对话框且不修改文件。
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("click Cancel: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestDangerConfirmDialogCancelAndConfirm_Slow(t *testing.T) {
 		t.Fatalf("expected dialog closed and file intact after Cancel, open=%v files=%d", app.confirmDlg.Open, len(p.WCFiles))
 	}
 
-	// Re-open and Confirm -> restores file so working copy has 0 changed files.
+	// 重新打开并确认 -> 恢复文件，使工作副本没有变更文件。
 	if err := tt.Click("Restore File"); err != nil {
 		t.Fatalf("click Restore File again: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	// 1. Right-clicking empty space below the last log row must NOT open any menu.
+	// 1. 右键点击最后一行日志下方的空白区域时不得打开任何菜单。
 	rootRect, ok := tt.Find("(root)")
 	if !ok {
 		t.Fatalf("expected (root) row in log, texts=%q", tt.Texts())
@@ -416,7 +416,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 		t.Fatalf("expected no context menu in empty table space, got %q", m)
 	}
 
-	// 2. Right-clicking a non-selected revision row selects it and opens the revision menu.
+	// 2. 右键点击未选中的修订行时选中该行并打开修订菜单。
 	rowRect, ok := tt.Find("feat: initial file")
 	if !ok {
 		t.Fatalf("expected feat: initial file row, texts=%q", tt.Texts())
@@ -445,13 +445,13 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 		t.Fatalf("copied change ID = %q, want %q", got, want)
 	}
 
-	// 3. Close menu before checking bookmark context menu.
+	// 3. 检查书签右键菜单前先关闭当前菜单。
 	tt.CloseMenu()
 	if m := tt.Menu(); m != nil {
 		t.Fatalf("expected context menu closed, got %q", m)
 	}
 
-	// Rebase uses the clicked node as destination, even for immutable history.
+	// Rebase 使用所点击的节点作为目标，即使是不可变历史。
 	for _, key := range []string{"node.rebase"} {
 		tt.RightClickAt(rootRect.X+10, rootRect.Y+rootRect.H/2)
 		if err := tt.ChooseMenuItem(app.tr.T(key)); err != nil {
@@ -468,7 +468,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 		}
 	}
 
-	// 4. Right-clicking a bookmark row opens the bookmark menu.
+	// 4. 右键点击书签行打开书签菜单。
 	bmRect, ok := tt.Find("main")
 	if !ok {
 		t.Fatalf("expected bookmark 'main' in sidebar, texts=%q", tt.Texts())

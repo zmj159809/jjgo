@@ -187,7 +187,7 @@ func TestBookmarkToggleUsesLogOnlyRefresh_Slow(t *testing.T) {
 				}
 			}
 		case "diff":
-			// Only acceptable if selection changed to a different commit; metadata queries must never run.
+			// 仅当选中项切换到不同提交时才可接受；元数据查询绝不得运行。
 		default:
 			t.Fatalf("unexpected non-log jj command during bookmark toggle: %v", req.Args)
 		}

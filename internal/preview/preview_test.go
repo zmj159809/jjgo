@@ -123,8 +123,8 @@ func TestFormatStructuredJSONMatchesStdlibIndent(t *testing.T) {
 }
 
 func TestFormatStructuredJSONAmplificationBombFallsBackSafely(t *testing.T) {
-	// 2000 nested arrays wrapping 1000 elements is ~6 KB raw valid JSON,
-	// yet naive 2-space indentation amplifies it to >12 MiB (past both 1 MiB and 8 MiB caps).
+	// 2000 层嵌套数组包裹 1000 个元素时原始合法 JSON 仅约 6 KB，
+	// 但朴素的 2 空格缩进会将其放大到超过 12 MiB（突破 1 MiB 和 8 MiB 双重上限）。
 	const depth = 2000
 	const elems = 1000
 	var b strings.Builder
@@ -154,14 +154,14 @@ func TestFormatStructuredJSONAmplificationBombFallsBackSafely(t *testing.T) {
 		t.Fatalf("expected raw fallback for amplification bomb, got len=%d (raw len=%d)", len(out), len(payload))
 	}
 
-	// Verify CRLF line endings are normalized in fallback output when cap is exceeded.
+	// 验证超出上限回退时仍会将 CRLF 换行符规范化为 LF。
 	crlfPayload := append([]byte("\r\n"), payload...)
 	crlfOut, crlfLang := FormatStructured("bomb-crlf.json", crlfPayload)
 	if crlfLang != "json" || strings.Contains(crlfOut, "\r") || crlfOut != "\n"+string(payload) {
 		t.Fatalf("expected CRLF-normalized fallback for bomb, got lang=%q len=%d", crlfLang, len(crlfOut))
 	}
 
-	// Verify cappedBuffer rejects output exceeding a small explicit cap immediately.
+	// 验证 cappedBuffer 在输出超过显式小上限时会立即拒绝。
 	if _, err := indentJSONBounded([]byte(`{"a":1,"b":2}`), 8); !errors.Is(err, errFormattedTooLarge) {
 		t.Fatalf("indentJSONBounded with small cap err = %v, want %v", err, errFormattedTooLarge)
 	}

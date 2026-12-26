@@ -40,7 +40,7 @@ func workspaceShellExecute(verb, absolute string) error {
 	if err != nil {
 		return err
 	}
-	// Shell handlers and the Open With dialog may use COM.
+	// Shell 处理程序与“打开方式”对话框可能会使用 COM。
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	initErr := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED|windows.COINIT_DISABLE_OLE1DDE)
@@ -66,7 +66,7 @@ func workspaceShellExecute(verb, absolute string) error {
 }
 
 func workspaceOpenWithDialog(pathPtr *uint16) error {
-	info := openAsInfo{file: pathPtr, flags: 1 | 4} // allow app registration and execute the selected app
+	info := openAsInfo{file: pathPtr, flags: 1 | 4} // 允许应用注册并执行所选应用
 	result, _, _ := shell32.NewProc("SHOpenWithDialog").Call(0, uintptr(unsafe.Pointer(&info)))
 	if int32(result) < 0 {
 		return fmt.Errorf("Open With dialog failed (HRESULT 0x%08X)", uint32(result))

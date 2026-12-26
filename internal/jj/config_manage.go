@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// JJConfigSnapshot holds editable Jujutsu user/repository configuration fields.
+// JJConfigSnapshot 保存可编辑的 Jujutsu 用户/仓库配置字段。
 type JJConfigSnapshot struct {
 	Scope       string
 	UserName    string
@@ -24,7 +24,7 @@ var allowedJJConfigKeys = map[string]bool{
 	"ui.merge-editor": true,
 }
 
-// Version returns the installed Jujutsu CLI version string (for example "jj 0.47.1").
+// Version 返回已安装的 Jujutsu CLI 版本字符串（例如 "jj 0.47.1"）。
 func Version(ctx context.Context, runner Runner) (string, error) {
 	if runner == nil {
 		return "", fmt.Errorf("jj runner is nil")
@@ -39,7 +39,7 @@ func Version(ctx context.Context, runner Runner) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// ReadJJConfig reads values explicitly set in the selected configuration scope and its config file path.
+// ReadJJConfig 读取所选配置作用域中显式设置的值及其配置文件路径。
 func ReadJJConfig(ctx context.Context, runner Runner, dir, scope string) (JJConfigSnapshot, error) {
 	if runner == nil {
 		return JJConfigSnapshot{}, fmt.Errorf("jj runner is nil")
@@ -106,7 +106,7 @@ func ReadJJConfig(ctx context.Context, runner Runner, dir, scope string) (JJConf
 	return snap, nil
 }
 
-// SetJJConfig updates or unsets an allowlisted JJ configuration key at the requested scope ("user" or "repo").
+// SetJJConfig 在指定作用域（"user" 或 "repo"）更新或取消设置白名单内的 JJ 配置键。
 func SetJJConfig(ctx context.Context, runner Runner, dir, scope, key, value string) error {
 	if runner == nil {
 		return fmt.Errorf("jj runner is nil")
@@ -126,7 +126,7 @@ func SetJJConfig(ctx context.Context, runner Runner, dir, scope, key, value stri
 			UseDirOnly: useDirOnly,
 			Args:       []string{"config", "unset", scopeFlag, key},
 		})
-		// Unsetting a key that is not set in that scope is benign; ignore missing-key errors.
+		// 取消设置该作用域下本就不存在的键属于正常情况，忽略未找到错误。
 		if res.Err != nil && strings.Contains(strings.ToLower(res.Stderr), "not found") {
 			return nil
 		}
@@ -195,7 +195,7 @@ func jjConfigScopeArgs(scope, dir string) (string, bool, error) {
 	}
 }
 
-// InitGitRepo initializes a new colocated Jujutsu repository in dir.
+// InitGitRepo 在 dir 中初始化一个新的 colocated Jujutsu 仓库。
 func InitGitRepo(ctx context.Context, runner Runner, dir string) error {
 	if runner == nil {
 		return fmt.Errorf("jj runner is nil")

@@ -11,7 +11,7 @@ const (
 	LocaleEn     = "en"
 )
 
-// ResolveLocale resolves an explicit preference or system language list to a supported locale.
+// ResolveLocale 将显式语言偏好或系统首选语言列表解析为受支持的语言标签。
 func ResolveLocale(pref string, systemPreferred []string) string {
 	if loc := matchSupported(pref); loc != "" {
 		return loc
@@ -38,25 +38,25 @@ func matchSupported(tag string) string {
 	}
 }
 
-// Translator resolves localized UI strings and supports runtime locale switching.
+// Translator 解析本地化界面文案，并支持运行时切换语言。
 type Translator struct {
 	mu     sync.RWMutex
 	locale string
 }
 
-// NewTranslator builds a Translator initialized with the resolved locale.
+// NewTranslator 创建使用已解析语言初始化的 Translator。
 func NewTranslator(locale string) *Translator {
 	return &Translator{locale: ResolveLocale(locale, nil)}
 }
 
-// Locale returns the active locale tag ("zh-Hans" or "en").
+// Locale 返回当前生效的语言标签（"zh-Hans" 或 "en"）。
 func (t *Translator) Locale() string {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
 	return t.locale
 }
 
-// SetLocale switches the active locale at runtime.
+// SetLocale 在运行时切换当前生效语言。
 func (t *Translator) SetLocale(locale string) {
 	resolved := ResolveLocale(locale, nil)
 	t.mu.Lock()
@@ -64,7 +64,7 @@ func (t *Translator) SetLocale(locale string) {
 	t.mu.Unlock()
 }
 
-// T returns the translated string for key, falling back to English then key.
+// T 返回 key 对应的翻译文本，缺失时依次回退到英文与 key 本身。
 func (t *Translator) T(key string) string {
 	t.mu.RLock()
 	loc := t.locale
@@ -81,7 +81,7 @@ func (t *Translator) T(key string) string {
 	return key
 }
 
-// Tf formats a translated template string using fmt.Sprintf.
+// Tf 使用 fmt.Sprintf 格式化翻译模板字符串。
 func (t *Translator) Tf(key string, args ...any) string {
 	return fmt.Sprintf(t.T(key), args...)
 }

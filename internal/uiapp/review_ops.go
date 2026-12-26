@@ -49,7 +49,7 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 	})
 }
 
-// setProjectReviewRecords replaces the UI-only snapshot with data read from Git.
+// setProjectReviewRecords 用从 Git 读取的数据替换仅用于 UI 的快照。
 func (a *App) setProjectReviewRecords(p *ProjectUIState, records []review.Record) {
 	store := review.EmptyStore(p.Project.Path)
 	_, _ = store.MergeRecords(records)
@@ -196,8 +196,8 @@ func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*
 	})
 }
 
-// saveReview publishes state or continues a guarded operation only after Git
-// has accepted the local edit. Actions are serialized within this project.
+// saveReview 仅在 Git 接受本地编辑后才发布状态或继续受守卫保护的操作。
+// 操作在当前项目内串行执行。
 func (a *App) saveReview(p *ProjectUIState, edit func(*review.Store) error, onSaved func()) {
 	if p == nil || p.GitRefBackend == nil || p.ReviewBusy {
 		return
@@ -290,7 +290,7 @@ func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bo
 		return
 	}
 	if syncReviews && strings.TrimSpace(opts.Remote) == "" {
-		return // A combined push must use the same explicit remote for both refs.
+		return // 组合推送必须为两个引用使用相同的显式远端。
 	}
 	if !p.beginWrite(a.tr.T("status.loading")) {
 		return

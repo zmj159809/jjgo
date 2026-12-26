@@ -39,7 +39,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("missing wc/parent revisions: %+v", p.Revisions)
 	}
 
-	// 1. Create tag from sidebar Tags header button.
+	// 1. 从侧边栏 Tags 标题按钮创建标签。
 	if err := tt.Click(app.tr.T("refs.tag_create")); err != nil {
 		t.Fatalf("click sidebar Create Tag: %v", err)
 	}
@@ -59,7 +59,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("expected v1.0.0 visible in UI, texts=%q", tt.Texts())
 	}
 
-	// 2. Duplicate guard warns without --allow-move, then moves with --allow-move.
+	// 2. 重名守卫在不带 --allow-move 时发出警告，随后带 --allow-move 移动标签。
 	app.openTagCreateDialog(p, parentRev.CommitID)
 	app.tagDlg.Name = "v1.0.0"
 	tt.Frame()
@@ -86,7 +86,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("expected v1.0.0@git hidden when HideGitTrackingRefs is enabled, texts=%q", tt.Texts())
 	}
 
-	// 3. Delete directly from the left sidebar row delete button.
+	// 3. 直接通过左侧边栏行的删除按钮删除。
 	if err := tt.Click(app.tr.T("refs.tag_delete") + " v1.0.0"); err != nil {
 		t.Fatalf("click sidebar Delete Tag: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		return !p.Loading && !p.hasLocalTag("v1.0.0")
 	})
 
-	// 4. Right-click a revision row in the Commit Graph to create a tag, then delete it from the same right-click menu.
+	// 4. 在提交图中右键点击修订行创建标签，再从同一右键菜单删除它。
 	rowRect, ok := tt.Find("feat: initial file")
 	if !ok {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
@@ -178,7 +178,7 @@ func TestTagPushToRemoteFromSidebarAndPushDialog_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// 1. Click sidebar inline Push Tag button -> opens Push Dialog in "tags" scope with v1.0.0 checked.
+	// 1. 点击侧边栏内联推送标签按钮 -> 以 "tags" 范围打开推送对话框并勾选 v1.0.0。
 	if err := tt.Click(app.tr.T("refs.tag_push") + " v1.0.0"); err != nil {
 		t.Fatalf("click inline Push Tag: %v", err)
 	}
@@ -209,7 +209,7 @@ func TestTagPushToRemoteFromSidebarAndPushDialog_Slow(t *testing.T) {
 		t.Fatalf("expected v1.0.0 pushed to bare remote, got %q (err=%v)", string(gitTagsOut), err)
 	}
 
-	// 2. Delete local tag -> verify "deleted locally" appears -> push deletion via Push Dialog with Danger Confirm.
+	// 2. 删除本地标签 -> 验证显示 "deleted locally" -> 通过推送对话框与危险确认推送删除。
 	if err := tt.Click(app.tr.T("refs.tag_delete") + " v1.0.0"); err != nil {
 		t.Fatalf("click sidebar Delete Tag: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 	parentID := parentRevs[0].CommitID
 	wcID := wcRevs[0].CommitID
 
-	// v1.0.0: Local + Remote (synced)
+	// v1.0.0：本地 + 远端（已同步）
 	if err := client.TagSet(ctx, "v1.0.0", parentID, false); err != nil {
 		t.Fatalf("TagSet v1.0.0: %v", err)
 	}
@@ -350,12 +350,12 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 		t.Fatalf("GitPush v1.0.0: %v", err)
 	}
 
-	// v1.1.0: Local-only
+	// v1.1.0：仅本地
 	if err := client.TagSet(ctx, "v1.1.0", parentID, false); err != nil {
 		t.Fatalf("TagSet v1.1.0: %v", err)
 	}
 
-	// v1.2.0: Remote-only (pushed, then untracked + local deleted)
+	// v1.2.0：仅远端（已推送，随后取消跟踪并删除本地）
 	if err := client.TagSet(ctx, "v1.2.0", parentID, false); err != nil {
 		t.Fatalf("TagSet v1.2.0: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 		t.Fatalf("TagDelete v1.2.0: %v", err)
 	}
 
-	// v1.3.0: Local + Remote (unsynced: local moved to @ while origin stays at @-)
+	// v1.3.0：本地 + 远端（未同步：本地已移至 @，而 origin 仍停留在 @-）
 	if err := client.TagSet(ctx, "v1.3.0", parentID, false); err != nil {
 		t.Fatalf("TagSet v1.3.0: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 		}
 	}
 
-	// Search by remote name filters out local-only v1.1.0 while keeping remote/both tags.
+	// 按远端名称搜索会过滤掉仅本地的 v1.1.0，同时保留远端/双向标签。
 	p.RefsSearch = "origin"
 	tt.Frame()
 	if tt.HasText("v1.1.0") {
@@ -421,7 +421,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 	p.RefsSearch = ""
 	tt.Frame()
 
-	// Right-click remote-only tag v1.2.0 and track it from the merged context menu.
+	// 右键点击仅远端标签 v1.2.0 并从合并后的右键菜单跟踪它。
 	tagRect, ok := tt.Find("v1.2.0")
 	if !ok {
 		t.Fatalf("expected v1.2.0 row in sidebar, texts=%q", tt.Texts())

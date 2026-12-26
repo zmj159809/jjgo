@@ -14,7 +14,7 @@ const fileAnnotationJSONLTemplate = `"{\"line\":" ++ json(line_number) ++ ` +
 	`",\"author_email\":" ++ json(commit.author().email()) ++ ` +
 	`",\"time\":" ++ json(commit.author().timestamp().local().format("%Y-%m-%d %H:%M")) ++ "}\n"`
 
-// FileAnnotation holds per-line attribution metadata returned by `jj file annotate`.
+// FileAnnotation 保存 `jj file annotate` 返回的单行归属元数据。
 type FileAnnotation struct {
 	Line        int    `json:"line"`
 	CommitID    string `json:"commit_id,omitempty"`
@@ -24,7 +24,7 @@ type FileAnnotation struct {
 	Time        string `json:"time"`
 }
 
-// DisplayAuthor returns the author's display name, falling back to email when empty.
+// DisplayAuthor 返回作者显示名，为空时回退到邮箱。
 func (a FileAnnotation) DisplayAuthor() string {
 	if name := strings.TrimSpace(a.AuthorName); name != "" {
 		return name
@@ -32,8 +32,8 @@ func (a FileAnnotation) DisplayAuthor() string {
 	return strings.TrimSpace(a.AuthorEmail)
 }
 
-// FileAnnotate returns per-line Change ID, author, and modified time for each one-based
-// line of filePath at rev, as seen by the same repository operation as the diff.
+// FileAnnotate 在与 diff 相同的仓库操作快照下，返回 rev 中 filePath 各行（从 1 开始）的
+// Change ID、作者与修改时间。
 func (c *Client) FileAnnotate(ctx context.Context, opID, rev, filePath string) (map[int]FileAnnotation, error) {
 	return c.fileAnnotate(ctx, opID, rev, filePath, 0)
 }

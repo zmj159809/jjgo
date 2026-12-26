@@ -6,14 +6,13 @@ import (
 	"strings"
 )
 
-// IdentityReport reflects the effective JJ configuration for this workspace,
-// including user, repository, workspace and environment overrides.
+// IdentityReport 反映当前工作区生效的 JJ 身份配置（含用户、仓库、工作区及环境变量覆盖）。
 type IdentityReport struct{ Name, Email string }
 
 func (r IdentityReport) Healthy() bool { return r.Name != "" && r.Email != "" }
 
 func (c *Client) Doctor(ctx context.Context) (IdentityReport, error) {
-	// Limit output to identity values; do not collect unrelated configuration or secrets.
+	// 仅输出身份字段，避免收集无关配置或敏感信息。
 	const template = `if(name == "user.name" || name == "user.email", json(self) ++ "\n")`
 	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: []string{"config", "list", "--include-defaults", "--ignore-working-copy", "-T", template, "user"}})
 	if err := resultError("jj config list", res); err != nil {
@@ -38,7 +37,7 @@ func (c *Client) Doctor(ctx context.Context) (IdentityReport, error) {
 	return r, nil
 }
 
-// Positional arguments follow -- so a remote name/URL is never parsed as a CLI option.
+// 位置参数置于 -- 之后，确保远端名称/URL 不会被解析为 CLI 选项。
 func (c *Client) editRemote(ctx context.Context, op string, values ...string) error {
 	if (op == "add" || op == "set-url") && !RemoteURLSafeForLog(values[1]) {
 		return errors.New("use a remote URL without embedded credentials, query, or fragment; configure a credential helper instead")

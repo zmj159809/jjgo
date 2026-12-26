@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Block a real loopback fetch after its HTTP request, cancel it, and require both the process and transport connection to terminate.
+// 阻塞真实的回环拉取 HTTP 请求后执行取消，验证子进程与底层传输连接均能及时终止。
 func TestCancelRealJJTransfer(t *testing.T) {
 	bin, e := exec.LookPath("jj")
 	if e != nil {
@@ -80,8 +80,8 @@ func TestRunCloneProcessFastExitAndPreCancelled(t *testing.T) {
 		t.Skip("jj unavailable")
 	}
 
-	// Repeated fast-exiting commands verify CREATE_SUSPENDED + Job Object assignment
-	// never races with process exit before AssignProcessToJobObject / resume.
+	// 重复执行快速退出的命令，验证 CREATE_SUSPENDED + Job Object 绑定
+	// 不会在 AssignProcessToJobObject / 恢复线程前与进程退出产生竞态。
 	for i := 0; i < 15; i++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := execClone(ctx, bin, t.TempDir(), []string{"--version"}, os.Environ(), io.Discard)

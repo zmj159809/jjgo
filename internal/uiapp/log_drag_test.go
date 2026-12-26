@@ -36,7 +36,7 @@ func TestDropActionEnabled(t *testing.T) {
 		}
 	}
 
-	// Immutable target: rebase -r/-s/-A and merge allowed; rebase -B and squash disabled.
+	// 不可变目标：允许 rebase -r/-s/-A 与 merge；禁用 rebase -B 与 squash。
 	for _, act := range []dropAction{dropRebaseOnto, dropRebaseSource, dropInsertAfter, dropMerge} {
 		if !dropActionEnabled(act, []jj.Revision{mutA}, imm) {
 			t.Fatalf("expected %s enabled onto immutable target", act)
@@ -160,7 +160,7 @@ func TestLogDragRebaseAndImmutableGuard_Slow(t *testing.T) {
 		t.Fatalf("missing source/target revisions: src=%+v dst=%+v", srcRev, dstRev)
 	}
 
-	// Dragging root (immutable) row must not open the drop dialog.
+	// 拖动根（不可变）行不得打开拖放对话框。
 	rootRect, okRoot := tt.Find("(root)")
 	dstRect, okDst := tt.Find("drag target commit")
 	if !okRoot || !okDst {
@@ -176,7 +176,7 @@ func TestLogDragRebaseAndImmutableGuard_Slow(t *testing.T) {
 		t.Fatal("dragging root row should not open drop dialog")
 	}
 
-	// Dragging mutable source onto target opens the drop dialog.
+	// 将可变源提交拖放到目标上会打开拖放对话框。
 	srcRect, okSrc := tt.Find("drag source commit")
 	dstRect, okDst = tt.Find("drag target commit")
 	if !okSrc || !okDst {

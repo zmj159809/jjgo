@@ -14,7 +14,7 @@ import (
 	"jjgo/internal/workspace"
 )
 
-// ViewKind identifies the active primary workspace view.
+// ViewKind 标识当前活动的主工作区视图。
 type ViewKind uint8
 
 const (
@@ -40,10 +40,10 @@ type openRepoIssue struct {
 	Open    bool
 }
 
-// ProjectUIState holds isolated per-repository UI, selection, diff, preview, review, and layout state.
-// TODO(refactor): Incrementally split view-scoped fields (Log, Working Copy, Compare, Operations, Files)
-// into dedicated sub-structs following ConflictUI, DoctorUI, OpsPagination, DiffAnnotations, and Preview
-// as each view is modified, keeping ARCHITECTURE.md in sync if package boundaries change.
+// ProjectUIState 保存按仓库隔离的 UI、选中项、diff、预览、审核与布局状态。
+// TODO(refactor): 随各视图修改，逐步将视图作用域字段（Log、Working Copy、Compare、Operations、Files）
+// 拆分为对齐 ConflictUI、DoctorUI、OpsPagination、DiffAnnotations 与 Preview 的独立子结构体，
+// 若涉及包边界变更，同步更新 ARCHITECTURE.md。
 type ProjectUIState struct {
 	ConflictUI                    conflictUIState
 	Divergent                     []jj.Revision
@@ -362,7 +362,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 	return p
 }
 
-// graphQuery temporarily replaces the ordinary log search while bookmarks are selected.
+// graphQuery 在选中书签时临时替换普通日志搜索。
 func (p *ProjectUIState) graphQuery(normalLimit int) (string, int) {
 	if len(p.TrackedGraphBookmarks) == 0 {
 		switch {
@@ -379,7 +379,7 @@ func (p *ProjectUIState) graphQuery(normalLimit int) (string, int) {
 		terms = append(terms, term)
 	}
 	slices.Sort(terms)
-	// Do not cap ancestor routes at the ordinary log limit; include the root.
+	// 不要按普通日志上限截断祖先路径；需包含根提交。
 	return "ancestors(" + strings.Join(terms, " | ") + ")", 0
 }
 
@@ -535,7 +535,7 @@ func (p *ProjectUIState) selectedCompareRevisions() (*jj.Revision, *jj.Revision,
 	if len(chosen) != 2 {
 		return nil, nil, false
 	}
-	// p.Revisions is newest-first in jj log; older is chosen[1] (From), newer is chosen[0] (To).
+	// p.Revisions 在 jj log 中为最新优先；较旧的是 chosen[1]（From），较新的是 chosen[0]（To）。
 	return chosen[1], chosen[0], true
 }
 
@@ -605,8 +605,8 @@ func (p *ProjectUIState) reviewFileCheckPtr(changeID, filePath string) *bool {
 	return &checked
 }
 
-// invalidateReviewCheckboxes drops cached per-file review checkboxes so a later re-render
-// re-derives them from the store after a sync merges remote records.
+// invalidateReviewCheckboxes 丢弃缓存的单文件审核复选框，使后续重渲染
+// 在同步合并远端记录后从存储重新派生它们。
 func (p *ProjectUIState) invalidateReviewCheckboxes() {
 	p.reviewCheckPtrs = make(map[string]*bool)
 }
@@ -657,7 +657,7 @@ func (p *ProjectUIState) setAllWCChecked(checked bool) {
 	}
 }
 
-// setWCDirChecked checks or unchecks every changed file below dir.
+// setWCDirChecked 勾选或取消勾选 dir 下方的所有变更文件。
 func (p *ProjectUIState) setWCDirChecked(dir string, checked bool) {
 	for _, path := range p.WCFileTreeData.filesUnder(dir) {
 		*p.wcCheckPtr(path) = checked
@@ -830,9 +830,9 @@ func (p *ProjectUIState) findRevisionByCommitID(commitID string) *jj.Revision {
 	return nil
 }
 
-// changeTarget prefers the stable change identity for ordinary operations.
-// Do not collapse divergent versions; exactly() also rejects new divergence
-// between the last refresh and execution instead of targeting multiple commits.
+// changeTarget 在常规操作中优先使用稳定的 change 身份。
+// 不合并分叉版本；exactly() 还会拒绝在上次刷新与执行之间新出现的分叉，
+// 而非同时作用于多个提交。
 func (p *ProjectUIState) changeTarget(commitID string) string {
 	rev := p.findRevisionByCommitID(commitID)
 	if rev == nil && p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID {

@@ -27,7 +27,7 @@ import (
 
 const defaultOpLogLimit = 100
 
-// Options configures a new App instance.
+// Options 配置新的 App 实例。
 type Options struct {
 	ConfigPath      string
 	ConfigLoadError error
@@ -46,10 +46,9 @@ type Options struct {
 	AppVersion     string
 }
 
-// App owns the application state, multi-project workspace manager, and native MyGo + Onevra UI.
-// TODO(refactor): Incrementally group dialog fields, console state, and debounced config persistence
-// into focused sub-structs (matching importUI / diffPopout) as related features are touched, rather
-// than splitting App in a single sweeping change.
+// App 持有应用状态、多项目工作区管理器以及原生 MyGo + Onevra UI。
+// TODO(refactor): 随相关功能演进，逐步将对话框字段、控制台状态和防抖配置持久化
+// 拆分为职责清晰的子结构体（对齐 importUI / diffPopout），而非一次性大范围拆分 App。
 type App struct {
 	importUI      githubImportState
 	cfgPath       string
@@ -137,7 +136,7 @@ type App struct {
 	partialSelections map[string]map[string]jj.PartialChange
 }
 
-// NewApp constructs an App with sensible layout defaults.
+// NewApp 创建具有合理默认布局的 App 实例。
 func NewApp(opts Options) *App {
 	cfg := opts.Config
 	if cfg.ThemeID == "" {
@@ -225,15 +224,19 @@ func NewApp(opts Options) *App {
 	return a
 }
 
-// Close releases all background repository watchers and cancels in-flight project jobs.
+// Close 释放所有后台仓库监听器并取消在途项目任务。
 func (a *App) Close() {
 	a.flushPendingConfigSave()
+	if a.runner != nil {
+		a.runner.SetOnCommand(nil)
+	}
 	a.closeDiffPopout()
 	a.cancelGitHubImport()
 	a.cancelGitHubPullDialog()
 	a.closeHistoryDialog()
 	a.cancelPushDryRun()
 	for _, p := range a.projects {
+		p.resetDiffAnnotations()
 		p.cancelJobs()
 	}
 	if a.wsMgr != nil {
@@ -339,14 +342,14 @@ func (a *App) blockIfDirtyDraft(p *ProjectUIState) bool {
 	return true
 }
 
-// SetPostUI installs the main-thread UI callback dispatcher (typically win.Update).
+// SetPostUI 注册主线程 UI 回调调度器（通常为 win.Update）。
 func (a *App) SetPostUI(fn func(func())) {
 	if fn != nil {
 		a.postUI = fn
 	}
 }
 
-// WaitIdle blocks until all background goroutines spawned by App have finished.
+// WaitIdle 阻塞直到由 App 启动的所有后台协程完成。
 func (a *App) WaitIdle() {
 	a.bgWG.Wait()
 }
@@ -385,7 +388,7 @@ func (a *App) goBG(fn func()) {
 	}()
 }
 
-// ResolveFrameTheme resolves the active theme against the current frame's system dark appearance.
+// ResolveFrameTheme 结合当前帧的系统深色外观解析活动主题。
 func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
 	systemDark := c.Theme().Dark
 	a.theme = theme.ResolveWithOptions(a.cfg.ThemeID, systemDark, theme.TypographyOptions{
@@ -420,7 +423,7 @@ func (a *App) pushToast(toastType, title string) {
 	})
 }
 
-// View renders the complete application interface for standalone or Tester hosts.
+// View 为独立窗口或 Tester 宿主渲染完整的应用界面。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.ResolveFrameTheme(c))
 	components.WithDialogWindowDrag(c, 0, func() {
@@ -429,7 +432,7 @@ func (a *App) View(c *ui.Context) {
 	components.Toasts(c, components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44})
 }
 
-// ViewContent renders project tabs, toolbar, active view, console, status bar, and dialogs.
+// ViewContent 渲染项目标签栏、工具栏、当前视图、控制台、状态栏与对话框。
 func (a *App) ViewContent(c *ui.Context) {
 	for _, toast := range a.pendingToasts {
 		c.AddToast(toast)
@@ -606,12 +609,12 @@ func (a *App) activeProject() *ProjectUIState {
 	return a.projects[a.activeProjectID]
 }
 
-// ReopenLastProject restores previously opened projects (kept for compatibility).
+// ReopenLastProject 恢复上次打开的项目（为保持兼容性保留）。
 func (a *App) ReopenLastProject() {
 	a.ReopenLastProjects()
 }
 
-// ReopenLastProjects restores open project tabs from config and activates the last active tab.
+// ReopenLastProjects 从配置恢复已打开的项目标签并激活上次选中的标签。
 func (a *App) ReopenLastProjects() {
 	ids := slices.Clone(a.cfg.OpenProjectIDs)
 	if len(ids) == 0 && a.cfg.ActiveProjectID != "" {
@@ -656,7 +659,7 @@ func (a *App) promptOpenDirectory() {
 	})
 }
 
-// OpenDirectory inspects dir and opens it as a JJ repo (in a new or existing tab) or prompts for Git colocate init.
+// OpenDirectory 检查 dir 并将其作为 JJ 仓库打开（在新建或已有标签页中），或提示执行 Git colocate 初始化。
 func (a *App) OpenDirectory(dir string) {
 	a.openDirectoryInternal(dir, false)
 }
@@ -885,14 +888,14 @@ func (a *App) removeRecentProject(id string) bool {
 	return true
 }
 
-// Refresh refreshes the active project (kept for convenience).
+// Refresh 刷新当前活动项目（为方便调用保留）。
 func (a *App) Refresh(snapshot bool) {
 	if p := a.activeProject(); p != nil {
 		a.RefreshProject(p, snapshot)
 	}
 }
 
-// RefreshProject fetches an atomic --at-op snapshot for p and updates its state.
+// RefreshProject 为 p 获取原子的 --at-op 快照并更新其状态。
 func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 	if p == nil || p.Project == nil {
 		return
@@ -989,7 +992,7 @@ func (a *App) recordProjectOpenError(p *ProjectUIState, err error) {
 	p.OpenIssue = openRepoIssue{Kind: kind, Message: err.Error(), Open: true}
 }
 
-// RefreshLogOnly refreshes only the commit graph revisions at the cached OpID for filter/bookmark toggles.
+// RefreshLogOnly 在缓存的 OpID 上仅刷新提交图修订，用于筛选或书签切换。
 func (a *App) RefreshLogOnly(p *ProjectUIState) {
 	if p == nil || p.Project == nil {
 		return

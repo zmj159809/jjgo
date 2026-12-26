@@ -6,7 +6,7 @@ import (
 	"github.com/oneo-me/onevra/source/icons/lucide"
 )
 
-// ConfirmDialogState describes a dangerous operation requiring explicit user confirmation.
+// ConfirmDialogState 描述需要用户显式确认的危险操作。
 type ConfirmDialogState struct {
 	Open           bool
 	ProjectID      string
@@ -17,7 +17,7 @@ type ConfirmDialogState struct {
 	OnConfirm      func()
 }
 
-// DescribeDialogState holds state for editing a revision description.
+// DescribeDialogState 保存编辑修订描述的状态。
 type DescribeDialogState struct {
 	Open      bool
 	ProjectID string
@@ -26,7 +26,7 @@ type DescribeDialogState struct {
 	Message   string
 }
 
-// ColocateDialogState holds state for prompting jj git init --colocate.
+// ColocateDialogState 保存提示执行 jj git init --colocate 的状态。
 type ColocateDialogState struct {
 	Open bool
 	Dir  string
@@ -50,7 +50,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderPartialDialog(c)
 	a.renderHistoryDialog(c)
 	a.renderGitHubPullDialog(c)
-	// Guard, Forget Notice, and Danger dialogs render last so they overlay parent action dialogs.
+	// Guard、Forget Notice 和 Danger 对话框最后渲染，以确保叠加在父操作对话框之上。
 	a.renderMergeGuardDialog(c)
 	a.renderWorkspaceForgetNoticeDialog(c)
 	a.renderDangerConfirmDialog(c)
@@ -86,7 +86,7 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 			})
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			// Cancel button is placed first and auto-focused so Enter cannot accidentally run destructive actions.
+			// 取消按钮放在第一位并自动聚焦，避免误按 Enter 触发破坏性操作。
 			cancelBtn := components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).AutoFocus()
 			if cancelBtn.Clicked() {
 				a.confirmDlg.Open = false

@@ -7,7 +7,7 @@ import (
 	"jjgo/internal/jj"
 )
 
-// ExportMarkdown formats a shareable Markdown summary of all non-self revisions and their review progress.
+// ExportMarkdown 将所有非本人的变更及其评审进度格式化为可分享的 Markdown 摘要。
 func ExportMarkdown(repoName string, revs []jj.Revision, store *Store, aliases []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Code Review Summary — %s\n\n", repoName)

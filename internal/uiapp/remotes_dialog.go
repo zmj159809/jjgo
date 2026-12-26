@@ -11,7 +11,7 @@ import (
 	"jjgo/internal/jj"
 )
 
-// RemotesDialogState holds UI state for viewing and editing repository remotes.
+// RemotesDialogState 保存查看与编辑仓库远端的 UI 状态。
 type RemotesDialogState struct {
 	Open          bool
 	ProjectID     string
@@ -97,7 +97,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 			return
 		}
 
-		// Synchronize selection and form inputs with the latest project snapshot.
+		// 将选中项与表单输入同步为最新的项目快照。
 		if s.PendingSelect != "" {
 			if !p.Loading {
 				if rem := findRemote(p.Remotes, s.PendingSelect); rem != nil {
@@ -128,7 +128,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 			}
 		}
 
-		// Header row
+		// 标题行
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.Link()).Size(17, 17).TextColor(t.Accent)
 			components.Text(c, title).Bold().FontSize(15)
@@ -156,7 +156,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 			}
 		})
 
-		// Configured remotes list
+		// 已配置的远端列表
 		components.Text(c, a.tr.T("remotes.configured")).Bold().FontSize(12).TextColor(t.TextMuted)
 		if len(p.Remotes) == 0 {
 			ui.Column(c.Key("remotes-empty-card")).FillWidth().Padding(t.Space(2)).
@@ -277,7 +277,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 			(!isAdding && name != selectedRemote.Name && findRemote(p.Remotes, name) != nil))
 		unsafeURL := url != "" && !jj.RemoteURLSafeForLog(url)
 
-		// Editor card
+		// 编辑卡片
 		ui.Column(c.Key("remotes-editor-card")).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
 			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 			heading := a.tr.T("remotes.section_add")
@@ -336,7 +336,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 			}
 		})
 
-		// Footer row
+		// 底部行
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			if components.Button(c.Key("remotes-close-btn"), a.tr.T("dialog.close"), components.ButtonSecondary).Clicked() {
 				s.Open = false

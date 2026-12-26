@@ -21,6 +21,7 @@
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
 │   ├── jj/                    # jj CLI 执行器、DAG 构建、revset/fileset 转义与仓库命令封装
 │   ├── preview/               # 文件类型识别、有界结构化格式化与 Markdown 相对资源解析
+│   ├── procutil/              # 跨平台子进程树清理（Windows Job Object / Unix 进程组）
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
 │   ├── theme/                 # 系统深浅色同步、5 套主题预设、排版与行高配置
 │   ├── uiapp/                 # MyGo + Onevra 桌面视图、多项目 UI 状态、弹窗与编辑器
@@ -42,6 +43,7 @@ flowchart TD
     config["internal/config"]
     github["internal/github"]
     preview["internal/preview"]
+    procutil["internal/procutil"]
     theme["internal/theme"]
     i18n["internal/i18n"]
     resources["resources"]
@@ -69,6 +71,10 @@ flowchart TD
 
     review --> jj
     review --> config
+    review --> procutil
+
+    jj --> procutil
+    github --> procutil
 ```
 
 使用以下命令可重新核对非测试代码的包级导入关系：
@@ -84,10 +90,11 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | `main.go` | 初始化存储路径、配置、语言、执行器与 Onevra `plain.NewShell` 窗口；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `uiapp`, `workspace`, `resources` |
 | `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
 | `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取与 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
-| `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj` |
-| `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装（仅依赖第三方 `mygo/ui/editor` 补丁类型） | 无 |
+| `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
+| `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
 | `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史与偏好 | 无 |
-| `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | 无 |
+| `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | `procutil` |
+| `internal/procutil` | 跨平台子进程树生命周期管理：Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
 | `internal/theme` | 跟随系统深浅色与 5 套预设配色、UI 与等宽字体排版、列表行密度 | 无 |
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
@@ -124,7 +131,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 修改系统结构或新增能力时，必须保持以下约束：
 
-1. **单向分层。** 基础包（`config`、`github`、`i18n`、`jj`、`preview`、`theme`、`resources`）不得反向依赖 `workspace`、`review` 或 `uiapp`，`workspace` 与 `review` 不得依赖 `uiapp`。
+1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`resources`）不得反向依赖其他内部包；`github` 与 `jj` 仅可依赖 `procutil`；`workspace` 与 `review` 不得依赖 `uiapp`。
 2. **UI 渲染纯度与生命周期。** `uiapp` 渲染函数不得执行磁盘 I/O 或子进程调用，不得跨帧缓存 `ui.Element` 或 `*ui.Context`。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。

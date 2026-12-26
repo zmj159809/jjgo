@@ -15,7 +15,7 @@ import (
 	"jjgo/internal/preview"
 )
 
-// PreviewMode selects between raw diff, rendered preview, and before/after side-by-side preview.
+// PreviewMode 在原始 diff、渲染预览与前后并排预览之间选择。
 type PreviewMode uint8
 
 const (
@@ -24,7 +24,7 @@ const (
 	PreviewSideBySide
 )
 
-// PreviewState owns the non-element state for rendering rich file previews alongside DiffView.
+// PreviewState 持有在 DiffView 旁渲染富文件预览所需的非元素状态。
 type PreviewState struct {
 	Mode           PreviewMode
 	FilePath       string
@@ -515,7 +515,7 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 		return
 	}
 
-	// Side-by-Side Preview (Before | After)
+	// 并排预览（Before | After）
 	ui.SplitPercent(c.Key("pv-side-split"), &p.Preview.SideSplitRatio, func() {
 		ui.Column(c).Fill().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
@@ -628,7 +628,7 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 			components.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(content.SizeBytes))).TextColor(t.TextMuted)
 		})
 	default:
-		// Plain code file: show read-only highlighted source view if user selected Render/Side-by-Side
+		// 纯代码文件：若用户选择了渲染/并排模式，则显示只读高亮源码视图
 		edState.Theme = a.theme.Editor
 		edState.Font = a.theme.MonoFont
 		edState.ReadOnly = true

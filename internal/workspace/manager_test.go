@@ -157,7 +157,7 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 		t.Fatalf("unexpected active/list state: active=%q len=%d", mgr.Active().ID, len(mgr.List()))
 	}
 
-	// Fetch initial atomic snapshot for A.
+	// 为项目 A 获取初始原子快照。
 	ctx := context.Background()
 	snapA, err := projA.FetchSnapshot(ctx, "", 50, 50, true)
 	if err != nil || snapA.OpID == "" || len(snapA.Operations) == 0 {
@@ -179,7 +179,7 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 		t.Fatalf("expected watcher registered for %q, got %v", opHeadsA, triggers)
 	}
 
-	// 1. Trigger watcher without external op change -> must NOT fire onOpChanged or mutate op_heads.
+	// 1. 外部操作未变化时触发监听器 -> 不得触发 onOpChanged 或修改 op_heads。
 	triggerA()
 	time.Sleep(150 * time.Millisecond)
 	notifyMu.Lock()
@@ -189,7 +189,7 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 		t.Fatalf("expected 0 notifications when op_id unchanged, got %d", countBefore)
 	}
 
-	// 2. Simulate external CLI change in repo A -> trigger watcher -> must fire ONCE.
+	// 2. 模拟仓库 A 中的外部 CLI 变更 -> 触发监听器 -> 必须恰好触发一次。
 	if err := projA.Client.Describe(ctx, "@", "feat: external terminal edit"); err != nil {
 		t.Fatalf("external Describe: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 		t.Fatal("timed out waiting for external op change notification")
 	}
 
-	// 3. Trigger watcher again immediately -> must NOT loop or fire again!
+	// 3. 立即再次触发监听器 -> 不得形成反馈循环或重复触发。
 	triggerA()
 	time.Sleep(150 * time.Millisecond)
 	notifyMu.Lock()
@@ -213,13 +213,13 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 		t.Fatalf("expected exactly 1 notification (zero feedback loop), got %d (%v)", countAfter, notifications)
 	}
 
-	// Verify FetchSnapshotAtOp loads the external edit cleanly without snapshotting.
+	// 验证 FetchSnapshotAtOp 在不触发快照的情况下干净加载外部编辑。
 	refreshedA, err := projA.FetchSnapshotAtOp(ctx, projA.LastOpID(), "", 50, 50)
 	if err != nil || refreshedA.WorkingCopy == nil || refreshedA.WorkingCopy.Summary() != "feat: external terminal edit" {
 		t.Fatalf("unexpected refreshed snapshot: wc=%+v err=%v", refreshedA.WorkingCopy, err)
 	}
 
-	// Close A -> B becomes active and A's watcher stops.
+	// 关闭 A -> B 成为活动项目，且 A 的监听器停止。
 	nextActive := mgr.Close(entryA.ID)
 	if nextActive != entryB.ID || mgr.Active().ID != entryB.ID || stopped.Load() != 1 {
 		t.Fatalf("unexpected close state: next=%q stopped=%d", nextActive, stopped.Load())

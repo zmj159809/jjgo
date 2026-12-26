@@ -61,7 +61,7 @@ func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay_Slow(t *testing.T) {
 		t.Fatalf("missing ws-feature metadata: %+v", wsFeature)
 	}
 
-	// Click the workspace root path in the sidebar row to jump to its commit.
+	// 点击侧边栏行中的工作区根路径以跳转到其提交。
 	if err := tt.Click(wsFeature.Root); err != nil {
 		t.Fatalf("click ws-feature sidebar row: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay_Slow(t *testing.T) {
 		t.Fatalf("SelectedCommitID = %q, want %q", p.SelectedCommitID, wsFeature.TargetCommitID)
 	}
 
-	// Open ws-feature in a new project tab using the inline action button.
+	// 使用内联操作按钮在新项目标签页中打开 ws-feature。
 	if err := tt.Click(app.tr.T("refs.workspace_open_tab") + " ws-feature"); err != nil {
 		t.Fatalf("click open ws-feature tab: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestGraphCurrentWorkspaceBadgeAndWorkspacesDisplay_Slow(t *testing.T) {
 		return cur != nil && cur.Name == "ws-feature"
 	})
 
-	// Also verify English localization.
+	// 同时验证英文本地化。
 	appEn, ttEn, qEn := newTestApp(t, i18n.LocaleEn)
 	appEn.OpenDirectory(dir)
 	waitUntil(t, ttEn, qEn, "repo and workspaces loaded (en)", func() bool {
@@ -134,7 +134,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 	})
 	p := app.activeProject()
 
-	// 1. Create workspace from bookmark via bookmark context menu.
+	// 1. 通过书签右键菜单从书签创建工作区。
 	bmRect, ok := tt.Find("auth")
 	if !ok {
 		t.Fatalf("expected bookmark leaf 'auth' in sidebar, texts=%q", tt.Texts())
@@ -160,14 +160,14 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 		return len(app.projectOrder) == 2 && ap != nil && !ap.Loading && !p.Loading && len(p.Workspaces) == 2
 	})
 
-	// Switch back to primary tab and confirm default workspace cannot be deleted.
+	// 切回主标签页并确认默认工作区不可删除。
 	app.switchProject(p.ID)
 	tt.Frame()
 	if _, hasDelDefault := tt.Find(app.tr.T("refs.workspace_delete") + " default"); hasDelDefault {
 		t.Fatalf("default workspace must not expose a delete button, texts=%q", tt.Texts())
 	}
 
-	// 2. Create workspace from a specific change via Commit Graph context menu (OpenAfter=false).
+	// 2. 通过提交图右键菜单从指定变更创建工作区（OpenAfter=false）。
 	rowRect, ok := tt.Find("feat: initial file")
 	if !ok {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
@@ -194,7 +194,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 		return !p.Loading && len(p.Workspaces) == 3
 	})
 
-	// 3. Delete ws-change using jj workspace remove -> deletes workspace and directory on disk.
+	// 3. 使用 jj workspace remove 删除 ws-change -> 删除工作区及磁盘上的目录。
 	if err := tt.Click(app.tr.T("refs.workspace_delete") + " ws-change"); err != nil {
 		t.Fatalf("click Delete Workspace ws-change: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 		t.Fatalf("expected ws-change folder removed from disk, statErr=%v", statErr)
 	}
 
-	// 4. Simulate old jj without workspace remove -> falls back to forget and shows manual deletion notice.
+	// 4. 模拟不支持 workspace remove 的旧版 jj -> 回退为 forget 并显示手动删除提示。
 	p.Project.Client.Runner = &legacyWorkspaceRemoveRunner{base: p.Project.Client.Runner}
 	if err := tt.Click(app.tr.T("refs.workspace_delete") + " feat-auth"); err != nil {
 		t.Fatalf("click Delete Workspace feat-auth: %v", err)

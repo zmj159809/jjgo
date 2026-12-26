@@ -36,8 +36,8 @@ func blockEditor(text string, ro bool) editor.State {
 	return editor.State{Buffer: editor.NewBuffer(text), ReadOnly: ro}
 }
 
-// Parse only JJ's numbered two-sided snapshot format. Keep common text as raw
-// slices, including its line endings, rather than re-diffing the sides ourselves.
+// 仅解析 JJ 的带编号双侧快照格式。公共文本保留为原始切片（含其换行符），
+// 而不是自行重新 diff 两侧内容。
 func parseConflictDocument(text string) (*conflictDocument, error) {
 	if len(text) > 1<<20 || !utf8.ValidString(text) || strings.ContainsRune(text, 0) {
 		return nil, unsafeConflict

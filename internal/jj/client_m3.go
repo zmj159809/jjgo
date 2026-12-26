@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// DiffRangeFiles loads changed file summaries and line stats between fromRev and toRev atomically at opID.
+// DiffRangeFiles 在 opID 快照上加载 fromRev 到 toRev 之间的变更文件摘要与行数统计。
 func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string) ([]ChangedFile, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required")
@@ -54,12 +54,12 @@ func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string
 	return files, nil
 }
 
-// DiffRangeSingleFileGit loads the git-format diff for filePath between fromRev and toRev at opID.
+// DiffRangeSingleFileGit 在 opID 快照上加载 fromRev 到 toRev 之间单文件的 git 格式差异。
 func (c *Client) DiffRangeSingleFileGit(ctx context.Context, opID, fromRev, toRev, filePath string, maxBytes int64) (DiffResult, error) {
 	return c.DiffRangeSingleFileGitWithOptions(ctx, opID, fromRev, toRev, filePath, maxBytes, false)
 }
 
-// DiffRangeSingleFileGitWithOptions loads a range git-format diff with optional whitespace ignoring (-w).
+// DiffRangeSingleFileGitWithOptions 加载区间 git 格式差异，并支持忽略空白字符（-w）。
 func (c *Client) DiffRangeSingleFileGitWithOptions(ctx context.Context, opID, fromRev, toRev, filePath string, maxBytes int64, ignoreWhitespace bool) (DiffResult, error) {
 	if strings.TrimSpace(opID) == "" {
 		return DiffResult{}, errors.New("opID is required")
@@ -91,8 +91,8 @@ func (c *Client) DiffRangeSingleFileGitWithOptions(ctx context.Context, opID, fr
 	return buildDiffResult(normPath, res, maxBytes), nil
 }
 
-// FileShowBytes reads the raw bytes of filePath at rev atomically at opID.
-// Missing paths return Missing=true with a nil error so side-by-side previews handle added/deleted files cleanly.
+// FileShowBytes 在 opID 快照上读取 rev 中 filePath 的原始字节。
+// 路径不存在时返回 Missing=true 与 nil 错误，以便并排预览平滑处理新增/删除文件。
 func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, maxBytes int64) (FileContentResult, error) {
 	if strings.TrimSpace(opID) == "" {
 		return FileContentResult{}, errors.New("opID is required")
@@ -138,12 +138,12 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 	return out, nil
 }
 
-// MergeArgs returns CLI args for creating a multi-parent merge change (jj new <target> <source>).
+// MergeArgs 返回创建多父合并变更（jj new <target> <source>）的 CLI 参数列表。
 func MergeArgs(targetRev, sourceRev string) []string {
 	return MergeParentsArgs([]string{targetRev, sourceRev}, "")
 }
 
-// MergeParentsArgs returns CLI args for creating an N-parent merge change (jj new [-m <desc>] -- <p1> <p2> ...).
+// MergeParentsArgs 返回创建 N 父合并变更（jj new [-m <desc>] -- <p1> <p2> ...）的 CLI 参数列表。
 func MergeParentsArgs(parents []string, description string) []string {
 	args := []string{"new"}
 	if desc := strings.TrimSpace(description); desc != "" {
@@ -162,7 +162,7 @@ func MergeParentsArgs(parents []string, description string) []string {
 	return args
 }
 
-// Merge creates a new multi-parent change with targetRev and sourceRev as parents.
+// Merge 创建一个以 targetRev 和 sourceRev 为父提交的多父变更。
 func (c *Client) Merge(ctx context.Context, targetRev, sourceRev, description string) error {
 	targetRev = strings.TrimSpace(targetRev)
 	sourceRev = strings.TrimSpace(sourceRev)
@@ -172,7 +172,7 @@ func (c *Client) Merge(ctx context.Context, targetRev, sourceRev, description st
 	return c.MergeParents(ctx, []string{targetRev, sourceRev}, description)
 }
 
-// MergeParents creates a new N-parent change with parents as its parent revisions.
+// MergeParents 创建一个以 parents 为父提交列表的 N 父变更。
 func (c *Client) MergeParents(ctx context.Context, parents []string, description string) error {
 	cleaned := make([]string, 0, len(parents))
 	for _, p := range parents {

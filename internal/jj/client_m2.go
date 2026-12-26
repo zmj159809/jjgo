@@ -42,7 +42,7 @@ const opLogJSONLTemplate = `"{\"id\":" ++ json(id) ++ ` +
 	`",\"duration\":" ++ json(time.duration()) ++ ` +
 	`",\"workspace_name\":" ++ json(workspace_name) ++ "}\n"`
 
-// ResolveOpHeadsDir locates the repository's op_heads directory (following .jj/repo pointer files for secondary workspaces).
+// ResolveOpHeadsDir 定位仓库的 op_heads 目录（对于次级工作区会跟随 .jj/repo 指针文件）。
 func ResolveOpHeadsDir(repoPath string) (string, error) {
 	jjDir := filepath.Join(filepath.Clean(repoPath), ".jj")
 	repoRef := filepath.Join(jjDir, "repo")
@@ -76,7 +76,7 @@ func ResolveOpHeadsDir(repoPath string) (string, error) {
 	return opHeads, nil
 }
 
-// Bookmarks lists local and remote bookmarks atomically at opID.
+// Bookmarks 在 opID 快照上原子列出本地和远端书签。
 func (c *Client) Bookmarks(ctx context.Context, opID string) ([]Bookmark, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic Bookmarks read")
@@ -91,7 +91,7 @@ func (c *Client) Bookmarks(ctx context.Context, opID string) ([]Bookmark, error)
 	return parseJSONLines[Bookmark](res.Stdout, "bookmark")
 }
 
-// Tags lists local and remote tags atomically at opID.
+// Tags 在 opID 快照上原子列出本地和远端标签。
 func (c *Client) Tags(ctx context.Context, opID string) ([]Tag, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic Tags read")
@@ -106,7 +106,7 @@ func (c *Client) Tags(ctx context.Context, opID string) ([]Tag, error) {
 	return parseJSONLines[Tag](res.Stdout, "tag")
 }
 
-// Remotes lists configured Git remotes atomically at opID.
+// Remotes 在 opID 快照上原子列出已配置的 Git 远端。
 func (c *Client) Remotes(ctx context.Context, opID string) ([]Remote, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic Remotes read")
@@ -137,7 +137,7 @@ func (c *Client) Remotes(ctx context.Context, opID string) ([]Remote, error) {
 	return remotes, nil
 }
 
-// OpLog reads repository operation history atomically at opID.
+// OpLog 在 opID 快照上原子读取仓库操作历史。
 func (c *Client) OpLog(ctx context.Context, opID string, limit int) ([]Operation, error) {
 	if strings.TrimSpace(opID) == "" {
 		return nil, errors.New("opID is required for atomic OpLog read")
@@ -157,7 +157,7 @@ func (c *Client) OpLog(ctx context.Context, opID string, limit int) ([]Operation
 	return parseJSONLines[Operation](res.Stdout, "op log")
 }
 
-// OpShow loads the repository diff/details for targetOpID atomically at opID.
+// OpShow 在 opID 快照上加载 targetOpID 的仓库差异/详情。
 func (c *Client) OpShow(ctx context.Context, opID, targetOpID string) (string, error) {
 	if strings.TrimSpace(opID) == "" {
 		return "", errors.New("opID is required")
@@ -175,7 +175,7 @@ func (c *Client) OpShow(ctx context.Context, opID, targetOpID string) (string, e
 	return res.Stdout, nil
 }
 
-// BookmarkCreate creates a new bookmark pointing to commitID.
+// BookmarkCreate 创建一个指向 commitID 的新书签。
 func (c *Client) BookmarkCreate(ctx context.Context, name, commitID string) error {
 	name = strings.TrimSpace(name)
 	commitID = strings.TrimSpace(commitID)
@@ -192,7 +192,7 @@ func (c *Client) BookmarkCreate(ctx context.Context, name, commitID string) erro
 	return resultError("jj bookmark create", res)
 }
 
-// BookmarkSet creates or moves a bookmark to commitID.
+// BookmarkSet 创建或将书签移动到 commitID。
 func (c *Client) BookmarkSet(ctx context.Context, name, commitID string, allowBackwards bool) error {
 	name = strings.TrimSpace(name)
 	commitID = strings.TrimSpace(commitID)
@@ -214,7 +214,7 @@ func (c *Client) BookmarkSet(ctx context.Context, name, commitID string, allowBa
 	return resultError("jj bookmark set", res)
 }
 
-// BookmarkAdvance advances closest bookmarks (or named bookmarks) to toCommitID.
+// BookmarkAdvance 将最近的书签（或指定书签）推进到 toCommitID。
 func (c *Client) BookmarkAdvance(ctx context.Context, names []string, toCommitID string) error {
 	args := []string{"bookmark", "advance"}
 	if strings.TrimSpace(toCommitID) != "" {
@@ -240,7 +240,7 @@ func (c *Client) BookmarkAdvance(ctx context.Context, names []string, toCommitID
 	return resultError("jj bookmark advance", res)
 }
 
-// BookmarkRename renames a bookmark from oldName to newName.
+// BookmarkRename 将书签从 oldName 重命名为 newName。
 func (c *Client) BookmarkRename(ctx context.Context, oldName, newName string) error {
 	oldName = strings.TrimSpace(oldName)
 	newName = strings.TrimSpace(newName)
@@ -254,22 +254,22 @@ func (c *Client) BookmarkRename(ctx context.Context, oldName, newName string) er
 	return resultError("jj bookmark rename", res)
 }
 
-// BookmarkTrack starts tracking name@remote.
+// BookmarkTrack 开始跟踪 name@remote。
 func (c *Client) BookmarkTrack(ctx context.Context, name, remote string) error {
 	return c.trackRemoteRef(ctx, "bookmark", "track", name, remote)
 }
 
-// BookmarkUntrack stops tracking name@remote.
+// BookmarkUntrack 停止跟踪 name@remote。
 func (c *Client) BookmarkUntrack(ctx context.Context, name, remote string) error {
 	return c.trackRemoteRef(ctx, "bookmark", "untrack", name, remote)
 }
 
-// BookmarkDeleteArgs returns CLI args for jj bookmark delete.
+// BookmarkDeleteArgs 返回 jj bookmark delete 对应的 CLI 参数列表。
 func BookmarkDeleteArgs(name string) []string {
 	return []string{"bookmark", "delete", "--", exactPattern(name)}
 }
 
-// BookmarkDelete deletes a bookmark (propagating deletion to remotes on next push).
+// BookmarkDelete 删除书签（下次推送时会向远端传播删除）。
 func (c *Client) BookmarkDelete(ctx context.Context, name string) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("bookmark name is required")
@@ -281,7 +281,7 @@ func (c *Client) BookmarkDelete(ctx context.Context, name string) error {
 	return resultError("jj bookmark delete", res)
 }
 
-// BookmarkForgetArgs returns CLI args for jj bookmark forget.
+// BookmarkForgetArgs 返回 jj bookmark forget 对应的 CLI 参数列表。
 func BookmarkForgetArgs(name string, includeRemotes bool) []string {
 	args := []string{"bookmark", "forget"}
 	if includeRemotes {
@@ -290,7 +290,7 @@ func BookmarkForgetArgs(name string, includeRemotes bool) []string {
 	return append(args, "--", exactPattern(name))
 }
 
-// BookmarkForget forgets a local bookmark without marking it for remote deletion.
+// BookmarkForget 忘记本地书签，而不将其标记为待远端删除。
 func (c *Client) BookmarkForget(ctx context.Context, name string, includeRemotes bool) error {
 	if strings.TrimSpace(name) == "" {
 		return errors.New("bookmark name is required")
@@ -302,7 +302,7 @@ func (c *Client) BookmarkForget(ctx context.Context, name string, includeRemotes
 	return resultError("jj bookmark forget", res)
 }
 
-// TagSetArgs returns CLI args for jj tag set.
+// TagSetArgs 返回 jj tag set 对应的 CLI 参数列表。
 func TagSetArgs(name, commitID string, allowMove bool) []string {
 	args := []string{"tag", "set", "-r", strings.TrimSpace(commitID)}
 	if allowMove {
@@ -311,7 +311,7 @@ func TagSetArgs(name, commitID string, allowMove bool) []string {
 	return append(args, "--", literalRefName(strings.TrimSpace(name)))
 }
 
-// TagSet creates or moves a local tag pointing to commitID.
+// TagSet 创建或移动指向 commitID 的本地标签。
 func (c *Client) TagSet(ctx context.Context, name, commitID string, allowMove bool) error {
 	name = strings.TrimSpace(name)
 	commitID = strings.TrimSpace(commitID)
@@ -328,12 +328,12 @@ func (c *Client) TagSet(ctx context.Context, name, commitID string, allowMove bo
 	return resultError("jj tag set", res)
 }
 
-// TagDeleteArgs returns CLI args for jj tag delete.
+// TagDeleteArgs 返回 jj tag delete 对应的 CLI 参数列表。
 func TagDeleteArgs(name string) []string {
 	return []string{"tag", "delete", "--", exactPattern(name)}
 }
 
-// TagDelete deletes an existing local tag.
+// TagDelete 删除已有的本地标签。
 func (c *Client) TagDelete(ctx context.Context, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" || strings.ContainsAny(name, "\x00\r\n") {
@@ -346,17 +346,17 @@ func (c *Client) TagDelete(ctx context.Context, name string) error {
 	return resultError("jj tag delete", res)
 }
 
-// TagTrack starts tracking remote tag name@remote.
+// TagTrack 开始跟踪远端标签 name@remote。
 func (c *Client) TagTrack(ctx context.Context, name, remote string) error {
 	return c.trackRemoteRef(ctx, "tag", "track", name, remote)
 }
 
-// TagUntrack stops tracking remote tag name@remote.
+// TagUntrack 停止跟踪远端标签 name@remote。
 func (c *Client) TagUntrack(ctx context.Context, name, remote string) error {
 	return c.trackRemoteRef(ctx, "tag", "untrack", name, remote)
 }
 
-// GitFetchArgs returns CLI args for jj git fetch.
+// GitFetchArgs 返回 jj git fetch 对应的 CLI 参数列表。
 func GitFetchArgs(remote string, allRemotes bool) []string {
 	args := []string{"git", "fetch"}
 	if allRemotes {
@@ -367,7 +367,7 @@ func GitFetchArgs(remote string, allRemotes bool) []string {
 	return args
 }
 
-// GitFetch fetches updates non-interactively from a Git remote.
+// GitFetch 以非交互方式从 Git 远端拉取更新。
 func (c *Client) GitFetch(ctx context.Context, remote string, allRemotes bool) (string, error) {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:    c.RepoPath,
@@ -380,7 +380,7 @@ func (c *Client) GitFetch(ctx context.Context, remote string, allRemotes bool) (
 	return combineCommandOutput(res), nil
 }
 
-// GitPushArgs returns CLI args for jj git push.
+// GitPushArgs 返回 jj git push 对应的 CLI 参数列表。
 func GitPushArgs(opts GitPushOptions) []string {
 	args := []string{"git", "push"}
 	if r := strings.TrimSpace(opts.Remote); r != "" {
@@ -420,7 +420,7 @@ func GitPushArgs(opts GitPushOptions) []string {
 	return args
 }
 
-// GitPush pushes (or dry-runs) bookmarks non-interactively to a Git remote.
+// GitPush 以非交互方式向 Git 远端推送（或 dry-run）书签。
 func (c *Client) GitPush(ctx context.Context, opts GitPushOptions) (string, error) {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:    c.RepoPath,
@@ -433,7 +433,7 @@ func (c *Client) GitPush(ctx context.Context, opts GitPushOptions) (string, erro
 	return combineCommandOutput(res), nil
 }
 
-// SquashArgs returns CLI args for jj squash.
+// SquashArgs 返回 jj squash 对应的 CLI 参数列表。
 func SquashArgs(opts SquashOptions) []string {
 	args := []string{"squash"}
 	if strings.TrimSpace(opts.IntoCommitID) == "" {
@@ -462,7 +462,7 @@ func SquashArgs(opts SquashOptions) []string {
 	return args
 }
 
-// Squash moves changes from a revision into its parent or another revision.
+// Squash 将修订中的变更合入其父提交或其他修订。
 func (c *Client) Squash(ctx context.Context, opts SquashOptions) error {
 	if strings.TrimSpace(opts.FromCommitID) == "" {
 		return errors.New("FromCommitID is required")
@@ -477,7 +477,7 @@ func (c *Client) Squash(ctx context.Context, opts SquashOptions) error {
 	return resultError("jj squash", res)
 }
 
-// SplitArgs returns CLI args for non-interactive file-based jj split.
+// SplitArgs 返回非交互式按文件拆分 jj split 对应的 CLI 参数列表。
 func SplitArgs(opts SplitOptions) []string {
 	args := []string{"split"}
 	if cid := strings.TrimSpace(opts.CommitID); cid != "" {
@@ -504,7 +504,7 @@ func SplitArgs(opts SplitOptions) []string {
 	return args
 }
 
-// Split splits commitID non-interactively by moving the selected paths into a separate revision.
+// Split 通过将选中路径移入新修订，非交互式地拆分 commitID。
 func (c *Client) Split(ctx context.Context, opts SplitOptions) error {
 	if strings.TrimSpace(opts.CommitID) == "" {
 		return errors.New("CommitID is required")
@@ -519,7 +519,7 @@ func (c *Client) Split(ctx context.Context, opts SplitOptions) error {
 	return resultError("jj split", res)
 }
 
-// RebaseArgs returns CLI args for jj rebase.
+// RebaseArgs 返回 jj rebase 对应的 CLI 参数列表。
 func RebaseArgs(opts RebaseOptions) []string {
 	args := []string{"rebase"}
 	modeFlag := "-r"
@@ -551,7 +551,7 @@ func RebaseArgs(opts RebaseOptions) []string {
 	return args
 }
 
-// Rebase moves revisions to new parent(s).
+// Rebase 将修订变基到新的父提交上。
 func (c *Client) Rebase(ctx context.Context, opts RebaseOptions) error {
 	if strings.TrimSpace(opts.TargetCommitID) == "" {
 		return errors.New("TargetCommitID is required")
@@ -566,7 +566,7 @@ func (c *Client) Rebase(ctx context.Context, opts RebaseOptions) error {
 	return resultError("jj rebase", res)
 }
 
-// DuplicateArgs returns CLI args for jj duplicate.
+// DuplicateArgs 返回 jj duplicate 对应的 CLI 参数列表。
 func DuplicateArgs(commitID, destMode, destRev string) []string {
 	args := []string{"duplicate"}
 	if dest := strings.TrimSpace(destRev); dest != "" {
@@ -585,7 +585,7 @@ func DuplicateArgs(commitID, destMode, destRev string) []string {
 	return args
 }
 
-// Duplicate creates a new change with the same content as commitID.
+// Duplicate 创建一个与 commitID 内容相同的新变更。
 func (c *Client) Duplicate(ctx context.Context, commitID, destMode, destRev string) error {
 	if strings.TrimSpace(commitID) == "" {
 		return errors.New("commitID is required")
@@ -597,7 +597,7 @@ func (c *Client) Duplicate(ctx context.Context, commitID, destMode, destRev stri
 	return resultError("jj duplicate", res)
 }
 
-// AbsorbArgs returns CLI args for jj absorb.
+// AbsorbArgs 返回 jj absorb 对应的 CLI 参数列表。
 func AbsorbArgs(fromCommitID string, paths ...string) []string {
 	args := []string{"absorb"}
 	if from := strings.TrimSpace(fromCommitID); from != "" {
@@ -611,7 +611,7 @@ func AbsorbArgs(fromCommitID string, paths ...string) []string {
 	return args
 }
 
-// Absorb moves changes from fromCommitID into mutable ancestor revisions.
+// Absorb 将 fromCommitID 中的变更吸收到可变的祖先修订中。
 func (c *Client) Absorb(ctx context.Context, fromCommitID string, paths ...string) error {
 	if strings.TrimSpace(fromCommitID) == "" {
 		return errors.New("fromCommitID is required")
@@ -626,12 +626,12 @@ func (c *Client) Absorb(ctx context.Context, fromCommitID string, paths ...strin
 	return resultError("jj absorb", res)
 }
 
-// OpRestoreArgs returns CLI args for jj op restore.
+// OpRestoreArgs 返回 jj op restore 对应的 CLI 参数列表。
 func OpRestoreArgs(targetOpID string) []string {
 	return []string{"op", "restore", "--", strings.TrimSpace(targetOpID)}
 }
 
-// OpRestore restores repository state to targetOpID.
+// OpRestore 将仓库状态恢复到 targetOpID。
 func (c *Client) OpRestore(ctx context.Context, targetOpID string) error {
 	targetOpID = strings.TrimSpace(targetOpID)
 	if targetOpID == "" {
@@ -644,12 +644,12 @@ func (c *Client) OpRestore(ctx context.Context, targetOpID string) error {
 	return resultError("jj op restore", res)
 }
 
-// OpRevertArgs returns CLI args for jj op revert.
+// OpRevertArgs 返回 jj op revert 对应的 CLI 参数列表。
 func OpRevertArgs(targetOpID string) []string {
 	return []string{"op", "revert", "--", strings.TrimSpace(targetOpID)}
 }
 
-// OpRevert applies the inverse of a single operation to the current repo.
+// OpRevert 将单次操作的逆操作应用到当前仓库。
 func (c *Client) OpRevert(ctx context.Context, targetOpID string) error {
 	if strings.TrimSpace(targetOpID) == "" {
 		return errors.New("targetOpID is required")
@@ -657,7 +657,7 @@ func (c *Client) OpRevert(ctx context.Context, targetOpID string) error {
 	return resultError("jj op revert", c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: OpRevertArgs(targetOpID)}))
 }
 
-// GitRoot resolves the backing Git repository directory via `jj git root`.
+// GitRoot 通过 `jj git root` 解析底层 Git 仓库目录。
 func (c *Client) GitRoot(ctx context.Context) (string, error) {
 	res := c.Runner.Run(ctx, RunRequest{
 		Dir:  c.RepoPath,

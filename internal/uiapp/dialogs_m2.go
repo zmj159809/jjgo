@@ -18,7 +18,7 @@ const (
 	bookmarkModeRename
 )
 
-// BookmarkDialogState holds state for creating, moving, or renaming a bookmark.
+// BookmarkDialogState 保存创建、移动或重命名书签的状态。
 type BookmarkDialogState struct {
 	Open           bool
 	ProjectID      string
@@ -30,13 +30,13 @@ type BookmarkDialogState struct {
 	AllowBackwards bool
 }
 
-// SquashDialogState holds state for jj squash.
+// SquashDialogState 保存 jj squash 的状态。
 type SquashDialogState struct {
 	Open           bool
 	ProjectID      string
 	FromCommitID   string
 	FromLabel      string
-	IntoCommitID   string // "" means direct parent (-r)
+	IntoCommitID   string // "" 表示直接父提交（-r）
 	Paths          []string
 	UseDestMessage bool
 	Message        string
@@ -48,7 +48,7 @@ type splitFileItem struct {
 	Checked bool
 }
 
-// SplitDialogState holds state for non-interactive file-based jj split.
+// SplitDialogState 保存非交互式基于文件的 jj split 状态。
 type SplitDialogState struct {
 	Open        bool
 	ProjectID   string
@@ -59,14 +59,14 @@ type SplitDialogState struct {
 	Parallel    bool
 }
 
-// RebaseDialogState holds state for jj rebase.
+// RebaseDialogState 保存 jj rebase 的状态。
 type RebaseDialogState struct {
 	Open            bool
 	ProjectID       string
 	TargetCommitID  string
 	TargetLabel     string
-	Mode            string // "revision", "source", "branch"
-	DestMode        string // "onto", "after", "before"
+	Mode            string // "revision"、"source"、"branch"
+	DestMode        string // "onto"、"after"、"before"
 	DestRev         string
 	SkipEmptied     bool
 	SimplifyParents bool
@@ -78,12 +78,12 @@ type pushBookmarkItem struct {
 	Checked bool
 }
 
-// PushDialogState holds state for Push Preview (jj git push --dry-run / push).
+// PushDialogState 保存推送预览（jj git push --dry-run / push）的状态。
 type PushDialogState struct {
 	Open                  bool
 	ProjectID             string
 	Remote                string
-	Scope                 string // "tracked", "all", "bookmarks", "tags", "deleted"
+	Scope                 string // "tracked"、"all"、"bookmarks"、"tags"、"deleted"
 	Bookmarks             []pushBookmarkItem
 	Tags                  []pushBookmarkItem
 	AllowEmptyDescription bool
@@ -369,7 +369,7 @@ func (a *App) openSplitDialog(p *ProjectUIState, rev jj.Revision, prechecked []s
 		Message:     msg,
 	}
 
-	// If opened from Log for a revision whose files weren't loaded yet, fetch them cleanly.
+	// 若从 Log 对话框打开尚未加载文件的修订，则重新拉取其文件列表。
 	if len(items) == 0 && p.Project != nil && p.OpID != "" {
 		client := p.Project.Client
 		opID := p.OpID

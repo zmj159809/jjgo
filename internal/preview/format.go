@@ -174,8 +174,8 @@ func writeIndentedJSON(w io.Writer, data []byte) error {
 	return nil
 }
 
-// FormatStructured pretty-prints JSON or normalizes line endings for TOML/YAML structured configs.
-// It returns the formatted text and a short language identifier ("json", "toml", "yaml").
+// FormatStructured 对 JSON 进行美化缩进，或对 TOML/YAML 结构化配置规范化换行符。
+// 返回格式化后的文本及简短的语言标识符（"json"、"toml"、"yaml"）。
 func FormatStructured(filePath string, data []byte) (string, string) {
 	ext := strings.ToLower(path.Ext(strings.ReplaceAll(strings.TrimSpace(filePath), `\`, `/`)))
 
@@ -194,7 +194,7 @@ func FormatStructured(filePath string, data []byte) (string, string) {
 	}
 }
 
-// FormatByteSize renders a human-readable size string (B / KB / MB).
+// FormatByteSize 将字节数渲染为易读的大小字符串（B / KB / MB）。
 func FormatByteSize(n int) string {
 	if n < 0 {
 		n = 0

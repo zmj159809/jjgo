@@ -34,13 +34,26 @@ func splitCommandArgs(command string) ([]string, error) {
 	var arg strings.Builder
 	var quote rune
 	started, escaped := false, false
-	for _, ch := range command {
+	runes := []rune(command)
+	for i, ch := range runes {
 		switch {
 		case escaped:
 			arg.WriteRune(ch)
 			escaped = false
 		case ch == '\\' && quote != '\'':
-			escaped, started = true, true
+			// 仅在末尾悬空或后续为空白、引号、反斜杠时视为 POSIX 转义符，
+			// 以兼容 C:\Program Files\WezTerm\wezterm.exe 等常见 Windows 路径。
+			if i+1 >= len(runes) {
+				escaped, started = true, true
+				continue
+			}
+			next := runes[i+1]
+			if unicode.IsSpace(next) || next == '"' || next == '\'' || next == '\\' {
+				escaped, started = true, true
+			} else {
+				arg.WriteRune(ch)
+				started = true
+			}
 		case quote != 0:
 			if quote == ch {
 				quote = 0

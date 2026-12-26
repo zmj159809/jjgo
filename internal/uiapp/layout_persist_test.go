@@ -44,7 +44,7 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 	}
 
 	restored := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
-	gotEntry.SplitRatios["ops"] = 99 // invalid ratio should be ignored
+	gotEntry.SplitRatios["ops"] = 99 // 无效比例应被忽略
 	restored.applySavedSplitRatios(gotEntry.SplitRatios)
 	if restored.RefsSplitRatio != 24 || restored.FileSplitRatio != 37 || restored.LogSplitRatio != 61 || restored.Preview.SideSplitRatio != 44 {
 		t.Fatalf("unexpected restored ratios: refs=%v files=%v log=%v preview=%v", restored.RefsSplitRatio, restored.FileSplitRatio, restored.LogSplitRatio, restored.Preview.SideSplitRatio)

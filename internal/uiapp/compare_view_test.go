@@ -66,7 +66,7 @@ func TestCompareViewDisplaysAndCopiesChangeIDs_Slow(t *testing.T) {
 	if p.CompareFromInput != v2.DisplayChangeID() || p.CompareToInput != v1.DisplayChangeID() {
 		t.Fatalf("expected swapped Change IDs in inputs, got from=%q to=%q", p.CompareFromInput, p.CompareToInput)
 	}
-	// Swap back before testing copy buttons.
+	// 测试复制按钮前先交换回来。
 	if err := tt.Click(app.tr.T("compare.swap")); err != nil {
 		t.Fatalf("click Swap back: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestCompareViewDisplaysAndCopiesChangeIDs_Slow(t *testing.T) {
 		t.Fatalf("To Change ID clipboard = %q, want %q", got, v2.DisplayChangeID())
 	}
 
-	// Compare using revset expressions (@- -> @) and verify Change IDs resolve and swap cleanly.
+	// 使用 revset 表达式（@- -> @）进行对比，并验证 Change ID 能正常解析与交换。
 	app.runCompare(p, "@-", "@")
 	waitUntil(t, tt, q, "compare by revsets loaded", func() bool {
 		return !p.CompareLoading && p.CompareFromMeta != nil && p.CompareToMeta != nil
@@ -147,7 +147,7 @@ func TestComparePickerShowsAllRevisionsAndSearch_Slow(t *testing.T) {
 	midID := runJJ("log", "--no-graph", "-r", "@", "-T", "commit_id")
 	runJJ("new", "-m", "latest-mutable-commit")
 
-	// Mark midID as an immutable head so archived-milestone-commit falls outside default builtin_log().
+	// 将 midID 标记为不可变头部，使 archived-milestone-commit 不在默认 builtin_log() 范围内。
 	runJJ("config", "set", "--repo", `revset-aliases."immutable_heads()"`, midID)
 
 	app, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -183,7 +183,7 @@ func TestComparePickerShowsAllRevisionsAndSearch_Slow(t *testing.T) {
 		t.Fatalf("expected archived and mid revisions in CompareAllRevs, got %+v", p.CompareAllRevs)
 	}
 
-	// Open From picker and search for the archived commit excluded from default log.
+	// 打开 From 选择器并搜索不在默认日志中的已归档提交。
 	if err := tt.Click(app.tr.T("compare.pick_from")); err != nil {
 		t.Fatalf("click From picker: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestComparePickerShowsAllRevisionsAndSearch_Slow(t *testing.T) {
 		t.Fatalf("From input = %q, want %q", p.CompareFromInput, archived.DisplayChangeID())
 	}
 
-	// Open To picker, verify From picker stays closed, and search by Change ID.
+	// 打开 To 选择器，验证 From 选择器保持关闭，并按 Change ID 搜索。
 	if err := tt.Click(app.tr.T("compare.pick_to")); err != nil {
 		t.Fatalf("click To picker: %v", err)
 	}

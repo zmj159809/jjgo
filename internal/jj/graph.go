@@ -1,6 +1,6 @@
 package jj
 
-// NodeStyle classifies how a commit node renders in the DAG graph column.
+// NodeStyle 对 DAG 图形列中提交节点的渲染样式进行分类。
 type NodeStyle uint8
 
 const (
@@ -12,13 +12,13 @@ const (
 	NodeRoot
 )
 
-// GraphLane represents a vertical pass-through lane across a row.
+// GraphLane 表示跨越一行的纵向直通泳道。
 type GraphLane struct {
 	Column   int
 	ColorIdx int
 }
 
-// GraphEdge connects a lane on the upper or lower half of a row to a target lane.
+// GraphEdge 将行上半部或下半部的泳道连接到目标泳道。
 type GraphEdge struct {
 	FromCol  int
 	ToCol    int
@@ -27,7 +27,7 @@ type GraphEdge struct {
 	Elided   bool
 }
 
-// GraphRow holds computed DAG geometry for one revision row.
+// GraphRow 保存单条修订行计算出的 DAG 几何信息。
 type GraphRow struct {
 	Column    int
 	ColorIdx  int
@@ -43,7 +43,7 @@ type activeLane struct {
 	colorIdx int
 }
 
-// BuildGraph assigns deterministic DAG lanes and edges for revisions in log order.
+// BuildGraph 按日志顺序为修订分配确定性的 DAG 泳道与边。
 func BuildGraph(revs []Revision) []GraphRow {
 	if len(revs) == 0 {
 		return nil
@@ -68,7 +68,7 @@ func BuildGraph(revs []Revision) []GraphRow {
 			Style: nodeStyleFor(rev),
 		}
 
-		// Find all active lanes expecting this commitID.
+		// 查找所有期望该 commitID 的活动泳道。
 		var matched []int
 		for col, l := range lanes {
 			if l.commitID == rev.CommitID {
@@ -98,7 +98,7 @@ func BuildGraph(revs []Revision) []GraphRow {
 			lanes[row.Column] = activeLane{commitID: rev.CommitID, colorIdx: row.ColorIdx}
 		}
 
-		// All other non-empty lanes pass straight through this row.
+		// 其余所有非空泳道均直通穿过当前行。
 		for col, l := range lanes {
 			if col != row.Column && l.commitID != "" {
 				row.PassLanes = append(row.PassLanes, GraphLane{
@@ -110,7 +110,7 @@ func BuildGraph(revs []Revision) []GraphRow {
 
 		maxCols := max(len(lanes), row.Column+1)
 
-		// Route outgoing edges to parents.
+		// 路由指向父提交的出边。
 		if len(rev.Parents) == 0 {
 			lanes[row.Column] = activeLane{}
 		} else {
@@ -165,14 +165,14 @@ func BuildGraph(revs []Revision) []GraphRow {
 			}
 		}
 
-		// Elided edges end on this row and never become pass-through lanes.
+		// 被省略的边在当前行终止，绝不会变成直通泳道。
 		for _, edge := range row.OutEdges {
 			maxCols = max(maxCols, edge.ToCol+1)
 			if edge.Elided {
 				lanes[edge.ToCol] = activeLane{}
 			}
 		}
-		// Trim trailing free lanes so MaxCols shrinks back after merges.
+		// 裁剪末尾空闲泳道，使 MaxCols 在合并后能够回缩。
 		for len(lanes) > 0 && lanes[len(lanes)-1].commitID == "" {
 			lanes = lanes[:len(lanes)-1]
 		}

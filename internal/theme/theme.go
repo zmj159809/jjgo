@@ -24,7 +24,7 @@ const (
 	DefaultMonoFontSize = float32(12.5)
 )
 
-// TypographyOptions customizes UI and monospace fonts and sizes on top of a theme preset.
+// TypographyOptions 在主题预设之上自定义界面字体与等宽字体及其字号。
 type TypographyOptions struct {
 	UIFontFamily   string
 	UIFontSize     float32
@@ -32,7 +32,7 @@ type TypographyOptions struct {
 	MonoFontSize   float32
 }
 
-// RowHeight converts a density setting ("compact", "comfortable", "spacious") to row height in DIPs.
+// RowHeight 将行密度设置（"compact"、"comfortable"、"spacious"）转换为 DIP 单位的行高。
 func RowHeight(density string) float32 {
 	switch density {
 	case "compact":
@@ -44,13 +44,13 @@ func RowHeight(density string) float32 {
 	}
 }
 
-// PresetInfo describes a selectable theme preset.
+// PresetInfo 描述一个可选的主题预设。
 type PresetInfo struct {
 	ID       string
 	LabelKey string
 }
 
-// Presets returns all available theme presets in display order.
+// Presets 按显示顺序返回所有可用主题预设。
 func Presets() []PresetInfo {
 	return []PresetInfo{
 		{ID: ThemeSystem, LabelKey: "theme.system"},
@@ -62,7 +62,7 @@ func Presets() []PresetInfo {
 	}
 }
 
-// AppTheme bundles Onevra/MyGo UI tokens, editor theme, DAG lanes, and JJ status colors.
+// AppTheme 聚合 Onevra/MyGo UI 令牌、编辑器主题、DAG 泳道色及 JJ 状态颜色。
 type AppTheme struct {
 	ID             string
 	Dark           bool
@@ -95,12 +95,12 @@ type AppTheme struct {
 	SelectedAccent   ui.Color
 }
 
-// Resolve builds an AppTheme for preset id using systemDark when id is "system".
+// Resolve 构建指定预设 id 的 AppTheme；当 id 为 "system" 时依据 systemDark 选择明暗主题。
 func Resolve(id string, systemDark bool) AppTheme {
 	return ResolveWithOptions(id, systemDark, TypographyOptions{})
 }
 
-// ResolveWithOptions builds an AppTheme for preset id and applies optional typography overrides.
+// ResolveWithOptions 构建指定预设 id 的 AppTheme，并应用可选的字体排版覆盖配置。
 func ResolveWithOptions(id string, systemDark bool, opts TypographyOptions) AppTheme {
 	var th AppTheme
 	switch id {
@@ -136,7 +136,7 @@ func ResolveWithOptions(id string, systemDark bool, opts TypographyOptions) AppT
 	return th
 }
 
-// PresetPreview returns representative swatch colors (bg, surface, accent, text) for a theme card.
+// PresetPreview 返回主题预览卡片所需的代表性色板（bg、surface、accent、text）。
 func PresetPreview(id string, systemDark bool) (bg, surface, accent, text ui.Color) {
 	th := Resolve(id, systemDark)
 	return th.UI.Background, th.UI.Surface, th.UI.Accent, th.UI.Text

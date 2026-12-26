@@ -17,7 +17,7 @@ func TestDoctorEffectiveIdentity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Force an isolated user configuration, independent of the host identity.
+	// 强制使用隔离的用户配置，独立于宿主机身份。
 	run("config", "set", "--user", "user.name", `""`)
 	run("config", "set", "--user", "user.email", `""`)
 	check := func(name, email string) {

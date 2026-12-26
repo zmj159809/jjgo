@@ -22,6 +22,11 @@ func TestTerminalCommandParsingAndValidation(t *testing.T) {
 	if err != nil || !slices.Equal(args, want) {
 		t.Fatalf("splitCommandArgs = %q, %v, want %q", args, err, want)
 	}
+	winArgs, err := splitCommandArgs(`"C:\Program Files\WezTerm\wezterm.exe" start --cwd D:\repo\sub`)
+	wantWin := []string{`C:\Program Files\WezTerm\wezterm.exe`, "start", "--cwd", `D:\repo\sub`}
+	if err != nil || !slices.Equal(winArgs, wantWin) {
+		t.Fatalf("splitCommandArgs(windows) = %q, %v, want %q", winArgs, err, wantWin)
+	}
 	for _, invalid := range []string{"", "   ", `kitty 'unclosed`, `kitty trailing\`, `"" --flag`} {
 		if _, err := splitCommandArgs(invalid); err == nil {
 			t.Errorf("expected error for invalid command %q", invalid)
@@ -90,7 +95,7 @@ func TestHeaderTerminalButton(t *testing.T) {
 		q.drain(tt)
 	})
 
-	// No active project: button is disabled and clicking does not launch.
+	// 无活动项目：按钮被禁用，点击不会启动终端。
 	_ = tt.Click("Open Terminal in Repository")
 	app.WaitIdle()
 	q.drain(tt)
@@ -100,7 +105,7 @@ func TestHeaderTerminalButton(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// Add an active project and click again.
+	// 添加一个活动项目后再次点击。
 	repoDir := t.TempDir()
 	proj := &ProjectUIState{
 		ID:   "proj-term-1",
@@ -135,7 +140,7 @@ func TestHeaderTerminalButton(t *testing.T) {
 	retErr = errors.New("boom")
 	mu.Unlock()
 
-	// Trigger error path and verify error toast is shown.
+	// 触发错误路径并验证显示了错误提示 toast。
 	if err := tt.Click("Open Terminal in Repository"); err != nil {
 		t.Fatalf("click Open Terminal in Repository (error case): %v", err)
 	}

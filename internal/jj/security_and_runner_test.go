@@ -173,7 +173,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		keepPath   = "keep.txt"
 	)
 
-	// Base commit with all four files.
+	// 包含全部四个文件的基准提交。
 	writeFile(tildePath, "tilde v1\n")
 	writeFile(parensPath, "parens v1\n")
 	writeFile(ampPath, "amp v1\n")
@@ -191,7 +191,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 	}
 	baseCommit := baseRevs[0].CommitID
 
-	// Working copy modifies all four files.
+	// 工作副本修改全部四个文件。
 	writeFile(tildePath, "tilde v2\n")
 	writeFile(parensPath, "parens v2\n")
 	writeFile(ampPath, "amp v2\n")
@@ -209,7 +209,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 	}
 	wcCommit := wcRevs[0].CommitID
 
-	// 1. FileShowBytes, DiffSingleFileGit, and DiffRangeSingleFileGit handle special paths accurately without inversion.
+	// 1. FileShowBytes、DiffSingleFileGit 和 DiffRangeSingleFileGit 准确处理特殊路径且不发生作用域反转。
 	for _, tc := range []struct {
 		path string
 		want string
@@ -233,7 +233,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		}
 	}
 
-	// 2. Empty-normalized path lists must error instead of escalating to whole-commit Restore/Squash/Absorb.
+	// 2. 规范化后为空的路径列表必须报错，不得升级为整提交的 Restore/Squash/Absorb。
 	emptyPaths := []string{"", "   ", "./"}
 	if err := client.Restore(ctx, wcCommit, emptyPaths...); err == nil {
 		t.Fatal("expected Restore with empty-normalized paths to return error")
@@ -249,7 +249,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("rejected empty-path calls mutated repository op: got %q, want %q", opCheck, opMod)
 	}
 
-	// 3. Restore on ~foo.txt restores ONLY ~foo.txt (no scope inversion restoring other files!).
+	// 3. 对 ~foo.txt 执行 Restore 仅恢复 ~foo.txt（不得发生作用域反转误恢复其他文件！）。
 	if err := client.Restore(ctx, wcCommit, tildePath); err != nil {
 		t.Fatalf("Restore(%q): %v", tildePath, err)
 	}
@@ -264,7 +264,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Restore(~foo.txt) changed unexpected paths: remaining=%v", gotPaths)
 	}
 
-	// 4. Split on app/(auth)/page.tsx moves ONLY app/(auth)/page.tsx into the split parent.
+	// 4. 对 app/(auth)/page.tsx 执行 Split 仅将该文件移入拆分后的父提交。
 	if err := client.Split(ctx, SplitOptions{
 		CommitID: wcAfterRestore[0].CommitID,
 		Paths:    []string{parensPath},
@@ -279,7 +279,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Split(%q) parent files = %+v, err=%v", parensPath, splitFiles, err)
 	}
 
-	// 5. Squash on a&b.txt squashes ONLY a&b.txt into parent, leaving keep.txt in @.
+	// 5. 对 a&b.txt 执行 Squash 仅将该文件压缩合入父提交，将 keep.txt 留在 @。
 	wcBeforeSquash, _ := client.Log(ctx, opAfterSplit, "@", 1)
 	if err := client.Squash(ctx, SquashOptions{
 		FromCommitID:   wcBeforeSquash[0].CommitID,
@@ -296,7 +296,7 @@ func TestFilesetSpecialPathsAndEmptyPathRejectionWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("expected only %q left in @ after squash, got %+v", keepPath, remAfterSquash)
 	}
 
-	// 6. Absorb on ~foo.txt absorbs ONLY ~foo.txt into ancestor and keeps keep.txt in @.
+	// 6. 对 ~foo.txt 执行 Absorb 仅将该文件吸收到祖先提交，将 keep.txt 留在 @。
 	writeFile(tildePath, "tilde v3\n")
 	opBeforeAbsorb, _ := client.CurrentOpID(ctx, true)
 	wcBeforeAbsorb, _ := client.Log(ctx, opBeforeAbsorb, "@", 1)
@@ -340,8 +340,8 @@ func TestLeadingDashArgsCannotInjectOptionsWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("Log before: %v", err)
 	}
 
-	// Every leading-dash value must be treated as a positional argument and rejected,
-	// never parsed as a CLI option (like --help, --no-edit, --ignore-immutable, --config).
+	// 所有以短横线开头的值都必须作为位置参数处理并被拒绝，
+	// 绝不能被解析为 CLI 选项（如 --help、--no-edit、--ignore-immutable、--config）。
 	checks := []struct {
 		name string
 		fn   func() error
@@ -364,7 +364,7 @@ func TestLeadingDashArgsCannotInjectOptionsWithRealJJ_Slow(t *testing.T) {
 		}
 	}
 
-	// Verify none of the rejected commands mutated the working copy or created operations.
+	// 验证被拒绝的命令均未修改工作副本或产生新操作。
 	opAfter, err := client.CurrentOpID(ctx, false)
 	if err != nil {
 		t.Fatalf("CurrentOpID after: %v", err)
@@ -377,7 +377,7 @@ func TestLeadingDashArgsCannotInjectOptionsWithRealJJ_Slow(t *testing.T) {
 		t.Fatalf("working copy altered by rejected leading-dash commands: %+v, err=%v", revsAfter, err)
 	}
 
-	// Verify WorkspaceAdd accepts a leading-dash destination path safely (instead of parsing -d as a CLI flag).
+	// 验证 WorkspaceAdd 能安全接受以短横线开头的目标路径（而非将 -d 解析为 CLI 标志）。
 	if err := client.WorkspaceAdd(ctx, "-dash-ws", "ws-dash", "@"); err != nil {
 		t.Fatalf("WorkspaceAdd(%q): %v", "-dash-ws", err)
 	}
@@ -435,7 +435,7 @@ func TestRemoteDiagnosticsSuppressCredentialPromptsAndRedactURLs(t *testing.T) {
 func TestLimitedBufferCapsMemoryAndTracksTruncation(t *testing.T) {
 	t.Parallel()
 
-	// Exact boundary does not truncate, and subsequent empty write does not flip truncated.
+	// 恰好到达边界时不会截断，后续空写入也不会将 truncated 置为 true。
 	var exact limitedBuffer
 	exact.limit = 10
 	n, err := exact.Write([]byte("0123456789"))
@@ -449,7 +449,7 @@ func TestLimitedBufferCapsMemoryAndTracksTruncation(t *testing.T) {
 		t.Fatalf("exact state = (trunc=%v total=%d data=%q)", exact.truncated, exact.total, exact.String())
 	}
 
-	// One byte over flips truncated without exceeding capacity limit.
+	// 超出 1 字节时会将 truncated 置为 true，且不超过容量上限。
 	n, err = exact.Write([]byte("!"))
 	if err != nil || n != 1 {
 		t.Fatalf("Write overflow = (%d, %v)", n, err)
@@ -458,7 +458,7 @@ func TestLimitedBufferCapsMemoryAndTracksTruncation(t *testing.T) {
 		t.Fatalf("overflow state = (trunc=%v total=%d len=%d cap=%d)", exact.truncated, exact.total, len(exact.data), cap(exact.data))
 	}
 
-	// Streaming 10 MiB into a 4 KiB limitedBuffer caps capacity strictly at 4 KiB.
+	// 向 4 KiB limitedBuffer 流式写入 10 MiB 时，容量严格限制在 4 KiB。
 	const limit = 4096
 	const streamTotal = 10 << 20
 	var bounded limitedBuffer
@@ -500,10 +500,10 @@ func TestExecRunnerBoundedStdoutAndClientTruncation(t *testing.T) {
 			len(res.Stdout), res.StdoutTotal, res.StdoutTruncated, capBytes, emitBytes)
 	}
 
-	// End-to-end verification with real JJ repo for FileShowBytes, DiffSingleFileGit, and DiffRangeSingleFileGit.
+	// 在真实 JJ 仓库中端到端验证 FileShowBytes、DiffSingleFileGit 与 DiffRangeSingleFileGit。
 	dir, _, client := initTestJJRepo(t)
 	ctx := context.Background()
-	bigContent := strings.Repeat("line of text for bounded stdout capture test\n", 2000) // ~90 KiB
+	bigContent := strings.Repeat("line of text for bounded stdout capture test\n", 2000) // 约 90 KiB
 	if err := os.WriteFile(filepath.Join(dir, "big.txt"), []byte(bigContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -549,7 +549,7 @@ func TestExecRunnerCancelsProcessTreeAndReturnsPromptly(t *testing.T) {
 		})
 	}()
 
-	// Wait deterministically for the grandchild holding stdout/stderr pipes to start.
+	// 确定性地等待持有 stdout/stderr 管道的孙子进程启动。
 	var grandchildPID int
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -582,7 +582,7 @@ func TestExecRunnerCancelsProcessTreeAndReturnsPromptly(t *testing.T) {
 		t.Fatal("ExecRunner.Run hung after cancellation while grandchild held stdio pipes")
 	}
 
-	// Verify the grandchild process itself was terminated as part of the process tree.
+	// 验证孙子进程本身也作为进程树的一部分被终止。
 	killDeadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(killDeadline) && isProcessAlive(grandchildPID) {
 		time.Sleep(25 * time.Millisecond)

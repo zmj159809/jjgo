@@ -111,7 +111,7 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 	}
 	app.loadSingleFileDiff(p, after[0].CommitID, "file.txt", false)
 	waitUntil(t, tt, queue, "historical diff with context target", func() bool { return tt.HasText(app.tr.T("diff.annotate.hint")) })
-	// Hover in the old pane gutter to make its history button appear.
+	// 悬停在旧窗格装订线上以显示其历史按钮。
 	hint, _ := tt.Find(app.tr.T("diff.annotate.hint"))
 	for y := hint.Y + hint.H + 6; y < hint.Y+hint.H+100; y += 4 {
 		tt.Move(8, y)
@@ -165,7 +165,7 @@ func (r delayedAnnotationRunner) Run(ctx context.Context, req jj.RunRequest) jj.
 	close(r.started)
 	<-ctx.Done()
 	close(r.canceled)
-	// Simulate a command that returned a success result just as it was canceled.
+	// 模拟命令在刚被取消时恰好返回成功结果。
 	return jj.RunResult{Stdout: "{\"line\":1,\"change_id\":\"qp\",\"author_name\":\"Test\",\"time\":\"2026-12-02 10:00\"}\n"}
 }
 

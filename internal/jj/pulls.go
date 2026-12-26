@@ -15,7 +15,7 @@ import (
 
 var pullHeadID = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
-// CheckoutPullHead creates a working-copy change whose parent is the fetched PR head.
+// CheckoutPullHead 创建一个以已拉取 PR head 为父提交的工作副本变更。
 func (c *Client) CheckoutPullHead(ctx context.Context, head string, fetch func(context.Context, string, string) error) (err error) {
 	if !pullHeadID.MatchString(head) {
 		return errors.New("invalid pull request commit ID")
@@ -60,7 +60,7 @@ func (c *Client) CheckoutPullHead(ctx context.Context, head string, fetch func(c
 }
 
 func (c *Client) importPullRefs(ctx context.Context, remote string) error {
-	// Deleting the temporary bookmark must preserve the new working-copy parent.
+	// 删除临时书签时必须保留新的工作副本父提交。
 	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: []string{
 		"git", "import", "--ignore-working-copy", "--config=git.abandon-unreachable-commits=false",
 		"--config=remotes." + remote + `.auto-track-bookmarks='exact:""'`,

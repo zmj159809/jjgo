@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// FixArgs returns CLI args for `jj fix -s <commitID>`, formatting commitID and mutable descendants.
+// FixArgs 返回 `jj fix -s <commitID>` 的 CLI 参数，用于格式化 commitID 及其可变后代。
 func FixArgs(commitID string) ([]string, error) {
 	id := strings.TrimSpace(commitID)
 	if id == "" {
@@ -15,7 +15,7 @@ func FixArgs(commitID string) ([]string, error) {
 	return []string{"fix", "-s", id}, nil
 }
 
-// Fix runs configured formatters on commitID and its mutable descendants.
+// Fix 在 commitID 及其可变后代上运行已配置的格式化器。
 func (c *Client) Fix(ctx context.Context, commitID string) error {
 	args, err := FixArgs(commitID)
 	if err != nil {
@@ -28,7 +28,7 @@ func (c *Client) Fix(ctx context.Context, commitID string) error {
 	return resultError("jj fix", res)
 }
 
-// RevertArgs returns CLI args for `jj revert -r <commitID> -o <onto>`.
+// RevertArgs 返回 `jj revert -r <commitID> -o <onto>` 的 CLI 参数。
 func RevertArgs(commitID, onto string) ([]string, error) {
 	id := strings.TrimSpace(commitID)
 	if id == "" {
@@ -41,7 +41,7 @@ func RevertArgs(commitID, onto string) ([]string, error) {
 	return []string{"revert", "-r", id, "-o", dest}, nil
 }
 
-// Revert applies the reverse of commitID on top of onto (defaulting to "@") as a new change.
+// Revert 在 onto（默认为 "@"）之上以新变更的形式应用 commitID 的逆向变更。
 func (c *Client) Revert(ctx context.Context, commitID, onto string) error {
 	args, err := RevertArgs(commitID, onto)
 	if err != nil {

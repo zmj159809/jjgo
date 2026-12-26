@@ -145,7 +145,7 @@ func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy_Slow(t *
 	p := a.activeProject()
 	staleWC := *p.WorkingCopy
 
-	// Create an unsnapshotted edit in @ before opening the conflict view.
+	// 打开冲突视图前在 @ 中创建未快照的编辑。
 	if err := os.WriteFile(filepath.Join(root, "unrelated.txt"), []byte("dirty\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy_Slow(t *
 		t.Fatalf("expected @ conflict view to reconcile snapshot directly: err=%q doc=%v rev=%q head=%q", s.err, s.doc != nil, s.rev.CommitID, s.head.Commit)
 	}
 
-	// Write text that still contains JJ conflict markers to force post-write verification failure.
+	// 写入仍包含 JJ 冲突标记的文本，以强制触发写入后校验失败。
 	b := &s.doc.blocks[0]
 	b.done = true
 	b.result.Buffer.Edit(editor.Edit{
@@ -174,7 +174,7 @@ func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy_Slow(t *
 		t.Fatalf("unexpected verification error: %q", s.err)
 	}
 
-	// Now fix the block text and retry Save and verify without discarding.
+	// 现在修复块文本，并在不丢弃的情况下重试保存与校验。
 	b.result.Buffer.Edit(editor.Edit{Start: 0, End: b.result.Buffer.Len(), Text: "resolved-clean\n"})
 	a.finishConflictFile(p, "manual")
 	waitUntil(t, tt, q, "retry save verified conflict resolved", func() bool {

@@ -10,8 +10,8 @@ import (
 	"jjgo/internal/jj"
 )
 
-// The banner chooses exact commit IDs, not the ambiguous change ID. Cycle
-// candidates independently when more than two versions of a change exist.
+// 横幅选择精确的 commit ID，而非存在歧义的 change ID。当同一个 change
+// 存在超过两个版本时，独立循环切换候选。
 func (a *App) renderDivergentBanner(c *ui.Context, p *ProjectUIState) {
 	if len(p.Divergent) < 2 {
 		return
