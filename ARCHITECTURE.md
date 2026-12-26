@@ -1,0 +1,131 @@
+# jjgo 系统架构
+
+本文档描述 `jjgo` 当前已落地的目录布局、包依赖分层、核心运行链路与架构不变量。所有仓库行为以 `jj` CLI 为真实语义来源，应用层不绕过 Jujutsu 直接改写工作区版本状态。
+
+## 目录结构
+
+```text
+.
+├── main.go                    # 双模式入口：桌面 GUI 启动与内部局部编辑器回调
+├── mygo.json                  # MyGo 原生应用打包清单
+├── Makefile                   # 构建、分类测试、静态检查与发布入口
+├── ARCHITECTURE.md            # 系统架构、模块分层与不变量说明
+├── AGENTS.md                  # 仓库级 Agent 协作与架构同步规范
+├── resources/                 # 内嵌应用图标资源（icon.png / icon.svg）
+├── docs/                      # GitHub Pages 官网页面、样式、截图与动图素材
+├── scripts/
+│   └── release/               # 独立发布打包工具（原生构建、压缩包、NSIS、SHA256SUMS）
+├── internal/
+│   ├── config/                # 便携与安装路径解析、原子配置读写、项目历史与偏好
+│   ├── github/                # GitHub API、凭据解析（gh / Windows DPAPI）、克隆与 PR
+│   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
+│   ├── jj/                    # jj CLI 执行器、DAG 构建、revset/fileset 转义与仓库命令封装
+│   ├── preview/               # 文件类型识别、有界结构化格式化与 Markdown 相对资源解析
+│   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
+│   ├── theme/                 # 系统深浅色同步、5 套主题预设、排版与行高配置
+│   ├── uiapp/                 # MyGo + Onevra 桌面视图、多项目 UI 状态、弹窗与编辑器
+│   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
+└── test-repos/                # 本地隔离测试仓库目录（仅跟踪 go.mod）
+```
+
+## 模块分层与依赖图
+
+代码库按四层单向依赖组织，不存在循环依赖。
+
+```mermaid
+flowchart TD
+    main["main.go"]
+    uiapp["internal/uiapp"]
+    workspace["internal/workspace"]
+    review["internal/review"]
+    jj["internal/jj"]
+    config["internal/config"]
+    github["internal/github"]
+    preview["internal/preview"]
+    theme["internal/theme"]
+    i18n["internal/i18n"]
+    resources["resources"]
+    release["scripts/release (standalone)"]
+
+    main --> uiapp
+    main --> workspace
+    main --> jj
+    main --> config
+    main --> i18n
+    main --> resources
+
+    uiapp --> workspace
+    uiapp --> review
+    uiapp --> jj
+    uiapp --> config
+    uiapp --> github
+    uiapp --> preview
+    uiapp --> theme
+    uiapp --> i18n
+    uiapp --> resources
+
+    workspace --> jj
+    workspace --> config
+
+    review --> jj
+    review --> config
+```
+
+使用以下命令可重新核对非测试代码的包级导入关系：
+
+```powershell
+go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .Imports ", "}}' . ./internal/... ./resources ./scripts/release
+```
+
+### 模块职责与内部依赖
+
+| 路径 | 职责边界 | 依赖的内部包 |
+| --- | --- | --- |
+| `main.go` | 初始化存储路径、配置、语言、执行器与 Onevra `plain.NewShell` 窗口；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `uiapp`, `workspace`, `resources` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
+| `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取与 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
+| `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj` |
+| `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装（仅依赖第三方 `mygo/ui/editor` 补丁类型） | 无 |
+| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史与偏好 | 无 |
+| `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | 无 |
+| `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
+| `internal/theme` | 跟随系统深浅色与 5 套预设配色、UI 与等宽字体排版、列表行密度 | 无 |
+| `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
+| `resources` | 通过 `go:embed` 嵌入应用图标 PNG 与 SVG | 无 |
+| `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、便携包、Windows NSIS 安装包与 `SHA256SUMS` 生成 | 无 |
+
+## 核心运行链路
+
+### 1. 双模式进程入口
+
+- **桌面 GUI 模式。** `main.go` 使用 `mygo_nowebview` 构建标签运行纯原生 MyGo + Onevra 界面，不依赖 WebView 外壳。启动时按 `config.EnsurePortablePaths` 解析数据、缓存与日志位置，打开命令行传入目录或按配置顺序恢复上次打开的项目标签。
+- **局部差异编辑器模式。** 执行局部 Hunk 或代码行级 `split`、`squash`、`restore` 时，`internal/jj` 将当前可执行文件与 `jj.PartialEditorFlag`（`--jjgo-partial-editor`）配置为 `jj` 的差异编辑器。`main.go` 检测到该首参数后直接执行 `jj.RunPartialEditor` 并退出，不启动 GUI。
+
+### 2. 只读刷新与外部变更监听
+
+1. `workspace.MyGoWatcherFactory` 通过 `mygo.WatchFiles` 监听 `.jj/repo/op_heads`（200ms 防抖，600ms 最大延迟）。
+2. 监听回调调用 `Project.CheckExternalOpChange`，使用 `--ignore-working-copy` 读取最新 `op_id`，避免读取行为触发工作副本快照并造成刷新死循环。
+3. 主动刷新通过 `Project.FetchSnapshot` 先解析当前 `op_id`（仅在需要时快照一次 `@`），再由 `FetchSnapshotAtOp` 固定 `--at-op=<opID>` 并发读取日志、分叉提交、书签、标签、远端、操作历史与工作区列表，保证单次刷新来自同一仓库操作视图。
+4. 文件补丁、富媒体预览、逐行归属与变更演化均按用户选择在后台按需拉取，并受 `MaxPreviewBytes` 与二进制检查保护。
+
+### 3. 写操作编排与多项目并发隔离
+
+1. `ProjectUIState` 将 `writing`、`refreshing`、`guardOps` 三类忙碌状态分开维护并派生 `Loading`，读刷新结束或守卫查询完成不会提前释放写锁。
+2. 写操作前统一校验不可变提交、未保存提交说明草稿、`review.MergeGuard` 评审阻塞状态，以及 Push 预演的 `pushDryRunSeq` 代次；破坏性操作在确认框展示目标对象与完整 `jj` 命令预览。
+3. 所有后台任务绑定项目级 `context.Context`；结果通过 `postUI` 回到 UI 线程后必须校验项目未关闭及对应代次（`RefreshGen`、`DiffGen`、`Preview.Gen`、`OpShowGen` 等），防止过期回调覆写界面或跨仓库串扰。
+
+### 4. 数据、评审与文件存储边界
+
+- **评审引用。** `review.GitRefBackend` 直接使用 Git 底层对象命令维护 `refs/jjgo/review`，每条记录按 `<reviewerKey>/<ChangeID>.json` 存放，不触碰工作区文件和 Git index。打开仓库时自动把旧版 `data/reviews/` 迁移至该引用。
+- **配置与缓存。** 便携运行写入程序旁 `data/`。检测到受管安装目录（如 Windows `Program Files`、NSIS 安装目录、macOS `.app` 或系统只读路径）或目录不可写时，程序自动回落到操作系统用户配置与缓存目录。配置写入采用原子替换，损坏配置不会被静默覆盖。
+- **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内，文本保存采用同目录临时文件 `Sync` 后原子重命名。
+
+## 架构不变量
+
+修改系统结构或新增能力时，必须保持以下约束：
+
+1. **单向分层。** 基础包（`config`、`github`、`i18n`、`jj`、`preview`、`theme`、`resources`）不得反向依赖 `workspace`、`review` 或 `uiapp`，`workspace` 与 `review` 不得依赖 `uiapp`。
+2. **UI 渲染纯度与生命周期。** `uiapp` 渲染函数不得执行磁盘 I/O 或子进程调用，不得跨帧缓存 `ui.Element` 或 `*ui.Context`。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
+3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
+4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。
+5. **非交互与凭据隔离。** `jj` 与 `git` 子进程统一运行在非交互环境、有界 stdout/stderr 缓冲与进程树清理（Windows Job Object 与 Unix 进程组）下。GitHub Token 等凭据不得出现在远端 URL、明文配置或控制台日志中。
