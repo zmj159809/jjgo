@@ -219,3 +219,131 @@ func TestComparePickerShowsAllRevisionsAndSearch_Slow(t *testing.T) {
 		t.Fatalf("To input = %q, want %q", p.CompareToInput, mid.DisplayChangeID())
 	}
 }
+
+func TestLogMenuCompareWithWorkingCopy(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	wc := jj.Revision{
+		CommitID:           "wc11111111111111",
+		ChangeID:           "ww11111111111111",
+		ChangeIDShort:      "ww",
+		Parents:            []string{"feat111111111111"},
+		Description:        "current wc",
+		CurrentWorkingCopy: true,
+	}
+	feat := jj.Revision{
+		CommitID:      "feat111111111111",
+		ChangeID:      "ff11111111111111",
+		ChangeIDShort: "ff",
+		Parents:       []string{"root000000000000"},
+		Description:   "feature branch",
+	}
+	root := jj.Revision{
+		CommitID:      "root000000000000",
+		ChangeID:      "zzzzzzzzzzzzzzzz",
+		ChangeIDShort: "zz",
+		Root:          true,
+		Immutable:     true,
+	}
+	p := attachTestProject(app, "proj-cmp-menu", "demo", t.TempDir(), []jj.Revision{wc, feat, root})
+	p.OpID = "op1"
+	p.ActiveView = ViewLog
+	tt.Frame()
+
+	// 旧菜单项应已移除。
+	if err := tt.RightClick("feature branch"); err != nil {
+		t.Fatalf("right-click feature branch: %v", err)
+	}
+	if len(tt.Menu()) == 0 {
+		t.Fatal("expected context menu open on feature branch")
+	}
+	if err := tt.ChooseMenuItem("Compare and History", "Compare with Parent"); err == nil {
+		t.Fatal("expected removed 'Compare with Parent' menu item to be absent")
+	}
+	tt.CloseMenu()
+
+	// 非当前工作区提交应能直接与当前工作区 (@) 对比。
+	if err := tt.RightClick("feature branch"); err != nil {
+		t.Fatalf("right-click feature branch: %v", err)
+	}
+	if err := tt.ChooseMenuItem("Compare and History", "Compare with Working Copy"); err != nil {
+		t.Fatalf("choose Compare with Working Copy: %v", err)
+	}
+	waitUntil(t, tt, q, "compare with working copy settled", func() bool {
+		return p.ActiveView == ViewCompare && !p.CompareLoading && !p.CompareAllRevsLoading
+	})
+	if p.CompareFromRev != feat.CommitID || p.CompareToRev != wc.CommitID {
+		t.Fatalf("compare range = (%q, %q), want (%q, %q)", p.CompareFromRev, p.CompareToRev, feat.CommitID, wc.CommitID)
+	}
+	if p.CompareFromInput != feat.DisplayChangeID() || p.CompareToInput != wc.DisplayChangeID() {
+		t.Fatalf("compare inputs = (%q, %q), want (%q, %q)", p.CompareFromInput, p.CompareToInput, feat.DisplayChangeID(), wc.DisplayChangeID())
+	}
+
+	// 右键当前工作区 (@) 本身时该菜单项应禁用。
+	app.setActiveView(p, ViewLog)
+	tt.Frame()
+	featRect, ok := tt.Find("feature branch")
+	if !ok {
+		t.Fatalf("missing feature branch row in texts=%q", tt.Texts())
+	}
+	wcRect, ok := tt.Find(wc.DisplayChangeID())
+	if !ok {
+		// RichText 可能拆分 prefix/rest；退回使用 feature branch 上方一行坐标。
+		wcRect = ui.Rect{X: featRect.X, Y: featRect.Y - featRect.H - 12, W: featRect.W, H: featRect.H}
+		if badgeRect, bok := tt.Find(app.tr.T("badge.working_copy")); bok {
+			wcRect.Y = badgeRect.Y
+			wcRect.H = badgeRect.H
+		}
+	}
+	tt.RightClickAt(wcRect.X+10, wcRect.Y+wcRect.H/2)
+	if len(tt.Menu()) == 0 {
+		t.Fatal("expected context menu open on @")
+	}
+	if p.SelectedCommitID != wc.CommitID {
+		t.Fatalf("expected @ selected on right-click, got %q (want %q)", p.SelectedCommitID, wc.CommitID)
+	}
+	if err := tt.ChooseMenuItem("Compare and History", "Compare with Working Copy"); err == nil {
+		t.Fatal("expected 'Compare with Working Copy' disabled on @")
+	}
+	tt.CloseMenu()
+	if p.ActiveView != ViewLog {
+		t.Fatalf("expected active view to remain ViewLog when disabled, got %v", p.ActiveView)
+	}
+
+	// 缺少 WorkingCopy 或 OpID 时也应禁用。
+	savedWC := p.WorkingCopy
+	p.WorkingCopy = nil
+	tt.Frame()
+	if err := tt.RightClick("feature branch"); err != nil {
+		t.Fatalf("right-click feature branch with nil WC: %v", err)
+	}
+	if len(tt.Menu()) == 0 {
+		t.Fatal("expected context menu open on feature branch with nil WC")
+	}
+	if err := tt.ChooseMenuItem("Compare and History", "Compare with Working Copy"); err == nil {
+		t.Fatal("expected 'Compare with Working Copy' disabled when WorkingCopy is nil")
+	}
+	tt.CloseMenu()
+	p.WorkingCopy = savedWC
+
+	savedOp := p.OpID
+	p.OpID = ""
+	tt.Frame()
+	if err := tt.RightClick("feature branch"); err != nil {
+		t.Fatalf("right-click feature branch with empty OpID: %v", err)
+	}
+	if len(tt.Menu()) == 0 {
+		t.Fatal("expected context menu open on feature branch with empty OpID")
+	}
+	if err := tt.ChooseMenuItem("Compare and History", "Compare with Working Copy"); err == nil {
+		t.Fatal("expected 'Compare with Working Copy' disabled when OpID is empty")
+	}
+	tt.CloseMenu()
+	p.OpID = savedOp
+
+	// 校验中文文案。
+	tr := i18n.NewTranslator(i18n.LocaleZhHans)
+	if got := tr.T("compare.with_working_copy"); got != "与当前工作区对比" {
+		t.Fatalf("zh-Hans compare.with_working_copy = %q, want %q", got, "与当前工作区对比")
+	}
+}

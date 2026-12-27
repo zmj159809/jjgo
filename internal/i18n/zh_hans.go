@@ -348,7 +348,7 @@ var zhHansMessages = map[string]string{
 	"compare.selected_merge":                   "多父合并 (jj new A B)",
 	"compare.set_base":                         "设为对比基准",
 	"compare.with_base":                        "与对比基准比对",
-	"compare.with_parent":                      "与父提交对比",
+	"compare.with_working_copy":                "与当前工作区对比",
 	"compare.base_pinned":                      "对比基准：%s",
 	"preview.mode.diff":                        "Diff 源码",
 	"preview.mode.render":                      "渲染预览",

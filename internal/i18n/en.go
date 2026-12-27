@@ -348,7 +348,7 @@ var enMessages = map[string]string{
 	"compare.selected_merge":                   "Merge Selected",
 	"compare.set_base":                         "Set as Compare Base",
 	"compare.with_base":                        "Compare with Base",
-	"compare.with_parent":                      "Compare with Parent",
+	"compare.with_working_copy":                "Compare with Working Copy",
 	"compare.base_pinned":                      "Base: %s",
 	"preview.mode.diff":                        "Diff",
 	"preview.mode.render":                      "Render Preview",

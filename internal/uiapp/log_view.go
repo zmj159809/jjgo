@@ -458,8 +458,11 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			}
 			m.Separator()
 			m.Submenu(a.tr.T("log.menu.compare"), func(m *ui.Menu) {
-				if m.Item(a.tr.T("compare.with_parent")).Disabled(len(r.Parents) == 0).Chosen() {
-					a.openCompare(p, r.Parents[0], r.CommitID)
+				disableCompareWC := p.OpID == "" || wc == nil || wc.CommitID == "" || wc.CommitID == r.CommitID || r.CurrentWorkingCopy
+				if m.Item(a.tr.T("compare.with_working_copy")).Disabled(disableCompareWC).Chosen() {
+					if !disableCompareWC {
+						a.openCompare(p, r.CommitID, wc.CommitID)
+					}
 				}
 				if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
 					a.openHistoryDialog(p, r.CommitID, "", false)
