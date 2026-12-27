@@ -29,24 +29,48 @@ import (
 
 const defaultOpLogLimit = 100
 
+// UpdateMirrorProbe 描述单个国内镜像节点的测速结果（UI 解耦副本）。
+type UpdateMirrorProbe struct {
+	ID        string
+	Name      string
+	URL       string
+	LatencyMS int64
+	Error     string
+}
+
+// UpdateStatus 描述应用自更新插件与镜像测速的当前快照。
+type UpdateStatus struct {
+	Enabled            bool
+	AvailableVersion   string
+	LastCheck          time.Time
+	AutomaticChecks    bool
+	AutomaticDownloads bool
+	ActiveMirror       string
+	ProbeResults       []UpdateMirrorProbe
+}
+
 // Options 配置新的 App 实例。
 type Options struct {
-	ConfigPath      string
-	ConfigLoadError error
-	ReviewsDir      string
-	Config          config.Config
-	Translator      *i18n.Translator
-	Runner          *jj.ExecRunner
-	WatcherFactory  workspace.WatcherFactory
-	PostUI          func(func())
-	OpenDirDialog   func() (string, error)
-	LaunchTerminal  func(repoDir, configuredCmd string) error
-	OnLocaleSync    func(locale string)
-	OnThemeSync     func(dark, followSystem bool)
-	OnBackdropSync  func(backdrop theme.WindowBackdrop)
-	OnExit          func()
-	EmbeddedHeader  bool
-	AppVersion      string
+	ConfigPath           string
+	ConfigLoadError      error
+	ReviewsDir           string
+	Config               config.Config
+	Translator           *i18n.Translator
+	Runner               *jj.ExecRunner
+	WatcherFactory       workspace.WatcherFactory
+	PostUI               func(func())
+	OpenDirDialog        func() (string, error)
+	LaunchTerminal       func(repoDir, configuredCmd string) error
+	OnLocaleSync         func(locale string)
+	OnThemeSync          func(dark, followSystem bool)
+	OnBackdropSync       func(backdrop theme.WindowBackdrop)
+	OnCheckForUpdates    func()
+	OnUpdateMirrorSync   func(mirror string, fallbackDirect bool)
+	OnUpdatePrefsSync    func(autoCheck, autoDownload bool)
+	OnProbeUpdateMirrors func(ctx context.Context) (activeMirror string, results []UpdateMirrorProbe)
+	OnExit               func()
+	EmbeddedHeader       bool
+	AppVersion           string
 }
 
 // App 持有应用状态、多项目工作区管理器以及原生 MyGo + Onevra UI。
@@ -66,11 +90,19 @@ type App struct {
 	openDirDialog  func() (string, error)
 	launchPath     func(absolute string, directory, edit bool) error
 	launchTerminal func(repoDir, configuredCmd string) error
-	onLocaleSync   func(locale string)
-	onThemeSync    func(dark, followSystem bool)
-	onBackdropSync func(backdrop theme.WindowBackdrop)
-	onExit         func()
-	diffPopout     diffPopoutState
+	onLocaleSync         func(locale string)
+	onThemeSync          func(dark, followSystem bool)
+	onBackdropSync       func(backdrop theme.WindowBackdrop)
+	onCheckForUpdates    func()
+	onUpdateMirrorSync   func(mirror string, fallbackDirect bool)
+	onUpdatePrefsSync    func(autoCheck, autoDownload bool)
+	onProbeUpdateMirrors func(ctx context.Context) (string, []UpdateMirrorProbe)
+	onExit               func()
+	updateStatus         UpdateStatus
+	updateProbing        bool
+	updateProbeGen       uint64
+	updateProbeCancel    context.CancelFunc
+	diffPopout           diffPopoutState
 	inShell        bool
 	appVersion     string
 	appIcon        ui.ImageSource
@@ -205,11 +237,15 @@ func NewApp(opts Options) *App {
 		postUI:             postUI,
 		openDirDialog:      openDlg,
 		launchTerminal:     opts.LaunchTerminal,
-		onLocaleSync:       opts.OnLocaleSync,
-		onThemeSync:        opts.OnThemeSync,
-		onBackdropSync:     opts.OnBackdropSync,
-		onExit:             opts.OnExit,
-		inShell:            opts.EmbeddedHeader,
+		onLocaleSync:         opts.OnLocaleSync,
+		onThemeSync:          opts.OnThemeSync,
+		onBackdropSync:       opts.OnBackdropSync,
+		onCheckForUpdates:    opts.OnCheckForUpdates,
+		onUpdateMirrorSync:   opts.OnUpdateMirrorSync,
+		onUpdatePrefsSync:    opts.OnUpdatePrefsSync,
+		onProbeUpdateMirrors: opts.OnProbeUpdateMirrors,
+		onExit:               opts.OnExit,
+		inShell:              opts.EmbeddedHeader,
 		appVersion:         appVer,
 		appIcon:            appIcon,
 		projects:           make(map[string]*ProjectUIState),
@@ -245,9 +281,63 @@ func (a *App) appendCommandLog(entry jj.CommandLogEntry) {
 	}
 }
 
+// SetUpdateStatus 替换 UI 持有的自更新状态快照（需在 UI 线程调用）。
+func (a *App) SetUpdateStatus(status UpdateStatus) {
+	status.ProbeResults = slices.Clone(status.ProbeResults)
+	a.updateStatus = status
+	if a.settingsDlg.Open && !a.settingsDlg.UpdatePrefsDirty {
+		a.settingsDlg.UpdateAutoCheck = status.AutomaticChecks
+		a.settingsDlg.UpdateAutoDownload = status.AutomaticDownloads
+	}
+}
+
+func (a *App) checkForUpdates() {
+	if a.onCheckForUpdates == nil {
+		a.pushToast(components.ToastInfo, a.tr.T("settings.update.unavailable_toast"))
+		return
+	}
+	a.onCheckForUpdates()
+}
+
+func (a *App) startUpdateMirrorProbe() {
+	if a.onProbeUpdateMirrors == nil {
+		return
+	}
+	if a.updateProbeCancel != nil {
+		a.updateProbeCancel()
+	}
+	a.updateProbeGen++
+	gen := a.updateProbeGen
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	a.updateProbeCancel = cancel
+	a.updateProbing = true
+	probeFn := a.onProbeUpdateMirrors
+	a.goBG(func() {
+		defer cancel()
+		active, results := probeFn(ctx)
+		canceled := ctx.Err() == context.Canceled
+		a.postUI(func() {
+			if a.updateProbeGen != gen {
+				return
+			}
+			a.updateProbeCancel = nil
+			a.updateProbing = false
+			if canceled {
+				return
+			}
+			a.updateStatus.ActiveMirror = active
+			a.updateStatus.ProbeResults = slices.Clone(results)
+		})
+	})
+}
+
 // Close 释放所有后台仓库监听器并取消在途项目任务。
 func (a *App) Close() {
 	a.flushPendingConfigSave()
+	if a.updateProbeCancel != nil {
+		a.updateProbeCancel()
+		a.updateProbeCancel = nil
+	}
 	if a.runner != nil {
 		a.runner.SetOnCommand(nil)
 	}

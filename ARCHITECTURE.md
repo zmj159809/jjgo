@@ -7,7 +7,7 @@
 ```text
 .
 ├── main.go                    # 双模式入口：桌面 GUI 启动与内部局部编辑器回调
-├── mygo.json                  # MyGo 原生应用打包清单
+├── mygo.json                  # MyGo 原生应用打包清单（含 Ed25519 更新公钥与 GitHub 发布仓库）
 ├── Makefile                   # 构建、分类测试、静态检查与发布入口
 ├── ARCHITECTURE.md            # 系统架构、模块分层与不变量说明
 ├── AGENTS.md                  # 仓库级 Agent 协作与架构同步规范
@@ -25,6 +25,7 @@
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
 │   ├── theme/                 # 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、材质类型与辅助偏好适配
 │   ├── uiapp/                 # MyGo + Onevra 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
+│   ├── updater/               # mygo.UpdateSource 实现：国内镜像并发测速优选、有序容灾与 GitHub 直连保底回退
 │   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
 └── test-repos/                # 本地隔离测试仓库目录（仅跟踪 go.mod）
 ```
@@ -46,6 +47,7 @@ flowchart TD
     procutil["internal/procutil"]
     theme["internal/theme"]
     i18n["internal/i18n"]
+    updater["internal/updater"]
     resources["resources"]
     release["scripts/release (standalone)"]
 
@@ -55,6 +57,7 @@ flowchart TD
     main --> config
     main --> i18n
     main --> theme
+    main --> updater
     main --> resources
 
     uiapp --> workspace
@@ -88,19 +91,20 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
-| `main.go` | 初始化存储路径、配置、语言、执行器与 `uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `theme`, `uiapp`, `workspace`, `resources` |
+| `main.go` | 初始化存储路径、配置、语言、执行器、自更新源（`internal/updater`）与 `mygo/plugins/updater/native` 原生更新插件、`uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `theme`, `uiapp`, `updater`, `workspace`, `resources` |
 | `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
 | `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取（含 `opLimit < 0` 按需跳过操作历史）、`SyncWorkingCopy` / `SyncWorkingCopyHead` 轻量 `@` 与操作历史同步及 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
 | `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
 | `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装及纯内存 `PreviewPartialRestore` 预览（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
-| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史、窗口背景材质偏好（`WindowBackdrop`）、单块还原确认偏好（`SkipChunkRevertConfirm`）与其他偏好 | 无 |
+| `internal/config` | 区分便携版与受管安装版存储目录，原子持久化 `config.json`，维护项目历史、窗口背景材质偏好（`WindowBackdrop`）、单块还原确认偏好（`SkipChunkRevertConfirm`）、自更新镜像源与回退策略（`BuiltInUpdateMirrors`、`UpdateMirror`、`UpdateFallbackDirect`、`ValidateUpdateMirror`）与其他偏好 | 无 |
 | `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | `procutil` |
 | `internal/procutil` | 跨平台子进程树生命周期管理：Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
 | `internal/theme` | 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、`ChromeMaterial`/`WindowBackdrop` 材质模型、`WithPreferences` 辅助功能偏好适配、UI 与等宽字体排版及列表行密度 | 无 |
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
+| `internal/updater` | 实现 `mygo.UpdateSource`（`MirrorSource`）：针对 `update-<target>.json` 并发测速并按耗时排序（15 分钟缓存），支持 `auto` / 固定镜像 / `direct` 与可选保底回退 GitHub 直连；仅依赖标准库与 `mygo/netproxy` | 无 |
 | `resources` | 通过 `go:embed` 嵌入应用图标 PNG 与 SVG | 无 |
-| `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、便携包、Windows NSIS 安装包与 `SHA256SUMS` 生成 | 无 |
+| `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、便携包、Windows NSIS 安装包、可选签名更新产物（`update-*.json` / `*.tar.gz` / `*.delta`）与 `SHA256SUMS` 生成；支持 `-env-file` 与 `-require-signing`（`make release-signed`） | 无 |
 
 ## 核心运行链路
 
@@ -127,13 +131,14 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 - **评审引用。** `review.GitRefBackend` 直接使用 Git 底层对象命令维护 `refs/jjgo/review`，每条记录按 `<reviewerKey>/<ChangeID>.json` 存放，不触碰工作区文件和 Git index。打开仓库时自动把旧版 `data/reviews/` 迁移至该引用。
 - **配置与缓存。** 便携运行写入程序旁 `data/`。检测到受管安装目录（如 Windows `Program Files`、NSIS 安装目录、macOS `.app` 或系统只读路径）或目录不可写时，程序自动回落到操作系统用户配置与缓存目录。配置写入采用原子替换，损坏配置不会被静默覆盖。
+- **自更新与镜像安全。** `main.go` 将 `updater.MirrorSource` 注入 `mygo.Updater.SetSource` 并注册 `mygo/plugins/updater/native`（无 WebView 依赖，兼容 `mygo_nowebview`）；`uiapp` 仅通过回调（`OnCheckForUpdates`、`OnUpdateMirrorSync`、`OnUpdatePrefsSync`、`OnProbeUpdateMirrors`）与更新器解耦，保证无头 `ui.Tester` 可独立运行。自定义更新源独立强制 HTTPS（仅单元测试允许环回 HTTP）、最多 10 跳 HTTPS 重定向、纯 ASCII `User-Agent: mygo-updater`、剥离 `Authorization` 头、`netproxy.Transport().Clone()` 代理保留与停滞 body watchdog；镜像仅负责加速下载，最终字节数、SHA-256 与 Ed25519 签名仍由 `mygo.Updater` 使用 `mygo.json` 中的 `updates.publicKey` 强制校验。签名私钥保存在仓库外的系统配置目录，仅在手动发布构建时通过环境变量 `MYGO_UPDATER_PRIVATE_KEY`（或 `updates.privateKey`）注入。
 - **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内；文本保存（`writeWorkspaceTextFile`）执行 `expectedOriginal` 磁盘内容比对（CAS）并采用同目录临时文件 `Sync` 后原子重命名。
 
 ## 架构不变量
 
 修改系统结构或新增能力时，必须保持以下约束：
 
-1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`resources`）不得反向依赖其他内部包；`github` 与 `jj` 仅可依赖 `procutil`；`workspace` 与 `review` 不得依赖 `uiapp`。
+1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`updater`、`resources`）不得反向依赖其他内部包；`github` 与 `jj` 仅可依赖 `procutil`；`workspace` 与 `review` 不得依赖 `uiapp`。
 2. **UI 渲染纯度与生命周期。** `uiapp` 渲染函数不得执行磁盘 I/O 或子进程调用，不得跨帧缓存 `ui.Element` 或 `*ui.Context`。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。

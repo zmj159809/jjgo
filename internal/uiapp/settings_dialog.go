@@ -69,6 +69,14 @@ type SettingsDialogState struct {
 	ReviewGuardEnabled bool
 	SelfAliasesText    string
 
+	UpdateMirror         string
+	UpdateCustomMirror   string
+	UpdateFallbackDirect bool
+	UpdateMirrorErr      string
+	UpdateAutoCheck      bool
+	UpdateAutoDownload   bool
+	UpdatePrefsDirty     bool
+
 	ShortcutQuery string
 
 	// 打开设置时拍摄的回滚快照，用于 Cancel/Escape 还原。
@@ -123,6 +131,11 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	if a.activeProject() != nil {
 		scope = "repo"
 	}
+	curMirror := config.NormalizeUpdateMirror(a.cfg.UpdateMirror)
+	customMirror := ""
+	if curMirror != config.UpdateMirrorAuto && curMirror != config.UpdateMirrorDirect {
+		customMirror = curMirror
+	}
 	nextGen := a.settingsDlg.LoadGen + 1
 	a.settingsDlg = SettingsDialogState{
 		Open:                     true,
@@ -153,6 +166,11 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		MaxPreviewMBText:         strconv.FormatFloat(maxMB, 'f', 1, 64),
 		ReviewGuardEnabled:       a.cfg.ReviewGuardEnabled,
 		SelfAliasesText:          formatAliasesCSV(a.cfg.SelfEmailAliases),
+		UpdateMirror:             curMirror,
+		UpdateCustomMirror:       customMirror,
+		UpdateFallbackDirect:     a.cfg.UpdateFallbackDirect,
+		UpdateAutoCheck:          a.updateStatus.AutomaticChecks,
+		UpdateAutoDownload:       a.updateStatus.AutomaticDownloads,
 		OrigThemeID:              a.cfg.ThemeID,
 		OrigWindowBackdrop:       a.cfg.WindowBackdrop,
 		OrigUIFontFamily:         a.cfg.UIFontFamily,
@@ -333,6 +351,25 @@ func (a *App) applySettings() bool {
 	}
 	next.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
 	next.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
+	rawMirror := strings.TrimSpace(a.settingsDlg.UpdateMirror)
+	if rawMirror == "" {
+		rawMirror = config.UpdateMirrorAuto
+	}
+	normMirror, mirrorErr := config.ValidateUpdateMirror(rawMirror)
+	if mirrorErr != nil {
+		a.settingsDlg.UpdateMirrorErr = a.localizeUpdateMirrorError(mirrorErr)
+		a.settingsDlg.Tab = SettingsTabAbout
+		return false
+	}
+	a.settingsDlg.UpdateMirrorErr = ""
+	a.settingsDlg.UpdateMirror = normMirror
+	if normMirror != config.UpdateMirrorAuto && normMirror != config.UpdateMirrorDirect {
+		a.settingsDlg.UpdateCustomMirror = normMirror
+	} else {
+		a.settingsDlg.UpdateCustomMirror = ""
+	}
+	next.UpdateMirror = normMirror
+	next.UpdateFallbackDirect = a.settingsDlg.UpdateFallbackDirect
 	next.Locale = a.settingsDlg.Locale
 	if a.settingsDlg.ClearPAT {
 		next.EncryptedGitHubPAT = ""
@@ -346,10 +383,18 @@ func (a *App) applySettings() bool {
 	}
 
 	a.settingsDlg.Saved = true
+	prefsDirty := a.settingsDlg.UpdatePrefsDirty
+	a.settingsDlg.UpdatePrefsDirty = false
 	a.cfg = next
 	a.previewSettings()
 	a.setLocale(a.settingsDlg.Locale)
 	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
+	if a.onUpdateMirrorSync != nil {
+		a.onUpdateMirrorSync(a.cfg.UpdateMirror, a.cfg.UpdateFallbackDirect)
+	}
+	if prefsDirty && a.onUpdatePrefsSync != nil {
+		a.onUpdatePrefsSync(a.settingsDlg.UpdateAutoCheck, a.settingsDlg.UpdateAutoDownload)
+	}
 
 	if a.cfg.LogLimit != prevLogLimit {
 		for _, proj := range a.projects {
@@ -509,6 +554,10 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 									el.Bold()
 								} else {
 									el.TextColor(t.TextMuted)
+								}
+								if tab == SettingsTabAbout && a.updateStatus.AvailableVersion != "" {
+									ui.Spacer(c)
+									ui.Box(c).Size(7, 7).Radius(4).Background(t.Accent)
 								}
 							})
 						})
@@ -1212,9 +1261,186 @@ func (a *App) renderSettingsShortcutsTab(c *ui.Context) {
 	})
 }
 
+func (a *App) localizeUpdateMirrorError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "must use HTTPS"):
+		return a.tr.T("settings.update.mirror_err_https")
+	case strings.Contains(msg, "credentials"):
+		return a.tr.T("settings.update.mirror_err_userinfo")
+	case strings.Contains(msg, "query parameters"):
+		return a.tr.T("settings.update.mirror_err_query")
+	default:
+		return a.tr.T("settings.update.mirror_err_invalid")
+	}
+}
+
 func (a *App) renderSettingsAboutTab(c *ui.Context) {
 	t := c.Theme()
 	services := c.Services()
+
+	a.settingsSectionCard(c, "sec-about-updates", a.tr.T("settings.update.title"), func() {
+		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+			switch {
+			case a.updateStatus.AvailableVersion != "":
+				components.Badge(c, a.tr.Tf("settings.update.status_available", a.updateStatus.AvailableVersion), components.BadgeOptions{Tone: components.BadgeAccent})
+			case !a.updateStatus.Enabled:
+				components.Badge(c, a.tr.T("settings.update.status_dev"), components.BadgeOptions{Tone: components.BadgeNeutral})
+			default:
+				components.Badge(c, a.tr.T("settings.update.status_uptodate"), components.BadgeOptions{Tone: components.BadgeSuccess})
+			}
+			ui.Spacer(c)
+			if components.Button(c.Key("update-check-now"), a.tr.T("settings.update.check_now"), components.ButtonPrimary).
+				Padding(t.Space(0.75), t.Space(2)).Clicked() {
+				a.checkForUpdates()
+			}
+		})
+
+		lastCheckText := a.tr.T("settings.update.last_check_never")
+		if !a.updateStatus.LastCheck.IsZero() {
+			lastCheckText = a.tr.Tf("settings.update.last_check", a.updateStatus.LastCheck.Local().Format("2006-01-02 15:04"))
+		}
+		components.Text(c, lastCheckText).FontSize(12).TextColor(t.TextMuted)
+		if !a.updateStatus.Enabled {
+			components.Text(c, a.tr.T("settings.update.dev_hint")).FontSize(11.5).TextColor(t.TextMuted)
+		}
+
+		ui.Row(c).FillWidth().Gap(t.Space(3)).Wrap().Children(func() {
+			cbCheck := components.Checkbox(c.Key("update-auto-check"), &a.settingsDlg.UpdateAutoCheck, a.tr.T("settings.update.auto_check")).
+				Disabled(!a.updateStatus.Enabled)
+			if cbCheck.Changed() {
+				a.settingsDlg.UpdatePrefsDirty = true
+			}
+			cbDownload := components.Checkbox(c.Key("update-auto-download"), &a.settingsDlg.UpdateAutoDownload, a.tr.T("settings.update.auto_download")).
+				Disabled(!a.updateStatus.Enabled)
+			if cbDownload.Changed() {
+				a.settingsDlg.UpdatePrefsDirty = true
+			}
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+
+		presets := config.BuiltInUpdateMirrors()
+		activeLabel := func(raw string) string {
+			if raw == "" {
+				return ""
+			}
+			if strings.EqualFold(raw, config.UpdateMirrorDirect) {
+				return a.tr.T("settings.update.mirror_preset_direct")
+			}
+			for _, p := range presets {
+				if strings.EqualFold(raw, p.URL) {
+					return p.Label
+				}
+			}
+			return raw
+		}
+
+		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+			components.Text(c, a.tr.T("settings.update.mirror_title")).Bold().FontSize(12.5)
+			if lbl := activeLabel(a.updateStatus.ActiveMirror); lbl != "" {
+				components.Text(c, a.tr.Tf("settings.update.mirror_active", lbl)).FontSize(11.5).TextColor(t.TextMuted)
+			}
+			ui.Spacer(c)
+			probeLabel := a.tr.T("settings.update.mirror_probe_btn")
+			if a.updateProbing {
+				probeLabel = a.tr.T("settings.update.mirror_probing")
+			}
+			if components.Button(c.Key("update-probe-mirrors"), probeLabel, components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.5)).
+				Disabled(a.updateProbing || a.onProbeUpdateMirrors == nil).Clicked() {
+				a.startUpdateMirrorProbe()
+			}
+		})
+
+		ui.Row(c.Key("update-mirror-presets")).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+			presetBtn := func(key, label, targetVal, customVal string, active bool) {
+				variant := components.ButtonOutline
+				if active {
+					variant = components.ButtonPrimary
+				}
+				if components.Button(c.Key("update-preset-"+key), label, variant).
+					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+					a.settingsDlg.UpdateMirror = targetVal
+					a.settingsDlg.UpdateCustomMirror = customVal
+					a.settingsDlg.UpdateMirrorErr = ""
+				}
+			}
+			presetBtn("auto", a.tr.T("settings.update.mirror_preset_auto"), config.UpdateMirrorAuto, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorAuto)
+			for _, pr := range presets {
+				presetBtn(pr.ID, pr.Label, pr.URL, pr.URL, strings.EqualFold(a.settingsDlg.UpdateMirror, pr.URL))
+			}
+			presetBtn("direct", a.tr.T("settings.update.mirror_preset_direct"), config.UpdateMirrorDirect, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorDirect)
+		})
+
+		probeByURL := make(map[string]UpdateMirrorProbe, len(a.updateStatus.ProbeResults))
+		for _, r := range a.updateStatus.ProbeResults {
+			probeByURL[strings.ToLower(r.URL)] = r
+		}
+		ui.Row(c.Key("update-probe-cards")).FillWidth().Gap(t.Space(1.25)).Children(func() {
+			for _, pr := range presets {
+				r, hasProbe := probeByURL[strings.ToLower(pr.URL)]
+				isSelected := strings.EqualFold(a.updateStatus.ActiveMirror, pr.URL)
+				border := a.theme.SubtleBorder
+				if isSelected {
+					border = t.Accent
+				}
+				statusText := a.tr.T("settings.update.mirror_probe_pending")
+				statusColor := t.TextMuted
+				if hasProbe {
+					if r.Error != "" {
+						statusText = a.tr.T("settings.update.mirror_probe_failed")
+						statusColor = t.Danger
+					} else {
+						statusText = a.tr.Tf("settings.update.mirror_probe_ms", r.LatencyMS)
+						statusColor = t.Success
+					}
+				}
+				ui.Column(c.Key("update-probe-card-"+pr.ID)).Grow(1).Basis(0).MinWidth(0).
+					Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(0.25)).
+					Background(t.Background).Border(1, border).Radius(t.Radius).Children(func() {
+					nameEl := components.Text(c, pr.Label).FontSize(11.5).SingleLine().Ellipsis("…")
+					if isSelected {
+						nameEl.Bold()
+					}
+					components.Text(c, statusText).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(statusColor).SingleLine()
+				})
+			}
+		})
+
+		components.Text(c, a.tr.T("settings.update.mirror_custom_label")).FontSize(12).TextColor(t.TextMuted)
+		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				inp := components.TextBox(c.Key("update-mirror-custom"), &a.settingsDlg.UpdateCustomMirror, components.TextBoxOptions{}).
+					Placeholder(a.tr.T("settings.update.mirror_custom_placeholder")).FillWidth()
+				if inp.Changed() {
+					trimmed := strings.TrimSpace(a.settingsDlg.UpdateCustomMirror)
+					if trimmed == "" {
+						a.settingsDlg.UpdateMirror = config.UpdateMirrorDirect
+					} else {
+						a.settingsDlg.UpdateMirror = trimmed
+					}
+					a.settingsDlg.UpdateMirrorErr = ""
+				}
+			})
+			if components.Button(c.Key("update-mirror-reset"), a.tr.T("settings.update.mirror_reset"), components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+				a.settingsDlg.UpdateMirror = config.UpdateMirrorAuto
+				a.settingsDlg.UpdateCustomMirror = ""
+				a.settingsDlg.UpdateFallbackDirect = true
+				a.settingsDlg.UpdateMirrorErr = ""
+			}
+		})
+		if a.settingsDlg.UpdateMirrorErr != "" {
+			components.Text(c, a.settingsDlg.UpdateMirrorErr).FontSize(12).TextColor(t.Danger)
+		}
+
+		components.Checkbox(c.Key("update-fallback-direct"), &a.settingsDlg.UpdateFallbackDirect, a.tr.T("settings.update.mirror_fallback"))
+		components.Text(c, a.tr.T("settings.update.security_note")).FontSize(11.5).TextColor(t.TextMuted)
+	})
 
 	a.settingsSectionCard(c, "sec-about-hero", "", func() {
 		ui.Row(c).FillWidth().Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {

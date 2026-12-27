@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -31,9 +32,28 @@ const (
 	DefaultUIZoom              = float32(1.0)
 	DefaultRowDensity          = "comfortable"
 	DefaultDiffLayoutName      = "split"
+	UpdateMirrorAuto           = "auto"
+	UpdateMirrorDirect         = "direct"
+	DefaultUpdateMirror        = UpdateMirrorAuto
 	maxRecentProjects          = 20
 	appStorageDirName          = "jjgo"
 )
+
+// UpdateMirrorPreset 描述内置的 GitHub Release 加速镜像节点。
+type UpdateMirrorPreset struct {
+	ID    string
+	Label string
+	URL   string
+}
+
+// BuiltInUpdateMirrors 返回内置国内镜像节点列表（每次返回新切片以避免调用方修改共享状态）。
+func BuiltInUpdateMirrors() []UpdateMirrorPreset {
+	return []UpdateMirrorPreset{
+		{ID: "ghfast", Label: "ghfast.top", URL: "https://ghfast.top/"},
+		{ID: "gh-proxy", Label: "gh-proxy.com", URL: "https://gh-proxy.com/"},
+		{ID: "ghproxy", Label: "ghproxy.net", URL: "https://ghproxy.net/"},
+	}
+}
 
 // PortablePaths 保存便携模式或安装模式下应用所需的全部存储路径。
 // ReviewsDir 仅用于标示旧版 JSON 存储位置以支持迁移。
@@ -96,6 +116,8 @@ type Config struct {
 	MaxPreviewBytes      int64          `json:"max_preview_bytes"`
 	RemoteTimeoutSec     int            `json:"remote_timeout_sec"`
 	EncryptedGitHubPAT   string         `json:"encrypted_github_pat,omitempty"`
+	UpdateMirror         string         `json:"update_mirror,omitempty"`
+	UpdateFallbackDirect bool           `json:"update_fallback_direct"`
 }
 
 // DefaultConfig 返回填充了应用默认值的 Config。
@@ -117,6 +139,8 @@ func DefaultConfig() Config {
 		ReviewGuardEnabled:   true,
 		MaxPreviewBytes:      DefaultMaxPreviewBytes,
 		RemoteTimeoutSec:     DefaultRemoteTimeout,
+		UpdateMirror:         DefaultUpdateMirror,
+		UpdateFallbackDirect: true,
 	}
 }
 
@@ -598,6 +622,7 @@ func (c *Config) applyDefaults() {
 	default:
 		c.DefaultDiffLayout = DefaultDiffLayoutName
 	}
+	c.UpdateMirror = NormalizeUpdateMirror(c.UpdateMirror)
 	if len(c.Projects) > 0 {
 		c.Projects = slices.Clone(c.Projects)
 		for i := range c.Projects {
@@ -655,4 +680,51 @@ func SameProjectPath(a, b string) bool {
 		return os.SameFile(ai, bi)
 	}
 	return runtime.GOOS == "windows" && aErr != nil && bErr != nil
+}
+
+// NormalizeUpdateMirror 规范化更新镜像设置；空值与非法值回退为 UpdateMirrorAuto。
+func NormalizeUpdateMirror(raw string) string {
+	normalized, err := ValidateUpdateMirror(raw)
+	if err != nil {
+		return DefaultUpdateMirror
+	}
+	return normalized
+}
+
+// ValidateUpdateMirror 校验并规范化应用更新镜像地址。
+// 允许 "auto"（或空值，表示自动测速优选）、"direct"（GitHub 直连），
+// 以及不含 userinfo、查询参数和片段的 https:// 前缀地址（自动补全尾部 "/"）。
+func ValidateUpdateMirror(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.EqualFold(s, UpdateMirrorAuto) {
+		return UpdateMirrorAuto, nil
+	}
+	if strings.EqualFold(s, UpdateMirrorDirect) {
+		return UpdateMirrorDirect, nil
+	}
+	if strings.ContainsAny(s, " \t\r\n") {
+		return "", errors.New("update mirror URL must not contain whitespace")
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", fmt.Errorf("invalid update mirror URL: %w", err)
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return "", errors.New("update mirror URL must use HTTPS")
+	}
+	if u.User != nil {
+		return "", errors.New("update mirror URL must not contain credentials")
+	}
+	if u.Hostname() == "" {
+		return "", errors.New("update mirror URL is missing a host")
+	}
+	if u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return "", errors.New("update mirror URL must not contain query parameters or fragments")
+	}
+	if u.Path == "" {
+		u.Path = "/"
+	} else if !strings.HasSuffix(u.Path, "/") {
+		u.Path += "/"
+	}
+	return u.String(), nil
 }

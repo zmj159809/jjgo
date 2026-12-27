@@ -48,6 +48,8 @@ func run(args []string) error {
 	tagsFlag := fsFlags.String("tags", "mygo_nowebview", "Go build tags merged into GOFLAGS for mygo build")
 	skipInstaller := fsFlags.Bool("skip-installer", false, "skip building the Windows NSIS installer")
 	packageOnly := fsFlags.Bool("package-only", false, "run go tool mygo build only without creating release archives or SHA256SUMS")
+	envFileFlag := fsFlags.String("env-file", "", "optional local env file providing MYGO_UPDATER_PRIVATE_KEY or MYGO_UPDATER_PRIVATE_KEY_FILE")
+	requireSigning := fsFlags.Bool("require-signing", false, "fail if no signing key is configured or update manifests are not produced")
 	if err := fsFlags.Parse(args); err != nil {
 		return err
 	}
@@ -103,7 +105,11 @@ func run(args []string) error {
 			return err
 		}
 	}
-	if err := runMyGoBuild(ver, platforms, buildDir, strings.TrimSpace(*tagsFlag), *skipInstaller); err != nil || *packageOnly {
+	signingKey, err := resolveSigningKey(strings.TrimSpace(*envFileFlag), os.Getenv, *requireSigning)
+	if err != nil {
+		return err
+	}
+	if err := runMyGoBuild(ver, platforms, buildDir, strings.TrimSpace(*tagsFlag), *skipInstaller, signingKey); err != nil || *packageOnly {
 		return err
 	}
 	if err := validateOutputDir(outDir, buildDir, targets); err != nil {
@@ -138,6 +144,11 @@ func run(args []string) error {
 
 	slices.Sort(artifacts)
 	artifacts = slices.Compact(artifacts)
+	if *requireSigning {
+		if err := validateSignedManifests(targets, artifacts); err != nil {
+			return err
+		}
+	}
 	sumsPath, entries, err := writeSHA256SUMS(staging, artifacts)
 	if err != nil {
 		return err
@@ -356,7 +367,137 @@ func combineTagLists(a, b string) string {
 	return strings.Join(out, ",")
 }
 
-func runMyGoBuild(version, platforms, buildDir, tags string, skipInstaller bool) error {
+const (
+	envUpdaterPrivateKey     = "MYGO_UPDATER_PRIVATE_KEY"
+	envUpdaterPrivateKeyFile = "MYGO_UPDATER_PRIVATE_KEY_FILE"
+)
+
+func resolveSigningKey(envFile string, lookup func(string) string, requireSigning bool) (string, error) {
+	if key := strings.TrimSpace(lookup(envUpdaterPrivateKey)); key != "" {
+		return key, nil
+	}
+	if keyFile := strings.TrimSpace(lookup(envUpdaterPrivateKeyFile)); keyFile != "" {
+		return readSigningKeyFile(keyFile)
+	}
+	missingEnvFile := false
+	if envFile != "" {
+		values, err := parseReleaseEnvFile(envFile)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				missingEnvFile = true
+			} else {
+				return "", err
+			}
+		} else {
+			if key := strings.TrimSpace(values[envUpdaterPrivateKey]); key != "" {
+				return key, nil
+			}
+			if keyFile := strings.TrimSpace(values[envUpdaterPrivateKeyFile]); keyFile != "" {
+				return readSigningKeyFile(keyFile)
+			}
+		}
+	}
+	if !requireSigning {
+		return "", nil
+	}
+	if envFile != "" && missingEnvFile {
+		return "", fmt.Errorf("signing key is required: create %s (with %s or %s) or set %s in the environment",
+			envFile, envUpdaterPrivateKeyFile, envUpdaterPrivateKey, envUpdaterPrivateKey)
+	}
+	if envFile != "" {
+		return "", fmt.Errorf("signing key is required: set %s or %s in %s or in the environment",
+			envUpdaterPrivateKeyFile, envUpdaterPrivateKey, envFile)
+	}
+	return "", fmt.Errorf("signing key is required: set %s or %s in the environment",
+		envUpdaterPrivateKeyFile, envUpdaterPrivateKey)
+}
+
+func parseReleaseEnvFile(path string) (map[string]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read env file %q: %w", path, err)
+	}
+	text := strings.TrimPrefix(string(raw), "\uFEFF")
+	values := map[string]string{}
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(strings.TrimRight(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "export "); ok {
+			line = strings.TrimSpace(rest)
+		}
+		key, val, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || key == "" {
+			return nil, fmt.Errorf("invalid line %d in %s: expected KEY=VALUE", i+1, path)
+		}
+		if key != envUpdaterPrivateKey && key != envUpdaterPrivateKeyFile {
+			continue
+		}
+		val = stripMatchingQuotes(strings.TrimSpace(val))
+		values[key] = strings.TrimSpace(val)
+	}
+	return values, nil
+}
+
+func stripMatchingQuotes(s string) string {
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func readSigningKeyFile(path string) (string, error) {
+	expanded, err := expandUserPath(strings.TrimSpace(path))
+	if err != nil {
+		return "", fmt.Errorf("resolve signing key path %q: %w", path, err)
+	}
+	raw, err := os.ReadFile(expanded)
+	if err != nil {
+		return "", fmt.Errorf("read signing key file %q: %w", expanded, err)
+	}
+	key := strings.TrimSpace(string(raw))
+	if key == "" {
+		return "", fmt.Errorf("signing key file %q is empty", expanded)
+	}
+	return key, nil
+}
+
+func expandUserPath(path string) (string, error) {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, rest), nil
+	}
+	if rest, ok := strings.CutPrefix(path, `~\`); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(home, rest), nil
+	}
+	return path, nil
+}
+
+func validateSignedManifests(targets, artifacts []string) error {
+	names := make(map[string]struct{}, len(artifacts))
+	for _, a := range artifacts {
+		names[filepath.Base(a)] = struct{}{}
+	}
+	for _, target := range targets {
+		goos, goarch, _ := strings.Cut(target, "/")
+		manifestName := fmt.Sprintf("update-%s-%s.json", goos, goarch)
+		if _, ok := names[manifestName]; !ok {
+			return fmt.Errorf("missing signed update manifest %s (ensure signing key matches mygo.json)", manifestName)
+		}
+	}
+	return nil
+}
+
+func runMyGoBuild(version, platforms, buildDir, tags string, skipInstaller bool, signingKey string) error {
 	args := []string{"tool", "mygo", "build", "-version", version, "-platform", platforms, "-o", buildDir}
 	if skipInstaller {
 		args = append(args, "-skip-installer")
@@ -370,15 +511,21 @@ func runMyGoBuild(version, platforms, buildDir, tags string, skipInstaller bool)
 		return err
 	}
 	env := os.Environ()
-	filtered := make([]string, 0, len(env)+1)
+	filtered := make([]string, 0, len(env)+2)
 	for _, kv := range env {
-		if strings.HasPrefix(strings.ToUpper(kv), "GOFLAGS=") {
+		upper := strings.ToUpper(kv)
+		if strings.HasPrefix(upper, "GOFLAGS=") ||
+			strings.HasPrefix(upper, envUpdaterPrivateKey+"=") ||
+			strings.HasPrefix(upper, envUpdaterPrivateKeyFile+"=") {
 			continue
 		}
 		filtered = append(filtered, kv)
 	}
 	if goFlags != "" {
 		filtered = append(filtered, "GOFLAGS="+goFlags)
+	}
+	if signingKey != "" {
+		filtered = append(filtered, envUpdaterPrivateKey+"="+signingKey)
 	}
 	cmd.Env = filtered
 
@@ -445,6 +592,41 @@ func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir s
 				}
 				out = append(out, dst)
 			}
+		}
+	}
+
+	updateArtifacts, err := collectUpdateArtifacts(goos, goarch, stageDir, outDir)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, updateArtifacts...)
+	return out, nil
+}
+
+// collectUpdateArtifacts 收集 mygo build 在签名模式下生成的自更新清单、归档与增量补丁。
+// 未配置签名私钥的本地构建不生成这些文件，因此缺省时静默跳过。
+func collectUpdateArtifacts(goos, goarch, stageDir, outDir string) ([]string, error) {
+	patterns := []string{
+		fmt.Sprintf("update-%s-%s.json", goos, goarch),
+		"*.tar.gz",
+		"*.delta",
+	}
+	var out []string
+	seen := map[string]struct{}{}
+	for _, pattern := range patterns {
+		matches, _ := filepath.Glob(filepath.Join(stageDir, pattern))
+		slices.Sort(matches)
+		for _, src := range matches {
+			name := filepath.Base(src)
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			dst := filepath.Join(outDir, name)
+			if err := copyFile(src, dst, 0o644); err != nil {
+				return nil, err
+			}
+			out = append(out, dst)
 		}
 	}
 	return out, nil

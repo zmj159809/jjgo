@@ -7,3 +7,4 @@
 !/test-repos/go.mod
 mygo_windows_*.syso
 /dev-docs/
+/.env.release.local

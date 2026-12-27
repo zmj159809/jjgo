@@ -259,7 +259,8 @@
     { titleZh: "日志只读 Diff 与工作副本跳转", titleEn: "Read-Only Log Diff & WC Jump", descZh: "日志视图差异改为只读并显示徽章；浏览 @ 时可一键跳转到工作副本操作并复用已加载 Diff。", descEn: "Log diffs stay read-only with a badge; viewing @ offers a one-click jump to Working Copy while reusing the loaded diff." },
     { titleZh: "双侧行级选择与三态文件树", titleEn: "Dual-Side Line Select & Tri-State Tree", descZh: "双栏 Diff 支持双侧逐行勾选并与左侧三态文件树双向同步，支持整文件与部分选中行混合提交。", descEn: "Split Diff supports dual-side line selection synced with a tri-state WC tree, enabling mixed full-file and partial-line commits." },
     { titleZh: "对比筛选、重命名历史与 fix/revert", titleEn: "Compare Filters, History & fix/revert", descZh: "对比视图支持路径/状态筛选；文件历史沿 R/C 追踪并分页；日志右键新增带命令预览的 jj fix 与 jj revert。", descEn: "Compare adds path/status filters; file history follows R/C renames with paging; Log adds previewed jj fix and jj revert actions." },
-    { titleZh: "分栏持久化与按需操作历史", titleEn: "Split Persistence & Lazy Op Log", descZh: "8 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Eight split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." }
+    { titleZh: "分栏持久化与按需操作历史", titleEn: "Split Persistence & Lazy Op Log", descZh: "8 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Eight split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." },
+    { titleZh: "签名自更新与国内镜像测速", titleEn: "Signed Self-Updates & Mirror Probing", descZh: "内置 MyGo 原生更新弹窗（零 WebView 依赖），默认并发测速国内镜像池并支持手动替换与回退 GitHub 直连，全程强制 Ed25519 验签。", descEn: "Uses MyGo's native updater window (no WebView) with concurrent domestic mirror probing, custom HTTPS mirror override, default-on GitHub fallback, and Ed25519 signature verification." }
   ];
 
   const DEMOS = [
@@ -558,7 +559,10 @@ make build-gui
 make package
 
 # GitHub release artifacts
-make release`
+make release
+
+# Signed GitHub release artifacts (local gitignored .env.release.local or env key)
+make release-signed`
     },
     {
       id: "test",

@@ -47,6 +47,9 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 	if cfg.RowDensity != DefaultRowDensity || cfg.DefaultDiffLayout != DefaultDiffLayoutName {
 		t.Fatalf("unexpected layout defaults: density=%q diff=%q", cfg.RowDensity, cfg.DefaultDiffLayout)
 	}
+	if cfg.UpdateMirror != DefaultUpdateMirror || !cfg.UpdateFallbackDirect {
+		t.Fatalf("unexpected update defaults: mirror=%q fallback=%v", cfg.UpdateMirror, cfg.UpdateFallbackDirect)
+	}
 }
 
 func TestTypographyAndLayoutClamping(t *testing.T) {
@@ -699,5 +702,83 @@ func TestWindowBackdropNormalizationAndRoundTrip(t *testing.T) {
 	}
 	if got.WindowBackdrop != "" {
 		t.Fatalf("Load unknown WindowBackdrop = %q, want empty string", got.WindowBackdrop)
+	}
+}
+
+func TestUpdateMirrorConfigAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+
+	// 内置镜像池返回独立副本且均为合法 HTTPS 前缀。
+	presets := BuiltInUpdateMirrors()
+	if len(presets) != 3 {
+		t.Fatalf("BuiltInUpdateMirrors len = %d, want 3", len(presets))
+	}
+	for _, p := range presets {
+		norm, err := ValidateUpdateMirror(p.URL)
+		if err != nil || norm != p.URL {
+			t.Fatalf("preset %q invalid: norm=%q err=%v", p.URL, norm, err)
+		}
+	}
+	presets[0].URL = "mutated"
+	if BuiltInUpdateMirrors()[0].URL == "mutated" {
+		t.Fatal("BuiltInUpdateMirrors must return a fresh slice")
+	}
+
+	// 合法与非法地址校验。
+	validCases := []struct {
+		raw  string
+		want string
+	}{
+		{"", UpdateMirrorAuto},
+		{"  AUTO ", UpdateMirrorAuto},
+		{"direct", UpdateMirrorDirect},
+		{"https://ghfast.top", "https://ghfast.top/"},
+		{"https://mirror.example.com/gh/", "https://mirror.example.com/gh/"},
+	}
+	for _, tc := range validCases {
+		got, err := ValidateUpdateMirror(tc.raw)
+		if err != nil || got != tc.want {
+			t.Errorf("ValidateUpdateMirror(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
+	}
+	invalidCases := []string{
+		"http://ghfast.top/",
+		"http://127.0.0.1:8080/",
+		"https://user:pass@ghfast.top/",
+		"https://ghfast.top/?token=1",
+		"https://ghfast.top/#frag",
+		"https:///missing-host",
+		"https://ghfast.top/with space",
+	}
+	for _, raw := range invalidCases {
+		if got, err := ValidateUpdateMirror(raw); err == nil {
+			t.Errorf("ValidateUpdateMirror(%q) succeeded with %q, want error", raw, got)
+		}
+	}
+
+	// 显式保存 direct 与 fallback=false 后可完整往返；旧配置缺字段保留默认值。
+	cfg := DefaultConfig()
+	cfg.UpdateMirror = UpdateMirrorDirect
+	cfg.UpdateFallbackDirect = false
+	if err := Save(path, cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	got, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.UpdateMirror != UpdateMirrorDirect || got.UpdateFallbackDirect {
+		t.Fatalf("round-trip update config = (%q, %v), want (direct, false)", got.UpdateMirror, got.UpdateFallbackDirect)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"theme_id":"system"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load legacy config: %v", err)
+	}
+	if legacy.UpdateMirror != UpdateMirrorAuto || !legacy.UpdateFallbackDirect {
+		t.Fatalf("legacy config defaults = (%q, %v), want (auto, true)", legacy.UpdateMirror, legacy.UpdateFallbackDirect)
 	}
 }

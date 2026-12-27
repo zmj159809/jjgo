@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"runtime"
@@ -8,12 +9,15 @@ import (
 
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
+	mygoUpdater "github.com/egoist/mygo/plugins/updater"
+	updaternative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/oneo-me/onevra/source/components"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 	"jjgo/internal/uiapp"
+	updaterpkg "jjgo/internal/updater"
 	"jjgo/internal/workspace"
 	"jjgo/resources"
 )
@@ -108,8 +112,57 @@ func main() {
 
 	runner := jj.NewExecRunner(cfg.JJBinary)
 	runner.SetConfig(cfg.JJBinary, time.Duration(cfg.RemoteTimeoutSec)*time.Second)
+
+	builtInMirrors := config.BuiltInUpdateMirrors()
+	mirrorPresets := make([]updaterpkg.MirrorPreset, 0, len(builtInMirrors))
+	for _, p := range builtInMirrors {
+		mirrorPresets = append(mirrorPresets, updaterpkg.MirrorPreset{
+			ID:   p.ID,
+			Name: p.Label,
+			URL:  p.URL,
+		})
+	}
+	updateSource := updaterpkg.NewMirrorSource(updaterpkg.Options{
+		Repo:           updaterpkg.DefaultRepo,
+		Mirrors:        mirrorPresets,
+		Mirror:         cfg.UpdateMirror,
+		FallbackDirect: cfg.UpdateFallbackDirect,
+	})
+	mygo.Updater.SetSource(updateSource)
+	mygo.Use(updaternative.New(mygoUpdater.Options{
+		Icon: resources.AppIconPNG,
+	}))
+
+	buildUpdateStatus := func() uiapp.UpdateStatus {
+		probes := updateSource.LastProbeResults()
+		uiProbes := make([]uiapp.UpdateMirrorProbe, 0, len(probes))
+		for _, r := range probes {
+			errText := ""
+			if r.Err != nil {
+				errText = r.Err.Error()
+			}
+			uiProbes = append(uiProbes, uiapp.UpdateMirrorProbe{
+				ID:        r.ID,
+				Name:      r.Name,
+				URL:       r.URL,
+				LatencyMS: r.Latency.Milliseconds(),
+				Error:     errText,
+			})
+		}
+		return uiapp.UpdateStatus{
+			Enabled:            mygo.Updater.Enabled(),
+			AvailableVersion:   mygoUpdater.AvailableVersion(),
+			LastCheck:          mygoUpdater.LastCheck(),
+			AutomaticChecks:    mygoUpdater.AutomaticChecks(),
+			AutomaticDownloads: mygoUpdater.AutomaticDownloads(),
+			ActiveMirror:       updateSource.ActiveMirror(),
+			ProbeResults:       uiProbes,
+		}
+	}
+
 	var winRef *mygo.Window
-	app := uiapp.NewApp(uiapp.Options{
+	var app *uiapp.App
+	app = uiapp.NewApp(uiapp.Options{
 		AppVersion:      mygo.App.Version(),
 		ConfigPath:      cfgPath,
 		ConfigLoadError: cfgErr,
@@ -124,6 +177,40 @@ func main() {
 			if winRef != nil {
 				winRef.SetVibrancy(mapWindowBackdrop(b))
 			}
+		},
+		OnCheckForUpdates: func() {
+			mygoUpdater.CheckForUpdates()
+		},
+		OnUpdateMirrorSync: func(mirror string, fallbackDirect bool) {
+			updateSource.SetMirror(mirror, fallbackDirect)
+			if app != nil {
+				app.SetUpdateStatus(buildUpdateStatus())
+			}
+		},
+		OnUpdatePrefsSync: func(autoCheck, autoDownload bool) {
+			mygoUpdater.SetAutomaticChecks(autoCheck)
+			mygoUpdater.SetAutomaticDownloads(autoDownload)
+			if app != nil {
+				app.SetUpdateStatus(buildUpdateStatus())
+			}
+		},
+		OnProbeUpdateMirrors: func(ctx context.Context) (string, []uiapp.UpdateMirrorProbe) {
+			results := updateSource.ProbeMirrors(ctx)
+			uiProbes := make([]uiapp.UpdateMirrorProbe, 0, len(results))
+			for _, r := range results {
+				errText := ""
+				if r.Err != nil {
+					errText = r.Err.Error()
+				}
+				uiProbes = append(uiProbes, uiapp.UpdateMirrorProbe{
+					ID:        r.ID,
+					Name:      r.Name,
+					URL:       r.URL,
+					LatencyMS: r.Latency.Milliseconds(),
+					Error:     errText,
+				})
+			}
+			return updateSource.ActiveMirror(), uiProbes
 		},
 		OnExit: func() {
 			if winRef != nil {
@@ -158,7 +245,15 @@ func main() {
 		app.SetPostUI(func(fn func()) {
 			win.Update(fn)
 		})
+		app.SetUpdateStatus(buildUpdateStatus())
+		offUpdateChange := mygoUpdater.OnChange(func() {
+			status := buildUpdateStatus()
+			win.Update(func() {
+				app.SetUpdateStatus(status)
+			})
+		})
 		win.OnClosed(func() {
+			offUpdateChange()
 			app.Close()
 			mygo.App.Quit()
 		})

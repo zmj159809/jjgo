@@ -93,6 +93,9 @@ make package
 
 # GitHub Release 安装包、便携压缩包和 SHA256SUMS
 make release
+
+# 带签名的 GitHub Release 产物（读取本地被忽略的 .env.release.local 或环境变量）
+make release-signed
 ```
 
 配置、缓存和日志默认保存在程序旁 `data/`；安装版使用 `jjgo` 用户配置目录。欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
@@ -197,7 +200,8 @@ make release
 - **窗口背景材质**：支持 `Mica Alt`、`Acrylic 亚克力`、`Mica 云母` 与 `仅窗口内玻璃`；Windows 11 22H2+ 支持系统级背景透传，Windows 10 与降低透明度模式下自动保留窗口内液态玻璃或回退为不透明表面。
 - UI 字体与等宽字体独立配置，支持自定义字体栈和字号。
 - 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
-- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全、快捷键、关于。
+- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
+- **应用自更新**：基于 MyGo 原生 `plugins/updater/native`（无 WebView 依赖），默认并发测速国内镜像池（`ghfast.top`、`gh-proxy.com`、`ghproxy.net`）优选最快可用节点并支持手动替换与保底回退 GitHub 直连；所有更新包强制通过 `mygo.json` 内置 Ed25519 公钥验签与 SHA-256 校验。发布由维护者手动控制，构建时通过 `MYGO_UPDATER_PRIVATE_KEY`（或在被 `.gitignore` 忽略的 `.env.release.local` 中配置 `MYGO_UPDATER_PRIVATE_KEY_FILE` 后执行 `make release-signed`）注入仓库外私钥，也可直接执行 `go tool mygo build -upload` 产出并上传签名更新包。
 - 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
 - Revset 收藏、最近项目、视图、Diff 布局、8 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
 - 单提交与区间 `diff --summary` / `diff --stat` 并发读取；切换回相同 Diff 跳过重复加载；引用侧栏、未评审计数与操作历史分页均带缓存。
@@ -304,7 +308,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## 架构与目录
 
-`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口与原生窗口装配，`internal/uiapp` 承载 MyGo + Onevra 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
+`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo + Onevra 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
 
 完整目录树、模块依赖图、核心数据流与安全不变量已拆分至 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

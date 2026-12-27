@@ -75,6 +75,13 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 				a.openSettingsDialog(SettingsTabShortcuts)
 			}
 			m.Separator()
+			updateLabel := a.tr.T("settings.update.menu")
+			if a.updateStatus.AvailableVersion != "" {
+				updateLabel = a.tr.Tf("settings.update.menu_available", a.updateStatus.AvailableVersion)
+			}
+			if m.Item(updateLabel).Chosen() {
+				a.checkForUpdates()
+			}
 			if m.Item(a.tr.T("settings.tab.about")).Chosen() {
 				a.openSettingsDialog(SettingsTabAbout)
 			}

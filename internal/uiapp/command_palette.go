@@ -130,6 +130,7 @@ func (a *App) buildCommandItems(p *ProjectUIState) []command.Item {
 		command.Item{ID: "settings:fonts", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.fonts")), Group: prefGroup, Icon: lucide.Type(), Keywords: []string{"font", "size", "typography"}},
 		command.Item{ID: "settings:jujutsu", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.jujutsu")), Group: prefGroup, Icon: lucide.GitBranch(), Keywords: []string{"jj", "config", "user.name", "email"}},
 		command.Item{ID: "settings:shortcuts", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.shortcuts")), Group: prefGroup, Icon: lucide.Keyboard(), Keywords: []string{"shortcuts", "keys"}},
+		command.Item{ID: "app:check-update", Title: a.tr.T("settings.update.menu"), Group: prefGroup, Icon: lucide.Download(), Keywords: []string{"update", "upgrade", "version", "release", "check"}},
 		command.Item{ID: "settings:about", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.about")), Group: prefGroup, Icon: lucide.Info(), Keywords: []string{"about", "version", "diagnostics"}},
 	)
 	for _, pr := range theme.Presets() {
@@ -218,6 +219,8 @@ func (a *App) executeCommandID(id string) {
 		a.openSettingsDialog(SettingsTabJujutsu)
 	case id == "settings:shortcuts":
 		a.openSettingsDialog(SettingsTabShortcuts)
+	case id == "app:check-update":
+		a.checkForUpdates()
 	case id == "settings:about":
 		a.openSettingsDialog(SettingsTabAbout)
 	case strings.HasPrefix(id, "theme:"):

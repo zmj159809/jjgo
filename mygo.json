@@ -4,6 +4,10 @@
   "version": "0.5.1",
   "icon": "resources/icon.png",
   "out": "build",
+  "updates": {
+    "publicKey": "0oi7VkI3/cqWiwSojgziLH0tzPiuVbhQBr5FCyCIXMs=",
+    "github": "zmj159809/jjgo"
+  },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }
