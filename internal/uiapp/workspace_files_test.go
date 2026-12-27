@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui/editor"
 )
 
 func TestWorkspaceFilesTreeAndMetadataExclusion(t *testing.T) {
@@ -120,5 +122,25 @@ func TestWorkspaceFileLargeAndSymlinkAreReadOnly(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(root, "target.txt"))
 	if err != nil || string(data) != "safe" {
 		t.Fatalf("symlink target changed: %q, %v", data, err)
+	}
+}
+
+func TestWorkspaceBufferEquals(t *testing.T) {
+	t.Parallel()
+	empty := editor.NewBuffer("")
+	if !workspaceBufferEquals(empty, "") || workspaceBufferEquals(empty, "a") {
+		t.Fatal("empty buffer equality mismatch")
+	}
+	large := strings.Repeat("0123456789abcdef", 1024) // spans multiple 4 KiB rope chunks
+	buf := editor.NewBuffer(large)
+	if !workspaceBufferEquals(buf, large) {
+		t.Fatal("expected large buffer to equal its source text")
+	}
+	if workspaceBufferEquals(buf, large[:len(large)-1]) {
+		t.Fatal("length mismatch should return false")
+	}
+	changed := large[:5000] + "X" + large[5001:]
+	if workspaceBufferEquals(buf, changed) {
+		t.Fatal("content mismatch across rope chunks should return false")
 	}
 }

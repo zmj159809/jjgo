@@ -18,7 +18,8 @@ const (
 	defaultCmdTimeout     = 30 * time.Second
 	defaultRemoteTimeout  = 120 * time.Second
 	cmdWaitDelay          = 2 * time.Second
-	maxLogHistory         = 200
+	// MaxLogHistory 限制控制台命令日志的最大保留条数。
+	MaxLogHistory         = 200
 	maxCapturedBytes      = 2048
 	defaultMaxStderrBytes = 1 << 20
 )
@@ -262,8 +263,10 @@ func (r *ExecRunner) run(ctx context.Context, req RunRequest, rawStdout bool) (R
 
 	r.mu.Lock()
 	r.logs = append(r.logs, entry)
-	if len(r.logs) > maxLogHistory {
-		r.logs = append([]CommandLogEntry(nil), r.logs[len(r.logs)-maxLogHistory:]...)
+	if len(r.logs) > MaxLogHistory {
+		copy(r.logs, r.logs[len(r.logs)-MaxLogHistory:])
+		clear(r.logs[MaxLogHistory:])
+		r.logs = r.logs[:MaxLogHistory]
 	}
 	cb := r.onLogged
 	r.mu.Unlock()

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"path/filepath"
@@ -169,6 +170,29 @@ func workspaceBufferText(buf *editor.Buffer) (string, error) {
 	return out.String(), nil
 }
 
+type stringEqWriter struct {
+	want string
+	off  int
+}
+
+func (w *stringEqWriter) Write(p []byte) (int, error) {
+	end := w.off + len(p)
+	if end > len(w.want) || string(p) != w.want[w.off:end] {
+		return 0, io.ErrShortWrite
+	}
+	w.off = end
+	return len(p), nil
+}
+
+func workspaceBufferEquals(buf *editor.Buffer, want string) bool {
+	if buf.Len() != len(want) {
+		return false
+	}
+	w := stringEqWriter{want: want}
+	_, err := buf.WriteTo(&w)
+	return err == nil && w.off == len(want)
+}
+
 func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 	if p == nil || p.FileEditorBusy {
 		return
@@ -182,6 +206,7 @@ func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 		p.FileEditorErr = doc.ReadOnlyNote
 		return
 	}
+	savedVersion := doc.Editor.Buffer.Version()
 	text, err := workspaceBufferText(doc.Editor.Buffer)
 	if err != nil {
 		p.FileEditorErr = err.Error()
@@ -203,7 +228,7 @@ func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 				return
 			}
 			doc.Original = text
-			if cur, curErr := workspaceBufferText(doc.Editor.Buffer); curErr == nil && cur == text {
+			if doc.Editor.Buffer.Version() == savedVersion || workspaceBufferEquals(doc.Editor.Buffer, text) {
 				doc.Editor.Buffer.MarkSaved()
 			}
 			p.FileEditorErr = ""

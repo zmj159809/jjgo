@@ -534,3 +534,28 @@ func TestOpeningStaleWorkspaceOffersRepair(t *testing.T) {
 		t.Fatalf("jj status after repair failed: %v (%s)", result.Err, result.Stderr)
 	}
 }
+
+func TestAppendCommandLogCappedAndClearsTail(t *testing.T) {
+	t.Parallel()
+	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	for i := 1; i <= jj.MaxLogHistory+5; i++ {
+		app.appendCommandLog(jj.CommandLogEntry{ID: uint64(i), Command: "cmd"})
+	}
+	if len(app.commandLogs) != jj.MaxLogHistory {
+		t.Fatalf("len(commandLogs) = %d, want %d", len(app.commandLogs), jj.MaxLogHistory)
+	}
+	if app.commandLogs[0].ID != 6 || app.commandLogs[jj.MaxLogHistory-1].ID != jj.MaxLogHistory+5 {
+		t.Fatalf("unexpected log window: first=%d last=%d", app.commandLogs[0].ID, app.commandLogs[jj.MaxLogHistory-1].ID)
+	}
+	full := app.commandLogs[:cap(app.commandLogs)]
+	for i := jj.MaxLogHistory; i < len(full); i++ {
+		if full[i].ID != 0 || full[i].Command != "" {
+			t.Fatalf("evicted tail slot %d was not cleared: %+v", i, full[i])
+		}
+	}
+	// Out-of-order ID falls back to runner.Logs() snapshot.
+	app.appendCommandLog(jj.CommandLogEntry{ID: 1, Command: "old"})
+	if len(app.commandLogs) != len(app.runner.Logs()) {
+		t.Fatalf("out-of-order fallback did not sync with runner.Logs(): got %d want %d", len(app.commandLogs), len(app.runner.Logs()))
+	}
+}

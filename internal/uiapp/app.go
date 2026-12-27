@@ -219,10 +219,9 @@ func NewApp(opts Options) *App {
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
-	a.runner.SetOnCommand(func(_ jj.CommandLogEntry) {
-		logs := a.runner.Logs()
+	a.runner.SetOnCommand(func(entry jj.CommandLogEntry) {
 		a.postUI(func() {
-			a.commandLogs = logs
+			a.appendCommandLog(entry)
 		})
 	})
 	if opts.ConfigLoadError != nil {
@@ -231,6 +230,19 @@ func NewApp(opts Options) *App {
 		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
 	}
 	return a
+}
+
+func (a *App) appendCommandLog(entry jj.CommandLogEntry) {
+	if n := len(a.commandLogs); n > 0 && entry.ID <= a.commandLogs[n-1].ID {
+		a.commandLogs = a.runner.Logs()
+		return
+	}
+	a.commandLogs = append(a.commandLogs, entry)
+	if len(a.commandLogs) > jj.MaxLogHistory {
+		copy(a.commandLogs, a.commandLogs[len(a.commandLogs)-jj.MaxLogHistory:])
+		clear(a.commandLogs[jj.MaxLogHistory:])
+		a.commandLogs = a.commandLogs[:jj.MaxLogHistory]
+	}
 }
 
 // Close 释放所有后台仓库监听器并取消在途项目任务。
