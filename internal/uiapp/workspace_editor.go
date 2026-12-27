@@ -1,13 +1,13 @@
 package uiapp
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"maps"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -163,7 +163,8 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 }
 
 func workspaceBufferText(buf *editor.Buffer) (string, error) {
-	var out bytes.Buffer
+	var out strings.Builder
+	out.Grow(buf.Len())
 	if _, err := buf.WriteTo(&out); err != nil {
 		return "", err
 	}
