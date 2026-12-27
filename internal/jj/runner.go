@@ -65,6 +65,10 @@ type Runner interface {
 	Run(ctx context.Context, req RunRequest) RunResult
 }
 
+type bytesRunner interface {
+	runBytes(ctx context.Context, req RunRequest) (RunResult, []byte)
+}
+
 // ExecRunner 执行真实的 jj 进程，且在 Windows 上不弹出可见控制台窗口。
 type ExecRunner struct {
 	Binary         string
@@ -128,6 +132,15 @@ func (r *ExecRunner) ClearLogs() {
 
 // Run 使用 --no-pager --color=never 和隐藏窗口执行请求的 jj 命令。
 func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
+	res, _ := r.run(ctx, req, false)
+	return res
+}
+
+func (r *ExecRunner) runBytes(ctx context.Context, req RunRequest) (RunResult, []byte) {
+	return r.run(ctx, req, true)
+}
+
+func (r *ExecRunner) run(ctx context.Context, req RunRequest, rawStdout bool) (RunResult, []byte) {
 	r.mu.RLock()
 	binary := r.Binary
 	defaultTimeout := r.DefaultTimeout
@@ -207,8 +220,8 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 		}
 	}
 
+	var rawOut []byte
 	res := RunResult{
-		Stdout:          stdout.String(),
 		Stderr:          stderr.String(),
 		StdoutTotal:     stdout.total,
 		StdoutTruncated: stdout.truncated,
@@ -217,11 +230,20 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 		Duration:        dur,
 		Err:             err,
 	}
+	if rawStdout {
+		rawOut = stdout.data
+	} else {
+		res.Stdout = stdout.String()
+	}
 
 	if !logged {
-		return res
+		return res, rawOut
 	}
-	logOut, logErr := RedactRemoteURLs(res.Stdout), RedactRemoteURLs(res.Stderr)
+	stdoutText := res.Stdout
+	if rawStdout {
+		stdoutText = string(rawOut)
+	}
+	logOut, logErr := RedactRemoteURLs(stdoutText), RedactRemoteURLs(res.Stderr)
 	prefixes := r.consoleChangePrefixes(runCtx, req, command, logOut, logErr)
 	entry := CommandLogEntry{
 		ID:            r.nextID.Add(1),
@@ -249,7 +271,7 @@ func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
 	if cb != nil {
 		cb(entry)
 	}
-	return res
+	return res, rawOut
 }
 
 // limitedBuffer 最多捕获 limit 字节（limit <= 0 时不限制），并丢弃超出字节，

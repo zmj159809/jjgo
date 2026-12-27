@@ -38,12 +38,14 @@ type PreviewState struct {
 
 	BeforeContent *jj.FileContentResult
 	AfterContent  *jj.FileContentResult
-	BeforeImage   ui.ImageSource
-	AfterImage    ui.ImageSource
-	BeforeBitmapW int
-	BeforeBitmapH int
-	AfterBitmapW  int
-	AfterBitmapH  int
+	BeforeImage       ui.ImageSource
+	AfterImage        ui.ImageSource
+	BeforeBitmapW     int
+	BeforeBitmapH     int
+	AfterBitmapW      int
+	AfterBitmapH      int
+	BeforeBitmapState uint8
+	AfterBitmapState  uint8
 
 	BeforeText   string
 	AfterText    string
@@ -66,6 +68,8 @@ func (ps *PreviewState) resetContent() {
 	ps.BeforeBitmapH = 0
 	ps.AfterBitmapW = 0
 	ps.AfterBitmapH = 0
+	ps.BeforeBitmapState = 0
+	ps.AfterBitmapState = 0
 	ps.BeforeText = ""
 	ps.AfterText = ""
 	ps.BeforeEditor = editor.State{}
@@ -693,6 +697,19 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 			components.Text(c, a.tr.Tf("preview.image_dims", imgW, imgH, preview.FormatByteSize(content.SizeBytes))).
 				FontSize(12).TextColor(t.TextMuted)
 			if img != nil {
+				if bmp, ok := img.(*ui.Bitmap); ok {
+					state := &p.Preview.AfterBitmapState
+					if isBefore {
+						state = &p.Preview.BeforeBitmapState
+					}
+					switch *state {
+					case 0:
+						*state = 1
+					case 1:
+						bmp.ReleasePixels()
+						*state = 2
+					}
+				}
 				ui.Image(c, img).Fit(ui.Contain).Fill().MinHeight(120)
 			} else {
 				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)

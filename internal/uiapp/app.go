@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
@@ -1305,7 +1306,15 @@ func fetchSplitDiffFullFiles(ctx context.Context, client *jj.Client, opID, befor
 	if patch.NewName != "" && newRes.Missing {
 		return "", "", false
 	}
-	return string(oldRes.Data), string(newRes.Data), true
+	return ownedBytesToString(oldRes.Data), ownedBytesToString(newRes.Data), true
+}
+
+// ownedBytesToString 将调用方独占且不再修改的新鲜字节切片无拷贝转为只读字符串。
+func ownedBytesToString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(unsafe.SliceData(b), len(b))
 }
 
 func fetchSingleFileDiffModel(ctx context.Context, client *jj.Client, opID, commitID, filePath string, maxBytes int64, ignoreWS, keepRaw bool, knownParents []string, hasKnownParents bool) (jj.DiffResult, []editor.FilePatch, splitDiffModel, bool, error, error) {

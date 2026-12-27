@@ -163,10 +163,15 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 		return len(p.Files) == 4
 	})
 	p.SelectedFile = "assets/logo.png"
-	app.setPreviewMode(p, PreviewRender, "", v1ID, "assets/logo.png")
+	app.setPreviewMode(p, PreviewRender, p.parentCommitOf(v1ID), v1ID, "assets/logo.png")
 	waitUntil(t, tt, q, "PNG image decoded", func() bool {
 		return !p.Preview.Loading && p.Preview.FilePath == "assets/logo.png" && p.Preview.AfterImage != nil
 	})
+	tt.Frame()
+	tt.Frame()
+	if p.Preview.AfterBitmapState != 2 {
+		t.Fatalf("expected PNG bitmap pixels released after subsequent frames, got state=%d", p.Preview.AfterBitmapState)
+	}
 	if p.Preview.Kind != preview.KindImage || p.Preview.AfterBitmapW != 1 || p.Preview.AfterBitmapH != 1 {
 		t.Fatalf("unexpected PNG preview: kind=%v size=%dx%d", p.Preview.Kind, p.Preview.AfterBitmapW, p.Preview.AfterBitmapH)
 	}

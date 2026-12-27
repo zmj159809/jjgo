@@ -106,11 +106,23 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 		return FileContentResult{}, errors.New("filePath is required")
 	}
 
-	res := c.Runner.Run(ctx, RunRequest{
+	req := RunRequest{
 		Dir:            c.RepoPath,
 		Args:           []string{"file", "show", "--at-op=" + opID, "--config", `templates.file_show=""`, "-r", rev, "--", filesetPath(normPath)},
 		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
-	})
+	}
+	var (
+		res RunResult
+		raw []byte
+	)
+	if br, ok := c.Runner.(bytesRunner); ok {
+		res, raw = br.runBytes(ctx, req)
+	} else {
+		res = c.Runner.Run(ctx, req)
+		if res.Err == nil {
+			raw = []byte(res.Stdout)
+		}
+	}
 	if res.Err != nil {
 		if res.ExitCode == 1 && strings.HasPrefix(strings.TrimSpace(res.Stderr), "Error: No such path: ") {
 			return FileContentResult{
@@ -121,7 +133,6 @@ func (c *Client) FileShowBytes(ctx context.Context, opID, rev, filePath string, 
 		return FileContentResult{}, resultError("jj file show", res)
 	}
 
-	raw := []byte(res.Stdout)
 	sizeBytes := int64(len(raw))
 	if res.StdoutTotal > sizeBytes {
 		sizeBytes = res.StdoutTotal

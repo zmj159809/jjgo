@@ -62,3 +62,20 @@ func TestWorkspaceTrackingDirectories(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaceTrackingPrefixBoundaries(t *testing.T) {
+	t.Parallel()
+	index := &WorkspaceTracking{
+		tracked: []string{"a-b/file.txt", "a.txt", "a/b.txt", "a0/file.txt"},
+	}
+	for _, wantTrue := range []string{"a", "a-b", "a-b/file.txt", "a.txt", "a/b.txt", "a0", "a0/file.txt"} {
+		if !index.Tracked(wantTrue) {
+			t.Fatalf("expected Tracked(%q) = true", wantTrue)
+		}
+	}
+	for _, wantFalse := range []string{"", ".", "a/", "a-b/other.txt", "ab", "a/c.txt", "src"} {
+		if index.Tracked(wantFalse) {
+			t.Fatalf("expected Tracked(%q) = false", wantFalse)
+		}
+	}
+}

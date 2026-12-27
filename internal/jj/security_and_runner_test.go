@@ -499,6 +499,15 @@ func TestExecRunnerBoundedStdoutAndClientTruncation(t *testing.T) {
 		t.Fatalf("bounded result = (len=%d total=%d trunc=%v), want (len=%d total=%d trunc=true)",
 			len(res.Stdout), res.StdoutTotal, res.StdoutTruncated, capBytes, emitBytes)
 	}
+	rawRes, rawOut := runner.runBytes(context.Background(), RunRequest{
+		UseDirOnly:     true,
+		Args:           []string{"__jjgo_test_helper_emit_stdout__", strconv.Itoa(emitBytes)},
+		MaxStdoutBytes: capBytes,
+	})
+	if rawRes.Err != nil || rawRes.ExitCode != 0 || rawRes.Stdout != "" || !rawRes.StdoutTruncated || len(rawOut) != capBytes || rawRes.StdoutTotal != emitBytes {
+		t.Fatalf("runBytes bounded result mismatch: stdoutLen=%d rawLen=%d total=%d trunc=%v err=%v",
+			len(rawRes.Stdout), len(rawOut), rawRes.StdoutTotal, rawRes.StdoutTruncated, rawRes.Err)
+	}
 
 	// 在真实 JJ 仓库中端到端验证 FileShowBytes、DiffSingleFileGit 与 DiffRangeSingleFileGit。
 	dir, _, client := initTestJJRepo(t)

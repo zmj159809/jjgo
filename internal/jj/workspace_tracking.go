@@ -7,8 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -23,11 +23,11 @@ type WorkspaceTracking struct {
 	root    string
 	gitDir  string
 	client  *Client
-	tracked map[string]bool
+	tracked []string
 }
 
 func (runner *ExecRunner) WorkspaceTracking(ctx context.Context, root string) *WorkspaceTracking {
-	index := &WorkspaceTracking{root: root, tracked: make(map[string]bool)}
+	index := &WorkspaceTracking{root: root}
 	var output string
 	if _, err := os.Stat(filepath.Join(root, ".jj")); os.IsNotExist(err) {
 		if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
@@ -55,16 +55,32 @@ func (runner *ExecRunner) WorkspaceTracking(ctx context.Context, root string) *W
 		}
 		output = result.Stdout
 	}
+	if filepath.Separator == '\\' && strings.ContainsRune(output, '\\') {
+		output = strings.ReplaceAll(output, "\\", "/")
+	}
+	var tracked []string
 	for name := range strings.SplitSeq(output, "\x00") {
-		for item := filepath.ToSlash(name); item != "" && item != "." && !index.tracked[item]; item = path.Dir(item) {
-			index.tracked[item] = true
+		if name != "" && name != "." {
+			tracked = append(tracked, name)
 		}
 	}
+	slices.Sort(tracked)
+	index.tracked = slices.Compact(tracked)
 	return index
 }
 
 func (index *WorkspaceTracking) Tracked(item string) bool {
-	return index != nil && index.tracked[item]
+	if index == nil || item == "" || item == "." || strings.HasSuffix(item, "/") {
+		return false
+	}
+	i, ok := slices.BinarySearch(index.tracked, item)
+	if ok {
+		return true
+	}
+	prefix := item + "/"
+	j, _ := slices.BinarySearch(index.tracked[i:], prefix)
+	i += j
+	return i < len(index.tracked) && strings.HasPrefix(index.tracked[i], prefix)
 }
 
 func (index *WorkspaceTracking) NeedsIgnoreRule(ctx context.Context, item string, untrack bool) (bool, error) {
@@ -109,7 +125,7 @@ func (index *WorkspaceTracking) Statuses(ctx context.Context, entries []string) 
 	}
 	var input strings.Builder
 	for _, item := range entries {
-		if !index.tracked[item] {
+		if !index.Tracked(item) {
 			input.WriteString(item)
 			input.WriteByte(0)
 			statuses[item] = WorkspaceUntracked
