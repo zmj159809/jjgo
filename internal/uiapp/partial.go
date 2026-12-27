@@ -771,11 +771,11 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch sp
 func formatSplitChunkLineRange(m splitDiffModel, ch splitDiffChunk) string {
 	var start, end int
 	if ch.newEnd > ch.newStart {
-		start = splitDiffDisplayLineNum(m.newFileNums, ch.newStart)
-		end = splitDiffDisplayLineNum(m.newFileNums, ch.newEnd-1)
+		start = splitDiffDisplayLineNum(m.newFileNums, ch.newStart, m.fullFile)
+		end = splitDiffDisplayLineNum(m.newFileNums, ch.newEnd-1, m.fullFile)
 	} else if ch.oldEnd > ch.oldStart {
-		start = splitDiffDisplayLineNum(m.oldFileNums, ch.oldStart)
-		end = splitDiffDisplayLineNum(m.oldFileNums, ch.oldEnd-1)
+		start = splitDiffDisplayLineNum(m.oldFileNums, ch.oldStart, m.fullFile)
+		end = splitDiffDisplayLineNum(m.oldFileNums, ch.oldEnd-1, m.fullFile)
 	}
 	if start <= 0 {
 		return ""
@@ -816,7 +816,7 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 		return false
 	}
 	m := p.SplitDiff.model
-	if !p.SplitDiff.ready() || !m.fullFile || m.filePath != change.Path {
+	if !p.SplitDiff.ready() || !m.fullFile || !m.hasRaw || m.filePath != change.Path {
 		return false
 	}
 	updatedRawNew, remainingPatch, err := jj.PreviewPartialRestore(m.rawOldText, m.rawNewText, change)

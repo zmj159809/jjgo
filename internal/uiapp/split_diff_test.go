@@ -65,6 +65,17 @@ func TestSplitDiffModelFullFileFoldingAndFallback(t *testing.T) {
 	if !m.fullFile {
 		t.Fatal("expected fullFile=true for matching full texts")
 	}
+	if len(m.oldFileNums) != 0 || len(m.newFileNums) != 0 {
+		t.Fatalf("fullFile model should omit line number arrays: old=%d new=%d", len(m.oldFileNums), len(m.newFileNums))
+	}
+	if !m.hasRaw || splitDiffDisplayLineNum(m.oldFileNums, 0, m.fullFile) != 1 || splitDiffDisplayLineNum(m.newFileNums, 4, m.fullFile) != 5 {
+		t.Fatalf("fullFile raw flag or display line num mismatch: hasRaw=%v", m.hasRaw)
+	}
+	cleared := m
+	cleared.clearRawText()
+	if cleared.hasRaw || cleared.rawOldText != "" || cleared.rawNewText != "" {
+		t.Fatalf("clearRawText left raw text retained: hasRaw=%v", cleared.hasRaw)
+	}
 	if len(m.chunks) != 2 {
 		t.Fatalf("chunks = %d, want 2", len(m.chunks))
 	}
@@ -88,8 +99,8 @@ func TestSplitDiffModelFullFileFoldingAndFallback(t *testing.T) {
 
 	// ignoreWhitespace=true 或全文不匹配时优雅降级为紧凑模式。
 	wsFallback := buildSplitDiffModel("demo.go", patches[0], oldFull, newFull, true, true)
-	if wsFallback.fullFile || len(wsFallback.chunks) != 2 || len(wsFallback.compactHeaders) == 0 {
-		t.Fatalf("ignoreWhitespace should fall back to compact mode: full=%v chunks=%d hdrs=%d", wsFallback.fullFile, len(wsFallback.chunks), len(wsFallback.compactHeaders))
+	if wsFallback.fullFile || len(wsFallback.chunks) != 2 || len(wsFallback.compactHeaders) == 0 || len(wsFallback.oldFileNums) == 0 {
+		t.Fatalf("ignoreWhitespace should fall back to compact mode: full=%v chunks=%d hdrs=%d nums=%d", wsFallback.fullFile, len(wsFallback.chunks), len(wsFallback.compactHeaders), len(wsFallback.oldFileNums))
 	}
 	mismatchFallback := buildSplitDiffModel("demo.go", patches[0], "different file\n", newFull, true, false)
 	if mismatchFallback.fullFile || len(mismatchFallback.chunks) != 2 {

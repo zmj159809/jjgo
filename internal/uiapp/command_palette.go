@@ -19,8 +19,10 @@ func (a *App) openCommandPalette() {
 }
 
 func (a *App) renderCommandPalette(c *ui.Context) {
-	p := a.activeProject()
-	items := a.buildCommandItems(p)
+	var items []command.Item
+	if a.cmdPaletteOpen {
+		items = a.buildCommandItems(a.activeProject())
+	}
 	title := a.tr.T("palette.title")
 
 	command.CommandDialog(

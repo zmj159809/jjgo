@@ -966,6 +966,7 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 	p.Revisions = revs
 	p.LogHasMore = hasMore
 	p.reviewGraph = reviewGraphCache{}
+	p.reviewCount = reviewCountCache{}
 	p.GraphRows = graphRows
 	a.hydrateProjectReviewFingerprints(p)
 

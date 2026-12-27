@@ -512,7 +512,7 @@ func (a *App) renderSplitDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, 
 				if y+labelHeight < 0 || y >= vh {
 					continue
 				}
-				fileNo := splitDiffDisplayLineNum(fileNums, i)
+				fileNo := splitDiffDisplayLineNum(fileNums, i, fullFile)
 				ann, ok := byLine[fileNo]
 				if !ok {
 					continue

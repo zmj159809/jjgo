@@ -845,7 +845,7 @@ func (a *App) renderSplitCenterGutter(c *ui.Context, p *ProjectUIState, s *split
 				if y+rowH < -2 || y > vh+2 {
 					continue
 				}
-				fileNo := splitDiffDisplayLineNum(fileNums, i)
+				fileNo := splitDiffDisplayLineNum(fileNums, i, m.fullFile)
 				if fileNo <= 0 {
 					continue
 				}
@@ -932,7 +932,7 @@ func (a *App) renderSplitCenterGutter(c *ui.Context, p *ProjectUIState, s *split
 				if y+rowH < -2 || y > vh+2 {
 					continue
 				}
-				fileNo := splitDiffDisplayLineNum(m.oldFileNums, bufLine)
+				fileNo := splitDiffDisplayLineNum(m.oldFileNums, bufLine, m.fullFile)
 				hi, li := chunk.hunkIdx, patchLineIdx
 				checked := a.isSplitLineSelected(p, selectedFile, hi, li)
 				renderLineCheckbox(
@@ -955,7 +955,7 @@ func (a *App) renderSplitCenterGutter(c *ui.Context, p *ProjectUIState, s *split
 				if y+rowH < -2 || y > vh+2 {
 					continue
 				}
-				fileNo := splitDiffDisplayLineNum(m.newFileNums, bufLine)
+				fileNo := splitDiffDisplayLineNum(m.newFileNums, bufLine, m.fullFile)
 				hi, li := chunk.hunkIdx, patchLineIdx
 				checked := a.isSplitLineSelected(p, selectedFile, hi, li)
 				renderLineCheckbox(

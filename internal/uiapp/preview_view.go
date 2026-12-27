@@ -68,6 +68,10 @@ func (ps *PreviewState) resetContent() {
 	ps.AfterBitmapH = 0
 	ps.BeforeText = ""
 	ps.AfterText = ""
+	ps.BeforeEditor = editor.State{}
+	ps.AfterEditor = editor.State{}
+	ps.BeforeMD = markdown.Options{}
+	ps.AfterMD = markdown.Options{}
 }
 
 func canRenderPreview(filePath string) bool {
@@ -211,6 +215,8 @@ func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePat
 				return
 			}
 
+			beforeRes.Data = nil
+			afterRes.Data = nil
 			p.Preview.Kind = kind
 			p.Preview.BeforeContent = &beforeRes
 			p.Preview.AfterContent = &afterRes
@@ -218,8 +224,13 @@ func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePat
 			p.Preview.AfterImage = afterImg
 			p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH = bw, bh
 			p.Preview.AfterBitmapW, p.Preview.AfterBitmapH = aw, ah
-			p.Preview.BeforeText = beforeTxt
-			p.Preview.AfterText = afterTxt
+			if kind == preview.KindMarkdown {
+				p.Preview.BeforeText = beforeTxt
+				p.Preview.AfterText = afterTxt
+			} else {
+				p.Preview.BeforeText = ""
+				p.Preview.AfterText = ""
+			}
 
 			if kind == preview.KindStructured || kind == preview.KindCode {
 				lang := editor.LanguageFor(filePath)

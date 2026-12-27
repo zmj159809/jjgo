@@ -39,6 +39,11 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	if app.appIcon == nil {
 		t.Fatal("expected embedded appIcon decoded in NewApp")
 	}
+	if bmp, ok := app.appIcon.(*ui.Bitmap); !ok {
+		t.Fatalf("expected *ui.Bitmap appIcon, got %T", app.appIcon)
+	} else if w, h := bmp.Size(); w != 192 || h != 192 {
+		t.Fatalf("expected scaled appIcon 192x192, got %dx%d", w, h)
+	}
 	// 欢迎视图显示主要操作按钮。
 	for _, want := range []string{"Open Local Repository…", "Import GitHub", "Initialize JJ Repo…"} {
 		if !tt.HasText(want) {

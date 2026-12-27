@@ -115,6 +115,9 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 	if p.Preview.Mode != PreviewDiff || p.Preview.AfterContent != nil {
 		t.Fatalf("plain text retained previous preview: mode=%v path=%q", p.Preview.Mode, p.Preview.FilePath)
 	}
+	if p.Preview.AfterEditor.Buffer != nil || p.Preview.BeforeEditor.Buffer != nil || p.Preview.AfterMD.LoadImage != nil || p.Preview.BeforeMD.LoadImage != nil {
+		t.Fatal("resetContent retained previous editor buffer or markdown image loader")
+	}
 	for _, label := range []string{"Render Preview", "Side-by-Side Preview"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatalf("unexpected %q for plain text", label)
@@ -144,6 +147,12 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 		})
 		if p.Preview.Kind != tc.kind {
 			t.Fatalf("file %q kind = %v, want %v", tc.file, p.Preview.Kind, tc.kind)
+		}
+		if (p.Preview.BeforeContent != nil && p.Preview.BeforeContent.Data != nil) || p.Preview.AfterContent.Data != nil {
+			t.Fatalf("file %q retained raw content bytes after decode", tc.file)
+		}
+		if tc.kind == preview.KindStructured && (p.Preview.BeforeText != "" || p.Preview.AfterText != "") {
+			t.Fatalf("file %q retained duplicate formatted text alongside editor buffer", tc.file)
 		}
 	}
 

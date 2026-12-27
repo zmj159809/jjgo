@@ -75,19 +75,26 @@ type splitDiffModel struct {
 	filePath       string
 	patch          editor.FilePatch
 	fullFile       bool
+	hasRaw         bool
 	rawOldText     string
 	rawNewText     string
 	oldText        string
 	newText        string
 	oldLineCount   int
 	newLineCount   int
-	oldFileNums    []int // 1-based file line number for each old buffer line
-	newFileNums    []int // 1-based file line number for each new buffer line
+	oldFileNums    []int // compact mode only; fullFile mode uses 1-based line index directly
+	newFileNums    []int // compact mode only; fullFile mode uses 1-based line index directly
 	chunks         []splitDiffChunk
 	gaps           []splitDiffGap
 	compactHeaders []splitCompactHeader
 	addedLines     int
 	deletedLines   int
+}
+
+func (m *splitDiffModel) clearRawText() {
+	m.rawOldText = ""
+	m.rawNewText = ""
+	m.hasRaw = false
 }
 
 // scrollAnchor 记录旧窗格与新窗格的对应垂直像素锚点（DIPs）。
@@ -190,20 +197,13 @@ func buildFullFileSplitModel(filePath string, patch editor.FilePatch, oldFull, n
 		filePath:     filePath,
 		patch:        patch,
 		fullFile:     true,
+		hasRaw:       true,
 		rawOldText:   oldFull,
 		rawNewText:   newFull,
 		oldText:      strings.Join(oldLines, "\n"),
 		newText:      strings.Join(newLines, "\n"),
 		oldLineCount: len(oldLines),
 		newLineCount: len(newLines),
-		oldFileNums:  make([]int, len(oldLines)),
-		newFileNums:  make([]int, len(newLines)),
-	}
-	for i := range oldLines {
-		m.oldFileNums[i] = i + 1
-	}
-	for i := range newLines {
-		m.newFileNums[i] = i + 1
 	}
 
 	for hi, h := range patch.Hunks {
@@ -690,8 +690,14 @@ func interpolateAnchors(anchors []scrollAnchor, x float64, getX, getY func(scrol
 	return getY(last)
 }
 
-func splitDiffDisplayLineNum(nums []int, idx int) int {
-	if idx < 0 || idx >= len(nums) {
+func splitDiffDisplayLineNum(nums []int, idx int, fullFile bool) int {
+	if idx < 0 {
+		return 0
+	}
+	if len(nums) == 0 && fullFile {
+		return idx + 1
+	}
+	if idx >= len(nums) {
 		return 0
 	}
 	return nums[idx]

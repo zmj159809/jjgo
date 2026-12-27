@@ -188,7 +188,7 @@ func NewApp(opts Options) *App {
 		appVer = "0.5.1"
 	}
 	var appIcon ui.ImageSource
-	if img, err := ui.DecodeImage(resources.AppIconPNG); err == nil {
+	if img, err := ui.DecodeBitmapScaled(resources.AppIconPNG, 192); err == nil {
 		appIcon = img
 	}
 
@@ -1308,7 +1308,7 @@ func fetchSplitDiffFullFiles(ctx context.Context, client *jj.Client, opID, befor
 	return string(oldRes.Data), string(newRes.Data), true
 }
 
-func fetchSingleFileDiffModel(ctx context.Context, client *jj.Client, opID, commitID, filePath string, maxBytes int64, ignoreWS bool, knownParents []string, hasKnownParents bool) (jj.DiffResult, []editor.FilePatch, splitDiffModel, bool, error, error) {
+func fetchSingleFileDiffModel(ctx context.Context, client *jj.Client, opID, commitID, filePath string, maxBytes int64, ignoreWS, keepRaw bool, knownParents []string, hasKnownParents bool) (jj.DiffResult, []editor.FilePatch, splitDiffModel, bool, error, error) {
 	res, err := client.DiffSingleFileGitWithOptions(ctx, opID, commitID, filePath, maxBytes, ignoreWS)
 	var parsed []editor.FilePatch
 	var parseErr error
@@ -1323,6 +1323,9 @@ func fetchSingleFileDiffModel(ctx context.Context, client *jj.Client, opID, comm
 				oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, "", commitID, parsed[0], maxBytes, knownParents, hasKnownParents)
 			}
 			splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
+			if !keepRaw {
+				splitModel.clearRawText()
+			}
 			hasModel = true
 		}
 	}
@@ -1353,6 +1356,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	client := p.Project.Client
 	opID := p.OpID
 	ignoreWS := p.DiffIgnoreWhitespace
+	keepRaw := p.WorkingCopy != nil && p.WorkingCopy.CommitID == commitID
 	var knownParents []string
 	hasKnownParents := false
 	if rev := p.findRevisionByCommitID(commitID); rev != nil {
@@ -1365,7 +1369,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 	ctx := p.bgContext()
 
 	a.goBG(func() {
-		res, parsed, splitModel, hasModel, err, parseErr := fetchSingleFileDiffModel(ctx, client, opID, commitID, filePath, maxBytes, ignoreWS, knownParents, hasKnownParents)
+		res, parsed, splitModel, hasModel, err, parseErr := fetchSingleFileDiffModel(ctx, client, opID, commitID, filePath, maxBytes, ignoreWS, keepRaw, knownParents, hasKnownParents)
 		a.postUI(func() {
 			if a.isProjectClosed(p) || gen != p.DiffGen {
 				return
@@ -1440,6 +1444,7 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 					oldFull, newFull, hasFull = fetchSplitDiffFullFiles(ctx, client, opID, fromRev, toRev, parsed[0], maxBytes, nil, false)
 				}
 				splitModel = buildSplitDiffModel(filePath, parsed[0], oldFull, newFull, hasFull, ignoreWS)
+				splitModel.clearRawText()
 				hasModel = true
 			}
 		}
@@ -1839,7 +1844,7 @@ func (a *App) execUndoRedo(p *ProjectUIState, isRedo bool) {
 				if targetFile != "" && wantSplitModel {
 					diffRes, parsed, splitModel, hasModel, diffErr, parseErr = fetchSingleFileDiffModel(
 						ctx, client, res.OpID, res.WorkingCopy.CommitID, targetFile,
-						maxBytes, ignoreWS, res.WorkingCopy.Parents, true,
+						maxBytes, ignoreWS, true, res.WorkingCopy.Parents, true,
 					)
 				}
 			}
