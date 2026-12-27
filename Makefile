@@ -68,9 +68,9 @@ define HELP_TEXT_ZH
   make clean             删除构建产物
 endef
 
-# 语言检测（仅 help 时延迟求值）：Windows 读取系统界面语言，其他平台读取 LC_ALL/LC_MESSAGES/LANG。
+# 语言检测（仅 help 时延迟求值）：Windows 读取首选界面语言注册表（避免 PowerShell 5.1 在 chcp 65001 下误报 en-US），其他平台读取 LC_ALL/LC_MESSAGES/LANG。
 ifeq ($(OS),Windows_NT)
-HELP_LANG = $(strip $(shell powershell -NoProfile -Command "(Get-UICulture).Name"))
+HELP_LANG = $(lastword $(shell reg query "HKCU\Control Panel\Desktop" /v PreferredUILanguages))
 else
 HELP_LANG = $(firstword $(LC_ALL) $(LC_MESSAGES) $(LANG))
 endif
