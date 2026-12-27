@@ -1,82 +1,58 @@
-# jjgo 仓库级 Agent 规范
+# jjgo Agent Instructions
 
-本仓库的架构事实来源为根目录 [ARCHITECTURE.md](ARCHITECTURE.md)。开始跨模块改动前，先阅读该文档以确认分层方向与安全边界。
+Source of truth for architecture: [ARCHITECTURE.md](ARCHITECTURE.md). Read it before cross-module changes to confirm layering and security boundaries.
 
-## 系统架构同步规则（强制）
+## Architecture Sync (Mandatory)
 
-每次修改涉及系统架构时，**必须在同一任务与同一提交内同步更新 `ARCHITECTURE.md`**，不得延后补写或留给后续提交。
+Update `ARCHITECTURE.md` **in the same task and commit** whenever a change affects architecture.
 
-### 何时必须更新 `ARCHITECTURE.md`
+- **Trigger:**
+  1. Layout/entrypoints: add, delete, rename, or split top-level dirs, `internal/*` packages, executables (`main.go` startup flags, `scripts/*` tools).
+  2. Package dependencies: non-test `import "jjgo/..."` additions/removals, cross-layer moves, or new coordinator packages.
+  3. Core runtime flows: `--at-op` atomic snapshots, `op_heads` file watching, `ProjectUIState` read/write and guard concurrency, background-to-UI generation checks, or `--jjgo-partial-editor` protocol.
+  4. External boundaries/storage: `jj`/`git` subprocess runner and process-tree cleanup, CLI args/fileset escaping, `os.Root` workspace sandbox, `refs/jjgo/review` schema, config/cache path resolution, or build tags (e.g. `mygo_nowebview`).
+- **Skip:** Single-package bug fixes, UI style/copy tweaks, routine subcommand wrappers, or tests that do not alter layout, dependency graph, core flows, or invariants.
+- **Accuracy:**
+  1. Check source first (never guess):
+     ```powershell
+     go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .Imports ", "}}' . ./internal/... ./resources ./scripts/release
+     ```
+  2. Match all identifiers verbatim (paths, packages, types, functions, CLI flags, Git refs, config fields, build tags).
+  3. Document only active architecture: remove obsolete modules/flows; no roadmaps, changelogs, or filler.
+  4. Cross-check against `jj diff` or `git diff` before delivery.
 
-只要变更触及以下任一边界，即视为架构变更并触发同步更新：
+## User-Facing Features & Docs Sync (Mandatory)
 
-1. **目录与入口变化。** 新增、删除、重命名或拆分顶层目录、`internal/*` 子包、可执行入口（包括 `main.go` 特殊启动标志与 `scripts/*` 工具）。
-2. **包级依赖变化。** 非测试代码的 `import "jjgo/..."` 关系发生增删、跨层调整或新建协调包。
-3. **核心运行链路变化。** 修改 `--at-op` 原子快照读取、`op_heads` 文件监听、`ProjectUIState` 读写与守卫并发隔离模型、后台任务到 UI 线程的代次校验机制，或局部差异编辑器自调用协议（`--jjgo-partial-editor`）。
-4. **外部边界与存储变化。** 修改 `jj` 或 `git` 子进程执行器与进程树清理策略、CLI 参数与 fileset 转义规则、工作区 `os.Root` 文件沙箱、`refs/jjgo/review` 存储结构、配置与缓存路径解析策略或构建标签（如 `mygo_nowebview`）。
+Update `README.md` and `docs/` (`docs/index.html`, `docs/app.js`, and `docs/styles.css` if needed) **in the same task and commit** for user-visible changes.
 
-### 何时不要更新 `ARCHITECTURE.md`
+- **Trigger:**
+  1. Features/UX: add, remove, or significantly change main views, Diff/preview modes, partial selection/commit flows, read-only/editable boundaries, command palette, shortcuts, or major dialogs.
+  2. Appearance/preferences: add/remove theme presets (`internal/theme` `Presets()`), window backdrop modes, or user-visible preferences.
+  3. Requirements/commands/version: minimum Go/`jj`/Git versions, build tags, `Makefile` targets, install/storage notes, or `mygo.json` version.
+- **Skip:** Internal refactors, bug fixes, perf optimizations without new user flows, tests, or minor style/copy tweaks.
+- **Accuracy:**
+  1. Verify against `internal/theme/theme.go`, `internal/i18n/`, `internal/config/config.go`, `Makefile`, and `mygo.json`.
+  2. Keep `zh` and `en` in sync in `docs/app.js`; for theme presets, also update `docs/index.html` options and `docs/styles.css` `[data-theme="..."]` variables.
+  3. Re-record visual assets via `make docs-assets` (or `JJGO_CAPTURE_DOCS=1`) when needed; never hand-edit or fabricate screenshots.
 
-仅在单个包内部修复缺陷、调整 UI 样式或文案、补充常规子命令封装或新增测试，且未改变目录布局、包依赖图、核心运行链路与架构不变量时，不要向 `ARCHITECTURE.md` 添加琐碎实现细节。
+## UI Change Visual Confirmation (Mandatory)
 
-### 更新准确性要求（严禁猜测或凭记忆编造）
+For any **UI change**, share a **sketch before coding** and **real rendered image(s) after coding** for user confirmation. Text alone is never sufficient.
 
-编辑 `ARCHITECTURE.md` 必须遵守以下核对步骤：
+- **Trigger:**
+  1. Layout/structure: add, delete, or adjust main views, titlebar, toolbar, sidebar, status bar, dialogs, popups/menus, or panels (size, spacing, alignment, grouping, hierarchy).
+  2. Styling/materials: typography, colors, icons, borders, radii, shadows, theme presets, or window backdrop materials (classic and Liquid Glass).
+  3. Key states: empty, loading, disabled, error/conflict, selected/hovered, split/unified Diff, or partial-selection highlights.
+- **Skip:** Pure internal refactors, non-UI fixes, CLI/Git/review/config backend changes, tests, or edits with no visible pixel/visual interaction impact.
+- **Rules:**
+  1. **Sketch first:** Before editing UI code, present a wireframe/diagram/generated image labeled `「改动前草图」` (before-change sketch) to align on layout, hierarchy, and interaction; wait for user confirmation before coding.
+  2. **Real renders after:** Export PNGs via `ui.Tester` headless rendering (see `internal/uiapp/docs_assets_test.go`) or real window screenshots; never hand-edit or fabricate images.
+  3. **Cover key states:** Include comparisons/states when relevant (themes, light/dark, expanded/collapsed, before/after).
+  4. **Keep repo clean:** Save temporary sketches/previews in the session scratch dir or OS temp dir, never in repo root or `docs/images/` (use `make docs-assets` for website assets).
+  5. **Confirm before closing:** Show or link the generated images directly in the delivery reply. If rendering is blocked by the environment, state the exact reason and blocker; never skip silently.
 
-1. **从源码现查，不凭记忆写。** 修改前运行以下命令（或扫描非测试文件的 `"jjgo/` 导入）核实真实目录与包依赖，确保目录树、Mermaid 依赖图和职责表与工作区源码完全一致：
-   ```powershell
-   go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .Imports ", "}}' . ./internal/... ./resources ./scripts/release
-   ```
-2. **标识符逐字匹配。** 文档中出现的目录路径、包名、类型名、函数名、CLI 标志、Git 引用名、配置字段和构建标签必须与当前源码定义一致，不得使用模糊代称或已删除的名称。
-3. **只记录当前生效的真实架构。** 同步删除已被替代或移除的旧模块与旧流程。不要写入未实现的路线图设想、历史变更流水账或抽象空话。
-4. **交付前交叉复核。** 完成架构改动后，对照当前变更（`jj diff` 或 `git diff`）逐项核查 `ARCHITECTURE.md`，确认新增边界均已覆盖且无过期描述残留。
+## Repo Constraints
 
-## 用户可见功能与官网文档同步规则（强制）
-
-除 `ARCHITECTURE.md` 外，每次修改涉及**用户可见功能、交互方式、主题预设、配置项或构建/运行方式**时，**必须在同一任务与同一提交内同步更新 `README.md` 与 `docs/` 官网文档（`docs/index.html`、`docs/app.js`，必要时含 `docs/styles.css`）**。
-
-### 何时必须更新 `README.md` 与 `docs/`
-
-只要变更触及以下任一内容，即触发同步更新：
-
-1. **用户可见功能与交互变化。** 新增、删除或显著调整主视图、Diff/预览模式、局部选择/提交流程、只读/可编辑边界、命令面板、快捷键或主要弹窗工作流。
-2. **外观、主题与偏好设置变化。** 增删主题预设（如 `internal/theme` 中的 `Presets()`）、变更窗口背景材质模式或新增/移除用户可感知的偏好设置项。
-3. **运行依赖、命令与版本变化。** 变更 Go / `jj` / Git 最低版本要求、构建标签、`Makefile` 目标、安装存储说明，或更新 `mygo.json` 发布版本号。
-
-### 何时不要更新 `README.md` 与 `docs/`
-
-仅进行内部重构、缺陷修复、性能优化（无新增用户操作模式）、补充测试或微调样式/文案，且未改变对外功能、主题列表、快捷键、配置项或构建方式时，无需改动 `README.md` 与 `docs/`。
-
-### 同步准确性要求
-
-1. **以当前源码为准。** 涉及主题数量与色板、快捷键、偏好项、命令与版本号时，分别核对 `internal/theme/theme.go`、`internal/i18n/`、`internal/config/config.go`、`Makefile` 与 `mygo.json`，不得沿用过期数字或臆造功能。
-2. **双语口径一致。** 更新 `docs/app.js` 时同步维护 `zh` / `en` 两套文案；若涉及主题预设，同步更新 `docs/index.html` 下拉项与 `docs/styles.css` 对应 `[data-theme="..."]` 变量。
-3. **素材变更按需重录。** 若主界面布局或视觉风格变化需要更新截图/动图，运行 `make docs-assets`（或定向执行 `JJGO_CAPTURE_DOCS=1` 截图测试）重新生成，不得手改或伪造截图。
-
-## UI 界面改动预览确认规则（强制）
-
-只要变更涉及 **UI 界面变化**，**动手改动前必须先出草图与用户对齐，改动后必须生成真实示例图片发给用户确认**，不得仅用文字描述代替视觉验收。
-
-### 何时必须执行
-
-1. 新增、删除或调整主视图、标题栏、工具栏、侧边栏、状态栏、对话框、弹窗菜单或面板布局（包括尺寸、间距、对齐、分组与层级）。
-2. 调整字体排版、配色、图标、边框、圆角、阴影、主题预设或窗口背景材质（含经典主题与液态玻璃表现）。
-3. 变更关键交互状态的视觉呈现（如空态、加载态、禁用态、错误/冲突态、选中/悬停态、双栏/统一 Diff 或局部选择高亮）。
-
-### 何时无需执行
-
-仅涉及纯内部重构、非 UI 逻辑修复、CLI/Git/评审/配置底层变动、测试补充，或未改变任何可见界面像素与交互视觉表现的修改。
-
-### 生成与提交要求
-
-1. **改动前先出草图。** 编码修改前，先输出明确标注为「改动前草图」的示意图（如线框草图、布局示意图片或生成图）与用户确认布局、层级与交互方案；用户确认后再动手修改 UI 代码。
-2. **改动后提供真实渲染图。** 落地代码后，优先通过 `ui.Tester` 无头渲染（导出 PNG，可参考 `internal/uiapp/docs_assets_test.go`）或真实运行窗口截图生成示例图；不得手改或伪造截图冒充真实界面。
-3. **覆盖关键状态。** 涉及主题、明暗外观、展开/收起或前后差异时，按需同时给出对应对比图或关键状态图。
-4. **不污染仓库目录。** 确认用临时草图与示例图保存到会话 scratch 目录或系统临时目录，不得向仓库根目录或 `docs/images/` 遗留临时文件（需同步官网素材时仍按 `make docs-assets` 流程更新）。
-5. **先确认再收尾。** 交付回复中直接展示或链接生成的示例图片供用户确认；若因环境限制确实无法生成，必须明确说明原因与阻塞点，不得静默跳过。
-
-## 仓库开发约束
-
-- 本仓库存在 `.jj` 目录，版本控制操作优先使用 `jj` 命令。
-- `dev-docs/` 被 `.gitignore` 忽略，属于本地工作笔记，不得在 `README.md`、`ARCHITECTURE.md` 或对外文档中作为公开链接目标。
-- 修改 Go 代码后，优先执行 `go tool mygo vet .`、针对性 `go test -short ./...` 与 `go build -tags mygo_nowebview .` 验证编译与 MyGo UI 生命周期安全。
+- This repo uses `.jj`; prefer `jj` commands for VCS operations.
+- `dev-docs/` is gitignored local notes; never link to it from `README.md`, `ARCHITECTURE.md`, or public docs.
+- After Go edits, run `go tool mygo vet .`, targeted `go test -short ./...`, and `go build -tags mygo_nowebview .`.
