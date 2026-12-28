@@ -49,6 +49,7 @@ func TestParallelizeArgs(t *testing.T) {
 
 func TestParallelizeMakesSiblings_Slow(t *testing.T) {
 	markSlowTest(t)
+	t.Parallel()
 	dir, runner, client := initTestJJRepo(t)
 	ctx := context.Background()
 	run := func(args ...string) string {

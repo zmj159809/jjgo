@@ -286,6 +286,7 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 
 func TestExecCommitWithPartialAndFullFiles_Slow(t *testing.T) {
 	markSlowTest(t)
+	t.Parallel()
 	dir := createNamedTestRepo(t, "partial-commit", "base wip")
 	runner := jj.NewExecRunner("jj")
 	client := jj.NewClient(dir, runner)

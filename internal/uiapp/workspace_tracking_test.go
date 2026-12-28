@@ -12,8 +12,10 @@ import (
 )
 
 func TestWorkspaceTrackingMenu(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"git", "jj", "jj-standalone"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
 			binary := "jj"
 			if kind == "git" {
 				binary = "git"

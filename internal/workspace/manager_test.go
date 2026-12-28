@@ -89,18 +89,7 @@ func initTestRepo(t *testing.T, name string) (string, *jj.ExecRunner) {
 		t.Fatal(err)
 	}
 	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: dir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init: %v (%s)", res.Err, res.Stderr)
-	}
-	for _, kv := range [][2]string{
-		{"user.name", "WS Tester"},
-		{"user.email", "ws@example.com"},
-	} {
-		if res := runner.Run(ctx, jj.RunRequest{Dir: dir, Args: []string{"config", "set", "--repo", kv[0], kv[1]}}); res.Err != nil {
-			t.Fatalf("config set: %v (%s)", res.Err, res.Stderr)
-		}
-	}
+	cachedWorkspaceBaseRepo(t, dir)
 	return dir, runner
 }
 
@@ -108,8 +97,7 @@ func TestMultiProjectManagerAndZeroLoopWatcher_Slow(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow integration test (run without -short or via `make test-slow`)")
 	}
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dirA, runner := initTestRepo(t, "repo-alpha")
 	dirB, _ := initTestRepo(t, "repo-beta")
@@ -392,8 +380,7 @@ func TestFetchSnapshotAtOpOpsHasMore_Slow(t *testing.T) {
 	if testing.Short() {
 		t.Skip("slow integration test (run without -short or via `make test-slow`)")
 	}
-	t.Setenv("APPDATA", t.TempDir())
-	t.Setenv("JJ_CONFIG", filepath.Join(t.TempDir(), "jj-config.toml"))
+	t.Parallel()
 
 	dir, runner := initTestRepo(t, "repo-ops-limit")
 	p := NewProject(config.ProjectEntry{ID: "ops-real", Path: dir}, runner)

@@ -317,6 +317,7 @@ func TestSplitDiffReadOnlyAndFoldExpandControls(t *testing.T) {
 
 func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	markSlowTest(t)
+	t.Parallel()
 	dir := createNamedTestRepo(t, "split-revert", "base")
 	client := jj.NewClient(dir, jj.NewExecRunner("jj"))
 	ctx := context.Background()
@@ -723,6 +724,7 @@ func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 
 func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
 	markSlowTest(t)
+	t.Parallel()
 	dir := createNamedTestRepo(t, "split-fast-undo", "base")
 	client := jj.NewClient(dir, jj.NewExecRunner("jj"))
 	ctx := context.Background()

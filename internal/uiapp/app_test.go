@@ -300,11 +300,7 @@ func TestOpenNestedGitRepoPromptsColocateDialog(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(outerDir) })
 
-	runner := jj.NewExecRunner("jj")
-	ctx := context.Background()
-	if res := runner.Run(ctx, jj.RunRequest{Dir: outerDir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init outer: %v (%s)", res.Err, res.Stderr)
-	}
+	cachedShortM3BaseRepo(t, outerDir)
 
 	nestedGit := filepath.Join(outerDir, "git-only")
 	if err := os.MkdirAll(nestedGit, 0o755); err != nil {

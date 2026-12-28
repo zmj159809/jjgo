@@ -219,9 +219,7 @@ func TestDetectRepoNestedGitInsideJJ(t *testing.T) {
 
 	runner := NewExecRunner("jj")
 	ctx := context.Background()
-	if res := runner.Run(ctx, RunRequest{Dir: outerDir, UseDirOnly: true, Args: []string{"git", "init"}}); res.Err != nil {
-		t.Fatalf("jj git init outer: %v (%s)", res.Err, res.Stderr)
-	}
+	cachedJJBaseRepo(t, outerDir)
 
 	nestedGit := filepath.Join(outerDir, "git-only")
 	if err := os.MkdirAll(nestedGit, 0o755); err != nil {

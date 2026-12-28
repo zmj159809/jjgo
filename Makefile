@@ -35,7 +35,7 @@ Available targets:
   make test-slow-core    Run marked _Slow tests in review/workspace packages
   make test-slow-jj      Run marked _Slow tests in internal/jj
   make test-slow-ui      Run marked _Slow tests in internal/uiapp
-  make test-core         Run core unit tests (config/i18n/theme/preview/review/workspace)
+  make test-core         Run core unit tests (config/i18n/theme/preview/review/workspace/github/updater/release)
   make test-jj           Run Jujutsu CLI integration tests
   make test-ui           Run headless UI regression tests
   make docs-assets       Regenerate docs screenshots and GIF demos from ui.Tester
@@ -59,7 +59,7 @@ define HELP_TEXT_ZH
   make test-slow-core    运行 review/workspace 包中的 _Slow 测试
   make test-slow-jj      运行 internal/jj 中的 _Slow 测试
   make test-slow-ui      运行 internal/uiapp 中的 _Slow 测试
-  make test-core         运行核心单元测试（config/i18n/theme/preview/review/workspace）
+  make test-core         运行核心单元测试（config/i18n/theme/preview/review/workspace/github/updater/release）
   make test-jj           运行 Jujutsu CLI 集成测试
   make test-ui           运行无头 UI 回归测试
   make docs-assets       用 ui.Tester 重新生成文档截图与 GIF 演示
@@ -119,7 +119,7 @@ test-slow-ui:
 	go test -v -parallel 8 -timeout 5m -run _Slow ./internal/uiapp/...
 
 test-core:
-	go test -v ./internal/config/... ./internal/i18n/... ./internal/theme/... ./internal/preview/... ./internal/review/... ./internal/workspace/...
+	go test -v ./internal/config/... ./internal/i18n/... ./internal/theme/... ./internal/preview/... ./internal/review/... ./internal/workspace/... ./internal/github/... ./internal/updater/... ./scripts/release/...
 
 test-jj:
 	go test -v ./internal/jj/...

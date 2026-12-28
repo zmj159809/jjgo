@@ -281,6 +281,10 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 	if err := tt.Click("Operations"); err != nil {
 		t.Fatalf("click Operations: %v", err)
 	}
+	// 无头 ui.Tester 不会自动过期 Toast；Split 成功提示位于 ToastTopEnd，会遮挡右上角的 Revert Operation 按钮。
+	if tt.HasText("Close") {
+		_ = tt.Click("Close")
+	}
 	waitUntil(t, tt, q, "operations and op show loaded", func() bool {
 		return !p.OpShowLoading && len(p.Operations) >= 3 && strings.TrimSpace(p.OpShowText) != ""
 	})
