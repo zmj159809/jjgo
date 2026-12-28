@@ -1,8 +1,16 @@
 # Go Navigation & Refactoring with gopls MCP
 
-When the `gopls` MCP server is connected in this workspace, prefer its semantic Go tools over reading files one by one when inspecting or modifying Go functions and types:
+Use `gopls` MCP selectively for semantic tasks where text search or reading source files falls short. For routine code reading, diffs, and code review, prefer built-in `read_file` and `batch_search` (lower latency, no lazy-schema or spill overhead).
 
-1. **Workspace & Package API**: Use `go_workspace` to inspect module layout and `go_package_api` to inspect exported APIs of internal or third-party Go packages (such as `github.com/egoist/mygo/...` or `github.com/oneo-me/onevra/...`) instead of scanning full source files.
-2. **Symbol Search & Context**: Use `go_search` to locate types/functions/methods directly and `go_file_context` to inspect intra-package declarations referenced by a file.
-3. **Impact Analysis Before Editing**: Before modifying a function signature or symbol definition, call `go_symbol_references` to find all call sites and references across the module.
-4. **Immediate Verification**: After editing Go files, call `go_diagnostics` on the modified files to catch type/build/analysis errors right away before running `go test`.
+## When to Use `gopls`
+
+1. **Ambiguous References & Signature Changes (`go_symbol_references`)**: Use for short/common names, struct fields, or interface methods (`T.M`) where text search produces false positives, or before changing a shared signature across packages. Use `batch_search` (starting with `count` / `files_with_matches`) for unique identifiers.
+2. **Large External Package APIs (`go_package_api`)**: Use to inspect exported APIs of large third-party packages (such as `github.com/egoist/mygo/...` or `github.com/oneo-me/onevra/...`) without reading dependency source files.
+3. **Quick Type/Build Diagnostics (`go_diagnostics`)**: Optionally run on modified files after Go edits for fast feedback before running tests.
+4. **Semantic Renames (`go_rename_symbol`)**: Use for cross-package symbol renames (not for read-only reviews).
+
+## When to Skip `gopls`
+
+- Do **not** use `go_file_context` instead of `read_file`: it omits function bodies needed for bug review, includes verbose stdlib docs, and often outputs more bytes than the source file itself.
+- Do **not** use `go_workspace` or `go_search` when `go.mod`, `read_file`, or `batch_search` already answers the question.
+- Note: `.agents/plugins/gopls-mcp/mcp_config.json` launches `gopls mcp` without `-tags mygo_nowebview`, so `go_diagnostics` complements—but never replaces—`go tool mygo vet .`, targeted `go test -short ./...`, and `go build -tags mygo_nowebview .`.
