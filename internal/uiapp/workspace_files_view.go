@@ -80,15 +80,12 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	services := c.Services()
-	useBackdrop := a.UsesWindowBackdrop(c)
 	pane := ui.Column(c).Key("workspace-files-tree-pane").FillWidth().Grow(1).MinHeight(0).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
-	if !useBackdrop {
-		pane.Background(t.Surface)
-	}
+	a.applyGlassPanel(c, pane, t.Surface)
 	a.attachWorkspaceFileMenu(services, pane, p, ".", true)
 	pane.Children(func() {
 		hdr := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1)).AlignItems(ui.Center).Wrap()
-		if !useBackdrop {
+		if !a.glassChrome(c) {
 			hdr.Background(t.Background)
 		}
 		hdr.Children(func() {

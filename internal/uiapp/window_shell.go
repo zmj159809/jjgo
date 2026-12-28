@@ -20,6 +20,7 @@ type WindowShellOptions struct {
 	Translator    *i18n.Translator
 	Theme         func(*ui.Context) *ui.Theme
 	UseBackdrop   func(*ui.Context) bool
+	InWindowGlass func(*ui.Context) bool
 	HeaderLeading func(*ui.Context)
 	HeaderActions func(*ui.Context)
 	Content       func(*ui.Context)
@@ -43,7 +44,7 @@ type WindowShell struct {
 	options WindowShellOptions
 }
 
-// NewWindowShell 创建支持 DWM/AppKit 背景透传材质的原生窗口并绑定标题栏视图。
+// NewWindowShell 创建支持背景透传的原生窗口并绑定标题栏视图。
 func NewWindowShell(options WindowShellOptions) *WindowShell {
 	s := newWindowShell(options)
 	s.window = mygo.NewWindow(s.nativeOptions())
@@ -95,7 +96,7 @@ func (s *WindowShell) nativeOptions() mygo.WindowOptions {
 		TitleBarStyle:        mygo.TitleBarHidden,
 		HideWindowButtons:    runtime.GOOS == "windows",
 		TrafficLightPosition: &mygo.Point{X: 16, Y: 16},
-		Transparent:          runtime.GOOS == "darwin",
+		Transparent:          runtime.GOOS == "darwin" || runtime.GOOS == "linux",
 		Vibrancy:             initialWindowVibrancy(),
 		Content:              ui.View(s.View),
 	}
@@ -139,18 +140,23 @@ func (s *WindowShell) View(c *ui.Context) {
 	}
 	vibrant := c.Vibrancy() && !c.Preferences().ReduceTransparency
 	if s.options.UseBackdrop != nil {
-		vibrant = vibrant && s.options.UseBackdrop(c)
+		vibrant = !c.Preferences().ReduceTransparency && s.options.UseBackdrop(c)
 	}
+	inWindow := !vibrant && s.options.InWindowGlass != nil && s.options.InWindowGlass(c)
 	bg := c.Theme().Background.Alpha(1)
-	if vibrant {
+	switch {
+	case vibrant:
+		c.Root().Background(windowBackdropTint(c))
+	case inWindow:
 		c.Root().Background(ui.Transparent)
-	} else {
+		paintInWindowGlassWallpaper(c)
+	default:
 		c.Root().Background(bg)
 	}
 	height := windowShellHeaderHeight(c)
 	components.WithDialogWindowDrag(c, height, func() {
 		root := ui.Column(c).Fill().Clip()
-		if !vibrant {
+		if !vibrant && !inWindow {
 			root.Background(bg)
 		}
 		root.Children(func() {

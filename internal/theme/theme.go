@@ -43,10 +43,12 @@ const (
 type WindowBackdrop string
 
 const (
-	BackdropNone    WindowBackdrop = ""
-	BackdropTabbed  WindowBackdrop = "tabbed"
-	BackdropMica    WindowBackdrop = "mica"
-	BackdropAcrylic WindowBackdrop = "acrylic"
+	BackdropNone     WindowBackdrop = ""
+	BackdropSystem   WindowBackdrop = "system"
+	BackdropInWindow WindowBackdrop = "in-window"
+	BackdropTabbed   WindowBackdrop = "tabbed"
+	BackdropMica     WindowBackdrop = "mica"
+	BackdropAcrylic  WindowBackdrop = "acrylic"
 )
 
 // TypographyOptions 在主题预设之上自定义界面字体与等宽字体及其字号。
@@ -211,6 +213,10 @@ func (t AppTheme) EffectiveBackdrop(override string) WindowBackdrop {
 	switch strings.ToLower(strings.TrimSpace(override)) {
 	case "none":
 		return BackdropNone
+	case string(BackdropSystem):
+		return BackdropSystem
+	case string(BackdropInWindow):
+		return BackdropInWindow
 	case string(BackdropTabbed):
 		return BackdropTabbed
 	case string(BackdropMica):

@@ -109,14 +109,11 @@ func (a *App) cachedRefsSidebar(p *ProjectUIState, query string) *refsSidebarCac
 
 func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	useBackdrop := a.UsesWindowBackdrop(c)
 	sidebar := ui.Column(c).Key("refs-sidebar").FillWidth().Grow(1).MinHeight(0).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
-	if !useBackdrop {
-		sidebar.Background(a.theme.SidebarBg)
-	}
+	a.applyGlassPanel(c, sidebar, a.theme.SidebarBg)
 	sidebar.Children(func() {
 		// 1. 渲染顶部搜索框与新建书签按钮。
-		a.renderRefsSearchBar(c, p, useBackdrop)
+		a.renderRefsSearchBar(c, p)
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		// 2. 获取缓存后的引用集合，依次渲染工作区、本地/远端书签与标签分组。
@@ -130,10 +127,10 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderRefsSearchBar(c *ui.Context, p *ProjectUIState, useBackdrop bool) {
+func (a *App) renderRefsSearchBar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	searchStrip := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center)
-	if !useBackdrop {
+	if !a.glassChrome(c) {
 		searchStrip.Background(t.Surface)
 	}
 	searchStrip.Children(func() {

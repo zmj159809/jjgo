@@ -648,6 +648,8 @@ func TestWindowBackdropNormalizationAndRoundTrip(t *testing.T) {
 		{"tabbed", "tabbed", "tabbed"},
 		{"mica uppercase trimmed", "  MICA\t", "mica"},
 		{"acrylic mixed case", " Acrylic ", "acrylic"},
+		{"system blur", " System ", "system"},
+		{"in-window glass", "IN-WINDOW", "in-window"},
 		{"none uppercase", "NONE", "none"},
 		{"unknown resets to empty", "vibrancy", ""},
 		{"whitespace resets to empty", "   ", ""},

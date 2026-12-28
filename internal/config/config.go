@@ -429,7 +429,7 @@ func (c *Config) applyDefaults() {
 		c.ThemeID = DefaultThemeID
 	}
 	switch wb := strings.ToLower(strings.TrimSpace(c.WindowBackdrop)); wb {
-	case "tabbed", "mica", "acrylic", "none":
+	case "tabbed", "mica", "acrylic", "system", "in-window", "none":
 		c.WindowBackdrop = wb
 	default:
 		c.WindowBackdrop = ""

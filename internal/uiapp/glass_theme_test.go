@@ -224,6 +224,7 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		Translator:    tr,
 		Theme:         app.ResolveFrameTheme,
 		UseBackdrop:   app.UsesWindowBackdrop,
+		InWindowGlass: app.InWindowGlass,
 		HeaderLeading: app.ViewHeaderLeading,
 		HeaderActions: app.ViewHeaderActions,
 		Content:       app.ViewContent,
@@ -337,13 +338,25 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		t.Fatalf("restored vibrancy refs-sidebar pixel = %v, want transparent A=0", px)
 	}
 
-	// Compositor fallback: SetVibrancy(false) must paint opaque theme background.
+	// Compositor fallback: 有系统材质的平台回退为不透明主题背景；
+	// 未连接桌面合成器时，Linux 自动回退到自绘壁纸和玻璃面板。
 	tt.SetVibrancy(false)
-	if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
-		t.Fatalf("Vibrancy=false titlebar pixel = %v, want opaque A=255", px)
-	}
-	if px := tt.Image().RGBAAt(40, 740); px.A != 255 {
-		t.Fatalf("Vibrancy=false refs-sidebar pixel = %v, want opaque A=255", px)
+	if inWindowGlassSupported() {
+		img := tt.Image()
+		titlebar, corner := img.RGBAAt(640, 2), img.RGBAAt(10, 10)
+		if titlebar.A != 255 {
+			t.Fatalf("in-window glass titlebar pixel = %v, want opaque A=255", titlebar)
+		}
+		if titlebar == corner {
+			t.Fatalf("in-window glass wallpaper should be a gradient, both samples = %v", titlebar)
+		}
+	} else {
+		if px := tt.Image().RGBAAt(640, 2); px.A != 255 {
+			t.Fatalf("Vibrancy=false titlebar pixel = %v, want opaque A=255", px)
+		}
+		if px := tt.Image().RGBAAt(40, 740); px.A != 255 {
+			t.Fatalf("Vibrancy=false refs-sidebar pixel = %v, want opaque A=255", px)
+		}
 	}
 	tt.SetVibrancy(true)
 
@@ -379,6 +392,74 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		if host.minimized != 1 || host.closed != 1 || host.maximized {
 			t.Fatalf("unexpected caption host state: %+v", host)
 		}
+	}
+}
+
+func TestInWindowGlassBackdrop(t *testing.T) {
+	t.Parallel()
+	if !inWindowGlassSupported() {
+		t.Skip("in-window glass fallback is unavailable on this platform")
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+	cfg.ThemeID = theme.ThemeLiquidGlassLight
+	app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
+	t.Cleanup(app.Close)
+	tt := ui.NewTester(app.View, 1280, 820)
+	tt.Frame()
+
+	// 1. 自动模式下未检测到桌面模糊：根背景是自绘壁纸渐变，而不是主题纯色。
+	img := tt.Image()
+	titlebar, corner := img.RGBAAt(640, 2), img.RGBAAt(10, 10)
+	if titlebar.A != 255 || corner.A != 255 {
+		t.Fatalf("in-window wallpaper pixels = %v / %v, want opaque", titlebar, corner)
+	}
+	if titlebar == corner {
+		t.Fatalf("in-window wallpaper should be a gradient, both samples = %v", titlebar)
+	}
+
+	// 2. 侧栏走 glass 材质（与不透明侧栏底色不同），内容卡片保持不透明。
+	attachTestProject(app, "p-glass-inwindow", "glass-inwindow-repo", t.TempDir(), []jj.Revision{
+		{
+			ChangeID:           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			ChangeIDShort:      "aa",
+			CommitID:           "1111111111111111111111111111111111111111",
+			Description:        "feat: in-window glass",
+			CurrentWorkingCopy: true,
+		},
+	})
+	tt.Frame()
+	glassImg := tt.Image()
+	glassSidebar := glassImg.RGBAAt(40, 300)
+	if glassSidebar.A != 255 {
+		t.Fatalf("in-window glass sidebar pixel = %v, want opaque composite over wallpaper", glassSidebar)
+	}
+	if px := glassImg.RGBAAt(640, 410); px.A != 255 {
+		t.Fatalf("log content card pixel under in-window glass = %v, want opaque A=255", px)
+	}
+
+	// 3. WindowBackdrop="none"：关闭玻璃，根背景与侧栏回到不透明主题底色。
+	app.cfg.WindowBackdrop = "none"
+	tt.Frame()
+	opaqueImg := tt.Image()
+	if opaqueSidebar := opaqueImg.RGBAAt(40, 300); opaqueSidebar == glassSidebar {
+		t.Fatalf("opaque sidebar should differ from glass sidebar, both %v", opaqueSidebar)
+	}
+	if a, b := opaqueImg.RGBAAt(640, 2), opaqueImg.RGBAAt(10, 10); a != b {
+		t.Fatalf("opaque fallback titlebar should be flat theme background, got %v / %v", a, b)
+	}
+
+	// 4. Reduce Transparency：即使开着窗口内玻璃也必须回退为不透明底色。
+	app.cfg.WindowBackdrop = ""
+	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
+	tt.Frame()
+	reduceImg := tt.Image()
+	if a, b := reduceImg.RGBAAt(640, 2), reduceImg.RGBAAt(10, 10); a != b {
+		t.Fatalf("ReduceTransparency titlebar should be flat theme background, got %v / %v", a, b)
+	}
+	if reduceImg.RGBAAt(40, 300) == glassSidebar {
+		t.Fatalf("ReduceTransparency sidebar should be opaque, got glass pixel %v", glassSidebar)
 	}
 }
 
@@ -511,23 +592,28 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 		t.Fatalf("Liquid Glass Light swatch missing light/accent bars (light=%v accent=%v rect=%+v)", hasLightSurface, hasLightAccent, lightRect)
 	}
 
+	altLabel, altValue, altBackdrop := "Acrylic", string(theme.BackdropAcrylic), theme.BackdropAcrylic
+	if inWindowGlassSupported() {
+		altLabel, altValue, altBackdrop = "Opaque", "none", theme.BackdropNone
+	}
+
 	// Click Liquid Glass Auto and verify Window Backdrop picker appears.
 	if err := tt.Click("Liquid Glass Auto"); err != nil {
 		t.Fatalf("click Liquid Glass Auto: %v", err)
 	}
-	if !tt.HasText("Window Backdrop") || !tt.HasText("Acrylic") {
-		t.Fatalf("expected Window Backdrop and Acrylic controls after selecting Liquid Glass Auto, texts=%q", tt.Texts())
+	if !tt.HasText("Window Backdrop") || !tt.HasText(altLabel) {
+		t.Fatalf("expected Window Backdrop and %s controls after selecting Liquid Glass Auto, texts=%q", altLabel, tt.Texts())
 	}
 
-	// Click Acrylic and verify live preview & OnBackdropSync callback.
-	if err := tt.Click("Acrylic"); err != nil {
-		t.Fatalf("click Acrylic: %v", err)
+	// Click the non-default backdrop and verify live preview & OnBackdropSync callback.
+	if err := tt.Click(altLabel); err != nil {
+		t.Fatalf("click %s: %v", altLabel, err)
 	}
-	if app.cfg.ThemeID != theme.ThemeLiquidGlass || app.cfg.WindowBackdrop != string(theme.BackdropAcrylic) {
+	if app.cfg.ThemeID != theme.ThemeLiquidGlass || app.cfg.WindowBackdrop != altValue {
 		t.Fatalf("live preview failed: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
 	}
-	if len(synced) == 0 || synced[len(synced)-1] != theme.BackdropAcrylic {
-		t.Fatalf("OnBackdropSync did not receive BackdropAcrylic: %v", synced)
+	if len(synced) == 0 || synced[len(synced)-1] != altBackdrop {
+		t.Fatalf("OnBackdropSync did not receive %q: %v", altBackdrop, synced)
 	}
 
 	// Click Cancel and verify full rollback.
@@ -544,30 +630,34 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 		t.Fatalf("Cancel did not roll back backdrop sync: %v", synced)
 	}
 
-	// Re-open, select Liquid Glass Dark + Mica, click Save, and verify persisted config.
+	// Re-open, select Liquid Glass Dark + 另一种材质，点击 Save，并验证持久化配置。
+	saveLabel, saveValue, saveBackdrop := "Mica", string(theme.BackdropMica), theme.BackdropMica
+	if inWindowGlassSupported() {
+		saveLabel, saveValue, saveBackdrop = "In-Window Glass", "in-window", theme.BackdropInWindow
+	}
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Liquid Glass Dark"); err != nil {
 		t.Fatalf("click Liquid Glass Dark: %v", err)
 	}
-	if err := tt.Click("Mica"); err != nil {
-		t.Fatalf("click Mica: %v", err)
+	if err := tt.Click(saveLabel); err != nil {
+		t.Fatalf("click %s: %v", saveLabel, err)
 	}
 	if err := tt.Click("Save"); err != nil {
 		t.Fatalf("click Save: %v", err)
 	}
-	if app.cfg.ThemeID != theme.ThemeLiquidGlassDark || app.cfg.WindowBackdrop != string(theme.BackdropMica) {
+	if app.cfg.ThemeID != theme.ThemeLiquidGlassDark || app.cfg.WindowBackdrop != saveValue {
 		t.Fatalf("Save did not update in-memory config: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
 	}
-	if synced[len(synced)-1] != theme.BackdropMica {
-		t.Fatalf("Save did not keep BackdropMica synced: %v", synced)
+	if synced[len(synced)-1] != saveBackdrop {
+		t.Fatalf("Save did not keep %q synced: %v", saveBackdrop, synced)
 	}
 
 	persisted, err := config.Load(cfgPath)
 	if err != nil {
 		t.Fatalf("config.Load(%q): %v", cfgPath, err)
 	}
-	if persisted.ThemeID != theme.ThemeLiquidGlassDark || persisted.WindowBackdrop != string(theme.BackdropMica) {
+	if persisted.ThemeID != theme.ThemeLiquidGlassDark || persisted.WindowBackdrop != saveValue {
 		t.Fatalf("persisted config mismatch: theme=%q backdrop=%q", persisted.ThemeID, persisted.WindowBackdrop)
 	}
 }

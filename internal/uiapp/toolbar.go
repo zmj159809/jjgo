@@ -21,7 +21,7 @@ func (a *App) renderAppLogo(c *ui.Context, size float32) {
 func (a *App) renderStandaloneHeader(c *ui.Context) {
 	t := c.Theme()
 	wrap := ui.Column(c.Key("standalone-header-wrap")).FillWidth()
-	if !a.UsesWindowBackdrop(c) {
+	if !a.glassChrome(c) {
 		wrap.Background(a.theme.HeaderBg)
 	}
 	wrap.Children(func() {
@@ -143,7 +143,7 @@ func (a *App) ViewHeaderActions(c *ui.Context) {
 
 func (a *App) renderProjectTabsInline(c *ui.Context) {
 	t := c.Theme()
-	useBackdrop := a.UsesWindowBackdrop(c)
+	useBackdrop := a.glassChrome(c)
 	ui.Row(c).Key("project-tab-bar").Grow(1).MinWidth(0).FillHeight().Gap(t.Space(0.75)).
 		AlignItems(ui.Center).Clip().Children(func() {
 		for _, id := range append([]string(nil), a.projectOrder...) {

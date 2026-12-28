@@ -105,6 +105,8 @@ type App struct {
 	appIcon              ui.ImageSource
 	syncedThemeID        string
 	syncedBackdrop       theme.WindowBackdrop
+	setDesktopBlur       func(theme.WindowBackdrop) bool
+	desktopBlurActive    bool
 	backdropSynced       bool
 	reduceTransparency   bool
 	opLogLimit           int
@@ -343,9 +345,13 @@ func (a *App) ViewToastInset(c *ui.Context) float32 {
 // View 为独立窗口或 Tester 宿主渲染完整的应用界面。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.ResolveFrameTheme(c))
-	if a.UsesWindowBackdrop(c) {
+	switch {
+	case a.UsesWindowBackdrop(c):
+		c.Root().Background(windowBackdropTint(c))
+	case a.InWindowGlass(c):
 		c.Root().Background(ui.Transparent)
-	} else {
+		paintInWindowGlassWallpaper(c)
+	default:
 		c.Root().Background(c.Theme().Background.Alpha(1))
 	}
 	components.WithDialogWindowDrag(c, 0, func() {
@@ -368,7 +374,7 @@ func (a *App) ViewContent(c *ui.Context) {
 	a.installShortcuts(c)
 
 	root := ui.Column(c).Fill()
-	if !a.UsesWindowBackdrop(c) {
+	if !a.glassChrome(c) {
 		root.Background(c.Theme().Background)
 	}
 	root.Children(func() {

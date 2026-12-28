@@ -129,6 +129,8 @@ func TestEffectiveBackdrop(t *testing.T) {
 		{"none", BackdropNone},
 		{" NONE ", BackdropNone},
 		{"tabbed", BackdropTabbed},
+		{"system", BackdropSystem},
+		{"in-window", BackdropInWindow},
 		{" Tabbed ", BackdropTabbed},
 		{"mica", BackdropMica},
 		{" MICA ", BackdropMica},

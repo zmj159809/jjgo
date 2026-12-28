@@ -710,16 +710,27 @@ func (a *App) renderSettingsThemeCard(c *ui.Context) {
 			})
 		}
 		if theme.IsLiquidGlass(a.settingsDlg.ThemeID) {
+			backdropOptions := []struct{ id, key string }{
+				{string(theme.BackdropTabbed), "settings.appearance.backdrop_tabbed"},
+				{string(theme.BackdropAcrylic), "settings.appearance.backdrop_acrylic"},
+				{string(theme.BackdropMica), "settings.appearance.backdrop_mica"},
+				{"none", "settings.appearance.backdrop_none"},
+			}
+			backdropHint := "settings.appearance.backdrop_hint"
+			if inWindowGlassSupported() {
+				backdropOptions = []struct{ id, key string }{
+					{"", "settings.appearance.backdrop_auto"},
+					{string(theme.BackdropSystem), "settings.appearance.backdrop_system"},
+					{string(theme.BackdropInWindow), "settings.appearance.backdrop_in_window"},
+					{"none", "settings.appearance.backdrop_opaque"},
+				}
+				backdropHint = "settings.appearance.backdrop_hint_linux"
+			}
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			components.Text(c, a.tr.T("settings.appearance.backdrop")).FontSize(12).TextColor(t.TextMuted)
 			ui.Row(c.Key("settings-backdrop-row")).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
-				for _, opt := range []struct{ id, key string }{
-					{string(theme.BackdropTabbed), "settings.appearance.backdrop_tabbed"},
-					{string(theme.BackdropAcrylic), "settings.appearance.backdrop_acrylic"},
-					{string(theme.BackdropMica), "settings.appearance.backdrop_mica"},
-					{"none", "settings.appearance.backdrop_none"},
-				} {
-					active := a.settingsDlg.WindowBackdrop == opt.id || (opt.id == string(theme.BackdropTabbed) && a.settingsDlg.WindowBackdrop == "")
+				for _, opt := range backdropOptions {
+					active := a.backdropOptionActive(opt.id)
 					variant := components.ButtonOutline
 					if active {
 						variant = components.ButtonPrimary
@@ -730,7 +741,7 @@ func (a *App) renderSettingsThemeCard(c *ui.Context) {
 					}
 				}
 			})
-			components.Text(c, a.tr.T("settings.appearance.backdrop_hint")).FontSize(11.5).TextColor(t.TextMuted)
+			components.Text(c, a.tr.T(backdropHint)).FontSize(11.5).TextColor(t.TextMuted)
 		}
 	})
 }
@@ -779,6 +790,25 @@ func (a *App) renderSettingsThemePresetCard(c *ui.Context, pr theme.PresetInfo) 
 	if btn.Clicked() {
 		a.settingsDlg.ThemeID = pr.ID
 		a.previewSettings()
+	}
+}
+
+// backdropOptionActive 报告设置页某个窗口背景材质按钮是否为当前选中项。
+func (a *App) backdropOptionActive(id string) bool {
+	cur := a.settingsDlg.WindowBackdrop
+	if inWindowGlassSupported() {
+		switch cur {
+		case "none", string(theme.BackdropSystem), string(theme.BackdropInWindow):
+			return cur == id
+		default:
+			return id == ""
+		}
+	}
+	switch cur {
+	case "", string(theme.BackdropSystem), string(theme.BackdropInWindow):
+		return id == string(theme.BackdropTabbed)
+	default:
+		return id == cur
 	}
 }
 

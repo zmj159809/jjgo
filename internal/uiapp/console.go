@@ -15,7 +15,7 @@ func (a *App) renderStatusBar(c *ui.Context) {
 	p := a.activeProject()
 
 	wrap := ui.Column(c.Key("status-bar-wrap")).FillWidth()
-	if !a.UsesWindowBackdrop(c) {
+	if !a.glassChrome(c) {
 		wrap.Background(a.theme.HeaderBg)
 	}
 	wrap.Children(func() {

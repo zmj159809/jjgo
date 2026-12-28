@@ -185,6 +185,7 @@ func mountMainWindow(refs *runtimeRefs, tr *i18n.Translator, updateSource *updat
 			Translator:    tr,
 			Theme:         app.ResolveFrameTheme,
 			UseBackdrop:   app.UsesWindowBackdrop,
+			InWindowGlass: app.InWindowGlass,
 			HeaderLeading: app.ViewHeaderLeading,
 			HeaderActions: app.ViewHeaderActions,
 			Content:       app.ViewContent,
@@ -193,6 +194,7 @@ func mountMainWindow(refs *runtimeRefs, tr *i18n.Translator, updateSource *updat
 		})
 		win := shell.Window()
 		refs.win = win
+		app.BindDesktopBlur(win)
 		app.SyncWindowBackdrop()
 		_ = win.SetIcon(resources.AppIconPNG)
 		app.SetPostUI(func(fn func()) {
