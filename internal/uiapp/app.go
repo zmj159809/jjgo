@@ -1604,11 +1604,177 @@ func (a *App) initialOpLogLimit() int {
 	return defaultOpLogLimit
 }
 
-func (a *App) ensureAllOperationsLoaded(p *ProjectUIState) {
+func (a *App) ensureRecentOperationsLoaded(p *ProjectUIState) {
 	if p == nil || p.OpsPagination.LoadErr != "" {
 		return
 	}
-	a.loadAllOperations(p)
+	if len(p.Operations) > 0 || !p.OpsPagination.HasMore {
+		return
+	}
+	a.loadRecentOperations(p)
+}
+
+func (a *App) loadRecentOperations(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.OpID == "" {
+		return
+	}
+	if p.OpsPagination.LoadingAll {
+		return
+	}
+	limit := a.initialOpLogLimit()
+	if limit <= 0 {
+		limit = defaultOpLogLimit
+	}
+	p.OpsPagination.LoadGen++
+	gen := p.OpsPagination.LoadGen
+	opID := p.OpID
+	client := p.Project.Client
+	ctx := p.bgContext()
+	p.OpsPagination.LoadingAll = true
+	p.OpsPagination.LoadingKind = opsLoadRecent
+	p.OpsPagination.FailedKind = opsLoadNone
+	p.OpsPagination.FailedIntent = opsLoadIntentNone
+	p.OpsPagination.LoadErr = ""
+
+	a.goBG(func() {
+		ops, err := client.OpLog(ctx, opID, limit+1)
+		a.postUI(func() {
+			if a.isProjectClosed(p) || gen != p.OpsPagination.LoadGen || p.OpID != opID {
+				return
+			}
+			p.OpsPagination.LoadingAll = false
+			p.OpsPagination.LoadingKind = opsLoadNone
+			if err != nil {
+				p.OpsPagination.LoadErr = err.Error()
+				p.OpsPagination.FailedKind = opsLoadRecent
+				p.OpsPagination.FailedIntent = opsLoadIntentNone
+				return
+			}
+			hasMore := len(ops) > limit
+			if hasMore {
+				ops = ops[:limit]
+			}
+			p.Operations = ops
+			p.OpsPagination.HasMore = hasMore
+			if !hasMore {
+				p.OpsPagination.LoadedOpID = opID
+			} else {
+				p.OpsPagination.LoadedOpID = ""
+			}
+			p.OpsPagination.LoadErr = ""
+			p.OpsPagination.FailedKind = opsLoadNone
+			p.OpsPagination.FailedIntent = opsLoadIntentNone
+
+			prevSelected := p.SelectedOpID
+			opIdx := p.resolveOpSelectionRow(p.Operations)
+			if opIdx >= 0 && opIdx < len(p.Operations) {
+				op := p.Operations[opIdx]
+				p.SelectedOpID = op.ID
+				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
+					a.loadOpShow(p, opID, op.ID)
+				}
+			} else {
+				p.SelectedOpID = ""
+				p.OpSelectedRow = -1
+				p.OpShowText = ""
+			}
+		})
+	})
+}
+
+func (a *App) loadMoreOperations(p *ProjectUIState, intent opsLoadIntent) {
+	if p == nil || p.Project == nil || p.OpID == "" {
+		return
+	}
+	if p.OpsPagination.LoadingAll || !p.OpsPagination.HasMore {
+		return
+	}
+	step := a.initialOpLogLimit()
+	if step <= 0 {
+		step = defaultOpLogLimit
+	}
+	limit := len(p.Operations) + step
+	prevView := a.cachedOpsPageView(p)
+	prevPage := prevView.Page
+	prevTotalPages := prevView.TotalPages
+	prevBucketKey := prevView.ActiveBucket.Key
+	prevTimeUnit := p.OpsPagination.TimeUnit
+
+	p.OpsPagination.LoadGen++
+	gen := p.OpsPagination.LoadGen
+	opID := p.OpID
+	client := p.Project.Client
+	ctx := p.bgContext()
+	p.OpsPagination.LoadingAll = true
+	p.OpsPagination.LoadingKind = opsLoadMore
+	p.OpsPagination.FailedKind = opsLoadNone
+	p.OpsPagination.FailedIntent = opsLoadIntentNone
+	p.OpsPagination.LoadErr = ""
+
+	a.goBG(func() {
+		ops, err := client.OpLog(ctx, opID, limit+1)
+		a.postUI(func() {
+			if a.isProjectClosed(p) || gen != p.OpsPagination.LoadGen || p.OpID != opID {
+				return
+			}
+			p.OpsPagination.LoadingAll = false
+			p.OpsPagination.LoadingKind = opsLoadNone
+			if err != nil {
+				p.OpsPagination.LoadErr = err.Error()
+				p.OpsPagination.FailedKind = opsLoadMore
+				p.OpsPagination.FailedIntent = intent
+				return
+			}
+			hasMore := len(ops) > limit
+			if hasMore {
+				ops = ops[:limit]
+			}
+			p.Operations = ops
+			p.OpsPagination.HasMore = hasMore
+			if !hasMore {
+				p.OpsPagination.LoadedOpID = opID
+			} else {
+				p.OpsPagination.LoadedOpID = ""
+			}
+			p.OpsPagination.LoadErr = ""
+			p.OpsPagination.FailedKind = opsLoadNone
+			p.OpsPagination.FailedIntent = opsLoadIntentNone
+
+			newView := a.cachedOpsPageView(p)
+			switch intent {
+			case opsLoadIntentNextPage:
+				if p.OpsPagination.TimeUnit == prevTimeUnit && newView.ActiveBucket.Key == prevBucketKey && newView.TotalPages > prevTotalPages {
+					p.OpsPagination.Page = prevPage + 1
+					p.OpList.ScrollTo(0, ui.Start)
+				}
+			case opsLoadIntentNextPeriod:
+				if p.OpsPagination.TimeUnit == prevTimeUnit && prevTimeUnit != opsTimeAll && p.OpsPagination.SelectedBucket == prevBucketKey {
+					for i, b := range newView.Buckets {
+						if b.Key == prevBucketKey && i+1 < len(newView.Buckets) {
+							p.OpsPagination.SelectedBucket = newView.Buckets[i+1].Key
+							p.OpsPagination.Page = 1
+							p.OpList.ScrollTo(0, ui.Start)
+							break
+						}
+					}
+				}
+			}
+
+			prevSelected := p.SelectedOpID
+			opIdx := p.resolveOpSelectionRow(p.Operations)
+			if opIdx >= 0 && opIdx < len(p.Operations) {
+				op := p.Operations[opIdx]
+				p.SelectedOpID = op.ID
+				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
+					a.loadOpShow(p, opID, op.ID)
+				}
+			} else {
+				p.SelectedOpID = ""
+				p.OpSelectedRow = -1
+				p.OpShowText = ""
+			}
+		})
+	})
 }
 
 func (a *App) loadAllOperations(p *ProjectUIState) {
@@ -1627,6 +1793,9 @@ func (a *App) loadAllOperations(p *ProjectUIState) {
 	client := p.Project.Client
 	ctx := p.bgContext()
 	p.OpsPagination.LoadingAll = true
+	p.OpsPagination.LoadingKind = opsLoadAll
+	p.OpsPagination.FailedKind = opsLoadNone
+	p.OpsPagination.FailedIntent = opsLoadIntentNone
 	p.OpsPagination.LoadErr = ""
 
 	a.goBG(func() {
@@ -1636,14 +1805,19 @@ func (a *App) loadAllOperations(p *ProjectUIState) {
 				return
 			}
 			p.OpsPagination.LoadingAll = false
+			p.OpsPagination.LoadingKind = opsLoadNone
 			if err != nil {
 				p.OpsPagination.LoadErr = err.Error()
+				p.OpsPagination.FailedKind = opsLoadAll
+				p.OpsPagination.FailedIntent = opsLoadIntentNone
 				return
 			}
 			p.Operations = ops
 			p.OpsPagination.HasMore = false
 			p.OpsPagination.LoadedOpID = opID
 			p.OpsPagination.LoadErr = ""
+			p.OpsPagination.FailedKind = opsLoadNone
+			p.OpsPagination.FailedIntent = opsLoadIntentNone
 
 			prevSelected := p.SelectedOpID
 			opIdx := p.resolveOpSelectionRow(p.Operations)
@@ -2467,7 +2641,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 			p.Preview.resetContent()
 		}
 	case ViewOperations:
-		a.ensureAllOperationsLoaded(p)
+		a.ensureRecentOperationsLoaded(p)
 		if p.SelectedOpID != "" && p.OpShowText == "" && !p.OpShowLoading {
 			a.loadOpShow(p, p.OpID, p.SelectedOpID)
 		}

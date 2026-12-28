@@ -82,12 +82,20 @@ func (a *App) cachedOpsPageView(p *ProjectUIState) opsPageView {
 func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	if len(p.Operations) == 0 {
-		msg := a.tr.T("ops.empty")
-		if p.OpsPagination.LoadingAll {
-			msg = a.tr.T("status.loading")
-		}
-		ui.Column(c).Key("ops-view-empty").Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-			components.Text(c, msg).TextColor(t.TextMuted)
+		ui.Column(c).Key("ops-view-empty").Fill().Center().Gap(t.Space(2)).Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
+			switch {
+			case p.OpsPagination.LoadingAll:
+				components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
+			case p.OpsPagination.LoadErr != "":
+				errText := a.tr.Tf("ops.load_recent_err", p.OpsPagination.LoadErr)
+				components.Text(c, errText).FontSize(12).TextColor(t.Danger).MaxWidth(420).Tooltip(errText)
+				components.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), components.ButtonOutline).
+					Padding(t.Space(0.5), t.Space(2)).OnClick(func() {
+					a.loadRecentOperations(p)
+				})
+			default:
+				components.Text(c, a.tr.T("ops.empty")).TextColor(t.TextMuted)
+			}
 		})
 		return
 	}
@@ -237,10 +245,10 @@ func (a *App) renderOpsTimeToolbar(c *ui.Context, p *ProjectUIState, view opsPag
 			key   string
 			label string
 		}{
-			{opsTimeAll, "all", a.tr.T("ops.time.all")},
 			{opsTimeDay, "day", a.tr.T("ops.time.day")},
 			{opsTimeWeek, "week", a.tr.T("ops.time.week")},
 			{opsTimeMonth, "month", a.tr.T("ops.time.month")},
+			{opsTimeAll, "all", a.tr.T("ops.time.all")},
 		}
 		for _, u := range units {
 			unit := u.unit
@@ -306,14 +314,17 @@ func (a *App) renderOpsTimeToolbar(c *ui.Context, p *ProjectUIState, view opsPag
 			if view.ActiveBucketIndex >= 0 && view.ActiveBucketIndex < len(view.Buckets)-1 {
 				nextKey = view.Buckets[view.ActiveBucketIndex+1].Key
 			}
+			canLoadMorePeriod := nextKey == "" && p.OpsPagination.HasMore && !p.OpsPagination.LoadingAll
 			components.Button(c.Key("ops-period-next"), "›", components.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.25)).
 				Label(a.tr.T("ops.period.next")).Tooltip(a.tr.T("ops.period.next")).
-				Disabled(nextKey == "").OnClick(func() {
+				Disabled(nextKey == "" && !canLoadMorePeriod).OnClick(func() {
 				if nextKey != "" {
 					p.OpsPagination.SelectedBucket = nextKey
 					p.OpsPagination.Page = 1
 					p.OpList.ScrollTo(0, ui.Start)
+				} else if canLoadMorePeriod {
+					a.loadMoreOperations(p, opsLoadIntentNextPeriod)
 				}
 			})
 		}
@@ -322,18 +333,34 @@ func (a *App) renderOpsTimeToolbar(c *ui.Context, p *ProjectUIState, view opsPag
 			ui.Spacer(c)
 			switch {
 			case p.OpsPagination.LoadingAll:
-				components.Text(c, a.tr.T("ops.loading_all")).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				loadingKey := "ops.loading_all"
+				if p.OpsPagination.LoadingKind == opsLoadMore {
+					loadingKey = "ops.loading_more"
+				}
+				components.Text(c, a.tr.T(loadingKey)).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			case p.OpsPagination.LoadErr != "":
-				errText := a.tr.Tf("ops.load_err", p.OpsPagination.LoadErr)
+				errKey := "ops.load_err"
+				if p.OpsPagination.FailedKind == opsLoadMore {
+					errKey = "ops.load_more_err"
+				}
+				errText := a.tr.Tf(errKey, p.OpsPagination.LoadErr)
 				components.Text(c, errText).FontSize(12).TextColor(t.Danger).SingleLine().Ellipsis("…").MaxWidth(220).Tooltip(errText)
 				components.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), components.ButtonOutline).
 					Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
-					a.loadAllOperations(p)
+					if p.OpsPagination.FailedKind == opsLoadMore {
+						a.loadMoreOperations(p, p.OpsPagination.FailedIntent)
+					} else {
+						a.loadAllOperations(p)
+					}
 				})
 			case p.OpsPagination.HasMore:
-				components.Button(c.Key("ops-load-all"), a.tr.T("ops.load_all"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
-					a.loadAllOperations(p)
+				hint := a.tr.Tf("ops.loaded_recent", len(p.Operations))
+				ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					components.Text(c, hint).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Tooltip(hint)
+					components.Button(c.Key("ops-load-all"), a.tr.T("ops.load_all"), components.ButtonOutline).
+						Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
+						a.loadAllOperations(p)
+					})
 				})
 			}
 		}
@@ -346,7 +373,11 @@ func (a *App) renderOpsPaginationBar(c *ui.Context, p *ProjectUIState, view opsP
 	t := c.Theme()
 	ui.Box(c).FillWidth().Height(1).Background(t.Border)
 	ui.Row(c.Key("ops-pagination-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-		summary := a.tr.Tf("ops.page.range", view.RangeStart, view.RangeEnd, len(view.ActiveBucket.Operations))
+		rangeKey := "ops.page.range"
+		if p.OpsPagination.HasMore && (p.OpsPagination.TimeUnit == opsTimeAll || view.ActiveBucketIndex == len(view.Buckets)-1) {
+			rangeKey = "ops.page.range_more"
+		}
+		summary := a.tr.Tf(rangeKey, view.RangeStart, view.RangeEnd, len(view.ActiveBucket.Operations))
 		if span := formatOpsPageSpan(view.PageOldestTime, view.PageNewestTime); span != "" {
 			summary += " · " + span
 		}
@@ -397,12 +428,20 @@ func (a *App) renderOpsPaginationBar(c *ui.Context, p *ProjectUIState, view opsP
 				p.OpList.ScrollTo(0, ui.Start)
 			})
 
+			canLoadMorePage := view.Page >= view.TotalPages &&
+				p.OpsPagination.HasMore &&
+				!p.OpsPagination.LoadingAll &&
+				(p.OpsPagination.TimeUnit == opsTimeAll || view.ActiveBucketIndex == len(view.Buckets)-1)
 			components.Button(c.Key("ops-page-next"), "›", components.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.25)).
 				Label(a.tr.T("ops.page.next")).Tooltip(a.tr.T("ops.page.next")).
-				Disabled(view.Page >= view.TotalPages).OnClick(func() {
-				p.OpsPagination.Page = nextPage
-				p.OpList.ScrollTo(0, ui.Start)
+				Disabled(view.Page >= view.TotalPages && !canLoadMorePage).OnClick(func() {
+				if view.Page < view.TotalPages {
+					p.OpsPagination.Page = nextPage
+					p.OpList.ScrollTo(0, ui.Start)
+				} else if canLoadMorePage {
+					a.loadMoreOperations(p, opsLoadIntentNextPage)
+				}
 			})
 			components.Button(c.Key("ops-page-last"), "»", components.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.25)).

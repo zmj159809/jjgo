@@ -375,7 +375,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		FileSplitRatio:         30,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
-		OpsPagination:          opsPaginationState{Page: 1, PageSize: defaultOpsPageSize},
+		OpsPagination:          opsPaginationState{TimeUnit: opsTimeDay, Page: 1, PageSize: defaultOpsPageSize},
 		wcCheckPtrs:            make(map[string]*bool),
 		reviewCheckPtrs:        make(map[string]*bool),
 		DiffLayout:             diffLayout,
@@ -997,6 +997,41 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 	}
 }
 
+func (p *ProjectUIState) tryPrependFullOperations(opID string, incoming []jj.Operation) bool {
+	if p == nil || len(incoming) == 0 || len(p.Operations) == 0 {
+		return false
+	}
+	isFull := !p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID != ""
+	if !isFull && len(p.Operations) <= len(incoming) {
+		return false
+	}
+	prevHead := p.Operations[0].ID
+	idx := slices.IndexFunc(incoming, func(op jj.Operation) bool { return op.ID == prevHead })
+	if idx < 0 {
+		return false
+	}
+	if idx > 0 {
+		merged := make([]jj.Operation, 0, idx+len(p.Operations))
+		merged = append(merged, incoming[:idx]...)
+		merged = append(merged, p.Operations...)
+		for i := idx; i < len(merged); i++ {
+			merged[i].Current = false
+		}
+		p.Operations = merged
+	}
+	p.OpsPagination.LoadGen++
+	p.OpsPagination.LoadingAll = false
+	p.OpsPagination.LoadingKind = opsLoadNone
+	p.OpsPagination.FailedKind = opsLoadNone
+	p.OpsPagination.FailedIntent = opsLoadIntentNone
+	p.OpsPagination.LoadErr = ""
+	if isFull {
+		p.OpsPagination.HasMore = false
+		p.OpsPagination.LoadedOpID = opID
+	}
+	return true
+}
+
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	prevOpID := p.OpID
 	if p.OpID != "" && p.OpID != snap.OpID {
@@ -1015,14 +1050,17 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.Tags = snap.Tags
 	p.Remotes = snap.Remotes
 
-	preserveFullOps := prevOpID == snap.OpID &&
-		p.OpsPagination.LoadedOpID == snap.OpID &&
-		!p.OpsPagination.HasMore &&
-		len(p.Operations) >= len(snap.Operations)
-	if !preserveFullOps {
+	preserveLoadedOps := prevOpID == snap.OpID &&
+		len(p.Operations) > 0 &&
+		((!p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID == snap.OpID && len(p.Operations) >= len(snap.Operations)) ||
+			(p.OpsPagination.HasMore && len(p.Operations) > len(snap.Operations)))
+	if !preserveLoadedOps && !p.tryPrependFullOperations(snap.OpID, snap.Operations) {
 		p.Operations = snap.Operations
 		p.OpsPagination.LoadGen++
 		p.OpsPagination.LoadingAll = false
+		p.OpsPagination.LoadingKind = opsLoadNone
+		p.OpsPagination.FailedKind = opsLoadNone
+		p.OpsPagination.FailedIntent = opsLoadIntentNone
 		p.OpsPagination.LoadErr = ""
 		p.OpsPagination.HasMore = snap.OpsHasMore
 		if !snap.OpsHasMore {
@@ -1063,7 +1101,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.OpShowText = ""
 	}
 
-	if p.ActiveView == ViewOperations && p.OpsPagination.HasMore {
-		a.ensureAllOperationsLoaded(p)
+	if p.ActiveView == ViewOperations && len(p.Operations) == 0 && p.OpsPagination.HasMore {
+		a.ensureRecentOperationsLoaded(p)
 	}
 }

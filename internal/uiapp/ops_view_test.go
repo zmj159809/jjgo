@@ -289,9 +289,25 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 		}
 	}
 
-	assertNoOverflow("initial all mode")
+	assertNoOverflow("initial day mode")
+	if p.OpsPagination.TimeUnit != opsTimeDay || !tt.HasText("2026-12-08 (27)") {
+		t.Fatalf("expected initial Day mode 2026-12-08 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	dayRect, okDay := tt.Find("Day")
+	weekRect, okWeek := tt.Find("Week")
+	monthRect, okMonth := tt.Find("Month")
+	allRect, okAll := tt.Find("All")
+	if !okDay || !okWeek || !okMonth || !okAll || !(dayRect.X < weekRect.X && weekRect.X < monthRect.X && monthRect.X < allRect.X) {
+		t.Fatalf("expected toolbar order Day < Week < Month < All, rects=(%v,%+v) (%v,%+v) (%v,%+v) (%v,%+v)",
+			okDay, dayRect, okWeek, weekRect, okMonth, monthRect, okAll, allRect)
+	}
+	if err := tt.Click("All"); err != nil {
+		t.Fatalf("click All: %v", err)
+	}
+	tt.Frame()
+	assertNoOverflow("all mode")
 	if !tt.HasText("1-50 / 62") || !tt.HasText("1 / 2") {
-		t.Fatalf("expected 1-50 / 62 and 1 / 2 on initial render, texts=%q", tt.Texts())
+		t.Fatalf("expected 1-50 / 62 and 1 / 2 on All mode, texts=%q", tt.Texts())
 	}
 
 	if err := tt.Click("Next page"); err != nil {
@@ -467,10 +483,12 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 		{ID: "op-2", Description: "second op", User: "tester", Time: "2026-12-08 02:00:00 +0800"},
 		{ID: "op-1", Description: "root op", User: "tester", Time: "1970-01-01 00:00:00 +0000", Root: true},
 	}
+	var opLogCalls atomic.Int32
 	var failFirst atomic.Bool
 	failFirst.Store(true)
 	runner := opsMockRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
 		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			opLogCalls.Add(1)
 			if failFirst.Swap(false) {
 				return jj.RunResult{Err: errors.New("transient op log error")}
 			}
@@ -497,7 +515,19 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 		Operations: fullOps[:2],
 		OpsHasMore: true,
 	}, app)
-	waitUntil(t, tt, q, "initial full-load error", func() bool {
+	tt.Frame()
+	tt.Frame()
+	if opLogCalls.Load() != 0 {
+		t.Fatalf("truncated snapshot must not eagerly fetch full history, calls=%d", opLogCalls.Load())
+	}
+	if !tt.HasText("1-2 / 2+") || !tt.HasText("Showing latest 2") || !tt.HasText("Load All") {
+		t.Fatalf("expected 2+ hint and Load All button, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Load All"); err != nil {
+		t.Fatalf("click Load All: %v", err)
+	}
+	waitUntil(t, tt, q, "full-load error after clicking Load All", func() bool {
 		return !p.OpsPagination.LoadingAll && p.OpsPagination.LoadErr != ""
 	})
 	if len(p.Operations) != 2 || !p.OpsPagination.HasMore || !tt.HasText("Retry") {
@@ -514,6 +544,7 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 	if p.OpsPagination.LoadedOpID != "op-4" || p.OpsPagination.LoadErr != "" {
 		t.Fatalf("unexpected pagination state after retry: %+v", p.OpsPagination)
 	}
+	callsAfterFull := opLogCalls.Load()
 
 	p.SelectedOpID = "op-1"
 	p.applySnapshot(workspace.Snapshot{
@@ -525,9 +556,220 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 		t.Fatalf("same-op snapshot must preserve full ops and selection: len=%d hasMore=%v sel=%q",
 			len(p.Operations), p.OpsPagination.HasMore, p.SelectedOpID)
 	}
+
+	op5 := jj.Operation{ID: "op-5", Description: "newest op", User: "tester", Time: "2026-12-08 05:00:00 +0800", Current: true}
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-5",
+		Operations: []jj.Operation{op5, fullOps[0]},
+		OpsHasMore: true,
+	}, app)
+	if len(p.Operations) != 5 || p.Operations[0].ID != "op-5" || !p.Operations[0].Current || p.Operations[1].Current ||
+		p.OpsPagination.HasMore || p.OpsPagination.LoadedOpID != "op-5" || opLogCalls.Load() != callsAfterFull {
+		t.Fatalf("overlapping op change must prepend without refetching: len=%d head=%q headCur=%v prevCur=%v hasMore=%v loaded=%q calls=%d->%d",
+			len(p.Operations), p.Operations[0].ID, p.Operations[0].Current, p.Operations[1].Current,
+			p.OpsPagination.HasMore, p.OpsPagination.LoadedOpID, callsAfterFull, opLogCalls.Load())
+	}
+
+	op100 := jj.Operation{ID: "op-100", Description: "far ahead", User: "tester", Time: "2026-12-09 01:00:00 +0800", Current: true}
+	op99 := jj.Operation{ID: "op-99", Description: "far ahead prev", User: "tester", Time: "2026-12-09 00:00:00 +0800"}
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-100",
+		Operations: []jj.Operation{op100, op99},
+		OpsHasMore: true,
+	}, app)
+	tt.Frame()
+	if len(p.Operations) != 2 || !p.OpsPagination.HasMore || p.OpsPagination.LoadedOpID != "" || opLogCalls.Load() != callsAfterFull {
+		t.Fatalf("non-overlapping op change must fall back to truncated snapshot without refetching: len=%d hasMore=%v loaded=%q calls=%d->%d",
+			len(p.Operations), p.OpsPagination.HasMore, p.OpsPagination.LoadedOpID, callsAfterFull, opLogCalls.Load())
+	}
 }
 
-func TestOperationsViewAutoLoadsFullHistory_Slow(t *testing.T) {
+func TestOperationsViewEmptyLoadErrorAndRetry(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+
+	recentOps := []jj.Operation{
+		{ID: "op-3", Description: "op three", User: "tester", Time: "2026-12-08 03:00:00 +0800", Current: true},
+		{ID: "op-2", Description: "op two", User: "tester", Time: "2026-12-08 02:00:00 +0800"},
+	}
+	var failFirst atomic.Bool
+	failFirst.Store(true)
+	var sawLimit string
+	runner := opsMockRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			for i := 0; i < len(req.Args)-1; i++ {
+				if req.Args[i] == "-n" {
+					sawLimit = req.Args[i+1]
+				}
+			}
+			if failFirst.Swap(false) {
+				return jj.RunResult{Err: errors.New("initial op log error")}
+			}
+			var sb strings.Builder
+			for _, op := range recentOps {
+				b, _ := json.Marshal(op)
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+			return jj.RunResult{Stdout: sb.String()}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "show" {
+			return jj.RunResult{Stdout: "op show detail"}
+		}
+		return jj.RunResult{}
+	})
+
+	app.opLogLimit = 1
+	p := attachTestProject(app, "p-ops-empty-retry", "ops-empty-retry", "/tmp/ops-empty-retry", nil)
+	p.Project.Client = jj.NewClient(p.Path, runner)
+	p.OpID = "op-3"
+	p.OpsPagination.HasMore = true
+
+	app.setActiveView(p, ViewOperations)
+	waitUntil(t, tt, q, "empty load error", func() bool {
+		return !p.OpsPagination.LoadingAll && p.OpsPagination.LoadErr != ""
+	})
+	if sawLimit != "2" || !tt.HasText("Retry") || !tt.HasText("Failed to load operations:") {
+		t.Fatalf("expected bounded initial fetch -n 2 and retry UI, sawLimit=%q texts=%q", sawLimit, tt.Texts())
+	}
+
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("click Retry: %v", err)
+	}
+	waitUntil(t, tt, q, "empty retry succeeds", func() bool {
+		return !p.OpsPagination.LoadingAll && len(p.Operations) == 1 && p.OpsPagination.HasMore
+	})
+	if !tt.HasText("1-1 / 1+") || !tt.HasText("Showing latest 1") {
+		t.Fatalf("expected capped recent ops after retry, texts=%q", tt.Texts())
+	}
+}
+
+func TestOperationsViewLoadMoreOnNextPageAndPeriod(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.opLogLimit = 2
+
+	allOps := []jj.Operation{
+		{ID: "op-5", Description: "day8 op5", User: "tester", Time: "2026-12-08 05:00:00 +0800", Current: true},
+		{ID: "op-4", Description: "day8 op4", User: "tester", Time: "2026-12-08 04:00:00 +0800"},
+		{ID: "op-3", Description: "day8 op3", User: "tester", Time: "2026-12-08 03:00:00 +0800"},
+		{ID: "op-2", Description: "day7 op2", User: "tester", Time: "2026-12-07 02:00:00 +0800"},
+		{ID: "op-1", Description: "day7 op1", User: "tester", Time: "2026-12-07 01:00:00 +0800", Root: true},
+	}
+	var failNext atomic.Bool
+	var limits []int
+	runner := opsMockRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			lim := 0
+			for i := 0; i < len(req.Args)-1; i++ {
+				if req.Args[i] == "-n" {
+					fmt.Sscanf(req.Args[i+1], "%d", &lim)
+				}
+			}
+			limits = append(limits, lim)
+			if failNext.Swap(false) {
+				return jj.RunResult{Err: errors.New("load more boom")}
+			}
+			end := len(allOps)
+			if lim > 0 && lim < end {
+				end = lim
+			}
+			var sb strings.Builder
+			for _, op := range allOps[:end] {
+				b, _ := json.Marshal(op)
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+			return jj.RunResult{Stdout: sb.String()}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "show" {
+			return jj.RunResult{Stdout: "op show detail"}
+		}
+		return jj.RunResult{}
+	})
+
+	p := attachTestProject(app, "p-ops-more", "ops-more", "/tmp/ops-more", nil)
+	p.Project.Client = jj.NewClient(p.Path, runner)
+	p.ActiveView = ViewOperations
+	p.OpsPagination.PageSize = 1
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-5",
+		Operations: allOps[:2],
+		OpsHasMore: true,
+	}, app)
+	tt.Frame()
+	tt.Frame()
+
+	// Move from page 1 to page 2 within loaded items (no extra CLI call).
+	if err := tt.Click("Next page"); err != nil {
+		t.Fatalf("click Next page 1->2: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.Page != 2 || len(limits) != 0 {
+		t.Fatalf("expected in-memory page 2 with 0 op log calls, page=%d calls=%v", p.OpsPagination.Page, limits)
+	}
+
+	// Simulate one transient failure on load-more, verify Retry preserves next-page intent.
+	failNext.Store(true)
+	if err := tt.Click("Next page"); err != nil {
+		t.Fatalf("click Next page at end (fail): %v", err)
+	}
+	waitUntil(t, tt, q, "load more error", func() bool {
+		return !p.OpsPagination.LoadingAll && p.OpsPagination.LoadErr != ""
+	})
+	if !tt.HasText("Failed to load more:") || !tt.HasText("Retry") {
+		t.Fatalf("expected load more error and Retry, texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Retry"); err != nil {
+		t.Fatalf("click Retry after load more error: %v", err)
+	}
+	waitUntil(t, tt, q, "retry load more succeeds and advances to page 3", func() bool {
+		return !p.OpsPagination.LoadingAll && len(p.Operations) == 4 && p.OpsPagination.Page == 3 && p.OpsPagination.HasMore
+	})
+	if limits[len(limits)-1] != 5 {
+		t.Fatalf("expected -n 5 (2+2+1), got limits=%v", limits)
+	}
+
+	// Older period switches locally to 2026-12-07 without refetching.
+	callsBeforePeriod := len(limits)
+	if err := tt.Click("Older period"); err != nil {
+		t.Fatalf("click Older period to 2026-12-07: %v", err)
+	}
+	tt.Frame()
+	if p.OpsPagination.SelectedBucket != "2026-12-07" || len(limits) != callsBeforePeriod {
+		t.Fatalf("expected local switch to 2026-12-07, bucket=%q calls=%d->%d", p.OpsPagination.SelectedBucket, callsBeforePeriod, len(limits))
+	}
+
+	// New op overlapping the expanded partial list (len 4 > incoming len 2) must prepend and keep HasMore=true.
+	op6 := jj.Operation{ID: "op-6", Description: "day9 op6", User: "tester", Time: "2026-12-09 01:00:00 +0800", Current: true}
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-6",
+		Operations: []jj.Operation{op6, allOps[0]},
+		OpsHasMore: true,
+	}, app)
+	if len(p.Operations) != 5 || p.Operations[0].ID != "op-6" || !p.OpsPagination.HasMore || p.OpsPagination.LoadedOpID != "" {
+		t.Fatalf("overlapping op change on expanded partial list must prepend and keep HasMore=true: len=%d head=%q hasMore=%v loaded=%q",
+			len(p.Operations), p.Operations[0].ID, p.OpsPagination.HasMore, p.OpsPagination.LoadedOpID)
+	}
+	p.Operations = allOps[:4]
+	p.OpID = "op-5"
+	p.OpsPagination.SelectedBucket = "2026-12-07"
+	p.OpsPagination.Page = 1
+	tt.Frame()
+
+	// Next page on oldest bucket (2026-12-07, currently 1 page) loads remaining ops and advances to page 2.
+	if err := tt.Click("Next page"); err != nil {
+		t.Fatalf("click Next page on oldest bucket: %v", err)
+	}
+	waitUntil(t, tt, q, "second load more reaches end", func() bool {
+		return !p.OpsPagination.LoadingAll && len(p.Operations) == 5 && !p.OpsPagination.HasMore && p.OpsPagination.Page == 2
+	})
+	if limits[len(limits)-1] != 7 || !tt.HasText("day7 op1") {
+		t.Fatalf("expected -n 7 (4+2+1) and root op visible on page 2, limits=%v texts=%q", limits, tt.Texts())
+	}
+}
+
+func TestOperationsViewLoadsRecentThenAllOnDemand_Slow(t *testing.T) {
 	markSlowTest(t)
 	t.Parallel()
 	dir := createRealTestRepo(t)
@@ -556,6 +798,26 @@ func TestOperationsViewAutoLoadsFullHistory_Slow(t *testing.T) {
 	if err := tt.Click("Operations"); err != nil {
 		t.Fatalf("click Operations: %v", err)
 	}
+	tt.Frame()
+	tt.Frame()
+	if p.OpsPagination.LoadingAll || !p.OpsPagination.HasMore || len(p.Operations) != 3 {
+		t.Fatalf("entering Operations must keep capped recent ops until Load All: len=%d hasMore=%v loading=%v",
+			len(p.Operations), p.OpsPagination.HasMore, p.OpsPagination.LoadingAll)
+	}
+	if !tt.HasText("Load All") || !tt.HasText("Showing latest 3") || p.OpsPagination.TimeUnit != opsTimeDay {
+		t.Fatalf("expected default Day view with Load All and Showing latest 3, state=%+v texts=%q", p.OpsPagination, tt.Texts())
+	}
+	if err := tt.Click("All"); err != nil {
+		t.Fatalf("click All: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("1-3 / 3+") {
+		t.Fatalf("expected 3+ hint in All mode, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Load All"); err != nil {
+		t.Fatalf("click Load All: %v", err)
+	}
 	waitUntil(t, tt, q, "full operations history loaded down to root", func() bool {
 		return !p.OpsPagination.LoadingAll && !p.OpsPagination.HasMore &&
 			p.OpsPagination.LoadedOpID == p.OpID &&
@@ -578,6 +840,18 @@ func TestOperationsViewAutoLoadsFullHistory_Slow(t *testing.T) {
 	app.refreshProjectAtOp(p, p.OpID)
 	waitUntil(t, tt, q, "same-op refresh preserves full operations", func() bool {
 		return !p.Loading && len(p.Operations) == totalLoaded && !p.OpsPagination.HasMore
+	})
+
+	if r := runner.Run(t.Context(), jj.RunRequest{
+		Dir:  dir,
+		Args: []string{"describe", "-m", "ops history step 5"},
+	}); r.Err != nil {
+		t.Fatalf("jj describe step 5: %v (%s)", r.Err, r.Stderr)
+	}
+	app.RefreshProject(p, false)
+	waitUntil(t, tt, q, "new op incrementally prepends onto full history", func() bool {
+		return !p.Loading && len(p.Operations) == totalLoaded+1 && !p.OpsPagination.HasMore &&
+			p.Operations[len(p.Operations)-1].Root
 	})
 }
 

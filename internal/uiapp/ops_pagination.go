@@ -46,6 +46,23 @@ type opsPageSummary struct {
 	TimeRange string
 }
 
+type opsLoadKind uint8
+
+const (
+	opsLoadNone opsLoadKind = iota
+	opsLoadRecent
+	opsLoadMore
+	opsLoadAll
+)
+
+type opsLoadIntent uint8
+
+const (
+	opsLoadIntentNone opsLoadIntent = iota
+	opsLoadIntentNextPage
+	opsLoadIntentNextPeriod
+)
+
 type opsPaginationState struct {
 	TimeUnit       opsTimeUnit
 	SelectedBucket string
@@ -53,6 +70,9 @@ type opsPaginationState struct {
 	PageSize       int
 	HasMore        bool
 	LoadingAll     bool
+	LoadingKind    opsLoadKind
+	FailedKind     opsLoadKind
+	FailedIntent   opsLoadIntent
 	LoadedOpID     string
 	LoadErr        string
 	LoadGen        uint64

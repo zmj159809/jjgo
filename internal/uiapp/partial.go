@@ -1005,21 +1005,8 @@ func (a *App) mergeSyncedOperations(p *ProjectUIState, res workspace.WorkingCopy
 		p.OpsPagination.LoadedOpID = ""
 		return
 	}
-	if !p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID != "" && len(p.Operations) > 0 {
-		prevHead := p.Operations[0].ID
-		if idx := slices.IndexFunc(res.Operations, func(op jj.Operation) bool { return op.ID == prevHead }); idx >= 0 {
-			if idx > 0 {
-				merged := make([]jj.Operation, 0, idx+len(p.Operations))
-				merged = append(merged, res.Operations[:idx]...)
-				merged = append(merged, p.Operations...)
-				for i := idx; i < len(merged); i++ {
-					merged[i].Current = false
-				}
-				p.Operations = merged
-			}
-			p.OpsPagination.LoadedOpID = res.OpID
-			return
-		}
+	if p.tryPrependFullOperations(res.OpID, res.Operations) {
+		return
 	}
 	p.Operations = res.Operations
 	p.OpsPagination.HasMore = res.OpsHasMore

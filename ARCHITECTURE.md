@@ -117,7 +117,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 1. `workspace.MyGoWatcherFactory` 通过 `mygo.WatchFiles` 监听 `.jj/repo/op_heads`（200ms 防抖，600ms 最大延迟）。
 2. 监听回调调用 `Project.CheckExternalOpChange`，使用 `--ignore-working-copy` 读取最新 `op_id`，避免读取行为触发工作副本快照并造成刷新死循环。
-3. 主动刷新通过 `Project.FetchSnapshot` 先解析当前 `op_id`（仅在需要时快照一次 `@`），再由 `FetchSnapshotAtOp` 固定 `--at-op=<opID>` 并发读取日志、分叉提交、书签、标签、远端与工作区列表，保证单次刷新来自同一仓库操作视图。非 `ViewOperations` 视图下，`initialOpLogLimitForView` 传入 `opLimit < 0` 跳过初始操作历史读取并置 `OpsHasMore=true`，待切换到操作历史视图时再按需全量加载。
+3. 主动刷新通过 `Project.FetchSnapshot` 先解析当前 `op_id`（仅在需要时快照一次 `@`），再由 `FetchSnapshotAtOp` 固定 `--at-op=<opID>` 并发读取日志、分叉提交、书签、标签、远端与工作区列表，保证单次刷新来自同一仓库操作视图。非 `ViewOperations` 视图下，`initialOpLogLimitForView` 传入 `opLimit < 0` 跳过初始操作历史读取并置 `OpsHasMore=true`；切换到操作历史视图时默认打开「按天」（`opsTimeDay`，「全部」置末）并按 `defaultOpLogLimit`（100）懒加载最近记录，在末页/最旧时段点击下一页或下一时段通过递增 `-n`（`loadMoreOperations`）自动续拉下一批，点击「加载全部」则调用 `Client.OpLog(ctx, opID, 0)` 拉取完整历史。已加载全量或已续拉至超出快照条数后，若 `opID` 变更，`tryPrependFullOperations` 会在新拉取的前缀与旧头重叠时原地增量拼接并保留当前 `HasMore` 状态，无法重叠时回退为最近记录。
 4. 文件补丁、双栏平滑 Diff 全文上下文（`fetchSplitDiffFullFiles` / `buildSplitDiffModel`）、富媒体预览、逐行归属与变更演化均按用户选择在后台按需拉取，并受 `MaxPreviewBytes` 与二进制检查保护；同文件 Diff 重载通过 `updateModelPreservingView` 原地增量更新缓冲区并保持视口锚点与展开状态。
 
 ### 3. 写操作编排与多项目并发隔离

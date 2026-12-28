@@ -419,10 +419,10 @@
       icon: "⟲",
       titleZh: "操作时间旅行、控制台与诊断",
       titleEn: "Operation Time Travel, Console & Diagnostics",
-      descZh: "自动加载完整 op log，按时间分组和分页浏览，恢复或撤销操作，并从控制台核对真实 jj 调用。",
-      descEn: "Load the full op log, group and paginate by time, restore or revert operations, and inspect real jj calls in the console.",
-      bulletsZh: ["非操作视图初始跳过加载，切到 Alt+4 后按需拉取完整记录", "按天/周/月分组与 25/50/100 分页，并缓存分页结果", "隐藏自动快照、查看 op show 详情、op restore / revert / undo / redo", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
-      bulletsEn: ["Defers initial op log load until Operations (Alt+4) opens", "Day/week/month buckets, 25/50/100 paging, and cached page slices", "Hide snapshots, inspect op show details, and run restore/revert/undo/redo", "Command duration, exit code, output, and JJ Doctor identity/remote diagnostics"],
+      descZh: "默认按天打开并加载最近 100 条 op log，翻页可自动续拉下 100 条或一键加载全部，恢复或撤销操作，并从控制台核对真实 jj 调用。",
+      descEn: "Opens to Day view with the latest 100 op log entries, auto-loads the next 100 when paging past the end or fetches all on demand, restores or reverts operations, and inspects real jj calls in the console.",
+      bulletsZh: ["非操作视图跳过加载，Alt+4 默认「按天」（全部置末）拉最近 100 条（100+ 提示），翻到末尾自动续拉下 100 条或点击加载全部并支持增量拼接", "按天/周/月/全部与 25/50/100 分页，并缓存分页结果", "隐藏自动快照、查看 op show 详情、op restore / revert / undo / redo", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
+      bulletsEn: ["Skips op log outside Alt+4, opens to Day (All last) with latest 100 (100+ hint), auto-loads next 100 at the end or loads all on demand with incremental prepend", "Day/week/month/all buckets, 25/50/100 paging, and cached page slices", "Hide snapshots, inspect op show details, and run restore/revert/undo/redo", "Command duration, exit code, output, and JJ Doctor identity/remote diagnostics"],
       tags: ["Ops", "Console", "Doctor"]
     },
     {
