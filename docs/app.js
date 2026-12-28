@@ -421,8 +421,8 @@
       titleEn: "Operation Time Travel, Console & Diagnostics",
       descZh: "默认按天打开并加载最近 100 条 op log，翻页可自动续拉下 100 条或一键加载全部，恢复或撤销操作，并从控制台核对真实 jj 调用。",
       descEn: "Opens to Day view with the latest 100 op log entries, auto-loads the next 100 when paging past the end or fetches all on demand, restores or reverts operations, and inspects real jj calls in the console.",
-      bulletsZh: ["非操作视图跳过加载，Alt+4 默认「按天」（全部置末）拉最近 100 条（100+ 提示），翻到末尾自动续拉下 100 条或点击加载全部并支持增量拼接", "按天/周/月/全部与 25/50/100 分页，并缓存分页结果", "隐藏自动快照、查看 op show 详情、op restore / revert / undo / redo，支持单条删除与清理全部（强制标红二次确认、可选 GC、未勾选 GC 时页内保留最近一次回溯）", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
-      bulletsEn: ["Skips op log outside Alt+4, opens to Day (All last) with latest 100 (100+ hint), auto-loads next 100 at the end or loads all on demand with incremental prepend", "Day/week/month/all buckets, 25/50/100 paging, and cached page slices", "Hide snapshots, inspect op show details, run restore/revert/undo/redo, and delete single or all logs (mandatory warning confirmation, optional GC, and latest-1 in-page rollback without GC)", "Command duration, exit code, output, and JJ Doctor identity/remote diagnostics"],
+      bulletsZh: ["非操作视图跳过加载，Alt+4 默认「按天」（全部置末）拉最近 100 条（100+ 提示），翻到末尾自动续拉下 100 条或点击加载全部并支持增量拼接", "按天/周/月/全部与 25/50/100 分页，并缓存分页结果", "隐藏自动快照、查看 op show 详情、op restore / revert / undo / redo，支持删除此操作、删除此操作及之前历史（..）与清理全部（强制标红二次确认、可选 GC、未勾选 GC 时页内保留最近一次回溯）", "命令耗时、退出码、输出、JJ Doctor 身份与远端诊断"],
+      bulletsEn: ["Skips op log outside Alt+4, opens to Day (All last) with latest 100 (100+ hint), auto-loads next 100 at the end or loads all on demand with incremental prepend", "Day/week/month/all buckets, 25/50/100 paging, and cached page slices", "Hide snapshots, inspect op show details, run restore/revert/undo/redo, and delete a single op, older history (..), or all logs (mandatory warning confirmation, optional GC, and latest-1 in-page rollback without GC)", "Command duration, exit code, output, and JJ Doctor identity/remote diagnostics"],
       tags: ["Ops", "Console", "Doctor"]
     },
     {

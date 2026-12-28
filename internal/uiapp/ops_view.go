@@ -213,6 +213,9 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				if m.Item(a.tr.T("ops.abandon_btn")).Disabled(disabled || op.Current || op.Root).Chosen() {
 					a.promptOpAbandon(p, op)
 				}
+				if m.Item(a.tr.T("ops.abandon_before_btn")).Disabled(disabled || op.Current || op.Root).Chosen() {
+					a.promptOpAbandonBefore(p, op)
+				}
 			}
 			cols := []ui.TableColumn{
 				{ID: "id", Title: a.tr.T("ops.col.id"), Width: 108, MinWidth: 92},

@@ -897,9 +897,47 @@ func TestOperationsViewAbandonConfirmAndOptionalGC(t *testing.T) {
 	// Current and root operations must never open delete dialog.
 	app.promptOpAbandon(p, ops[0])
 	app.promptOpAbandon(p, ops[2])
+	app.promptOpAbandonBefore(p, ops[0])
+	app.promptOpAbandonBefore(p, ops[2])
 	if app.confirmDlg.Open {
 		t.Fatal("must not allow abandoning current or root operation")
 	}
+
+	// Right-click context menu lists both single and abandon-before items in order.
+	tt.Frame()
+	if err := tt.RightClick(ops[1].Description); err != nil {
+		t.Fatalf("right click middle op: %v", err)
+	}
+	menu := tt.Menu()
+	wantMenu := []string{
+		app.tr.T("ops.restore_btn"),
+		app.tr.T("ops.revert_btn"),
+		app.tr.T("ops.abandon_btn"),
+		app.tr.T("ops.abandon_before_btn"),
+	}
+	if len(menu) < len(wantMenu) {
+		t.Fatalf("unexpected ops menu: got %q, want %q", menu, wantMenu)
+	}
+	var gotItems []string
+	for _, item := range menu {
+		if item != "" && item != "-" {
+			gotItems = append(gotItems, item)
+		}
+	}
+	if strings.Join(gotItems, "|") != strings.Join(wantMenu, "|") {
+		t.Fatalf("unexpected ops menu order/labels: got %q, want %q", gotItems, wantMenu)
+	}
+	if err := tt.ChooseMenuItem(app.tr.T("ops.abandon_before_btn")); err != nil {
+		t.Fatalf("choose abandon-before menu item: %v", err)
+	}
+	tt.Frame()
+	if !app.confirmDlg.Open || app.confirmDlg.CommandPreview != "jj op abandon -- ..op-222222222222" {
+		t.Fatalf("choosing abandon-before menu opened unexpected dialog: %+v", app.confirmDlg)
+	}
+	if err := tt.Click(app.tr.T("dialog.cancel")); err != nil {
+		t.Fatalf("click Cancel after menu choose: %v", err)
+	}
+	tt.Frame()
 
 	// Single delete dialog: mandatory warning, no DontAskLabel, GC unchecked by default.
 	app.promptOpAbandon(p, ops[1])
@@ -919,6 +957,26 @@ func TestOperationsViewAbandonConfirmAndOptionalGC(t *testing.T) {
 	tt.Frame()
 	if app.confirmDlg.Open {
 		t.Fatal("expected dialog closed after Cancel")
+	}
+
+	// Abandon-before dialog: deletes op and older history (..<opID>) with mandatory warning.
+	app.promptOpAbandonBefore(p, ops[1])
+	tt.Frame()
+	if !app.confirmDlg.Open || app.confirmDlg.DontAskLabel != "" || app.confirmDlg.OptionChecked ||
+		app.confirmDlg.CommandPreview != "jj op abandon -- ..op-222222222222" ||
+		len(app.confirmDlg.Affected) != 1 ||
+		!strings.Contains(app.confirmDlg.Affected[0], "and all older history") {
+		t.Fatalf("unexpected abandon-before dialog state: %+v", app.confirmDlg)
+	}
+	if !tt.HasText("Delete operation and older history?") || !tt.HasText("jj op abandon -- ..op-222222222222") {
+		t.Fatalf("missing abandon-before text in dialog, texts=%q", tt.Texts())
+	}
+	if err := tt.Click(app.tr.T("dialog.cancel")); err != nil {
+		t.Fatalf("click Cancel on abandon-before: %v", err)
+	}
+	tt.Frame()
+	if app.confirmDlg.Open {
+		t.Fatal("expected abandon-before dialog closed after Cancel")
 	}
 
 	// Clear All Logs button opens dialog with ..@- and optional GC checkbox.
@@ -1031,7 +1089,33 @@ func TestOperationsViewAbandonAndClearAll_Slow(t *testing.T) {
 		return !p.OpsPagination.LoadingAll && len(p.Operations) >= 4
 	})
 
-	// 1. Abandon a single middle operation (without GC) and verify in-page rollback restores it.
+	// 1. Abandon an operation and all older history (..opID, without GC) on a linear chain.
+	beforeAllCount := len(p.Operations)
+	if beforeAllCount < 5 {
+		t.Fatalf("expected at least 5 operations for ..opID test, got %d", beforeAllCount)
+	}
+	oldHeadBeforeRange := p.OpID
+	targetBefore := p.Operations[2]
+	app.promptOpAbandonBefore(p, targetBefore)
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm abandon before: %v", err)
+	}
+	waitUntil(t, tt, q, "abandon before leaves current, op[1], and root", func() bool {
+		return !p.Loading && len(p.Operations) == 3 && p.Operations[0].Current && p.Operations[2].Root && p.OpsAbandonBackup != nil
+	})
+	if p.OpsAbandonBackup.OldOpID != oldHeadBeforeRange || p.OpsAbandonBackup.AfterOpID != p.OpID ||
+		p.OpsAbandonBackup.Label != ".."+targetBefore.ShortID() {
+		t.Fatalf("unexpected abandon-before backup metadata: backup=%+v headBefore=%s opID=%s", p.OpsAbandonBackup, oldHeadBeforeRange, p.OpID)
+	}
+	if err := tt.Click(app.tr.T("ops.abandon.rollback_btn")); err != nil {
+		t.Fatalf("click Roll Back after abandon before: %v", err)
+	}
+	waitUntil(t, tt, q, "rollback restores history after abandon before", func() bool {
+		return !p.Loading && p.OpsAbandonBackup == nil && len(p.Operations) > beforeAllCount
+	})
+
+	// 2. Abandon a single middle operation (without GC) and verify in-page rollback restores it.
 	beforeCount := len(p.Operations)
 	oldHeadBeforeSingle := p.OpID
 	target := p.Operations[1]
@@ -1053,7 +1137,7 @@ func TestOperationsViewAbandonAndClearAll_Slow(t *testing.T) {
 		return !p.Loading && p.OpsAbandonBackup == nil && len(p.Operations) > beforeCount
 	})
 
-	// 2. Clear all historical operations on the 2-parent reconcile merge op (without GC).
+	// 3. Clear all historical operations on the 2-parent reconcile merge op (without GC).
 	if err := tt.Click("Clear All Logs"); err != nil {
 		t.Fatalf("click Clear All Logs: %v", err)
 	}

@@ -2620,6 +2620,28 @@ func (a *App) promptOpAbandon(p *ProjectUIState, op jj.Operation) {
 	)
 }
 
+func (a *App) promptOpAbandonBefore(p *ProjectUIState, op jj.Operation) {
+	if p == nil || p.Project == nil || p.Loading || p.OpID == "" || op.ID == "" || op.Current || op.Root {
+		return
+	}
+	target := ".." + op.ID
+	affected := []string{a.tr.Tf("ops.abandon_before_affected", op.ShortID(), strings.TrimSpace(op.Description))}
+	a.promptOpAbandonTarget(
+		p,
+		jj.OpAbandonArgs(target),
+		"ops.abandon_before_title",
+		"ops.abandon_before_msg",
+		affected,
+		"ops.abandoned_before",
+		"ops.abandoned_before_gc",
+		".."+op.ShortID(),
+		false,
+		func(ctx context.Context, client *jj.Client) error {
+			return client.OpAbandon(ctx, target)
+		},
+	)
+}
+
 func (a *App) promptOpAbandonAll(p *ProjectUIState) {
 	if !hasAbandonableOperations(p) || p.Project == nil || p.Loading {
 		return
