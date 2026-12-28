@@ -10,10 +10,25 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/jj"
 	"jjgo/internal/workspace"
 )
+
+// revealSettingsRow 在设置页正文滚动容器内滚动，直到目标文本有可见区域。
+// 设置对话框高度固定，不同平台字体度量不同，目标行可能落在滚动视口之外。
+func revealSettingsRow(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	for i := 0; i < 8; i++ {
+		if r, ok := tt.Find(label); ok && r.W > 0 && r.H > 0 {
+			return
+		}
+		tt.Scroll(600, 400, 0, 200)
+		tt.Frame()
+	}
+	t.Fatalf("settings row %q never became visible", label)
+}
 
 // markSlowTest 标记耗时的真实 jj/git 集成测试，使 `go test -short`
 // 跳过它们，并可由 `make test-slow` 单独运行带 `_Slow` 标记的测试。

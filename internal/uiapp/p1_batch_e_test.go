@@ -3,6 +3,7 @@ package uiapp
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,13 +111,40 @@ func TestReopenLastProjectsPreservesOrderAndActiveTab_Slow(t *testing.T) {
 	}
 }
 
+// gateRunner 把推送 dry-run 的后台协程挡在半途，让测试能确定性地观察到
+// 「加载中」状态，而不依赖真实 jj 子进程的启动快慢。
+type gateRunner struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (r *gateRunner) Run(ctx context.Context, _ jj.RunRequest) jj.RunResult {
+	select {
+	case r.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-r.release:
+	case <-ctx.Done():
+	}
+	return jj.RunResult{}
+}
+
+// releaseNow 放行被挡住的 Run，重复调用安全。
+func (r *gateRunner) releaseNow() { r.once.Do(func() { close(r.release) }) }
+
 func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 	t.Parallel()
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
 
-	p := newProjectUIState(workspace.NewProject(config.ProjectEntry{ID: "push-p", Name: "push-p", Path: t.TempDir()}, jj.NewExecRunner("jj")), nil, editor.DiffSplit, ViewLog, "default")
+	runner := &gateRunner{started: make(chan struct{}, 2), release: make(chan struct{})}
+	t.Cleanup(runner.releaseNow)
+
+	dir := t.TempDir()
+	p := newProjectUIState(workspace.NewProject(config.ProjectEntry{ID: "push-p", Name: "push-p", Path: dir}, runner), nil, editor.DiffSplit, ViewLog, "default")
 	p.Remotes = []jj.Remote{{Name: "origin", URL: "https://example.com/repo.git"}}
 	a.projects[p.ID] = p
 	a.activeProjectID = p.ID
@@ -130,8 +158,16 @@ func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 		t.Fatalf("expected DryRunGen to increase monotonically across reopens: first=%d second=%d", firstGen, secondGen)
 	}
 
-	a.pushDlg.DryRunLoading = true
-	a.pushDlg.DryRunOut = ""
+	// 等后台 dry-run 真正启动：gateRunner 会一直挡着，DryRunLoading 不会被提前清掉。
+	select {
+	case <-runner.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("push dry-run did not start")
+	}
+	if !a.pushDlg.DryRunLoading {
+		t.Fatal("expected DryRunLoading while the dry-run is in flight")
+	}
+
 	tt := ui.NewTester(func(c *ui.Context) {
 		a.renderPushDialog(c)
 	}, 1280, 800)
@@ -140,6 +176,10 @@ func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 	if !a.pushDlg.Open {
 		t.Fatal("push dialog submitted while dry-run was still loading")
 	}
+
+	// 放行后台 dry-run 并等它收尾，避免测试结束后仍有协程写 App 状态。
+	runner.releaseNow()
+	a.WaitIdle()
 }
 
 func TestDraftGuardAndFailedWritePreservesWCDescDirty(t *testing.T) {

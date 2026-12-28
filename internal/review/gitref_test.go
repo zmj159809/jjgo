@@ -438,6 +438,27 @@ func TestGitRefBackendMultiCloneSyncAndLatestUpdatedAtWins_Slow(t *testing.T) {
 	}
 }
 
+func TestLSRemoteRefPresentRequiresExactRefName(t *testing.T) {
+	t.Parallel()
+	const sha = "6bd5c1a5ff0e303b8ff4ff7af94268c3b0f9f2c4"
+	cases := []struct {
+		name   string
+		stdout string
+		want   bool
+	}{
+		{"exact single line", sha + "\t" + ReviewRef + "\n", true},
+		{"exact without trailer", sha + "\t" + ReviewRef, true},
+		{"suffix match only", sha + "\trefs/foo/" + ReviewRef + "\n", false},
+		{"other refs", sha + "\trefs/heads/main\n", false},
+		{"empty output", "", false},
+	}
+	for _, tc := range cases {
+		if got := lsRemoteRefPresent(tc.stdout, ReviewRef); got != tc.want {
+			t.Fatalf("%s: lsRemoteRefPresent(%q) = %v, want %v", tc.name, tc.stdout, got, tc.want)
+		}
+	}
+}
+
 func TestNonInteractiveGitEnvStripsAmbientGitConfig(t *testing.T) {
 	t.Parallel()
 	env := nonInteractiveGitEnv([]string{

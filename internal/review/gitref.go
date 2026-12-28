@@ -407,13 +407,35 @@ func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote, tempRef stri
 	if err == nil {
 		return true, nil
 	}
-	lower := strings.ToLower(stderr)
-	if strings.Contains(lower, "couldn't find remote ref") ||
-		strings.Contains(lower, "no matching") ||
-		strings.Contains(lower, "does not match any") {
+	// 远端还没有 refs/jjgo/review 是首次同步的正常情况，必须与真正的 fetch 失败区分。
+	// 判定只看 ls-remote 的 refname，不匹配 git 的 stderr 文案——该文案随 locale 变化
+	// （中文环境输出「致命错误：无法找到远程引用 …」，英文环境输出 "couldn't find remote ref"）。
+	exists, lsErr := b.remoteRefExistsLocked(ctx, remote, ReviewRef)
+	if lsErr == nil && !exists {
 		return false, nil
 	}
 	return false, fmt.Errorf("git fetch %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
+}
+
+// remoteRefExistsLocked 用 ls-remote 判断远端是否存在给定引用：命令成功且输出含精确的 refname 才算存在。
+func (b *GitRefBackend) remoteRefExistsLocked(ctx context.Context, remote, ref string) (bool, error) {
+	stdout, stderr, _, err := b.runGit(ctx, true, nil, "ls-remote", "--refs", "--", remote, ref)
+	if err != nil {
+		return false, fmt.Errorf("git ls-remote %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ref, strings.TrimSpace(stderr), err)
+	}
+	return lsRemoteRefPresent(stdout, ref), nil
+}
+
+// lsRemoteRefPresent 报告 ls-remote 输出中是否含精确等于 ref 的引用行。
+// ls-remote 的模式匹配是后缀式的（refs/jjgo/review 也会命中 refs/foo/refs/jjgo/review），
+// 因此逐行比对完整 refname，而不是只看输出是否非空。
+func lsRemoteRefPresent(stdout, ref string) bool {
+	for _, line := range strings.Split(stdout, "\n") {
+		if _, name, ok := strings.Cut(line, "\t"); ok && strings.TrimSpace(name) == ref {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *GitRefBackend) pushRefLocked(ctx context.Context, remote string) error {

@@ -422,7 +422,9 @@ func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	if app.settingsDlg.ConfirmChunkRevert {
 		t.Fatal("expected settings ConfirmChunkRevert=false before restoring")
 	}
-	if err := tt.Click(app.tr.T("settings.jj.confirm_chunk_revert")); err != nil {
+	confirmRow := app.tr.T("settings.jj.confirm_chunk_revert")
+	revealSettingsRow(t, tt, confirmRow)
+	if err := tt.Click(confirmRow); err != nil {
 		t.Fatalf("toggle settings confirm_chunk_revert: %v", err)
 	}
 	if !app.applySettings() {
