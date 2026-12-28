@@ -3,19 +3,61 @@ package uiapp
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
+
+	"github.com/egoist/mygo/ui"
 	"jjgo/internal/jj"
 )
 
+const (
+	maxConflictPrefetchFiles = 12
+	conflictPrefetchWorkers  = 2
+)
+
+type conflictFileViewMode uint8
+
+const (
+	conflictFileViewTree conflictFileViewMode = iota
+	conflictFileViewFlat
+)
+
+type conflictFileStatusFilter uint8
+
+const (
+	conflictFilterAll conflictFileStatusFilter = iota
+	conflictFilterUnresolved
+	conflictFilterResolved
+)
+
 type conflictUIState struct {
-	rev          jj.Revision
-	head         jj.ConflictHead
-	files        []jj.ConflictEntry
-	selected     int
-	block        int
-	doc          *conflictDocument
-	busy, loaded bool
-	cancel       context.CancelFunc
-	err, notice  string
+	rev                jj.Revision
+	head               jj.ConflictHead
+	files              []jj.ConflictEntry
+	selected           int
+	block              int
+	doc                *conflictDocument
+	busy, loaded       bool
+	fileLoading        bool
+	loadingPath        string
+	cancel             context.CancelFunc
+	err, notice        string
+	resolvedFiles      []string
+	resolvedChangeID   string
+	sidebarCollapsed   bool
+	fileViewMode       conflictFileViewMode
+	fileFilter         string
+	fileStatusFilter   conflictFileStatusFilter
+	fileTree           ui.OutlineState[string]
+	fileTreeRow        int
+	fileFlatList       ui.ListState
+	fileFlatRow        int
+	filterHandle       ui.Handle
+	sidebarSyncPending bool
+	sidebarCache       conflictSidebarCache
+	snapshotCommit     string
+	snapshotCache      map[string]string
+	prefetchGen        uint64
 }
 
 func sameConflictHead(ctx context.Context, c *jj.Client, want jj.ConflictHead) error {
@@ -41,7 +83,28 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 		s.err = a.tr.T("conflict.draft")
 		return
 	}
-	*s = conflictUIState{rev: rev, selected: -1, busy: true}
+	prev := *s
+	*s = conflictUIState{
+		rev:              rev,
+		selected:         -1,
+		busy:             true,
+		sidebarCollapsed: prev.sidebarCollapsed,
+		fileViewMode:     prev.fileViewMode,
+		fileTreeRow:      -1,
+		fileFlatRow:      -1,
+		filterHandle:     prev.filterHandle,
+		snapshotCommit:   prev.snapshotCommit,
+		snapshotCache:    prev.snapshotCache,
+		prefetchGen:      prev.prefetchGen + 1,
+	}
+	sameChange := (rev.ChangeID != "" && prev.resolvedChangeID == rev.ChangeID) ||
+		(prev.head.Change != "" && rev.CommitID != "" && rev.CommitID == prev.head.Commit)
+	if sameChange {
+		s.resolvedFiles = slices.Clone(prev.resolvedFiles)
+		s.resolvedChangeID = prev.resolvedChangeID
+		s.fileFilter = prev.fileFilter
+		s.fileStatusFilter = prev.fileStatusFilter
+	}
 	c, id, ctx := p.Project.Client, p.ID, p.bgContext()
 	isWorkingCopy := rev.CurrentWorkingCopy || (p.WorkingCopy != nil && rev.CommitID != "" && p.WorkingCopy.CommitID == rev.CommitID)
 	a.goBG(func() {
@@ -67,53 +130,213 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 			if targetCommit != "" {
 				s.rev.CommitID = targetCommit
 			}
+			if head.Change != "" {
+				if s.resolvedChangeID != "" && s.resolvedChangeID != head.Change {
+					s.resolvedFiles = nil
+					s.fileFilter = ""
+					s.fileStatusFilter = conflictFilterAll
+				}
+				s.resolvedChangeID = head.Change
+			}
 			s.files = files
+			s.pruneResolvedConflicts()
+			s.syncSnapshotCacheCommit(head.Commit)
+			s.sidebarCache.valid = false
+			s.sidebarSyncPending = true
 			s.loaded = true
 			if len(files) > 0 {
 				a.loadConflictFile(p, 0)
+				if s.rev.CommitID == s.head.Commit && len(files) > 1 {
+					a.prefetchConflictSnapshots(p, head.Commit, s.prefetchGen)
+				}
 			}
 		})
 	})
 }
 func (a *App) loadConflictFile(p *ProjectUIState, index int) {
+	a.loadConflictFileMode(p, index, false)
+}
+
+func (s *conflictUIState) syncSnapshotCacheCommit(commit string) {
+	if s.snapshotCommit == commit && s.snapshotCache != nil {
+		return
+	}
+	s.snapshotCommit = commit
+	s.snapshotCache = make(map[string]string)
+}
+
+func (a *App) prefetchConflictSnapshots(p *ProjectUIState, commit string, gen uint64) {
+	s := &p.ConflictUI
+	if commit == "" || s.snapshotCommit != commit || s.prefetchGen != gen {
+		return
+	}
+	var pending []string
+	for i := 1; i < len(s.files) && len(pending) < maxConflictPrefetchFiles; i++ {
+		f := s.files[i]
+		if !f.Manual {
+			continue
+		}
+		if _, ok := s.snapshotCache[f.Path]; ok {
+			continue
+		}
+		pending = append(pending, f.Path)
+	}
+	if len(pending) == 0 {
+		return
+	}
+	c, id, ctx := p.Project.Client, p.ID, p.bgContext()
+	jobs := make(chan string, len(pending))
+	for _, path := range pending {
+		jobs <- path
+	}
+	close(jobs)
+	workers := conflictPrefetchWorkers
+	if len(pending) < workers {
+		workers = len(pending)
+	}
+	for w := 0; w < workers; w++ {
+		a.goBG(func() {
+			for path := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				text, err := c.ConflictSnapshot(ctx, commit, path)
+				if err != nil || ctx.Err() != nil {
+					continue
+				}
+				a.postUI(func() {
+					if a.projects[id] != p {
+						return
+					}
+					cs := &p.ConflictUI
+					if cs.prefetchGen != gen || cs.snapshotCommit != commit {
+						return
+					}
+					if cs.snapshotCache == nil {
+						cs.snapshotCache = make(map[string]string)
+					}
+					if _, exists := cs.snapshotCache[path]; !exists {
+						cs.snapshotCache[path] = text
+					}
+				})
+			}
+		})
+	}
+}
+
+func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 	s := &p.ConflictUI
 	if s.busy || index < 0 || index >= len(s.files) {
 		return
 	}
-	if s.doc.dirty() {
+	if !discard && s.doc.dirty() {
 		s.err = a.tr.T("conflict.draft")
 		return
 	}
 	f := s.files[index]
-	s.selected = index
-	s.block = 0
-	s.doc = nil
 	s.err = ""
 	if s.rev.CommitID != s.head.Commit {
+		s.selected = index
+		s.block = 0
+		s.doc = nil
+		s.sidebarSyncPending = true
 		return
 	}
 	if !f.Manual {
+		s.selected = index
+		s.block = 0
+		s.doc = nil
 		s.err = a.tr.T("conflict.unsupported")
+		s.sidebarSyncPending = true
 		return
 	}
+	s.syncSnapshotCacheCommit(s.head.Commit)
+	if discard {
+		delete(s.snapshotCache, f.Path)
+	}
+	cachedText, cacheHit := s.snapshotCache[f.Path]
+	keepExisting := s.selected >= 0 && s.doc != nil
+	if !keepExisting {
+		s.selected = index
+		s.block = 0
+		s.doc = nil
+	}
 	s.busy = true
+	s.fileLoading = true
+	s.loadingPath = f.Path
+	s.sidebarSyncPending = true
 	c, root, head, id, ctx := p.Project.Client, p.Path, s.head, p.ID, p.bgContext()
+	if cacheHit {
+		a.goBG(func() {
+			d, err := buildConflictDocumentFromSnapshot(root, f.Path, cachedText)
+			a.postUI(func() {
+				s.busy = false
+				s.fileLoading = false
+				s.loadingPath = ""
+				s.sidebarSyncPending = true
+				if a.projects[id] != p {
+					return
+				}
+				if err != nil {
+					s.selected = index
+					s.block = 0
+					s.doc = nil
+					s.err = err.Error()
+					return
+				}
+				s.selected = index
+				s.block = 0
+				s.doc = d
+				// 后台静默校验工作副本身份；保存时会再次执行完整校验。
+				a.goBG(func() {
+					headErr := sameConflictHead(ctx, c, head)
+					if headErr == nil || ctx.Err() != nil {
+						return
+					}
+					a.postUI(func() {
+						if a.projects[id] != p {
+							return
+						}
+						if p.ConflictUI.head == head && p.ConflictUI.err == "" {
+							p.ConflictUI.err = headErr.Error()
+						}
+					})
+				})
+			})
+		})
+		return
+	}
 	a.goBG(func() {
-		d, err := loadConflictDocument(ctx, c, root, head, f.Path)
+		d, rawText, err := loadConflictDocumentWithSnapshot(ctx, c, root, head, f.Path)
 		a.postUI(func() {
 			s.busy = false
+			s.fileLoading = false
+			s.loadingPath = ""
+			s.sidebarSyncPending = true
 			if a.projects[id] != p {
 				return
 			}
 			if err != nil {
+				s.selected = index
+				s.block = 0
+				s.doc = nil
 				s.err = err.Error()
 				return
 			}
+			if s.snapshotCommit == head.Commit {
+				if s.snapshotCache == nil {
+					s.snapshotCache = make(map[string]string)
+				}
+				s.snapshotCache[f.Path] = rawText
+			}
+			s.selected = index
+			s.block = 0
 			s.doc = d
 		})
 	})
 }
-func loadConflictDocument(ctx context.Context, c *jj.Client, root string, head jj.ConflictHead, path string) (*conflictDocument, error) {
+
+func buildConflictDocumentFromSnapshot(root, path, text string) (*conflictDocument, error) {
 	original, note, err := readWorkspaceTextFile(root, path)
 	if err != nil {
 		return nil, err
@@ -121,19 +344,57 @@ func loadConflictDocument(ctx context.Context, c *jj.Client, root string, head j
 	if note != "" {
 		return nil, fmt.Errorf("%s", note)
 	}
-	if err = sameConflictHead(ctx, c, head); err != nil {
-		return nil, err
-	}
-	text, err := c.ConflictSnapshot(ctx, head.Commit, path)
-	if err != nil {
-		return nil, err
-	}
 	d, err := parseConflictDocument(text)
 	if err != nil {
 		return nil, err
 	}
 	d.original = original
+	d.filePath = path
 	return d, nil
+}
+
+func loadConflictDocumentWithSnapshot(ctx context.Context, c *jj.Client, root string, head jj.ConflictHead, path string) (*conflictDocument, string, error) {
+	original, note, err := readWorkspaceTextFile(root, path)
+	if err != nil {
+		return nil, "", err
+	}
+	if note != "" {
+		return nil, "", fmt.Errorf("%s", note)
+	}
+	var (
+		headErr error
+		text    string
+		snapErr error
+		wg      sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		headErr = sameConflictHead(ctx, c, head)
+	}()
+	go func() {
+		defer wg.Done()
+		text, snapErr = c.ConflictSnapshot(ctx, head.Commit, path)
+	}()
+	wg.Wait()
+	if headErr != nil {
+		return nil, "", headErr
+	}
+	if snapErr != nil {
+		return nil, "", snapErr
+	}
+	d, err := parseConflictDocument(text)
+	if err != nil {
+		return nil, "", err
+	}
+	d.original = original
+	d.filePath = path
+	return d, text, nil
+}
+
+func loadConflictDocument(ctx context.Context, c *jj.Client, root string, head jj.ConflictHead, path string) (*conflictDocument, error) {
+	d, _, err := loadConflictDocumentWithSnapshot(ctx, c, root, head, path)
+	return d, err
 }
 
 // 按钮显式确认修改 @；仅打开历史变更绝不会编辑它。
@@ -264,6 +525,10 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 				return
 			}
 			rev.CommitID = next.Commit
+			if next.Change != "" {
+				rev.ChangeID = next.Change
+			}
+			s.recordResolvedConflict(next.Change, f.Path)
 			s.doc = nil
 			a.openConflictView(p, rev)
 			s.notice = a.tr.Tf("conflict.verified", f.Path)

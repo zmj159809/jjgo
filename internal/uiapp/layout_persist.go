@@ -15,7 +15,7 @@ type splitRatioSpec struct {
 	ptr func(*ProjectUIState) *float32
 }
 
-var splitRatioSpecs = [8]splitRatioSpec{
+var splitRatioSpecs = [9]splitRatioSpec{
 	{key: "refs", ptr: func(p *ProjectUIState) *float32 { return &p.RefsSplitRatio }},
 	{key: "log", ptr: func(p *ProjectUIState) *float32 { return &p.LogSplitRatio }},
 	{key: "detail", ptr: func(p *ProjectUIState) *float32 { return &p.DetailSplitRatio }},
@@ -24,10 +24,11 @@ var splitRatioSpecs = [8]splitRatioSpec{
 	{key: "ops", ptr: func(p *ProjectUIState) *float32 { return &p.OpsSplitRatio }},
 	{key: "files", ptr: func(p *ProjectUIState) *float32 { return &p.FileSplitRatio }},
 	{key: "preview_side", ptr: func(p *ProjectUIState) *float32 { return &p.Preview.SideSplitRatio }},
+	{key: "conflict", ptr: func(p *ProjectUIState) *float32 { return &p.ConflictSplitRatio }},
 }
 
-func (p *ProjectUIState) splitRatioSnapshot() [8]float32 {
-	var snap [8]float32
+func (p *ProjectUIState) splitRatioSnapshot() [9]float32 {
+	var snap [9]float32
 	for i, spec := range splitRatioSpecs {
 		snap[i] = *spec.ptr(p)
 	}

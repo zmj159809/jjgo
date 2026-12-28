@@ -191,12 +191,13 @@ type ProjectUIState struct {
 	DiffErr         string
 	Preview         PreviewState
 
-	RefsSplitRatio   float32
-	LogSplitRatio    float32
-	DetailSplitRatio float32
-	WCSplitRatio     float32
-	OpsSplitRatio    float32
-	savedSplitRatios [8]float32
+	RefsSplitRatio     float32
+	LogSplitRatio      float32
+	DetailSplitRatio   float32
+	WCSplitRatio       float32
+	OpsSplitRatio      float32
+	ConflictSplitRatio float32
+	savedSplitRatios   [9]float32
 
 	RefsSearch         string
 	refsCache          refsSidebarCache
@@ -387,6 +388,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		WCSplitRatio:           38,
 		CompareSplitRatio:      34,
 		OpsSplitRatio:          48,
+		ConflictSplitRatio:     20,
 		LocalExpanded:          true,
 		RemotesExpanded:        true,
 		TagsExpanded:           true,

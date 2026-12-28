@@ -458,7 +458,7 @@
     { image: "images/dialog-command-palette.png", titleZh: "全局命令面板", titleEn: "Global Command Palette", descZh: "模糊搜索视图、仓库、书签、主题与 JJ 操作。", descEn: "Fuzzy search views, repositories, bookmarks, themes, and jj actions." },
     { image: "images/welcome-recent.png", titleZh: "欢迎页与最近历史", titleEn: "Welcome and Recent History", descZh: "打开本地仓库、GitHub 导入、初始化仓库与可删除历史。", descEn: "Open local repos, import GitHub, initialize repos, and remove history." },
     { image: "images/view-code-review.png", titleZh: "代码评审", titleEn: "Code Review", descZh: "三态评审、过期对比、文件进度和 Git-ref 同步。", descEn: "Three review states, stale comparison, file progress, and Git-ref sync." },
-    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "三栏逐块接受、:ours / :theirs / 外部编辑器。", descEn: "Three panes with block acceptance, :ours / :theirs, and external editors." }
+    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "可伸缩冲突文件侧栏（树/平铺、搜索与状态筛选）、整文件三栏双贝塞尔飘带、折叠上下文、按行勾选合并与 :ours / :theirs / 外部合并工具。", descEn: "Collapsible conflict sidebar (tree/flat, search, status filter), full-file three-pane merge with dual Bezier ribbons, collapsible context, line selection, and :ours / :theirs / external merge tools." }
   ];
 
   const WORKFLOWS = [

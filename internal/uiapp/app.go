@@ -729,21 +729,23 @@ func (a *App) installShortcuts(c *ui.Context) {
 			a.execNew(p, p.SelectedCommitID)
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyZ, func() {
-		if !p.Loading {
-			a.execUndo(p)
-		}
-	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyY, func() {
-		if !p.Loading {
-			a.execRedo(p)
-		}
-	})
-	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
-		if !p.Loading {
-			a.execRedo(p)
-		}
-	})
+	if p.ActiveView != ViewConflict {
+		c.OnWindowShortcut(ui.Ctrl, ui.KeyZ, func() {
+			if !p.Loading {
+				a.execUndo(p)
+			}
+		})
+		c.OnWindowShortcut(ui.Ctrl, ui.KeyY, func() {
+			if !p.Loading {
+				a.execRedo(p)
+			}
+		})
+		c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
+			if !p.Loading {
+				a.execRedo(p)
+			}
+		})
+	}
 	c.OnWindowShortcut(ui.Alt, ui.KeyUp, func() {
 		if p.activePreviewTarget().selectedFile != "" {
 			a.stepDiffHunk(p, -1)

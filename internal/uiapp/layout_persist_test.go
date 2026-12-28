@@ -26,6 +26,7 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 	p.FileSplitRatio = 37
 	p.LogSplitRatio = 61
 	p.Preview.SideSplitRatio = 44
+	p.ConflictSplitRatio = 23
 
 	app.syncProjectSplitRatios(p)
 	app.flushPendingConfigSave()
@@ -39,15 +40,15 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 	if !ok {
 		t.Fatal("missing saved project")
 	}
-	if gotEntry.SplitRatios["refs"] != 24 || gotEntry.SplitRatios["files"] != 37 || gotEntry.SplitRatios["log"] != 61 || gotEntry.SplitRatios["preview_side"] != 44 {
+	if gotEntry.SplitRatios["refs"] != 24 || gotEntry.SplitRatios["files"] != 37 || gotEntry.SplitRatios["log"] != 61 || gotEntry.SplitRatios["preview_side"] != 44 || gotEntry.SplitRatios["conflict"] != 23 {
 		t.Fatalf("unexpected persisted ratios: %+v", gotEntry.SplitRatios)
 	}
 
 	restored := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
 	gotEntry.SplitRatios["ops"] = 99 // 无效比例应被忽略
 	restored.applySavedSplitRatios(gotEntry.SplitRatios)
-	if restored.RefsSplitRatio != 24 || restored.FileSplitRatio != 37 || restored.LogSplitRatio != 61 || restored.Preview.SideSplitRatio != 44 {
-		t.Fatalf("unexpected restored ratios: refs=%v files=%v log=%v preview=%v", restored.RefsSplitRatio, restored.FileSplitRatio, restored.LogSplitRatio, restored.Preview.SideSplitRatio)
+	if restored.RefsSplitRatio != 24 || restored.FileSplitRatio != 37 || restored.LogSplitRatio != 61 || restored.Preview.SideSplitRatio != 44 || restored.ConflictSplitRatio != 23 {
+		t.Fatalf("unexpected restored ratios: refs=%v files=%v log=%v preview=%v conflict=%v", restored.RefsSplitRatio, restored.FileSplitRatio, restored.LogSplitRatio, restored.Preview.SideSplitRatio, restored.ConflictSplitRatio)
 	}
 	if restored.OpsSplitRatio != 48 {
 		t.Fatalf("out-of-range ratio overwrote default: %v", restored.OpsSplitRatio)
