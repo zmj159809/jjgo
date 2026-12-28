@@ -89,8 +89,9 @@ type ProjectUIState struct {
 	LogSelection     ui.Selection[string]
 	logDropHover     string
 	SelectedRow      int
-	SelectedCommitID string
-	SelectedChangeID string
+	SelectedCommitID     string
+	SelectedChangeID     string
+	DescExpandedCommitID string
 
 	CompareBaseCommitID string
 	CompareBaseLabel    string

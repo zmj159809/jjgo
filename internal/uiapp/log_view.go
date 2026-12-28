@@ -3,6 +3,7 @@ package uiapp
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
@@ -839,6 +840,93 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 	}).SplitReset(40).Fill()
 }
 
+const detailDescExpandRuneLimit = 120
+
+func isLongRevisionDesc(desc string) bool {
+	return strings.ContainsRune(desc, '\n') || utf8.RuneCountInString(desc) > detailDescExpandRuneLimit
+}
+
+func (a *App) renderRevisionDescription(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
+	t := c.Theme()
+	services := c.Services()
+	desc := strings.TrimSpace(rev.Description)
+	if desc == "" {
+		components.Text(c, a.tr.T("log.no_description"))
+		return
+	}
+	if !isLongRevisionDesc(desc) {
+		components.Text(c, desc)
+		return
+	}
+
+	expanded := p.DescExpandedCommitID != "" && p.DescExpandedCommitID == rev.CommitID
+	if !expanded {
+		summary := desc
+		hasBody := false
+		if nl := strings.IndexByte(desc, '\n'); nl >= 0 {
+			summary = strings.TrimSpace(desc[:nl])
+			hasBody = strings.TrimSpace(desc[nl+1:]) != ""
+		}
+		if summary == "" {
+			summary = desc
+		}
+		ui.Column(c).Key("revision-desc-collapsed").FillWidth().Gap(t.Space(0.75)).Children(func() {
+			components.Text(c, summary).MaxLines(2).Ellipsis("…").FillWidth()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(t.Space(2)).Children(func() {
+				if hasBody {
+					components.Text(c, a.tr.T("detail.desc_folded_hint")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+				} else {
+					ui.Box(c).Grow(1)
+				}
+				components.Button(c.Key("revision-desc-toggle"), "", components.ButtonGhost).
+					Padding(t.Space(0.25), t.Space(1)).Radius(4).
+					Children(func() {
+						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+							components.Text(c, a.tr.T("detail.desc_expand")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+							components.Icon(c, lucide.ChevronDown()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+						})
+					}).OnClick(func() {
+					p.DescExpandedCommitID = rev.CommitID
+				})
+			})
+		})
+		return
+	}
+
+	ui.Column(c).Key("revision-desc-expanded").FillWidth().Gap(t.Space(1)).Children(func() {
+		ui.Scroll(c.Key("revision-desc-scroll")).
+			FillWidth().MaxHeight(160).
+			Padding(t.Space(1.5), t.Space(2)).
+			Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
+			Children(func() {
+				components.Text(c, desc)
+			})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(t.Space(1)).Children(func() {
+			components.Button(c.Key("revision-desc-copy"), "", components.ButtonGhost).
+				Padding(t.Space(0.25), t.Space(1)).Radius(4).
+				Children(func() {
+					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.Copy()).Size(11, 11).TextColor(t.TextMuted)
+						components.Text(c, a.tr.T("detail.desc_copy")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					})
+				}).OnClick(func() {
+				services.WriteClipboard(desc)
+				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+			})
+			components.Button(c.Key("revision-desc-toggle"), "", components.ButtonGhost).
+				Padding(t.Space(0.25), t.Space(1)).Radius(4).
+				Children(func() {
+					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+						components.Text(c, a.tr.T("detail.desc_collapse")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+						components.Icon(c, lucide.ChevronUp()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+					})
+				}).OnClick(func() {
+				p.DescExpandedCommitID = ""
+			})
+		})
+	})
+}
+
 func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.Revision) {
 	t := c.Theme()
 	services := c.Services()
@@ -881,11 +969,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 				components.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			})
 
-			desc := strings.TrimSpace(rev.Description)
-			if desc == "" {
-				desc = a.tr.T("log.no_description")
-			}
-			components.Text(c, desc).MaxHeight(52)
+			a.renderRevisionDescription(c, p, rev)
 		})
 
 		if isOther {
