@@ -203,7 +203,7 @@ make release-signed
 - 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
 - **应用自更新**：基于 MyGo 原生 `plugins/updater/native`（无 WebView 依赖），默认并发测速国内镜像池（`ghfast.top`、`gh-proxy.com`、`ghproxy.net`）优选最快可用节点并支持手动替换与保底回退 GitHub 直连；所有更新包强制通过 `mygo.json` 内置 Ed25519 公钥验签与 SHA-256 校验。发布由维护者手动控制，构建时通过 `MYGO_UPDATER_PRIVATE_KEY`（或在被 `.gitignore` 忽略的 `.env.release.local` 中配置 `MYGO_UPDATER_PRIVATE_KEY_FILE` 后执行 `make release-signed`）注入仓库外私钥，也可直接执行 `go tool mygo build -upload` 产出并上传签名更新包。
 - 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
-- Revset 收藏、最近项目、视图、Diff 布局、8 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
+- Revset 收藏、最近项目、视图、Diff 布局、9 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
 - 单提交与区间 `diff --summary` / `diff --stat` 并发读取；切换回相同 Diff 跳过重复加载；引用侧栏、未评审计数与操作历史分页均带缓存。
 
 ## 常见工作流
