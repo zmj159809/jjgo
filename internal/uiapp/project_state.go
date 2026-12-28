@@ -179,6 +179,7 @@ type ProjectUIState struct {
 	OpsPagination    opsPaginationState
 	opsPageCache     opsPageViewCache
 	OpsAbandonBackup *opsAbandonBackup
+	opsForceReplace  bool
 
 	DiffAnnotations      diffAnnotationState
 	DiffState            editor.DiffState
@@ -1010,7 +1011,7 @@ func (p *ProjectUIState) tryPrependFullOperations(opID string, incoming []jj.Ope
 	}
 	prevHead := p.Operations[0].ID
 	idx := slices.IndexFunc(incoming, func(op jj.Operation) bool { return op.ID == prevHead })
-	if idx < 0 {
+	if idx < 0 || len(incoming) > idx+len(p.Operations) {
 		return false
 	}
 	if idx > 0 {
@@ -1077,11 +1078,13 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.Tags = snap.Tags
 	p.Remotes = snap.Remotes
 
-	preserveLoadedOps := prevOpID == snap.OpID &&
+	forceReplace := p.opsForceReplace
+	p.opsForceReplace = false
+	preserveLoadedOps := !forceReplace && prevOpID == snap.OpID &&
 		len(p.Operations) > 0 &&
 		((!p.OpsPagination.HasMore && p.OpsPagination.LoadedOpID == snap.OpID && len(p.Operations) >= len(snap.Operations)) ||
 			(p.OpsPagination.HasMore && len(p.Operations) > len(snap.Operations)))
-	if !preserveLoadedOps && !p.tryPrependFullOperations(snap.OpID, snap.Operations) {
+	if forceReplace || (!preserveLoadedOps && !p.tryPrependFullOperations(snap.OpID, snap.Operations)) {
 		p.Operations = snap.Operations
 		p.OpsPagination.LoadGen++
 		p.OpsPagination.LoadingAll = false

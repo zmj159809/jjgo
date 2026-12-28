@@ -582,6 +582,29 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 		t.Fatalf("non-overlapping op change must fall back to truncated snapshot without refetching: len=%d hasMore=%v loaded=%q calls=%d->%d",
 			len(p.Operations), p.OpsPagination.HasMore, p.OpsPagination.LoadedOpID, callsAfterFull, opLogCalls.Load())
 	}
+
+	// Merge op (e.g. jj op integrate) where prevHead sorts before a newly attached sibling branch must replace instead of dropping the branch.
+	p.Operations = []jj.Operation{
+		{ID: "op-reparented", Description: "reparented head", Current: true},
+		{ID: "op-root", Description: "root", Root: true},
+	}
+	p.OpsPagination.HasMore = false
+	p.OpsPagination.LoadedOpID = "op-reparented"
+	mergedIncoming := []jj.Operation{
+		{ID: "op-merge", Description: "reconcile divergent operations", Current: true},
+		{ID: "op-reparented", Description: "reparented head"},
+		{ID: "op-old-head", Description: "restored old head"},
+		{ID: "op-old-parent", Description: "restored older op"},
+		{ID: "op-root", Description: "root", Root: true},
+	}
+	p.applySnapshot(workspace.Snapshot{
+		OpID:       "op-merge",
+		Operations: mergedIncoming,
+		OpsHasMore: false,
+	}, app)
+	if len(p.Operations) != len(mergedIncoming) || p.Operations[2].ID != "op-old-head" || p.OpsPagination.LoadedOpID != "op-merge" {
+		t.Fatalf("merge op snapshot must replace instead of dropping sibling branch: got=%+v", p.Operations)
+	}
 }
 
 func TestOperationsViewEmptyLoadErrorAndRetry(t *testing.T) {

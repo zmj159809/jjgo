@@ -2775,8 +2775,12 @@ func (a *App) execOpRollback(p *ProjectUIState) {
 		}
 		return client.OpIntegrate(ctx, oldOpID)
 	}, func(err error) {
-		if err == nil ||
-			strings.Contains(err.Error(), staleMsg) ||
+		if err == nil {
+			p.OpsAbandonBackup = nil
+			p.opsForceReplace = true
+			return
+		}
+		if strings.Contains(err.Error(), staleMsg) ||
 			strings.Contains(err.Error(), "No operation ID matching") {
 			p.OpsAbandonBackup = nil
 		}
