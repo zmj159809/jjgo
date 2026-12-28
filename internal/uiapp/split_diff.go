@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uiapp/diffmodel"
 )
 
 const (
@@ -29,7 +30,7 @@ type splitScrollAnchor struct {
 // splitDiffState 持有 GoLand 风格双栏平滑 Diff 视图的跨帧持久状态。
 // 不存储任何 ui.Element 或 *ui.Context，遵守 MyGo 生命周期约束。
 type splitDiffState struct {
-	model           splitDiffModel
+	model           diffmodel.Model
 	modelLoaded     bool
 	oldEd           editor.State
 	newEd           editor.State
@@ -53,19 +54,19 @@ func (s *splitDiffState) reset() {
 }
 
 func (s *splitDiffState) ready() bool {
-	return s != nil && s.modelLoaded && len(s.model.patch.Hunks) > 0
+	return s != nil && s.modelLoaded && len(s.model.Patch.Hunks) > 0
 }
 
 func (s *splitDiffState) hasCollapsibleGaps() bool {
-	return s.ready() && s.model.fullFile && len(s.model.gaps) > 0
+	return s.ready() && s.model.FullFile && len(s.model.Gaps) > 0
 }
 
 func (s *splitDiffState) allGapsExpanded() bool {
 	if !s.hasCollapsibleGaps() {
 		return true
 	}
-	for _, g := range s.model.gaps {
-		if !g.expanded {
+	for _, g := range s.model.Gaps {
+		if !g.Expanded {
 			return false
 		}
 	}
@@ -77,9 +78,9 @@ func (s *splitDiffState) setAllGapsExpanded(expanded bool) {
 		return
 	}
 	changed := false
-	for i := range s.model.gaps {
-		if s.model.gaps[i].expanded != expanded {
-			s.model.gaps[i].expanded = expanded
+	for i := range s.model.Gaps {
+		if s.model.Gaps[i].Expanded != expanded {
+			s.model.Gaps[i].Expanded = expanded
 			changed = true
 		}
 	}
@@ -88,10 +89,10 @@ func (s *splitDiffState) setAllGapsExpanded(expanded bool) {
 	}
 }
 
-func (s *splitDiffState) setModel(m splitDiffModel) {
-	oldBuf := editor.NewBuffer(m.oldText)
-	newBuf := editor.NewBuffer(m.newText)
-	if lang := editor.LanguageFor(m.filePath); lang != nil {
+func (s *splitDiffState) setModel(m diffmodel.Model) {
+	oldBuf := editor.NewBuffer(m.OldText)
+	newBuf := editor.NewBuffer(m.NewText)
+	if lang := editor.LanguageFor(m.FilePath); lang != nil {
 		oldBuf.SetLanguage(lang)
 		newBuf.SetLanguage(lang)
 	}
@@ -130,15 +131,15 @@ func (s *splitDiffState) setModel(m splitDiffModel) {
 // updateModelPreservingView 原地增量更新同一文件的双栏 Diff 模型，
 // 复用编辑器实例（经 Buffer.Reset 增量变更）、锚定左侧旧文件视口位置、继承展开状态，
 // 并将 keepExpandedOldRanges 覆盖到的折叠区保持展开，避免还原后页面闪烁、跳顶或突然缩拢。
-func (s *splitDiffState) updateModelPreservingView(m splitDiffModel, keepExpandedOldRanges [][2]int) {
-	if !s.ready() || s.model.filePath != m.filePath || s.oldEd.Buffer == nil || s.newEd.Buffer == nil {
+func (s *splitDiffState) updateModelPreservingView(m diffmodel.Model, keepExpandedOldRanges [][2]int) {
+	if !s.ready() || s.model.FilePath != m.FilePath || s.oldEd.Buffer == nil || s.newEd.Buffer == nil {
 		s.setModel(m)
 		return
 	}
 
 	oldScroll := s.oldEd.ScrollY()
 	vh := max(1.0, max(s.oldEd.ViewportHeight(), s.newEd.ViewportHeight()))
-	firstVis, lastVis := splitVisibleLineRange(&s.oldEd, s.model.oldLineCount, oldScroll, vh)
+	firstVis, lastVis := splitVisibleLineRange(&s.oldEd, s.model.OldLineCount, oldScroll, vh)
 	anchor := splitScrollAnchor{
 		valid:        true,
 		fallbackOldY: oldScroll,
@@ -154,21 +155,21 @@ func (s *splitDiffState) updateModelPreservingView(m splitDiffModel, keepExpande
 		}
 	}
 
-	if m.fullFile && len(m.gaps) > 0 {
-		for gi := range m.gaps {
-			g := &m.gaps[gi]
-			if s.model.fullFile {
-				for _, og := range s.model.gaps {
-					if og.expanded && og.oldStart < g.oldEnd && g.oldStart < og.oldEnd {
-						g.expanded = true
+	if m.FullFile && len(m.Gaps) > 0 {
+		for gi := range m.Gaps {
+			g := &m.Gaps[gi]
+			if s.model.FullFile {
+				for _, og := range s.model.Gaps {
+					if og.Expanded && og.OldStart < g.OldEnd && g.OldStart < og.OldEnd {
+						g.Expanded = true
 						break
 					}
 				}
 			}
-			if !g.expanded {
+			if !g.Expanded {
 				for _, r := range keepExpandedOldRanges {
-					if r[0] <= g.oldEnd && r[1] >= g.oldStart {
-						g.expanded = true
+					if r[0] <= g.OldEnd && r[1] >= g.OldStart {
+						g.Expanded = true
 						break
 					}
 				}
@@ -176,16 +177,16 @@ func (s *splitDiffState) updateModelPreservingView(m splitDiffModel, keepExpande
 		}
 	}
 
-	if s.model.oldText != m.oldText {
-		s.oldEd.Buffer.Reset(m.oldText)
+	if s.model.OldText != m.OldText {
+		s.oldEd.Buffer.Reset(m.OldText)
 	}
-	if s.model.newText != m.newText {
-		s.newEd.Buffer.Reset(m.newText)
+	if s.model.NewText != m.NewText {
+		s.newEd.Buffer.Reset(m.NewText)
 	}
 	s.model = m
 	s.modelLoaded = true
-	if s.curChunk >= len(m.chunks) {
-		s.curChunk = max(0, len(m.chunks)-1)
+	if s.curChunk >= len(m.Chunks) {
+		s.curChunk = max(0, len(m.Chunks)-1)
 	}
 	s.pendingAnchor = anchor
 	s.highlightsDirty = true
@@ -199,7 +200,7 @@ func (s *splitDiffState) applyPendingAnchor() {
 	pa := s.pendingAnchor
 	s.pendingAnchor = splitScrollAnchor{}
 	var targetOld float64
-	if pa.hasLine && pa.oldLine >= 0 && pa.oldLine < s.model.oldLineCount {
+	if pa.hasLine && pa.oldLine >= 0 && pa.oldLine < s.model.OldLineCount {
 		targetOld = max(0, s.oldEd.LineTop(pa.oldLine)-pa.lineOffset)
 	} else {
 		targetOld = pa.fallbackOldY
@@ -225,17 +226,17 @@ func (s *splitDiffState) docHeights() (oldH, newH, viewH float64) {
 	return oldH, newH, viewH
 }
 
-func (s *splitDiffState) buildAnchors() []scrollAnchor {
+func (s *splitDiffState) buildAnchors() []diffmodel.ScrollAnchor {
 	oldH, newH, _ := s.docHeights()
-	anchors := make([]scrollAnchor, 0, len(s.model.chunks)*2+2)
-	anchors = append(anchors, scrollAnchor{oldY: 0, newY: 0})
-	for _, ch := range s.model.chunks {
+	anchors := make([]diffmodel.ScrollAnchor, 0, len(s.model.Chunks)*2+2)
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: 0, NewY: 0})
+	for _, ch := range s.model.Chunks {
 		anchors = append(anchors,
-			scrollAnchor{oldY: s.oldEd.LineTop(ch.oldStart), newY: s.newEd.LineTop(ch.newStart)},
-			scrollAnchor{oldY: s.oldEd.LineTop(ch.oldEnd), newY: s.newEd.LineTop(ch.newEnd)},
+			diffmodel.ScrollAnchor{OldY: s.oldEd.LineTop(ch.OldStart), NewY: s.newEd.LineTop(ch.NewStart)},
+			diffmodel.ScrollAnchor{OldY: s.oldEd.LineTop(ch.OldEnd), NewY: s.newEd.LineTop(ch.NewEnd)},
 		)
 	}
-	anchors = append(anchors, scrollAnchor{oldY: oldH, newY: newH})
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: oldH, NewY: newH})
 	return anchors
 }
 
@@ -247,7 +248,7 @@ func (s *splitDiffState) scrollFromOld(targetOld float64) {
 	maxOld := max(0, oldH-vh)
 	maxNew := max(0, newH-vh)
 	clampedOld := max(0, min(targetOld, maxOld))
-	targetNew := mapAnchorScrollY(s.buildAnchors(), clampedOld, vh, maxOld, maxNew, true)
+	targetNew := diffmodel.MapAnchorScrollY(s.buildAnchors(), clampedOld, vh, maxOld, maxNew, true)
 	s.oldEd.SetScrollY(clampedOld)
 	s.newEd.SetScrollY(targetNew)
 	s.lastOldScrollY = s.oldEd.ScrollY()
@@ -262,7 +263,7 @@ func (s *splitDiffState) scrollFromNew(targetNew float64) {
 	maxOld := max(0, oldH-vh)
 	maxNew := max(0, newH-vh)
 	clampedNew := max(0, min(targetNew, maxNew))
-	targetOld := mapAnchorScrollY(s.buildAnchors(), clampedNew, vh, maxNew, maxOld, false)
+	targetOld := diffmodel.MapAnchorScrollY(s.buildAnchors(), clampedNew, vh, maxNew, maxOld, false)
 	s.newEd.SetScrollY(clampedNew)
 	s.oldEd.SetScrollY(targetOld)
 	s.lastOldScrollY = s.oldEd.ScrollY()
@@ -289,31 +290,31 @@ func (s *splitDiffState) syncScrolls() {
 }
 
 func (s *splitDiffState) stepChunk(delta int) {
-	if !s.ready() || len(s.model.chunks) == 0 {
+	if !s.ready() || len(s.model.Chunks) == 0 {
 		return
 	}
 	next := s.curChunk + delta
 	if next < 0 {
-		next = len(s.model.chunks) - 1
-	} else if next >= len(s.model.chunks) {
+		next = len(s.model.Chunks) - 1
+	} else if next >= len(s.model.Chunks) {
 		next = 0
 	}
 	s.goToChunk(next)
 }
 
 func (s *splitDiffState) goToChunk(idx int) {
-	if !s.ready() || len(s.model.chunks) == 0 {
+	if !s.ready() || len(s.model.Chunks) == 0 {
 		return
 	}
-	idx = max(0, min(idx, len(s.model.chunks)-1))
+	idx = max(0, min(idx, len(s.model.Chunks)-1))
 	s.curChunk = idx
-	ch := s.model.chunks[idx]
+	ch := s.model.Chunks[idx]
 	_, _, vh := s.docHeights()
 	margin := max(24, vh*0.25)
-	if ch.newEnd > ch.newStart {
-		s.scrollFromNew(max(0, s.newEd.LineTop(ch.newStart)-margin))
+	if ch.NewEnd > ch.NewStart {
+		s.scrollFromNew(max(0, s.newEd.LineTop(ch.NewStart)-margin))
 	} else {
-		s.scrollFromOld(max(0, s.oldEd.LineTop(ch.oldStart)-margin))
+		s.scrollFromOld(max(0, s.oldEd.LineTop(ch.OldStart)-margin))
 	}
 	s.wantFocus = true
 }
@@ -398,11 +399,11 @@ func (a *App) buildSplitDiffPalette(c *ui.Context) splitDiffPalette {
 	}
 }
 
-func (p splitDiffPalette) chunkColors(kind splitChunkKind) (line, gutter, ribbon, stroke, mark ui.Color) {
+func (p splitDiffPalette) chunkColors(kind diffmodel.ChunkKind) (line, gutter, ribbon, stroke, mark ui.Color) {
 	switch kind {
-	case splitChunkAdded:
+	case diffmodel.ChunkAdded:
 		return p.addedLine, p.addedGutter, p.addedRibbon, p.addedStroke, p.addedMark
-	case splitChunkDeleted:
+	case diffmodel.ChunkDeleted:
 		return p.deletedLine, p.deletedGut, p.deletedRib, p.deletedStrk, p.deletedMark
 	default:
 		return p.modLine, p.modGutter, p.modRibbon, p.modStroke, p.modMark
@@ -426,32 +427,32 @@ func (s *splitDiffState) syncHighlights(pal splitDiffPalette, dark bool) {
 	oldBuf := s.oldEd.Buffer
 	newBuf := s.newEd.Buffer
 
-	for _, ch := range s.model.chunks {
-		lineCol, _, _, _, _ := pal.chunkColors(ch.kind)
-		if ch.oldEnd > ch.oldStart {
+	for _, ch := range s.model.Chunks {
+		lineCol, _, _, _, _ := pal.chunkColors(ch.Kind)
+		if ch.OldEnd > ch.OldStart {
 			oldLines = append(oldLines, editor.LineBackground{
-				First: ch.oldStart,
-				Last:  ch.oldEnd - 1,
+				First: ch.OldStart,
+				Last:  ch.OldEnd - 1,
 				Color: lineCol,
 			})
 		}
-		if ch.newEnd > ch.newStart {
+		if ch.NewEnd > ch.NewStart {
 			newLines = append(newLines, editor.LineBackground{
-				First: ch.newStart,
-				Last:  ch.newEnd - 1,
+				First: ch.NewStart,
+				Last:  ch.NewEnd - 1,
 				Color: lineCol,
 			})
 		}
 		if oldBuf != nil {
 			n := oldBuf.LineCount()
-			for _, ws := range ch.oldWords {
-				if ws.line < 0 || ws.line >= n {
+			for _, ws := range ch.OldWords {
+				if ws.Line < 0 || ws.Line >= n {
 					continue
 				}
-				ls := oldBuf.Offset(editor.Pos{Line: ws.line, Col: 0})
-				le := ls + len(oldBuf.Line(ws.line))
-				start := ls + ws.start
-				end := min(ls+ws.end, le)
+				ls := oldBuf.Offset(editor.Pos{Line: ws.Line, Col: 0})
+				le := ls + len(oldBuf.Line(ws.Line))
+				start := ls + ws.Start
+				end := min(ls+ws.End, le)
 				if end > start {
 					oldWords = append(oldWords, editor.TextBackground{Start: start, End: end, Color: pal.modOldWord})
 				}
@@ -459,14 +460,14 @@ func (s *splitDiffState) syncHighlights(pal splitDiffPalette, dark bool) {
 		}
 		if newBuf != nil {
 			n := newBuf.LineCount()
-			for _, ws := range ch.newWords {
-				if ws.line < 0 || ws.line >= n {
+			for _, ws := range ch.NewWords {
+				if ws.Line < 0 || ws.Line >= n {
 					continue
 				}
-				ls := newBuf.Offset(editor.Pos{Line: ws.line, Col: 0})
-				le := ls + len(newBuf.Line(ws.line))
-				start := ls + ws.start
-				end := min(ls+ws.end, le)
+				ls := newBuf.Offset(editor.Pos{Line: ws.Line, Col: 0})
+				le := ls + len(newBuf.Line(ws.Line))
+				start := ls + ws.Start
+				end := min(ls+ws.End, le)
 				if end > start {
 					newWords = append(newWords, editor.TextBackground{Start: start, End: end, Color: pal.modNewWord})
 				}
@@ -493,66 +494,74 @@ func (a *App) syncSplitDiffFolds(s *splitDiffState) {
 	oldCount := oldBuf.LineCount()
 	newCount := newBuf.LineCount()
 
-	if !s.model.fullFile {
-		s.oldEd.SetReplacements(nil)
-		s.newEd.SetReplacements(nil)
-		var oldBlocks, newBlocks []editor.Block
-		for _, hdr := range s.model.compactHeaders {
-			text := hdr.text
-			buildBanner := func(c *ui.Context, e ui.Element, _ editor.Block) {
-				t := c.Theme()
-				e.Height(splitDiffHunkBannerHeight).Padding(0, t.Space(2)).
-					Background(t.Background).Border(1, a.theme.SubtleBorder).
-					AlignItems(ui.Center).Children(func() {
-					components.Text(c, text).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				})
-			}
-			if hdr.oldLine >= 0 && hdr.oldLine < oldCount {
-				oldBlocks = append(oldBlocks, editor.Block{
-					Line:    hdr.oldLine,
-					Above:   true,
-					Height:  splitDiffHunkBannerHeight,
-					Content: buildBanner,
-					Label:   text,
-				})
-			}
-			if hdr.newLine >= 0 && hdr.newLine < newCount {
-				newBlocks = append(newBlocks, editor.Block{
-					Line:    hdr.newLine,
-					Above:   true,
-					Height:  splitDiffHunkBannerHeight,
-					Content: buildBanner,
-					Label:   text,
-				})
-			}
-		}
-		s.oldEd.SetBlocks(oldBlocks)
-		s.newEd.SetBlocks(newBlocks)
+	// 1. 紧凑补丁模式：清除折叠替换并仅挂载 hunk 标题横幅块。
+	if !s.model.FullFile {
+		a.syncCompactSplitDiffHeaders(s, oldCount, newCount)
 		return
 	}
+	// 2. 全文模式：为未展开公共间隙生成替换区间与可点击展开横幅。
+	a.syncFullFileSplitDiffGaps(s, oldBuf, newBuf, oldCount, newCount)
+}
 
+func (a *App) syncCompactSplitDiffHeaders(s *splitDiffState, oldCount, newCount int) {
+	s.oldEd.SetReplacements(nil)
+	s.newEd.SetReplacements(nil)
+	var oldBlocks, newBlocks []editor.Block
+	for _, hdr := range s.model.CompactHeaders {
+		text := hdr.Text
+		buildBanner := func(c *ui.Context, e ui.Element, _ editor.Block) {
+			t := c.Theme()
+			e.Height(splitDiffHunkBannerHeight).Padding(0, t.Space(2)).
+				Background(t.Background).Border(1, a.theme.SubtleBorder).
+				AlignItems(ui.Center).Children(func() {
+				components.Text(c, text).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			})
+		}
+		if hdr.OldLine >= 0 && hdr.OldLine < oldCount {
+			oldBlocks = append(oldBlocks, editor.Block{
+				Line:    hdr.OldLine,
+				Above:   true,
+				Height:  splitDiffHunkBannerHeight,
+				Content: buildBanner,
+				Label:   text,
+			})
+		}
+		if hdr.NewLine >= 0 && hdr.NewLine < newCount {
+			newBlocks = append(newBlocks, editor.Block{
+				Line:    hdr.NewLine,
+				Above:   true,
+				Height:  splitDiffHunkBannerHeight,
+				Content: buildBanner,
+				Label:   text,
+			})
+		}
+	}
+	s.oldEd.SetBlocks(oldBlocks)
+	s.newEd.SetBlocks(newBlocks)
+}
+
+func (a *App) syncFullFileSplitDiffGaps(s *splitDiffState, oldBuf, newBuf *editor.Buffer, oldCount, newCount int) {
 	var oldRepls, newRepls []editor.Replacement
 	var oldBlocks, newBlocks []editor.Block
-	for gi := range s.model.gaps {
-		gap := s.model.gaps[gi]
-		if gap.expanded {
+	for gi := range s.model.Gaps {
+		gap := s.model.Gaps[gi]
+		if gap.Expanded {
 			continue
 		}
-		if gap.oldStart < 0 || gap.oldEnd >= oldCount || gap.newStart < 0 || gap.newEnd >= newCount {
+		if gap.OldStart < 0 || gap.OldEnd >= oldCount || gap.NewStart < 0 || gap.NewEnd >= newCount {
 			continue
 		}
 		oldRepls = append(oldRepls, editor.Replacement{
-			Start: oldBuf.Offset(editor.Pos{Line: gap.oldStart, Col: 0}),
-			End:   oldBuf.Offset(editor.Pos{Line: gap.oldEnd, Col: 0}),
+			Start: oldBuf.Offset(editor.Pos{Line: gap.OldStart, Col: 0}),
+			End:   oldBuf.Offset(editor.Pos{Line: gap.OldEnd, Col: 0}),
 		})
 		newRepls = append(newRepls, editor.Replacement{
-			Start: newBuf.Offset(editor.Pos{Line: gap.newStart, Col: 0}),
-			End:   newBuf.Offset(editor.Pos{Line: gap.newEnd, Col: 0}),
+			Start: newBuf.Offset(editor.Pos{Line: gap.NewStart, Col: 0}),
+			End:   newBuf.Offset(editor.Pos{Line: gap.NewEnd, Col: 0}),
 		})
 
 		gapIdx := gi
-		hidden := gap.lineCount()
-		label := a.tr.Tf("diff.expand_lines", hidden)
+		label := a.tr.Tf("diff.expand_lines", gap.LineCount())
 		makeFoldBlock := func(side string) func(c *ui.Context, e ui.Element, _ editor.Block) {
 			return func(c *ui.Context, e ui.Element, _ editor.Block) {
 				t := c.Theme()
@@ -570,20 +579,20 @@ func (a *App) syncSplitDiffFolds(s *splitDiffState) {
 					})
 				})
 				if btn.Clicked() {
-					s.model.gaps[gapIdx].expanded = true
+					s.model.Gaps[gapIdx].Expanded = true
 					s.foldsDirty = true
 				}
 			}
 		}
 		oldBlocks = append(oldBlocks, editor.Block{
-			Line:        gap.oldStart,
+			Line:        gap.OldStart,
 			Height:      splitDiffFoldBannerHeight,
 			Interactive: true,
 			Label:       label,
 			Content:     makeFoldBlock("old"),
 		})
 		newBlocks = append(newBlocks, editor.Block{
-			Line:        gap.newStart,
+			Line:        gap.NewStart,
 			Height:      splitDiffFoldBannerHeight,
 			Interactive: true,
 			Label:       label,
@@ -622,13 +631,13 @@ type splitGutterMetrics struct {
 	newChkX    float32
 }
 
-func computeSplitGutterMetrics(m splitDiffModel, canPartial bool) splitGutterMetrics {
-	maxNo := max(m.oldLineCount, m.newLineCount)
-	if n := len(m.oldFileNums); n > 0 {
-		maxNo = max(maxNo, m.oldFileNums[n-1])
+func computeSplitGutterMetrics(m diffmodel.Model, canPartial bool) splitGutterMetrics {
+	maxNo := max(m.OldLineCount, m.NewLineCount)
+	if n := len(m.OldFileNums); n > 0 {
+		maxNo = max(maxNo, m.OldFileNums[n-1])
 	}
-	if n := len(m.newFileNums); n > 0 {
-		maxNo = max(maxNo, m.newFileNums[n-1])
+	if n := len(m.NewFileNums); n > 0 {
+		maxNo = max(maxNo, m.NewFileNums[n-1])
 	}
 	digits := splitDiffDigitCount(maxNo)
 	numW := float32(digits)*7.5 + 10
@@ -683,7 +692,7 @@ func (a *App) renderSplitDiffView(c *ui.Context, p *ProjectUIState, afterRev, se
 				path = p.DiffAnnotations.source.patch.OldName
 			}
 		}
-		s.setModel(buildSplitDiffModel(path, p.DiffAnnotations.source.patch, "", "", false, p.DiffIgnoreWhitespace))
+		s.setModel(diffmodel.Build(path, p.DiffAnnotations.source.patch, "", "", false, p.DiffIgnoreWhitespace))
 	}
 	if !s.ready() {
 		// 若仅设置了底层 DiffState（无 FilePatch 元数据），安全回退到原生 DiffView 并保留归属列。
@@ -723,11 +732,11 @@ func (a *App) renderSplitDiffView(c *ui.Context, p *ProjectUIState, afterRev, se
 
 	canPartial := partialEnabled && afterRev != "" && afterRev == a.wcPartialCommitID(p) && selectedFile != ""
 	fields := a.annotateFields()
-	beforeW, afterW := p.DiffAnnotations.splitColumnWidths(fields, s.model.fullFile)
+	beforeW, afterW := p.DiffAnnotations.splitColumnWidths(fields, s.model.FullFile)
 
 	ui.Row(c.Key("split-diff-root")).Fill().Gap(0).Direction(ui.LeftToRight).Background(pal.bg).Children(func() {
 		if beforeW > 0 {
-			a.renderSplitDiffAnnotationColumn(c.Key("before-change-ids"), p, editor.DiffOld, beforeW, &s.oldEd, s.model.oldFileNums, s.model.oldLineCount, s.model.fullFile, fields)
+			a.renderSplitDiffAnnotationColumn(c.Key("before-change-ids"), p, editor.DiffOld, beforeW, &s.oldEd, s.model.OldFileNums, s.model.OldLineCount, s.model.FullFile, fields)
 		}
 
 		editor.View(c.Key("split-old-editor"), &s.oldEd).FillHeight().Grow(1).MinWidth(0)
@@ -741,7 +750,7 @@ func (a *App) renderSplitDiffView(c *ui.Context, p *ProjectUIState, afterRev, se
 		}
 
 		if afterW > 0 {
-			a.renderSplitDiffAnnotationColumn(c.Key("after-change-ids"), p, editor.DiffNew, afterW, &s.newEd, s.model.newFileNums, s.model.newLineCount, s.model.fullFile, fields)
+			a.renderSplitDiffAnnotationColumn(c.Key("after-change-ids"), p, editor.DiffNew, afterW, &s.newEd, s.model.NewFileNums, s.model.NewLineCount, s.model.FullFile, fields)
 		}
 
 		a.renderSplitOverviewBar(c, s, pal)
@@ -749,11 +758,10 @@ func (a *App) renderSplitDiffView(c *ui.Context, p *ProjectUIState, afterRev, se
 }
 
 func (a *App) renderSplitCenterGutter(c *ui.Context, p *ProjectUIState, s *splitDiffState, pal splitDiffPalette, afterRev, selectedFile string, canPartial bool) {
-	t := c.Theme()
+	// 1. 计算装订线列宽并绑定滚动转发。
 	m := s.model
 	gm := computeSplitGutterMetrics(m, canPartial)
 	gutter := ui.Box(c.Key("split-center-gutter")).Width(gm.gutterW).FillHeight().Shrink(0).Clip().Background(pal.gutterBg)
-
 	gutter.HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind == ui.InputScroll && ev.DY != 0 {
 			s.scrollFromNew(s.newEd.ScrollY() + float64(ev.DY))
@@ -762,256 +770,269 @@ func (a *App) renderSplitCenterGutter(c *ui.Context, p *ProjectUIState, s *split
 		return false
 	})
 
+	// 2. 绘制左右分割线、行号区域底色与中央三次贝塞尔连接带。
 	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
-		// 左右 1px 细分割线，视觉分离代码区与装订线。
-		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
-		pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
-
-		oldScroll := s.oldEd.ScrollY()
-		newScroll := s.newEd.ScrollY()
-		x0 := r.X + gm.ribbonX0
-		x1 := r.X + gm.ribbonX1
-		dx := (x1 - x0) * 0.55
-
-		for _, ch := range m.chunks {
-			oldTop := float32(s.oldEd.LineTop(ch.oldStart) - oldScroll)
-			oldBot := float32(s.oldEd.LineTop(ch.oldEnd) - oldScroll)
-			newTop := float32(s.newEd.LineTop(ch.newStart) - newScroll)
-			newBot := float32(s.newEd.LineTop(ch.newEnd) - newScroll)
-			if ch.oldEnd == ch.oldStart {
-				oldBot = oldTop + 2
-			}
-			if ch.newEnd == ch.newStart {
-				newBot = newTop + 2
-			}
-			if oldBot < -4 && newBot < -4 {
-				continue
-			}
-			if oldTop > r.H+4 && newTop > r.H+4 {
-				continue
-			}
-
-			_, gutCol, ribFill, ribStroke, _ := pal.chunkColors(ch.kind)
-			// 左右行号区域底色
-			if ch.oldEnd > ch.oldStart {
-				pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + oldTop, W: gm.ribbonX0 - 1, H: max(1, oldBot-oldTop)}, gutCol, 0)
-			} else {
-				pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + oldTop, W: gm.ribbonX0 - 1, H: 2}, ribStroke, 0)
-			}
-			if ch.newEnd > ch.newStart {
-				pt.Fill(ui.Rect{X: x1, Y: r.Y + newTop, W: r.W - gm.ribbonX1 - 1, H: max(1, newBot-newTop)}, gutCol, 0)
-			} else {
-				pt.Fill(ui.Rect{X: x1, Y: r.Y + newTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
-			}
-
-			// 中央平滑三次贝塞尔连接带
-			var band ui.Path
-			band.MoveTo(x0, r.Y+oldTop).
-				CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop).
-				LineTo(x1, r.Y+newBot).
-				CubeTo(x1-dx, r.Y+newBot, x0+dx, r.Y+oldBot, x0, r.Y+oldBot).
-				Close()
-			pt.FillPath(&band, ribFill)
-
-			var topCurve, botCurve ui.Path
-			topCurve.MoveTo(x0, r.Y+oldTop).CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop)
-			botCurve.MoveTo(x0, r.Y+oldBot).CubeTo(x0+dx, r.Y+oldBot, x1-dx, r.Y+newBot, x1, r.Y+newBot)
-			pt.StrokePath(&topCurve, 1, ribStroke)
-			pt.StrokePath(&botCurve, 1, ribStroke)
-		}
+		drawSplitCenterGutter(pt, r, s, &pal, gm)
 	})
 
+	// 3. 在可见视口内绘制双侧行号；若允许部分暂存则补充逐行复选框与单块还原按钮。
 	gutter.Children(func() {
 		vh := float32(max(s.newEd.ViewportHeight(), s.oldEd.ViewportHeight()))
 		if vh <= 0 {
 			vh = 480
 		}
-		numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
-
-		renderLineNumbers := func(side string, ed *editor.State, lineCount int, fileNums []int, leftX float32) {
-			if lineCount <= 0 {
-				return
-			}
-			scrollY := ed.ScrollY()
-			first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
-			for i := first; i <= last; i++ {
-				top := ed.LineTop(i)
-				nextTop := ed.LineTop(i + 1)
-				rowH := float32(nextTop - top)
-				if rowH <= 0.5 {
-					continue // 被折叠区间隐藏的行不绘制行号
-				}
-				y := float32(top - scrollY)
-				if y+rowH < -2 || y > vh+2 {
-					continue
-				}
-				fileNo := splitDiffDisplayLineNum(fileNums, i, m.fullFile)
-				if fileNo <= 0 {
-					continue
-				}
-				ui.Row(c.Key(fmt.Sprintf("split-%s-ln-%d", side, i))).
-					Absolute().Left(leftX).Top(y).Width(gm.numW).Height(rowH).
-					Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
-					Children(func() {
-						components.Text(c, strconv.Itoa(fileNo)).
-							Font(a.theme.MonoFont.Family).FontSize(numFontSize).
-							TextColor(t.TextMuted).SingleLine()
-					})
-			}
-		}
-
-		renderLineNumbers("old", &s.oldEd, m.oldLineCount, m.oldFileNums, gm.oldNumX)
-		renderLineNumbers("new", &s.newEd, m.newLineCount, m.newFileNums, gm.newNumX)
-
+		a.renderSplitGutterLineNumbers(c, s, "old", &s.oldEd, m.OldLineCount, m.OldFileNums, gm.oldNumX, gm.numW, vh)
+		a.renderSplitGutterLineNumbers(c, s, "new", &s.newEd, m.NewLineCount, m.NewFileNums, gm.newNumX, gm.numW, vh)
 		if !canPartial {
 			return
 		}
+		a.renderSplitGutterPartialControls(c, p, s, gm, afterRev, selectedFile, vh)
+	})
+}
 
-		oldScroll := s.oldEd.ScrollY()
-		newScroll := s.newEd.ScrollY()
-		splitLocked := p.writing || p.guardOps > 0
+func drawSplitCenterGutter(pt *ui.Painter, r ui.Rect, s *splitDiffState, pal *splitDiffPalette, gm splitGutterMetrics) {
+	// 左右 1px 细分割线，视觉分离代码区与装订线。
+	pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
+	pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
 
-		renderLineCheckbox := func(key, label string, leftX, topY, rowH float32, checked bool, onToggle func()) {
-			val := checked
-			cb := ui.CheckboxBase(c.Key(key), &val).
-				Absolute().Left(leftX).Top(topY).Width(gm.chkW - 2).Height(rowH).
-				Center().FocusRing(false).Disabled(splitLocked).Label(label)
-			if !splitLocked {
-				cb.Cursor(ui.CursorPointer)
-			}
-			on, focus := val, cb.FocusVisible()
-			cb.Children(func() {
-				box := ui.Box(c).Size(13, 13).Radius(3).Shrink(0).PassThrough()
-				border := t.Border.Mix(t.Text, 0.30)
-				if !on && cb.Hovered() {
-					border = t.Accent
-				}
-				if on {
-					box.Background(t.Accent)
-				} else {
-					box.Background(t.Surface).Border(1, border)
-				}
-				box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					if on {
-						var mark ui.Path
-						mark.MoveTo(r.X+r.W*0.20, r.Y+r.H*0.52).
-							LineTo(r.X+r.W*0.42, r.Y+r.H*0.72).
-							LineTo(r.X+r.W*0.80, r.Y+r.H*0.28)
-						pt.StrokePath(&mark, 1.6, t.AccentText)
-					}
-					if focus {
-						pt.FocusRing(r, [4]float32{3, 3, 3, 3})
-					}
-				})
-			})
-			cb.OnClick(onToggle)
+	oldScroll := s.oldEd.ScrollY()
+	newScroll := s.newEd.ScrollY()
+	x0 := r.X + gm.ribbonX0
+	x1 := r.X + gm.ribbonX1
+	dx := (x1 - x0) * 0.55
+
+	for _, ch := range s.model.Chunks {
+		oldTop := float32(s.oldEd.LineTop(ch.OldStart) - oldScroll)
+		oldBot := float32(s.oldEd.LineTop(ch.OldEnd) - oldScroll)
+		newTop := float32(s.newEd.LineTop(ch.NewStart) - newScroll)
+		newBot := float32(s.newEd.LineTop(ch.NewEnd) - newScroll)
+		if ch.OldEnd == ch.OldStart {
+			oldBot = oldTop + 2
+		}
+		if ch.NewEnd == ch.NewStart {
+			newBot = newTop + 2
+		}
+		if oldBot < -4 && newBot < -4 {
+			continue
+		}
+		if oldTop > r.H+4 && newTop > r.H+4 {
+			continue
 		}
 
-		for _, ch := range m.chunks {
-			chunk := ch
-			oldTop := float32(s.oldEd.LineTop(chunk.oldStart) - oldScroll)
-			oldBot := float32(s.oldEd.LineTop(chunk.oldEnd) - oldScroll)
-			newTop := float32(s.newEd.LineTop(chunk.newStart) - newScroll)
-			newBot := float32(s.newEd.LineTop(chunk.newEnd) - newScroll)
-			if oldBot < -24 && newBot < -24 {
-				continue
-			}
-			if oldTop > vh+24 && newTop > vh+24 {
-				continue
-			}
+		_, gutCol, ribFill, ribStroke, _ := pal.chunkColors(ch.Kind)
+		if ch.OldEnd > ch.OldStart {
+			pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + oldTop, W: gm.ribbonX0 - 1, H: max(1, oldBot-oldTop)}, gutCol, 0)
+		} else {
+			pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + oldTop, W: gm.ribbonX0 - 1, H: 2}, ribStroke, 0)
+		}
+		if ch.NewEnd > ch.NewStart {
+			pt.Fill(ui.Rect{X: x1, Y: r.Y + newTop, W: r.W - gm.ribbonX1 - 1, H: max(1, newBot-newTop)}, gutCol, 0)
+		} else {
+			pt.Fill(ui.Rect{X: x1, Y: r.Y + newTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
+		}
 
-			// 旧侧逐行复选框（位于旧行号左侧）
-			for k, patchLineIdx := range chunk.oldPatchLines {
-				bufLine := chunk.oldStart + k
-				top := s.oldEd.LineTop(bufLine)
-				rowH := float32(s.oldEd.LineTop(bufLine+1) - top)
-				if rowH <= 0.5 {
-					continue
-				}
-				y := float32(top - oldScroll)
-				if y+rowH < -2 || y > vh+2 {
-					continue
-				}
-				fileNo := splitDiffDisplayLineNum(m.oldFileNums, bufLine, m.fullFile)
-				hi, li := chunk.hunkIdx, patchLineIdx
-				checked := a.isSplitLineSelected(p, selectedFile, hi, li)
-				renderLineCheckbox(
-					fmt.Sprintf("split-old-chk-%d-%d", hi, li),
-					fmt.Sprintf("Select old line %d", fileNo),
-					gm.oldChkX, y, rowH, checked,
-					func() { a.toggleSplitDiffLine(p, afterRev, selectedFile, hi, li) },
-				)
-			}
+		var band ui.Path
+		band.MoveTo(x0, r.Y+oldTop).
+			CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop).
+			LineTo(x1, r.Y+newBot).
+			CubeTo(x1-dx, r.Y+newBot, x0+dx, r.Y+oldBot, x0, r.Y+oldBot).
+			Close()
+		pt.FillPath(&band, ribFill)
 
-			// 新侧逐行复选框（位于新行号右侧）
-			for k, patchLineIdx := range chunk.newPatchLines {
-				bufLine := chunk.newStart + k
-				top := s.newEd.LineTop(bufLine)
-				rowH := float32(s.newEd.LineTop(bufLine+1) - top)
-				if rowH <= 0.5 {
-					continue
-				}
-				y := float32(top - newScroll)
-				if y+rowH < -2 || y > vh+2 {
-					continue
-				}
-				fileNo := splitDiffDisplayLineNum(m.newFileNums, bufLine, m.fullFile)
-				hi, li := chunk.hunkIdx, patchLineIdx
-				checked := a.isSplitLineSelected(p, selectedFile, hi, li)
-				renderLineCheckbox(
-					fmt.Sprintf("split-new-chk-%d-%d", hi, li),
-					fmt.Sprintf("Select new line %d", fileNo),
-					gm.newChkX, y, rowH, checked,
-					func() { a.toggleSplitDiffLine(p, afterRev, selectedFile, hi, li) },
-				)
-			}
+		var topCurve, botCurve ui.Path
+		topCurve.MoveTo(x0, r.Y+oldTop).CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop)
+		botCurve.MoveTo(x0, r.Y+oldBot).CubeTo(x0+dx, r.Y+oldBot, x1-dx, r.Y+newBot, x1, r.Y+newBot)
+		pt.StrokePath(&topCurve, 1, ribStroke)
+		pt.StrokePath(&botCurve, 1, ribStroke)
+	}
+}
 
-			// 中央 >> 一键单块还原按钮
-			anchorY := (oldTop + newTop) * 0.5
-			if chunk.oldEnd > chunk.oldStart && chunk.newEnd > chunk.newStart {
-				anchorY = max(oldTop, newTop)
-				if anchorY > vh-20 {
-					anchorY = min(oldTop, newTop)
-				}
-			} else if chunk.oldEnd > chunk.oldStart {
-				anchorY = oldTop
-			} else {
-				anchorY = newTop
-			}
-			if anchorY < -18 || anchorY > vh {
-				continue
-			}
-			btnY := max(float32(1), min(anchorY, vh-19))
-			btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
-			tip := a.tr.T("diff.revert_chunk_tip")
-			btn := ui.Box(c.Key(fmt.Sprintf("split-revert-%d-%d-%d-%d", chunk.oldStart, chunk.oldEnd, chunk.newStart, chunk.newEnd))).
-				Absolute().Left(btnX).Top(btnY).Size(20, 18).
-				Center().Radius(4).Focusable().Role(ui.RoleButton).
-				Label(fmt.Sprintf("%s #%d", tip, chunk.index+1)).
-				Tooltip(tip)
-			if !splitLocked {
-				btn.Cursor(ui.CursorPointer)
-				switch {
-				case btn.Pressed():
-					btn.Background(t.SurfacePressed)
-				case btn.Hovered():
-					btn.Background(t.SurfaceHover)
-				}
-			}
-			iconCol := a.theme.Added
-			if btn.Hovered() {
-				iconCol = a.theme.SelectedAccent
-			}
-			if splitLocked {
-				iconCol = t.TextMuted
-			}
-			btn.Children(func() {
-				components.Icon(c, lucide.ChevronsRight()).Size(12, 12).TextColor(iconCol)
+func (a *App) renderSplitGutterLineNumbers(c *ui.Context, s *splitDiffState, side string, ed *editor.State, lineCount int, fileNums []int, leftX, numW, vh float32) {
+	if lineCount <= 0 {
+		return
+	}
+	t := c.Theme()
+	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
+	scrollY := ed.ScrollY()
+	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
+	for i := first; i <= last; i++ {
+		top := ed.LineTop(i)
+		nextTop := ed.LineTop(i + 1)
+		rowH := float32(nextTop - top)
+		if rowH <= 0.5 {
+			continue // 被折叠区间隐藏的行不绘制行号
+		}
+		y := float32(top - scrollY)
+		if y+rowH < -2 || y > vh+2 {
+			continue
+		}
+		fileNo := diffmodel.DisplayLineNum(fileNums, i, s.model.FullFile)
+		if fileNo <= 0 {
+			continue
+		}
+		ui.Row(c.Key(fmt.Sprintf("split-%s-ln-%d", side, i))).
+			Absolute().Left(leftX).Top(y).Width(numW).Height(rowH).
+			Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
+			Children(func() {
+				components.Text(c, strconv.Itoa(fileNo)).
+					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
+					TextColor(t.TextMuted).SingleLine()
 			})
-			if !splitLocked && btn.Clicked() {
-				a.requestRevertSplitChunk(p, afterRev, selectedFile, chunk)
+	}
+}
+
+func (a *App) renderSplitGutterPartialControls(
+	c *ui.Context,
+	p *ProjectUIState,
+	s *splitDiffState,
+	gm splitGutterMetrics,
+	afterRev, selectedFile string,
+	vh float32,
+) {
+	t := c.Theme()
+	m := s.model
+	oldScroll := s.oldEd.ScrollY()
+	newScroll := s.newEd.ScrollY()
+	splitLocked := p.writing || p.guardOps > 0
+
+	for _, ch := range m.Chunks {
+		chunk := ch
+		oldTop := float32(s.oldEd.LineTop(chunk.OldStart) - oldScroll)
+		oldBot := float32(s.oldEd.LineTop(chunk.OldEnd) - oldScroll)
+		newTop := float32(s.newEd.LineTop(chunk.NewStart) - newScroll)
+		newBot := float32(s.newEd.LineTop(chunk.NewEnd) - newScroll)
+		if oldBot < -24 && newBot < -24 {
+			continue
+		}
+		if oldTop > vh+24 && newTop > vh+24 {
+			continue
+		}
+
+		// 旧侧逐行复选框（位于旧行号左侧）
+		a.renderSplitChunkCheckboxes(c, p, m.FullFile, &s.oldEd, oldScroll, vh, chunk.HunkIdx, chunk.OldStart, chunk.OldPatchLines, m.OldFileNums, false, gm.oldChkX, gm.chkW-2, afterRev, selectedFile, splitLocked)
+		// 新侧逐行复选框（位于新行号右侧）
+		a.renderSplitChunkCheckboxes(c, p, m.FullFile, &s.newEd, newScroll, vh, chunk.HunkIdx, chunk.NewStart, chunk.NewPatchLines, m.NewFileNums, true, gm.newChkX, gm.chkW-2, afterRev, selectedFile, splitLocked)
+
+		// 中央 >> 一键单块还原按钮
+		anchorY := (oldTop + newTop) * 0.5
+		if chunk.OldEnd > chunk.OldStart && chunk.NewEnd > chunk.NewStart {
+			anchorY = max(oldTop, newTop)
+			if anchorY > vh-20 {
+				anchorY = min(oldTop, newTop)
+			}
+		} else if chunk.OldEnd > chunk.OldStart {
+			anchorY = oldTop
+		} else {
+			anchorY = newTop
+		}
+		if anchorY < -18 || anchorY > vh {
+			continue
+		}
+		btnY := max(float32(1), min(anchorY, vh-19))
+		btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
+		tip := a.tr.T("diff.revert_chunk_tip")
+		btn := ui.Box(c.Key(fmt.Sprintf("split-revert-%d-%d-%d-%d", chunk.OldStart, chunk.OldEnd, chunk.NewStart, chunk.NewEnd))).
+			Absolute().Left(btnX).Top(btnY).Size(20, 18).
+			Center().Radius(4).Focusable().Role(ui.RoleButton).
+			Label(fmt.Sprintf("%s #%d", tip, chunk.Index+1)).
+			Tooltip(tip)
+		if !splitLocked {
+			btn.Cursor(ui.CursorPointer)
+			switch {
+			case btn.Pressed():
+				btn.Background(t.SurfacePressed)
+			case btn.Hovered():
+				btn.Background(t.SurfaceHover)
 			}
 		}
+		iconCol := a.theme.Added
+		if btn.Hovered() {
+			iconCol = a.theme.SelectedAccent
+		}
+		if splitLocked {
+			iconCol = t.TextMuted
+		}
+		btn.Children(func() {
+			components.Icon(c, lucide.ChevronsRight()).Size(12, 12).TextColor(iconCol)
+		})
+		if !splitLocked && btn.Clicked() {
+			a.requestRevertSplitChunk(p, afterRev, selectedFile, chunk)
+		}
+	}
+}
+
+func (a *App) renderSplitChunkCheckboxes(
+	c *ui.Context,
+	p *ProjectUIState,
+	fullFile bool,
+	ed *editor.State,
+	scrollY float64,
+	vh float32,
+	hunkIdx, bufStart int,
+	patchLines, fileNums []int,
+	isNew bool,
+	leftX, width float32,
+	afterRev, selectedFile string,
+	splitLocked bool,
+) {
+	t := c.Theme()
+	for k, patchLineIdx := range patchLines {
+		bufLine := bufStart + k
+		top := ed.LineTop(bufLine)
+		rowH := float32(ed.LineTop(bufLine+1) - top)
+		if rowH <= 0.5 {
+			continue
+		}
+		y := float32(top - scrollY)
+		if y+rowH < -2 || y > vh+2 {
+			continue
+		}
+		fileNo := diffmodel.DisplayLineNum(fileNums, bufLine, fullFile)
+		hi, li := hunkIdx, patchLineIdx
+		val := a.isSplitLineSelected(p, selectedFile, hi, li)
+		var cbKey, cbLabel string
+		if isNew {
+			cbKey = fmt.Sprintf("split-new-chk-%d-%d", hi, li)
+			cbLabel = fmt.Sprintf("Select new line %d", fileNo)
+		} else {
+			cbKey = fmt.Sprintf("split-old-chk-%d-%d", hi, li)
+			cbLabel = fmt.Sprintf("Select old line %d", fileNo)
+		}
+		cb := ui.CheckboxBase(c.Key(cbKey), &val).
+			Absolute().Left(leftX).Top(y).Width(width).Height(rowH).
+			Center().FocusRing(false).Disabled(splitLocked).Label(cbLabel)
+		if !splitLocked {
+			cb.Cursor(ui.CursorPointer)
+		}
+		renderGutterCheckboxVisual(c, cb, val, cb.FocusVisible(), t.Accent, t)
+		cb.OnClick(func() { a.toggleSplitDiffLine(p, afterRev, selectedFile, hi, li) })
+	}
+}
+
+func renderGutterCheckboxVisual(c *ui.Context, cb ui.Element, on, focus bool, accentCol ui.Color, t *ui.Theme) {
+	cb.Children(func() {
+		box := ui.Box(c).Size(13, 13).Radius(3).Shrink(0).PassThrough()
+		border := t.Border.Mix(t.Text, 0.30)
+		if !on && cb.Hovered() {
+			border = accentCol
+		}
+		if on {
+			box.Background(accentCol)
+		} else {
+			box.Background(t.Surface).Border(1, border)
+		}
+		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			if on {
+				var mark ui.Path
+				mark.MoveTo(r.X+r.W*0.20, r.Y+r.H*0.52).
+					LineTo(r.X+r.W*0.42, r.Y+r.H*0.72).
+					LineTo(r.X+r.W*0.80, r.Y+r.H*0.28)
+				pt.StrokePath(&mark, 1.6, t.AccentText)
+			}
+			if focus {
+				pt.FocusRing(r, [4]float32{3, 3, 3, 3})
+			}
+		})
 	})
 }
 
@@ -1040,14 +1061,14 @@ func (a *App) renderSplitOverviewBar(c *ui.Context, s *splitDiffState, pal split
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
 		s.overviewHeight = r.H
 		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
-		totalLines := max(1, max(s.model.newLineCount, s.model.oldLineCount))
-		for _, ch := range s.model.chunks {
-			_, _, _, _, mark := pal.chunkColors(ch.kind)
-			start := ch.newStart
-			end := max(ch.newEnd, start+1)
-			if s.model.newLineCount == 0 {
-				start = ch.oldStart
-				end = max(ch.oldEnd, start+1)
+		totalLines := max(1, max(s.model.NewLineCount, s.model.OldLineCount))
+		for _, ch := range s.model.Chunks {
+			_, _, _, _, mark := pal.chunkColors(ch.Kind)
+			start := ch.NewStart
+			end := max(ch.NewEnd, start+1)
+			if s.model.NewLineCount == 0 {
+				start = ch.OldStart
+				end = max(ch.OldEnd, start+1)
 			}
 			y0 := r.Y + r.H*float32(start)/float32(totalLines)
 			h := max(float32(3), r.H*float32(end-start)/float32(totalLines))

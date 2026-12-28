@@ -49,26 +49,6 @@ const (
 	BackdropAcrylic WindowBackdrop = "acrylic"
 )
 
-// FollowsSystem 报告主题预设 id 是否跟随系统明暗外观。
-func FollowsSystem(id string) bool {
-	switch id {
-	case ThemeSystem, ThemeLiquidGlass, "":
-		return true
-	default:
-		return false
-	}
-}
-
-// IsLiquidGlass 报告主题预设 id 是否属于液态玻璃家族。
-func IsLiquidGlass(id string) bool {
-	switch id {
-	case ThemeLiquidGlass, ThemeLiquidGlassLight, ThemeLiquidGlassDark:
-		return true
-	default:
-		return false
-	}
-}
-
 // TypographyOptions 在主题预设之上自定义界面字体与等宽字体及其字号。
 type TypographyOptions struct {
 	UIFontFamily   string
@@ -77,37 +57,10 @@ type TypographyOptions struct {
 	MonoFontSize   float32
 }
 
-// RowHeight 将行密度设置（"compact"、"comfortable"、"spacious"）转换为 DIP 单位的行高。
-func RowHeight(density string) float32 {
-	switch density {
-	case "compact":
-		return 24
-	case "spacious":
-		return 32
-	default:
-		return 28
-	}
-}
-
 // PresetInfo 描述一个可选的主题预设。
 type PresetInfo struct {
 	ID       string
 	LabelKey string
-}
-
-// Presets 按显示顺序返回所有可用主题预设。
-func Presets() []PresetInfo {
-	return []PresetInfo{
-		{ID: ThemeSystem, LabelKey: "theme.system"},
-		{ID: ThemeLiquidGlass, LabelKey: "theme.liquid-glass"},
-		{ID: ThemeLiquidGlassLight, LabelKey: "theme.liquid-glass-light"},
-		{ID: ThemeLiquidGlassDark, LabelKey: "theme.liquid-glass-dark"},
-		{ID: ThemeJetBrainsDark, LabelKey: "theme.jetbrains-dark"},
-		{ID: ThemeJetBrainsLight, LabelKey: "theme.jetbrains-light"},
-		{ID: ThemeCatppuccinMocha, LabelKey: "theme.catppuccin-mocha"},
-		{ID: ThemeTokyoNight, LabelKey: "theme.tokyo-night"},
-		{ID: ThemeNord, LabelKey: "theme.nord"},
-	}
 }
 
 // AppTheme 聚合 Onevra/MyGo UI 令牌、编辑器主题、DAG 泳道色及 JJ 状态颜色。
@@ -146,48 +99,19 @@ type AppTheme struct {
 	SelectedAccent   ui.Color
 }
 
-// EffectiveBackdrop 结合主题材质与可选覆盖字符串返回最终生效的窗口背景材质。
-func (t AppTheme) EffectiveBackdrop(override string) WindowBackdrop {
-	if t.Chrome != ChromeLiquidGlass || t.WindowBackdrop == BackdropNone {
-		return BackdropNone
+// Presets 按显示顺序返回所有可用主题预设。
+func Presets() []PresetInfo {
+	return []PresetInfo{
+		{ID: ThemeSystem, LabelKey: "theme.system"},
+		{ID: ThemeLiquidGlass, LabelKey: "theme.liquid-glass"},
+		{ID: ThemeLiquidGlassLight, LabelKey: "theme.liquid-glass-light"},
+		{ID: ThemeLiquidGlassDark, LabelKey: "theme.liquid-glass-dark"},
+		{ID: ThemeJetBrainsDark, LabelKey: "theme.jetbrains-dark"},
+		{ID: ThemeJetBrainsLight, LabelKey: "theme.jetbrains-light"},
+		{ID: ThemeCatppuccinMocha, LabelKey: "theme.catppuccin-mocha"},
+		{ID: ThemeTokyoNight, LabelKey: "theme.tokyo-night"},
+		{ID: ThemeNord, LabelKey: "theme.nord"},
 	}
-	switch strings.ToLower(strings.TrimSpace(override)) {
-	case "none":
-		return BackdropNone
-	case string(BackdropTabbed):
-		return BackdropTabbed
-	case string(BackdropMica):
-		return BackdropMica
-	case string(BackdropAcrylic):
-		return BackdropAcrylic
-	default:
-		return t.WindowBackdrop
-	}
-}
-
-// WithPreferences 返回应用了系统辅助功能偏好的主题副本，不修改共享指针，
-// 并保留主题校准后的 Accent 以维持 WCAG 对比度。
-func (t AppTheme) WithPreferences(p ui.Preferences) AppTheme {
-	if t.Editor != nil {
-		ed := *t.Editor
-		t.Editor = &ed
-	}
-	if p.HighContrast {
-		t.UI.Border = t.UI.Border.Mix(t.UI.Text, 0.45)
-		t.SubtleBorder = t.SubtleBorder.Mix(t.UI.Text, 0.45)
-		t.PanelDivider = t.PanelDivider.Mix(t.UI.Text, 0.45)
-		t.UI.TextMuted = t.UI.TextMuted.Mix(t.UI.Text, 0.40)
-		t.UI.Focus.A = 255
-		t.UI.Scrollbar = t.UI.Scrollbar.Alpha(1.6)
-	}
-	if p.TextScale > 0 && p.TextScale != 1 {
-		t.UI.FontSize = min(max(t.UI.FontSize*p.TextScale, 11), 24)
-		t.MonoFont.Size = min(max(t.MonoFont.Size*p.TextScale, 10), 26)
-	}
-	if p.ReduceTransparency {
-		t.WindowBackdrop = BackdropNone
-	}
-	return t
 }
 
 // Resolve 构建指定预设 id 的 AppTheme；当 id 为 "system" 时依据 systemDark 选择明暗主题。
@@ -246,6 +170,84 @@ func PresetPreview(id string, systemDark bool) (bg, surface, accent, text ui.Col
 	th := Resolve(id, systemDark)
 	return th.UI.Background, th.UI.Surface, th.UI.Accent, th.UI.Text
 }
+
+// FollowsSystem 报告主题预设 id 是否跟随系统明暗外观。
+func FollowsSystem(id string) bool {
+	switch id {
+	case ThemeSystem, ThemeLiquidGlass, "":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsLiquidGlass 报告主题预设 id 是否属于液态玻璃家族。
+func IsLiquidGlass(id string) bool {
+	switch id {
+	case ThemeLiquidGlass, ThemeLiquidGlassLight, ThemeLiquidGlassDark:
+		return true
+	default:
+		return false
+	}
+}
+
+// RowHeight 将行密度设置（"compact"、"comfortable"、"spacious"）转换为 DIP 单位的行高。
+func RowHeight(density string) float32 {
+	switch density {
+	case "compact":
+		return 24
+	case "spacious":
+		return 32
+	default:
+		return 28
+	}
+}
+
+// EffectiveBackdrop 结合主题材质与可选覆盖字符串返回最终生效的窗口背景材质。
+func (t AppTheme) EffectiveBackdrop(override string) WindowBackdrop {
+	if t.Chrome != ChromeLiquidGlass || t.WindowBackdrop == BackdropNone {
+		return BackdropNone
+	}
+	switch strings.ToLower(strings.TrimSpace(override)) {
+	case "none":
+		return BackdropNone
+	case string(BackdropTabbed):
+		return BackdropTabbed
+	case string(BackdropMica):
+		return BackdropMica
+	case string(BackdropAcrylic):
+		return BackdropAcrylic
+	default:
+		return t.WindowBackdrop
+	}
+}
+
+// WithPreferences 返回应用了系统辅助功能偏好的主题副本，不修改共享指针，
+// 并保留主题校准后的 Accent 以维持 WCAG 对比度。
+func (t AppTheme) WithPreferences(p ui.Preferences) AppTheme {
+	if t.Editor != nil {
+		ed := *t.Editor
+		t.Editor = &ed
+	}
+	if p.HighContrast {
+		t.UI.Border = t.UI.Border.Mix(t.UI.Text, 0.45)
+		t.SubtleBorder = t.SubtleBorder.Mix(t.UI.Text, 0.45)
+		t.PanelDivider = t.PanelDivider.Mix(t.UI.Text, 0.45)
+		t.UI.TextMuted = t.UI.TextMuted.Mix(t.UI.Text, 0.40)
+		t.UI.Focus.A = 255
+		t.UI.Scrollbar = t.UI.Scrollbar.Alpha(1.6)
+	}
+	if p.TextScale > 0 && p.TextScale != 1 {
+		t.UI.FontSize = min(max(t.UI.FontSize*p.TextScale, 11), 24)
+		t.MonoFont.Size = min(max(t.MonoFont.Size*p.TextScale, 10), 26)
+	}
+	if p.ReduceTransparency {
+		t.WindowBackdrop = BackdropNone
+	}
+	return t
+}
+
+// --- 主题预设构建内部辅助 ---
 
 func finalizeTheme(id string, base ui.Theme, activeLine ui.Color, uiFont, monoFont string, th AppTheme) AppTheme {
 	base.Radius = ControlRadius

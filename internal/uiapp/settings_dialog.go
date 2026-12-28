@@ -303,12 +303,35 @@ func (a *App) revertSettingsPreview() {
 }
 
 func (a *App) applySettings() bool {
+	// 1. 若配置加载失败则处于只读模式，直接回滚预览并提示错误。
 	if a.configLoadError != "" {
 		a.revertSettingsPreview()
 		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
 		return false
 	}
 
+	// 2. 收集表单字段并校验自更新镜像地址。
+	prevLogLimit := a.cfg.LogLimit
+	next, ok := a.buildNextSettingsConfig()
+	if !ok {
+		return false
+	}
+
+	// 3. 原子写入配置文件；失败时回滚实时预览。
+	if a.cfgPath != "" {
+		if err := config.Save(a.cfgPath, next); err != nil {
+			a.revertSettingsPreview()
+			a.pushToast(components.ToastError, err.Error())
+			return false
+		}
+	}
+
+	// 4. 提交生效配置、同步主题/语言/执行器与更新偏好，并按需刷新日志。
+	a.commitAppliedSettings(&next, prevLogLimit)
+	return true
+}
+
+func (a *App) buildNextSettingsConfig() (config.Config, bool) {
 	next := a.cfg
 	next.ThemeID = a.settingsDlg.ThemeID
 	next.WindowBackdrop = a.settingsDlg.WindowBackdrop
@@ -339,7 +362,6 @@ func (a *App) applySettings() bool {
 	}
 	next.TerminalCommand = strings.TrimSpace(a.settingsDlg.TerminalCommand)
 	next.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
-	prevLogLimit := a.cfg.LogLimit
 	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
 		next.LogLimit = min(n, config.MaxAllowedLogLimit)
 	}
@@ -351,6 +373,7 @@ func (a *App) applySettings() bool {
 	}
 	next.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
 	next.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
+
 	rawMirror := strings.TrimSpace(a.settingsDlg.UpdateMirror)
 	if rawMirror == "" {
 		rawMirror = config.UpdateMirrorAuto
@@ -359,7 +382,7 @@ func (a *App) applySettings() bool {
 	if mirrorErr != nil {
 		a.settingsDlg.UpdateMirrorErr = a.localizeUpdateMirrorError(mirrorErr)
 		a.settingsDlg.Tab = SettingsTabAbout
-		return false
+		return next, false
 	}
 	a.settingsDlg.UpdateMirrorErr = ""
 	a.settingsDlg.UpdateMirror = normMirror
@@ -374,18 +397,14 @@ func (a *App) applySettings() bool {
 	if a.settingsDlg.ClearPAT {
 		next.EncryptedGitHubPAT = ""
 	}
-	if a.cfgPath != "" {
-		if err := config.Save(a.cfgPath, next); err != nil {
-			a.revertSettingsPreview()
-			a.pushToast(components.ToastError, err.Error())
-			return false
-		}
-	}
+	return next, true
+}
 
+func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	a.settingsDlg.Saved = true
 	prefsDirty := a.settingsDlg.UpdatePrefsDirty
 	a.settingsDlg.UpdatePrefsDirty = false
-	a.cfg = next
+	a.cfg = *next
 	a.previewSettings()
 	a.setLocale(a.settingsDlg.Locale)
 	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
@@ -412,7 +431,6 @@ func (a *App) applySettings() bool {
 		a.globalToast = msg
 	}
 	a.pushToast(components.ToastSuccess, msg)
-	return true
 }
 
 func (a *App) createJJConfigFile() error {
@@ -514,7 +532,6 @@ func (a *App) applyJJConfigFromSettings() {
 }
 
 func (a *App) renderSettingsDialog(c *ui.Context) {
-	t := c.Theme()
 	title := a.tr.T("dialog.settings.title")
 	components.Dialog(c.Key("settings-dialog"), &a.settingsDlg.Open, components.DialogOptions{
 		Label: title,
@@ -522,106 +539,115 @@ func (a *App) renderSettingsDialog(c *ui.Context) {
 		panel.Width(820).Height(560).Padding(0).Gap(0).Radius(panelRadius + 2).Clip()
 
 		ui.Row(c).Fill().Children(func() {
-			// 左侧导航栏
-			ui.Column(c.Key("settings-nav-rail")).Width(198).FillHeight().Background(a.theme.SidebarBg).Padding(t.Space(3), t.Space(2)).Gap(t.Space(2)).Children(func() {
-				ui.Row(c).Padding(t.Space(0.5), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-					a.renderAppLogo(c, 22)
-					ui.Column(c).Gap(0).Children(func() {
-						components.Text(c, title).Bold().FontSize(14).SingleLine()
-						components.Text(c, "jjgo v"+a.appVersion).FontSize(11).TextColor(t.TextMuted).SingleLine()
-					})
-				})
-				ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-
-				navItem := func(tab SettingsTab, key string, icon *ui.SVG) {
-					active := a.settingsDlg.Tab == tab
-					variant := components.ButtonGhost
-					if active {
-						variant = components.ButtonToolbar
-					}
-					btn := components.Button(c.Key("settings-nav-"+key), "", variant).
-						FillWidth().Height(34).Padding(0, t.Space(2)).Radius(t.Radius).
-						Label(a.tr.T("settings.tab." + key)).
-						Children(func() {
-							ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-								clr := t.TextMuted
-								if active {
-									clr = t.Accent
-								}
-								components.Icon(c, icon).Size(15, 15).TextColor(clr)
-								el := components.Text(c, a.tr.T("settings.tab."+key)).FontSize(13).SingleLine()
-								if active {
-									el.Bold()
-								} else {
-									el.TextColor(t.TextMuted)
-								}
-								if tab == SettingsTabAbout && a.updateStatus.AvailableVersion != "" {
-									ui.Spacer(c)
-									ui.Box(c).Size(7, 7).Radius(4).Background(t.Accent)
-								}
-							})
-						})
-					btn.OnClick(func() {
-						a.settingsDlg.Tab = tab
-						a.settingsDlg.Scroll.Y = 0
-					})
-				}
-
-				ui.Column(c).FillWidth().Gap(t.Space(0.75)).Children(func() {
-					navItem(SettingsTabAppearance, "appearance", lucide.Palette())
-					navItem(SettingsTabFonts, "fonts", lucide.Type())
-					navItem(SettingsTabJujutsu, "jujutsu", lucide.GitBranch())
-					navItem(SettingsTabIntegrations, "integrations", lucide.ShieldCheck())
-					navItem(SettingsTabShortcuts, "shortcuts", lucide.Keyboard())
-					navItem(SettingsTabAbout, "about", lucide.Info())
-				})
-			})
-
+			// 1. 渲染左侧导航栏。
+			a.renderSettingsNavRail(c, title)
 			ui.Box(c).Width(1).FillHeight().Background(a.theme.PanelDivider)
-
-			// 右侧内容列
-			ui.Column(c.Key("settings-body-col")).Grow(1).MinWidth(0).FillHeight().Background(t.Background).Children(func() {
-				a.renderSettingsTabHeader(c)
-				ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-
-				ui.Scroll(c.Key("settings-scroll-body")).TrackScroll(&a.settingsDlg.Scroll).Grow(1).Basis(0).MinHeight(0).FillWidth().Padding(t.Space(3)).Gap(t.Space(2.5)).Children(func() {
-					switch a.settingsDlg.Tab {
-					case SettingsTabFonts:
-						a.renderSettingsFontsTab(c)
-					case SettingsTabJujutsu:
-						a.renderSettingsJujutsuTab(c)
-					case SettingsTabIntegrations:
-						a.renderSettingsIntegrationsTab(c)
-					case SettingsTabShortcuts:
-						a.renderSettingsShortcutsTab(c)
-					case SettingsTabAbout:
-						a.renderSettingsAboutTab(c)
-					default:
-						a.renderSettingsAppearanceTab(c)
-					}
-				})
-
-				ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-				ui.Row(c.Key("settings-footer")).FillWidth().Padding(t.Space(2), t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-					ui.Spacer(c)
-					if components.Button(c.Key("settings-cancel-btn"), a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
-						a.revertSettingsPreview()
-						a.settingsDlg.Open = false
-					}
-					if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
-						if a.applySettings() {
-							a.settingsDlg.Open = false
-						}
-					}
-				})
-			})
+			// 2. 渲染右侧内容列（页头、滚动标签内容与底部取消/保存栏）。
+			a.renderSettingsBodyColumn(c)
 		})
 	})
 
+	// 3. 若弹窗未保存即关闭（如 Escape），必须在此处回滚实时预览快照。
 	if a.settingsDlg.WasOpen && !a.settingsDlg.Open && !a.settingsDlg.Saved {
 		a.revertSettingsPreview()
 	}
 	a.settingsDlg.WasOpen = a.settingsDlg.Open
+}
+
+func (a *App) renderSettingsNavRail(c *ui.Context, title string) {
+	t := c.Theme()
+	ui.Column(c.Key("settings-nav-rail")).Width(198).FillHeight().Background(a.theme.SidebarBg).Padding(t.Space(3), t.Space(2)).Gap(t.Space(2)).Children(func() {
+		ui.Row(c).Padding(t.Space(0.5), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			a.renderAppLogo(c, 22)
+			ui.Column(c).Gap(0).Children(func() {
+				components.Text(c, title).Bold().FontSize(14).SingleLine()
+				components.Text(c, "jjgo v"+a.appVersion).FontSize(11).TextColor(t.TextMuted).SingleLine()
+			})
+		})
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+
+		navItem := func(tab SettingsTab, key string, icon *ui.SVG) {
+			active := a.settingsDlg.Tab == tab
+			variant := components.ButtonGhost
+			if active {
+				variant = components.ButtonToolbar
+			}
+			btn := components.Button(c.Key("settings-nav-"+key), "", variant).
+				FillWidth().Height(34).Padding(0, t.Space(2)).Radius(t.Radius).
+				Label(a.tr.T("settings.tab." + key)).
+				Children(func() {
+					ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+						clr := t.TextMuted
+						if active {
+							clr = t.Accent
+						}
+						components.Icon(c, icon).Size(15, 15).TextColor(clr)
+						el := components.Text(c, a.tr.T("settings.tab."+key)).FontSize(13).SingleLine()
+						if active {
+							el.Bold()
+						} else {
+							el.TextColor(t.TextMuted)
+						}
+						if tab == SettingsTabAbout && a.updateStatus.AvailableVersion != "" {
+							ui.Spacer(c)
+							ui.Box(c).Size(7, 7).Radius(4).Background(t.Accent)
+						}
+					})
+				})
+			btn.OnClick(func() {
+				a.settingsDlg.Tab = tab
+				a.settingsDlg.Scroll.Y = 0
+			})
+		}
+
+		ui.Column(c).FillWidth().Gap(t.Space(0.75)).Children(func() {
+			navItem(SettingsTabAppearance, "appearance", lucide.Palette())
+			navItem(SettingsTabFonts, "fonts", lucide.Type())
+			navItem(SettingsTabJujutsu, "jujutsu", lucide.GitBranch())
+			navItem(SettingsTabIntegrations, "integrations", lucide.ShieldCheck())
+			navItem(SettingsTabShortcuts, "shortcuts", lucide.Keyboard())
+			navItem(SettingsTabAbout, "about", lucide.Info())
+		})
+	})
+}
+
+func (a *App) renderSettingsBodyColumn(c *ui.Context) {
+	t := c.Theme()
+	ui.Column(c.Key("settings-body-col")).Grow(1).MinWidth(0).FillHeight().Background(t.Background).Children(func() {
+		a.renderSettingsTabHeader(c)
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+
+		ui.Scroll(c.Key("settings-scroll-body")).TrackScroll(&a.settingsDlg.Scroll).Grow(1).Basis(0).MinHeight(0).FillWidth().Padding(t.Space(3)).Gap(t.Space(2.5)).Children(func() {
+			switch a.settingsDlg.Tab {
+			case SettingsTabFonts:
+				a.renderSettingsFontsTab(c)
+			case SettingsTabJujutsu:
+				a.renderSettingsJujutsuTab(c)
+			case SettingsTabIntegrations:
+				a.renderSettingsIntegrationsTab(c)
+			case SettingsTabShortcuts:
+				a.renderSettingsShortcutsTab(c)
+			case SettingsTabAbout:
+				a.renderSettingsAboutTab(c)
+			default:
+				a.renderSettingsAppearanceTab(c)
+			}
+		})
+
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		ui.Row(c.Key("settings-footer")).FillWidth().Padding(t.Space(2), t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
+			ui.Spacer(c)
+			if components.Button(c.Key("settings-cancel-btn"), a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+				a.revertSettingsPreview()
+				a.settingsDlg.Open = false
+			}
+			if components.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), components.ButtonPrimary).Clicked() {
+				if a.applySettings() {
+					a.settingsDlg.Open = false
+				}
+			}
+		})
+	})
 }
 
 func (a *App) renderSettingsTabHeader(c *ui.Context) {
@@ -661,8 +687,14 @@ func (a *App) settingsSectionCard(c *ui.Context, key, title string, body func())
 }
 
 func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
-	t := c.Theme()
+	// 1. 渲染主题预设卡片与 Liquid Glass 窗口材质选项。
+	a.renderSettingsThemeCard(c)
+	// 2. 渲染语言、界面缩放、行密度与默认 Diff 布局选项。
+	a.renderSettingsLocaleScaleCard(c)
+}
 
+func (a *App) renderSettingsThemeCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-theme", a.tr.T("dialog.settings.theme"), func() {
 		presets := theme.Presets()
 		for row := 0; row < len(presets); row += 3 {
@@ -673,50 +705,7 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 						ui.Box(c).Grow(1).Basis(0)
 						continue
 					}
-					pr := presets[idx]
-					selected := a.settingsDlg.ThemeID == pr.ID
-					cardBorder := a.theme.SubtleBorder
-					if selected {
-						cardBorder = t.Accent
-					}
-					btn := components.Button(c.Key("theme-card-"+pr.ID), "", components.ButtonGhost).
-						Grow(1).Basis(0).Padding(t.Space(1.25), t.Space(1.5)).Radius(t.Radius).
-						Background(t.Background).Border(1, cardBorder).
-						Children(func() {
-							ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-								// 迷你色板预览：跟随系统的主题采用左浅右深双色块，避免与固定浅色/深色混淆
-								if theme.FollowsSystem(pr.ID) {
-									lightBg, lightSurf, lightAcc, _ := theme.PresetPreview(pr.ID, false)
-									darkBg, darkSurf, darkAcc, _ := theme.PresetPreview(pr.ID, true)
-									ui.Row(c).Size(33, 20).Shrink(0).Border(1, a.theme.SubtleBorder).Radius(4).Clip().Children(func() {
-										ui.Row(c).Grow(1).Basis(0).FillHeight().Background(lightBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-											ui.Box(c).Size(6, 13).Radius(2).Background(lightSurf)
-											ui.Box(c).Size(4, 13).Radius(2).Background(lightAcc)
-										})
-										ui.Row(c).Grow(1).Basis(0).FillHeight().Background(darkBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-											ui.Box(c).Size(6, 13).Radius(2).Background(darkSurf)
-											ui.Box(c).Size(4, 13).Radius(2).Background(darkAcc)
-										})
-									})
-								} else {
-									bg, surf, acc, txt := theme.PresetPreview(pr.ID, false)
-									ui.Row(c).Size(33, 20).Shrink(0).Padding(2.5).Gap(2).Background(bg).Border(1, a.theme.SubtleBorder).Radius(4).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
-										ui.Box(c).Size(9, 13).Radius(2).Background(surf)
-										ui.Box(c).Size(9, 13).Radius(2).Background(acc)
-										ui.Box(c).Size(4, 13).Radius(2).Background(txt)
-									})
-								}
-								el := components.Text(c, a.tr.T(pr.LabelKey)).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-								if selected {
-									el.Bold()
-									components.Icon(c, lucide.Check()).Size(13, 13).TextColor(a.theme.SelectedAccent)
-								}
-							})
-						})
-					if btn.Clicked() {
-						a.settingsDlg.ThemeID = pr.ID
-						a.previewSettings()
-					}
+					a.renderSettingsThemePresetCard(c, presets[idx])
 				}
 			})
 		}
@@ -744,7 +733,57 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 			components.Text(c, a.tr.T("settings.appearance.backdrop_hint")).FontSize(11.5).TextColor(t.TextMuted)
 		}
 	})
+}
 
+func (a *App) renderSettingsThemePresetCard(c *ui.Context, pr theme.PresetInfo) {
+	t := c.Theme()
+	selected := a.settingsDlg.ThemeID == pr.ID
+	cardBorder := a.theme.SubtleBorder
+	if selected {
+		cardBorder = t.Accent
+	}
+	btn := components.Button(c.Key("theme-card-"+pr.ID), "", components.ButtonGhost).
+		Grow(1).Basis(0).Padding(t.Space(1.25), t.Space(1.5)).Radius(t.Radius).
+		Background(t.Background).Border(1, cardBorder).
+		Children(func() {
+			ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+				// 迷你色板预览：跟随系统的主题采用左浅右深双色块，避免与固定浅色/深色混淆
+				if theme.FollowsSystem(pr.ID) {
+					lightBg, lightSurf, lightAcc, _ := theme.PresetPreview(pr.ID, false)
+					darkBg, darkSurf, darkAcc, _ := theme.PresetPreview(pr.ID, true)
+					ui.Row(c).Size(33, 20).Shrink(0).Border(1, a.theme.SubtleBorder).Radius(4).Clip().Children(func() {
+						ui.Row(c).Grow(1).Basis(0).FillHeight().Background(lightBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+							ui.Box(c).Size(6, 13).Radius(2).Background(lightSurf)
+							ui.Box(c).Size(4, 13).Radius(2).Background(lightAcc)
+						})
+						ui.Row(c).Grow(1).Basis(0).FillHeight().Background(darkBg).Padding(2.5, 2).Gap(1.5).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+							ui.Box(c).Size(6, 13).Radius(2).Background(darkSurf)
+							ui.Box(c).Size(4, 13).Radius(2).Background(darkAcc)
+						})
+					})
+				} else {
+					bg, surf, acc, txt := theme.PresetPreview(pr.ID, false)
+					ui.Row(c).Size(33, 20).Shrink(0).Padding(2.5).Gap(2).Background(bg).Border(1, a.theme.SubtleBorder).Radius(4).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+						ui.Box(c).Size(9, 13).Radius(2).Background(surf)
+						ui.Box(c).Size(9, 13).Radius(2).Background(acc)
+						ui.Box(c).Size(4, 13).Radius(2).Background(txt)
+					})
+				}
+				el := components.Text(c, a.tr.T(pr.LabelKey)).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if selected {
+					el.Bold()
+					components.Icon(c, lucide.Check()).Size(13, 13).TextColor(a.theme.SelectedAccent)
+				}
+			})
+		})
+	if btn.Clicked() {
+		a.settingsDlg.ThemeID = pr.ID
+		a.previewSettings()
+	}
+}
+
+func (a *App) renderSettingsLocaleScaleCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-locale-scale", a.tr.T("dialog.settings.locale"), func() {
 		locSel := components.Select(c.Key("settings-locale-select"), &a.settingsDlg.Locale)
 		locLabel := func(v string) string {
@@ -825,101 +864,114 @@ func (a *App) renderSettingsAppearanceTab(c *ui.Context) {
 	})
 }
 
+type settingsFontCardSpec struct {
+	cardKey     string
+	titleKey    string
+	presetKey   string
+	inputKey    string
+	decKey      string
+	incKey      string
+	defaultFont string
+	family      *string
+	size        *float32
+	minSize     float32
+	maxSize     float32
+	presets     []struct{ label, val string }
+}
+
 func (a *App) renderSettingsFontsTab(c *ui.Context) {
-	t := c.Theme()
 	baseTheme := theme.Resolve(a.settingsDlg.ThemeID, a.theme.Dark)
 	defaultUIFont := baseTheme.UI.Font
 	defaultMonoFont := baseTheme.MonoFont.Family
 
-	a.settingsSectionCard(c, "sec-ui-font", a.tr.T("settings.fonts.ui_section"), func() {
+	// 1. 渲染界面字体配置卡片。
+	a.renderSettingsFontCard(c, &settingsFontCardSpec{
+		cardKey:     "sec-ui-font",
+		titleKey:    "settings.fonts.ui_section",
+		presetKey:   "uifont-",
+		inputKey:    "ui-font-input",
+		decKey:      "ui-font-dec",
+		incKey:      "ui-font-inc",
+		defaultFont: defaultUIFont,
+		family:      &a.settingsDlg.UIFontFamily,
+		size:        &a.settingsDlg.UIFontSize,
+		minSize:     11,
+		maxSize:     18,
+		presets: []struct{ label, val string }{
+			{"Default Stack", ""},
+			{"Segoe UI", "Segoe UI"},
+			{"Microsoft YaHei UI", "Microsoft YaHei UI"},
+		},
+	})
+	// 2. 渲染等宽字体配置卡片。
+	a.renderSettingsFontCard(c, &settingsFontCardSpec{
+		cardKey:     "sec-mono-font",
+		titleKey:    "settings.fonts.mono_section",
+		presetKey:   "monofont-",
+		inputKey:    "mono-font-input",
+		decKey:      "mono-font-dec",
+		incKey:      "mono-font-inc",
+		defaultFont: defaultMonoFont,
+		family:      &a.settingsDlg.MonoFontFamily,
+		size:        &a.settingsDlg.MonoFontSize,
+		minSize:     10,
+		maxSize:     20,
+		presets: []struct{ label, val string }{
+			{"Default Stack", ""},
+			{"JetBrains Mono", "JetBrains Mono, Microsoft YaHei UI"},
+			{"Cascadia Mono", "Cascadia Mono, Microsoft YaHei UI"},
+			{"Consolas", "Consolas, Microsoft YaHei UI"},
+		},
+	})
+	// 3. 渲染实时预览与恢复默认按钮。
+	a.renderSettingsFontPreviewCard(c, defaultUIFont, defaultMonoFont)
+}
+
+func (a *App) renderSettingsFontCard(c *ui.Context, spec *settingsFontCardSpec) {
+	t := c.Theme()
+	a.settingsSectionCard(c, spec.cardKey, a.tr.T(spec.titleKey), func() {
 		components.Text(c, a.tr.T("settings.fonts.family")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
-			for _, preset := range []struct{ label, val string }{
-				{"Default Stack", ""},
-				{"Segoe UI", "Segoe UI"},
-				{"Microsoft YaHei UI", "Microsoft YaHei UI"},
-			} {
-				current := strings.TrimSpace(a.settingsDlg.UIFontFamily)
+			for _, preset := range spec.presets {
+				current := strings.TrimSpace(*spec.family)
 				variant := components.ButtonOutline
 				if current == preset.val {
 					variant = components.ButtonPrimary
 				}
-				if components.Button(c.Key("uifont-"+preset.label), preset.label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.settingsDlg.UIFontFamily = preset.val
+				if components.Button(c.Key(spec.presetKey+preset.label), preset.label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+					*spec.family = preset.val
 					a.previewSettings()
 				}
 			}
 		})
 		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				inp := components.TextBox(c.Key("ui-font-input"), &a.settingsDlg.UIFontFamily, components.TextBoxOptions{}).
-					Placeholder(defaultUIFont).FillWidth()
+				inp := components.TextBox(c.Key(spec.inputKey), spec.family, components.TextBoxOptions{}).
+					Placeholder(spec.defaultFont).FillWidth()
 				if inp.Changed() {
 					a.previewSettings()
 				}
 			})
 			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 				components.Text(c, a.tr.T("settings.fonts.size")).FontSize(12).TextColor(t.TextMuted)
-				if components.Button(c.Key("ui-font-dec"), "-", components.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(a.settingsDlg.UIFontSize <= 11).Clicked() {
-					a.settingsDlg.UIFontSize = max(11, a.settingsDlg.UIFontSize-0.5)
+				if components.Button(c.Key(spec.decKey), "-", components.ButtonOutline).Size(26, 26).Padding(0).Center().
+					Disabled(*spec.size <= spec.minSize).Clicked() {
+					*spec.size = max(spec.minSize, *spec.size-0.5)
 					a.previewSettings()
 				}
-				components.Text(c, fmt.Sprintf("%.1f", a.settingsDlg.UIFontSize)).Font(a.theme.MonoFont.Family).Width(36)
-				if components.Button(c.Key("ui-font-inc"), "+", components.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(a.settingsDlg.UIFontSize >= 18).Clicked() {
-					a.settingsDlg.UIFontSize = min(18, a.settingsDlg.UIFontSize+0.5)
-					a.previewSettings()
-				}
-			})
-		})
-	})
-
-	a.settingsSectionCard(c, "sec-mono-font", a.tr.T("settings.fonts.mono_section"), func() {
-		components.Text(c, a.tr.T("settings.fonts.family")).FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
-			for _, preset := range []struct{ label, val string }{
-				{"Default Stack", ""},
-				{"JetBrains Mono", "JetBrains Mono, Microsoft YaHei UI"},
-				{"Cascadia Mono", "Cascadia Mono, Microsoft YaHei UI"},
-				{"Consolas", "Consolas, Microsoft YaHei UI"},
-			} {
-				current := strings.TrimSpace(a.settingsDlg.MonoFontFamily)
-				variant := components.ButtonOutline
-				if current == preset.val {
-					variant = components.ButtonPrimary
-				}
-				if components.Button(c.Key("monofont-"+preset.label), preset.label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.settingsDlg.MonoFontFamily = preset.val
-					a.previewSettings()
-				}
-			}
-		})
-		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				inp := components.TextBox(c.Key("mono-font-input"), &a.settingsDlg.MonoFontFamily, components.TextBoxOptions{}).
-					Placeholder(defaultMonoFont).FillWidth()
-				if inp.Changed() {
-					a.previewSettings()
-				}
-			})
-			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				components.Text(c, a.tr.T("settings.fonts.size")).FontSize(12).TextColor(t.TextMuted)
-				if components.Button(c.Key("mono-font-dec"), "-", components.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(a.settingsDlg.MonoFontSize <= 10).Clicked() {
-					a.settingsDlg.MonoFontSize = max(10, a.settingsDlg.MonoFontSize-0.5)
-					a.previewSettings()
-				}
-				components.Text(c, fmt.Sprintf("%.1f", a.settingsDlg.MonoFontSize)).Font(a.theme.MonoFont.Family).Width(36)
-				if components.Button(c.Key("mono-font-inc"), "+", components.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(a.settingsDlg.MonoFontSize >= 20).Clicked() {
-					a.settingsDlg.MonoFontSize = min(20, a.settingsDlg.MonoFontSize+0.5)
+				components.Text(c, fmt.Sprintf("%.1f", *spec.size)).Font(a.theme.MonoFont.Family).Width(36)
+				if components.Button(c.Key(spec.incKey), "+", components.ButtonOutline).Size(26, 26).Padding(0).Center().
+					Disabled(*spec.size >= spec.maxSize).Clicked() {
+					*spec.size = min(spec.maxSize, *spec.size+0.5)
 					a.previewSettings()
 				}
 			})
 		})
 	})
+}
 
+func (a *App) renderSettingsFontPreviewCard(c *ui.Context, defaultUIFont, defaultMonoFont string) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-font-preview", a.tr.T("settings.fonts.preview_title"), func() {
 		uiFamily := strings.TrimSpace(a.settingsDlg.UIFontFamily)
 		if uiFamily == "" {
@@ -948,8 +1000,16 @@ func (a *App) renderSettingsFontsTab(c *ui.Context) {
 }
 
 func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
-	t := c.Theme()
+	// 1. 渲染 JJ 可执行文件路径与版本检测卡片。
+	a.renderSettingsJJEnvCard(c)
+	// 2. 渲染 JJ 用户/仓库级配置读写卡片。
+	a.renderSettingsJJConfigCard(c)
+	// 3. 渲染行为偏好、归属字段、默认克隆目录与性能上限卡片。
+	a.renderSettingsJJBehaviorCard(c)
+}
 
+func (a *App) renderSettingsJJEnvCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-jj-env", a.tr.T("settings.jj.env_section"), func() {
 		components.Text(c, a.tr.T("dialog.settings.jj_binary")).FontSize(12).TextColor(t.TextMuted)
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
@@ -970,7 +1030,10 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 			components.Text(c, a.tr.T("settings.jj.version_unknown")).FontSize(12).TextColor(t.TextMuted)
 		}
 	})
+}
 
+func (a *App) renderSettingsJJConfigCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-jj-cfg", a.tr.T("settings.jj.config_section"), func() {
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			components.Text(c, a.tr.T("settings.jj.scope")).FontSize(12).TextColor(t.TextMuted)
@@ -1058,7 +1121,10 @@ func (a *App) renderSettingsJujutsuTab(c *ui.Context) {
 			}
 		})
 	})
+}
 
+func (a *App) renderSettingsJJBehaviorCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-jj-behavior", a.tr.T("settings.jj.behavior_section"), func() {
 		chk := components.Checkbox(c.Key("settings-hide-git-refs"), &a.settingsDlg.HideGitTrackingRefs, a.tr.T("settings.jj.hide_git_refs"))
 		if chk.Changed() {
@@ -1279,9 +1345,15 @@ func (a *App) localizeUpdateMirrorError(err error) string {
 }
 
 func (a *App) renderSettingsAboutTab(c *ui.Context) {
-	t := c.Theme()
 	services := c.Services()
+	// 1. 渲染自更新状态、自动检查偏好与镜像测速卡片。
+	a.renderSettingsAboutUpdatesCard(c)
+	// 2. 渲染应用简介、诊断信息与致谢卡片。
+	a.renderSettingsAboutInfoCards(c, services)
+}
 
+func (a *App) renderSettingsAboutUpdatesCard(c *ui.Context) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-about-updates", a.tr.T("settings.update.title"), func() {
 		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
 			switch {
@@ -1322,126 +1394,133 @@ func (a *App) renderSettingsAboutTab(c *ui.Context) {
 		})
 
 		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		a.renderSettingsUpdateMirrorsSection(c)
+	})
+}
 
-		presets := config.BuiltInUpdateMirrors()
-		activeLabel := func(raw string) string {
-			if raw == "" {
-				return ""
-			}
-			if strings.EqualFold(raw, config.UpdateMirrorDirect) {
-				return a.tr.T("settings.update.mirror_preset_direct")
-			}
-			for _, p := range presets {
-				if strings.EqualFold(raw, p.URL) {
-					return p.Label
-				}
-			}
-			return raw
+func (a *App) renderSettingsUpdateMirrorsSection(c *ui.Context) {
+	t := c.Theme()
+	presets := config.BuiltInUpdateMirrors()
+	activeLabel := func(raw string) string {
+		if raw == "" {
+			return ""
 		}
-
-		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
-			components.Text(c, a.tr.T("settings.update.mirror_title")).Bold().FontSize(12.5)
-			if lbl := activeLabel(a.updateStatus.ActiveMirror); lbl != "" {
-				components.Text(c, a.tr.Tf("settings.update.mirror_active", lbl)).FontSize(11.5).TextColor(t.TextMuted)
-			}
-			ui.Spacer(c)
-			probeLabel := a.tr.T("settings.update.mirror_probe_btn")
-			if a.updateProbing {
-				probeLabel = a.tr.T("settings.update.mirror_probing")
-			}
-			if components.Button(c.Key("update-probe-mirrors"), probeLabel, components.ButtonOutline).
-				Padding(t.Space(0.5), t.Space(1.5)).
-				Disabled(a.updateProbing || a.onProbeUpdateMirrors == nil).Clicked() {
-				a.startUpdateMirrorProbe()
-			}
-		})
-
-		ui.Row(c.Key("update-mirror-presets")).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
-			presetBtn := func(key, label, targetVal, customVal string, active bool) {
-				variant := components.ButtonOutline
-				if active {
-					variant = components.ButtonPrimary
-				}
-				if components.Button(c.Key("update-preset-"+key), label, variant).
-					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.settingsDlg.UpdateMirror = targetVal
-					a.settingsDlg.UpdateCustomMirror = customVal
-					a.settingsDlg.UpdateMirrorErr = ""
-				}
-			}
-			presetBtn("auto", a.tr.T("settings.update.mirror_preset_auto"), config.UpdateMirrorAuto, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorAuto)
-			for _, pr := range presets {
-				presetBtn(pr.ID, pr.Label, pr.URL, pr.URL, strings.EqualFold(a.settingsDlg.UpdateMirror, pr.URL))
-			}
-			presetBtn("direct", a.tr.T("settings.update.mirror_preset_direct"), config.UpdateMirrorDirect, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorDirect)
-		})
-
-		probeByURL := make(map[string]UpdateMirrorProbe, len(a.updateStatus.ProbeResults))
-		for _, r := range a.updateStatus.ProbeResults {
-			probeByURL[strings.ToLower(r.URL)] = r
+		if strings.EqualFold(raw, config.UpdateMirrorDirect) {
+			return a.tr.T("settings.update.mirror_preset_direct")
 		}
-		ui.Row(c.Key("update-probe-cards")).FillWidth().Gap(t.Space(1.25)).Children(func() {
-			for _, pr := range presets {
-				r, hasProbe := probeByURL[strings.ToLower(pr.URL)]
-				isSelected := strings.EqualFold(a.updateStatus.ActiveMirror, pr.URL)
-				border := a.theme.SubtleBorder
-				if isSelected {
-					border = t.Accent
-				}
-				statusText := a.tr.T("settings.update.mirror_probe_pending")
-				statusColor := t.TextMuted
-				if hasProbe {
-					if r.Error != "" {
-						statusText = a.tr.T("settings.update.mirror_probe_failed")
-						statusColor = t.Danger
-					} else {
-						statusText = a.tr.Tf("settings.update.mirror_probe_ms", r.LatencyMS)
-						statusColor = t.Success
-					}
-				}
-				ui.Column(c.Key("update-probe-card-"+pr.ID)).Grow(1).Basis(0).MinWidth(0).
-					Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(0.25)).
-					Background(t.Background).Border(1, border).Radius(t.Radius).Children(func() {
-					nameEl := components.Text(c, pr.Label).FontSize(11.5).SingleLine().Ellipsis("…")
-					if isSelected {
-						nameEl.Bold()
-					}
-					components.Text(c, statusText).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(statusColor).SingleLine()
-				})
+		for _, p := range presets {
+			if strings.EqualFold(raw, p.URL) {
+				return p.Label
 			}
-		})
+		}
+		return raw
+	}
 
-		components.Text(c, a.tr.T("settings.update.mirror_custom_label")).FontSize(12).TextColor(t.TextMuted)
-		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				inp := components.TextBox(c.Key("update-mirror-custom"), &a.settingsDlg.UpdateCustomMirror, components.TextBoxOptions{}).
-					Placeholder(a.tr.T("settings.update.mirror_custom_placeholder")).FillWidth()
-				if inp.Changed() {
-					trimmed := strings.TrimSpace(a.settingsDlg.UpdateCustomMirror)
-					if trimmed == "" {
-						a.settingsDlg.UpdateMirror = config.UpdateMirrorDirect
-					} else {
-						a.settingsDlg.UpdateMirror = trimmed
-					}
-					a.settingsDlg.UpdateMirrorErr = ""
-				}
-			})
-			if components.Button(c.Key("update-mirror-reset"), a.tr.T("settings.update.mirror_reset"), components.ButtonOutline).
+	ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+		components.Text(c, a.tr.T("settings.update.mirror_title")).Bold().FontSize(12.5)
+		if lbl := activeLabel(a.updateStatus.ActiveMirror); lbl != "" {
+			components.Text(c, a.tr.Tf("settings.update.mirror_active", lbl)).FontSize(11.5).TextColor(t.TextMuted)
+		}
+		ui.Spacer(c)
+		probeLabel := a.tr.T("settings.update.mirror_probe_btn")
+		if a.updateProbing {
+			probeLabel = a.tr.T("settings.update.mirror_probing")
+		}
+		if components.Button(c.Key("update-probe-mirrors"), probeLabel, components.ButtonOutline).
+			Padding(t.Space(0.5), t.Space(1.5)).
+			Disabled(a.updateProbing || a.onProbeUpdateMirrors == nil).Clicked() {
+			a.startUpdateMirrorProbe()
+		}
+	})
+
+	ui.Row(c.Key("update-mirror-presets")).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+		presetBtn := func(key, label, targetVal, customVal string, active bool) {
+			variant := components.ButtonOutline
+			if active {
+				variant = components.ButtonPrimary
+			}
+			if components.Button(c.Key("update-preset-"+key), label, variant).
 				Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-				a.settingsDlg.UpdateMirror = config.UpdateMirrorAuto
-				a.settingsDlg.UpdateCustomMirror = ""
-				a.settingsDlg.UpdateFallbackDirect = true
+				a.settingsDlg.UpdateMirror = targetVal
+				a.settingsDlg.UpdateCustomMirror = customVal
+				a.settingsDlg.UpdateMirrorErr = ""
+			}
+		}
+		presetBtn("auto", a.tr.T("settings.update.mirror_preset_auto"), config.UpdateMirrorAuto, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorAuto)
+		for _, pr := range presets {
+			presetBtn(pr.ID, pr.Label, pr.URL, pr.URL, strings.EqualFold(a.settingsDlg.UpdateMirror, pr.URL))
+		}
+		presetBtn("direct", a.tr.T("settings.update.mirror_preset_direct"), config.UpdateMirrorDirect, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorDirect)
+	})
+
+	probeByURL := make(map[string]UpdateMirrorProbe, len(a.updateStatus.ProbeResults))
+	for _, r := range a.updateStatus.ProbeResults {
+		probeByURL[strings.ToLower(r.URL)] = r
+	}
+	ui.Row(c.Key("update-probe-cards")).FillWidth().Gap(t.Space(1.25)).Children(func() {
+		for _, pr := range presets {
+			r, hasProbe := probeByURL[strings.ToLower(pr.URL)]
+			isSelected := strings.EqualFold(a.updateStatus.ActiveMirror, pr.URL)
+			border := a.theme.SubtleBorder
+			if isSelected {
+				border = t.Accent
+			}
+			statusText := a.tr.T("settings.update.mirror_probe_pending")
+			statusColor := t.TextMuted
+			if hasProbe {
+				if r.Error != "" {
+					statusText = a.tr.T("settings.update.mirror_probe_failed")
+					statusColor = t.Danger
+				} else {
+					statusText = a.tr.Tf("settings.update.mirror_probe_ms", r.LatencyMS)
+					statusColor = t.Success
+				}
+			}
+			ui.Column(c.Key("update-probe-card-"+pr.ID)).Grow(1).Basis(0).MinWidth(0).
+				Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(0.25)).
+				Background(t.Background).Border(1, border).Radius(t.Radius).Children(func() {
+				nameEl := components.Text(c, pr.Label).FontSize(11.5).SingleLine().Ellipsis("…")
+				if isSelected {
+					nameEl.Bold()
+				}
+				components.Text(c, statusText).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(statusColor).SingleLine()
+			})
+		}
+	})
+
+	components.Text(c, a.tr.T("settings.update.mirror_custom_label")).FontSize(12).TextColor(t.TextMuted)
+	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			inp := components.TextBox(c.Key("update-mirror-custom"), &a.settingsDlg.UpdateCustomMirror, components.TextBoxOptions{}).
+				Placeholder(a.tr.T("settings.update.mirror_custom_placeholder")).FillWidth()
+			if inp.Changed() {
+				trimmed := strings.TrimSpace(a.settingsDlg.UpdateCustomMirror)
+				if trimmed == "" {
+					a.settingsDlg.UpdateMirror = config.UpdateMirrorDirect
+				} else {
+					a.settingsDlg.UpdateMirror = trimmed
+				}
 				a.settingsDlg.UpdateMirrorErr = ""
 			}
 		})
-		if a.settingsDlg.UpdateMirrorErr != "" {
-			components.Text(c, a.settingsDlg.UpdateMirrorErr).FontSize(12).TextColor(t.Danger)
+		if components.Button(c.Key("update-mirror-reset"), a.tr.T("settings.update.mirror_reset"), components.ButtonOutline).
+			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+			a.settingsDlg.UpdateMirror = config.UpdateMirrorAuto
+			a.settingsDlg.UpdateCustomMirror = ""
+			a.settingsDlg.UpdateFallbackDirect = true
+			a.settingsDlg.UpdateMirrorErr = ""
 		}
-
-		components.Checkbox(c.Key("update-fallback-direct"), &a.settingsDlg.UpdateFallbackDirect, a.tr.T("settings.update.mirror_fallback"))
-		components.Text(c, a.tr.T("settings.update.security_note")).FontSize(11.5).TextColor(t.TextMuted)
 	})
+	if a.settingsDlg.UpdateMirrorErr != "" {
+		components.Text(c, a.settingsDlg.UpdateMirrorErr).FontSize(12).TextColor(t.Danger)
+	}
 
+	components.Checkbox(c.Key("update-fallback-direct"), &a.settingsDlg.UpdateFallbackDirect, a.tr.T("settings.update.mirror_fallback"))
+	components.Text(c, a.tr.T("settings.update.security_note")).FontSize(11.5).TextColor(t.TextMuted)
+}
+
+func (a *App) renderSettingsAboutInfoCards(c *ui.Context, services ui.Services) {
+	t := c.Theme()
 	a.settingsSectionCard(c, "sec-about-hero", "", func() {
 		ui.Row(c).FillWidth().Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 			a.renderAppLogo(c, 56)

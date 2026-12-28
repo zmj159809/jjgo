@@ -57,6 +57,13 @@ type GitRefBackend struct {
 	mu            sync.Mutex
 }
 
+// cappedBuffer 限制最多保留 limit 字节的输出，同时丢弃多余字节避免子进程因 EPIPE 异常退出。
+type cappedBuffer struct {
+	data      []byte
+	limit     int
+	truncated bool
+}
+
 // NewGitRefBackend 创建一个绑定到 gitDir（来自 `jj git root` 或 `.git`）的 GitRefBackend。
 func NewGitRefBackend(gitDir string, remoteTimeout time.Duration) *GitRefBackend {
 	if remoteTimeout <= 0 {
@@ -304,17 +311,6 @@ func (b *GitRefBackend) upsertLocked(ctx context.Context, records []Record, atte
 	return nil
 }
 
-func (b *GitRefBackend) resolveRefLocked(ctx context.Context, ref string) (string, error) {
-	stdout, stderr, code, err := b.runGit(ctx, false, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
-	if err != nil {
-		if code == 1 && strings.TrimSpace(stderr) == "" {
-			return "", nil
-		}
-		return "", fmt.Errorf("git rev-parse %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
-	}
-	return strings.TrimSpace(stdout), nil
-}
-
 func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (string, map[string]treeEntry, map[string]Record, error) {
 	commitSHA, err := b.resolveRefLocked(ctx, ref)
 	if err != nil || commitSHA == "" {
@@ -403,6 +399,67 @@ func (b *GitRefBackend) loadRefRecordsLocked(ctx context.Context, ref string) (s
 		}
 	}
 	return commitSHA, entries, recs, nil
+}
+
+func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote, tempRef string) (bool, error) {
+	spec := ReviewRef + ":" + tempRef
+	_, stderr, _, err := b.runGit(ctx, true, nil, "fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--refmap=", "--", remote, spec)
+	if err == nil {
+		return true, nil
+	}
+	lower := strings.ToLower(stderr)
+	if strings.Contains(lower, "couldn't find remote ref") ||
+		strings.Contains(lower, "no matching") ||
+		strings.Contains(lower, "does not match any") {
+		return false, nil
+	}
+	return false, fmt.Errorf("git fetch %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
+}
+
+func (b *GitRefBackend) pushRefLocked(ctx context.Context, remote string) error {
+	spec := ReviewRef + ":" + ReviewRef
+	_, stderr, _, err := b.runGit(ctx, true, nil, "push", "--no-follow-tags", "--no-mirror", "--", remote, spec)
+	if err != nil {
+		return fmt.Errorf("git push %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
+	}
+	return nil
+}
+
+func (b *GitRefBackend) updateRefCASLocked(ctx context.Context, ref, newCommit, oldCommit string) error {
+	args := []string{"update-ref", ref, newCommit, oldCommit}
+	var input []byte
+	if oldCommit == "" {
+		// create 事务在任一对象格式（SHA-1/SHA-256）下均可表达旧值不存在。
+		args = []string{"update-ref", "--stdin"}
+		input = []byte("create " + ref + " " + newCommit + "\n")
+	}
+	_, stderr, _, err := b.runGit(ctx, false, input, args...)
+	if err != nil {
+		if ctx.Err() == nil {
+			current, resolveErr := b.resolveRefLocked(ctx, ref)
+			if resolveErr == nil && current != oldCommit {
+				return fmt.Errorf("%w: git update-ref %s: %s", errReviewRefChanged, ref, strings.TrimSpace(stderr))
+			}
+		}
+		return fmt.Errorf("git update-ref %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
+	}
+	return nil
+}
+
+func (b *GitRefBackend) resolveRefLocked(ctx context.Context, ref string) (string, error) {
+	stdout, stderr, code, err := b.runGit(ctx, false, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		if code == 1 && strings.TrimSpace(stderr) == "" {
+			return "", nil
+		}
+		return "", fmt.Errorf("git rev-parse %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
+	}
+	return strings.TrimSpace(stdout), nil
+}
+
+func (b *GitRefBackend) deleteRefLocked(ctx context.Context, ref string) error {
+	_, _, _, err := b.runGit(ctx, false, nil, "update-ref", "-d", ref)
+	return err
 }
 
 func parseCatFileBatch(data []byte, maxBlobSize, maxTotalSize int64) (map[string][]byte, error) {
@@ -548,54 +605,24 @@ func (b *GitRefBackend) commitTreeLocked(ctx context.Context, treeSHA string, pa
 	return sha, nil
 }
 
-func (b *GitRefBackend) updateRefCASLocked(ctx context.Context, ref, newCommit, oldCommit string) error {
-	args := []string{"update-ref", ref, newCommit, oldCommit}
-	var input []byte
-	if oldCommit == "" {
-		// create 事务在任一对象格式（SHA-1/SHA-256）下均可表达旧值不存在。
-		args = []string{"update-ref", "--stdin"}
-		input = []byte("create " + ref + " " + newCommit + "\n")
+func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, args ...string) (string, string, int, error) {
+	return b.runGitWithEnv(ctx, remote, nil, stdin, args...)
+}
+
+func (b *GitRefBackend) runGitWithEnv(ctx context.Context, remote bool, env []string, stdin []byte, args ...string) (string, string, int, error) {
+	stdout, stderr, code, err := b.execGit(ctx, remote, env, stdin, args...)
+	if remote {
+		return jj.RedactRemoteURLs(string(stdout)), jj.RedactRemoteURLs(string(stderr)), code, err
 	}
-	_, stderr, _, err := b.runGit(ctx, false, input, args...)
+	return string(stdout), string(stderr), code, err
+}
+
+func (b *GitRefBackend) runGitRaw(ctx context.Context, remote bool, stdin []byte, args ...string) ([]byte, error) {
+	stdout, stderr, _, err := b.execGit(ctx, remote, nil, stdin, args...)
 	if err != nil {
-		if ctx.Err() == nil {
-			current, resolveErr := b.resolveRefLocked(ctx, ref)
-			if resolveErr == nil && current != oldCommit {
-				return fmt.Errorf("%w: git update-ref %s: %s", errReviewRefChanged, ref, strings.TrimSpace(stderr))
-			}
-		}
-		return fmt.Errorf("git update-ref %s: %s (%w)", ref, strings.TrimSpace(stderr), err)
+		return nil, fmt.Errorf("git %s: %s (%w)", strings.Join(args, " "), strings.TrimSpace(string(stderr)), err)
 	}
-	return nil
-}
-
-func (b *GitRefBackend) deleteRefLocked(ctx context.Context, ref string) error {
-	_, _, _, err := b.runGit(ctx, false, nil, "update-ref", "-d", ref)
-	return err
-}
-
-func (b *GitRefBackend) fetchRefLocked(ctx context.Context, remote, tempRef string) (bool, error) {
-	spec := ReviewRef + ":" + tempRef
-	_, stderr, _, err := b.runGit(ctx, true, nil, "fetch", "--no-tags", "--no-prune", "--no-write-fetch-head", "--refmap=", "--", remote, spec)
-	if err == nil {
-		return true, nil
-	}
-	lower := strings.ToLower(stderr)
-	if strings.Contains(lower, "couldn't find remote ref") ||
-		strings.Contains(lower, "no matching") ||
-		strings.Contains(lower, "does not match any") {
-		return false, nil
-	}
-	return false, fmt.Errorf("git fetch %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
-}
-
-func (b *GitRefBackend) pushRefLocked(ctx context.Context, remote string) error {
-	spec := ReviewRef + ":" + ReviewRef
-	_, stderr, _, err := b.runGit(ctx, true, nil, "push", "--no-follow-tags", "--no-mirror", "--", remote, spec)
-	if err != nil {
-		return fmt.Errorf("git push %s %s: %s (%w)", jj.RedactRemoteURLs(remote), ReviewRef, strings.TrimSpace(stderr), err)
-	}
-	return nil
+	return stdout, nil
 }
 
 func (b *GitRefBackend) execGit(ctx context.Context, remote bool, env []string, stdin []byte, args ...string) ([]byte, []byte, int, error) {
@@ -645,13 +672,6 @@ func (b *GitRefBackend) execGit(ctx context.Context, remote bool, env []string, 
 	return stdout.data, stderr.data, exitCode, err
 }
 
-// cappedBuffer 限制最多保留 limit 字节的输出，同时丢弃多余字节避免子进程因 EPIPE 异常退出。
-type cappedBuffer struct {
-	data      []byte
-	limit     int
-	truncated bool
-}
-
 func (b *cappedBuffer) Write(p []byte) (int, error) {
 	n := len(p)
 	if b.limit <= 0 {
@@ -667,26 +687,6 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 		b.truncated = true
 	}
 	return n, nil
-}
-
-func (b *GitRefBackend) runGit(ctx context.Context, remote bool, stdin []byte, args ...string) (string, string, int, error) {
-	return b.runGitWithEnv(ctx, remote, nil, stdin, args...)
-}
-
-func (b *GitRefBackend) runGitWithEnv(ctx context.Context, remote bool, env []string, stdin []byte, args ...string) (string, string, int, error) {
-	stdout, stderr, code, err := b.execGit(ctx, remote, env, stdin, args...)
-	if remote {
-		return jj.RedactRemoteURLs(string(stdout)), jj.RedactRemoteURLs(string(stderr)), code, err
-	}
-	return string(stdout), string(stderr), code, err
-}
-
-func (b *GitRefBackend) runGitRaw(ctx context.Context, remote bool, stdin []byte, args ...string) ([]byte, error) {
-	stdout, stderr, _, err := b.execGit(ctx, remote, nil, stdin, args...)
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %s (%w)", strings.Join(args, " "), strings.TrimSpace(string(stderr)), err)
-	}
-	return stdout, nil
 }
 
 func withFallbackGitIdentityEnv(base []string) []string {

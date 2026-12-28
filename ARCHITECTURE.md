@@ -25,6 +25,9 @@
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
 │   ├── theme/                 # 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、材质类型与辅助偏好适配
 │   ├── uiapp/                 # MyGo + Onevra 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
+│   │   ├── diffmodel/         # 纯内存双栏 Diff 数据模型、词级 LCS 差异与滚动锚点插值（零内部包依赖）
+│   │   ├── oslaunch/          # 跨平台终端模拟器与系统文件/目录启动辅助（零内部包依赖）
+│   │   └── query/             # 日志搜索 revset 推断与转义、操作历史时间分桶/分页与时间格式辅助
 │   ├── updater/               # mygo.UpdateSource 实现：国内镜像并发测速优选、有序容灾与 GitHub 直连保底回退
 │   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
 └── test-repos/                # 本地隔离测试仓库目录（仅跟踪 go.mod）
@@ -38,6 +41,9 @@
 flowchart TD
     main["main.go"]
     uiapp["internal/uiapp"]
+    diffmodel["internal/uiapp/diffmodel"]
+    oslaunch["internal/uiapp/oslaunch"]
+    query["internal/uiapp/query"]
     workspace["internal/workspace"]
     review["internal/review"]
     jj["internal/jj"]
@@ -69,6 +75,11 @@ flowchart TD
     uiapp --> theme
     uiapp --> i18n
     uiapp --> resources
+    uiapp --> diffmodel
+    uiapp --> oslaunch
+    uiapp --> query
+
+    query --> jj
 
     workspace --> jj
     workspace --> config
@@ -92,7 +103,10 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
 | `main.go` | 初始化存储路径、配置、语言、执行器、自更新源（`internal/updater`）与 `mygo/plugins/updater/native` 原生更新插件、`uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `theme`, `uiapp`, `updater`, `workspace`, `resources` |
-| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources`, `uiapp/diffmodel`, `uiapp/oslaunch`, `uiapp/query` |
+| `internal/uiapp/diffmodel` | 双栏平滑 Diff 纯数据模型（`Model`、`Chunk`、`Gap`、`ScrollAnchor`）、全文/紧凑构建、词级 LCS 高亮与滚动锚点插值（仅依赖第三方 `mygo/ui/editor` 补丁类型） | 无 |
+| `internal/uiapp/oslaunch` | 跨平台命令参数拆分、终端模拟器启动（`LaunchTerminalInDir`）与系统文件/目录打开（`LaunchWorkspacePath`） | 无 |
+| `internal/uiapp/query` | 日志搜索 `revset` 推断与字面量转义、操作历史时间分桶/分页（`BuildOpsPageView`）与短时间格式化（`ShortTime`） | `jj` |
 | `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取（含 `opLimit < 0` 按需跳过操作历史）、`SyncWorkingCopy` / `SyncWorkingCopyHead` 轻量 `@` 与操作历史同步及 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
 | `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
 | `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装及纯内存 `PreviewPartialRestore` 预览（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
@@ -138,7 +152,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 修改系统结构或新增能力时，必须保持以下约束：
 
-1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`updater`、`resources`）不得反向依赖其他内部包；`github` 与 `jj` 仅可依赖 `procutil`；`workspace` 与 `review` 不得依赖 `uiapp`。
+1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`updater`、`resources`、`uiapp/diffmodel`、`uiapp/oslaunch`）不得反向依赖其他内部包；`github`、`jj` 与 `uiapp/query` 仅可依赖 `procutil` 或 `jj`；`workspace`、`review` 及 `uiapp` 子包不得反向依赖 `uiapp`。
 2. **UI 渲染纯度与生命周期。** `uiapp` 渲染函数不得执行磁盘 I/O 或子进程调用，不得跨帧缓存 `ui.Element` 或 `*ui.Context`。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。

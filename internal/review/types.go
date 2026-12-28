@@ -65,23 +65,6 @@ func (r MergeCheckResult) HasBlocking() bool {
 	return len(r.Issues) > 0 || r.Truncated
 }
 
-// IsSelf 报告 rev 是否由当前用户撰写（通过 jj mine() 或配置的 SelfEmailAliases 判断）。
-func IsSelf(rev jj.Revision, aliases []string) bool {
-	if rev.Root || rev.Mine {
-		return true
-	}
-	email := strings.ToLower(strings.TrimSpace(rev.AuthorEmail))
-	if email == "" {
-		return false
-	}
-	for _, alias := range aliases {
-		if strings.ToLower(strings.TrimSpace(alias)) == email {
-			return true
-		}
-	}
-	return false
-}
-
 // Evaluate 判断 rev 是否为非本人变更，并计算其 EffectiveStatus。
 func Evaluate(rev jj.Revision, rec *Record, aliases []string) (bool, EffectiveStatus) {
 	if IsSelf(rev, aliases) {
@@ -110,4 +93,21 @@ func Evaluate(rev jj.Revision, rec *Record, aliases []string) (bool, EffectiveSt
 	default:
 		return true, EffectiveUnreviewed
 	}
+}
+
+// IsSelf 报告 rev 是否由当前用户撰写（通过 jj mine() 或配置的 SelfEmailAliases 判断）。
+func IsSelf(rev jj.Revision, aliases []string) bool {
+	if rev.Root || rev.Mine {
+		return true
+	}
+	email := strings.ToLower(strings.TrimSpace(rev.AuthorEmail))
+	if email == "" {
+		return false
+	}
+	for _, alias := range aliases {
+		if strings.ToLower(strings.TrimSpace(alias)) == email {
+			return true
+		}
+	}
+	return false
 }

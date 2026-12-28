@@ -15,6 +15,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/workspace"
 )
 
@@ -61,82 +62,82 @@ func TestSplitDiffModelFullFileFoldingAndFallback(t *testing.T) {
 		t.Fatalf("parse patch: %v", err)
 	}
 
-	m := buildSplitDiffModel("demo.go", patches[0], oldFull, newFull, true, false)
-	if !m.fullFile {
+	m := diffmodel.Build("demo.go", patches[0], oldFull, newFull, true, false)
+	if !m.FullFile {
 		t.Fatal("expected fullFile=true for matching full texts")
 	}
-	if len(m.oldFileNums) != 0 || len(m.newFileNums) != 0 {
-		t.Fatalf("fullFile model should omit line number arrays: old=%d new=%d", len(m.oldFileNums), len(m.newFileNums))
+	if len(m.OldFileNums) != 0 || len(m.NewFileNums) != 0 {
+		t.Fatalf("fullFile model should omit line number arrays: old=%d new=%d", len(m.OldFileNums), len(m.NewFileNums))
 	}
-	if !m.hasRaw || splitDiffDisplayLineNum(m.oldFileNums, 0, m.fullFile) != 1 || splitDiffDisplayLineNum(m.newFileNums, 4, m.fullFile) != 5 {
-		t.Fatalf("fullFile raw flag or display line num mismatch: hasRaw=%v", m.hasRaw)
+	if !m.HasRaw || diffmodel.DisplayLineNum(m.OldFileNums, 0, m.FullFile) != 1 || diffmodel.DisplayLineNum(m.NewFileNums, 4, m.FullFile) != 5 {
+		t.Fatalf("fullFile raw flag or display line num mismatch: hasRaw=%v", m.HasRaw)
 	}
 	cleared := m
-	cleared.clearRawText()
-	if cleared.hasRaw || cleared.rawOldText != "" || cleared.rawNewText != "" {
-		t.Fatalf("clearRawText left raw text retained: hasRaw=%v", cleared.hasRaw)
+	cleared.ClearRawText()
+	if cleared.HasRaw || cleared.RawOldText != "" || cleared.RawNewText != "" {
+		t.Fatalf("ClearRawText left raw text retained: hasRaw=%v", cleared.HasRaw)
 	}
-	if len(m.chunks) != 2 {
-		t.Fatalf("chunks = %d, want 2", len(m.chunks))
+	if len(m.Chunks) != 2 {
+		t.Fatalf("chunks = %d, want 2", len(m.Chunks))
 	}
-	if m.chunks[0].kind != splitChunkModified || len(m.chunks[0].oldWords) == 0 || len(m.chunks[0].newWords) == 0 {
-		t.Fatalf("chunk 0 expected modified with word diff spans, got %+v", m.chunks[0])
+	if m.Chunks[0].Kind != diffmodel.ChunkModified || len(m.Chunks[0].OldWords) == 0 || len(m.Chunks[0].NewWords) == 0 {
+		t.Fatalf("chunk 0 expected modified with word diff spans, got %+v", m.Chunks[0])
 	}
-	if m.chunks[1].kind != splitChunkAdded || m.chunks[1].oldStart != m.chunks[1].oldEnd || m.chunks[1].newEnd-m.chunks[1].newStart != 2 {
-		t.Fatalf("chunk 1 expected pure add of 2 lines, got %+v", m.chunks[1])
+	if m.Chunks[1].Kind != diffmodel.ChunkAdded || m.Chunks[1].OldStart != m.Chunks[1].OldEnd || m.Chunks[1].NewEnd-m.Chunks[1].NewStart != 2 {
+		t.Fatalf("chunk 1 expected pure add of 2 lines, got %+v", m.Chunks[1])
 	}
-	if len(m.gaps) != 2 {
-		t.Fatalf("expected 2 collapsible unchanged gaps (middle + trailing), got %+v", m.gaps)
+	if len(m.Gaps) != 2 {
+		t.Fatalf("expected 2 collapsible unchanged gaps (middle + trailing), got %+v", m.Gaps)
 	}
-	for _, g := range m.gaps {
-		if g.oldEnd-g.oldStart != g.newEnd-g.newStart {
+	for _, g := range m.Gaps {
+		if g.OldEnd-g.OldStart != g.NewEnd-g.NewStart {
 			t.Fatalf("asymmetric gap: %+v", g)
 		}
-		if g.oldEnd >= m.oldLineCount || g.newEnd >= m.newLineCount {
-			t.Fatalf("gap reaches EOF line boundary (unsafe for SetReplacements): %+v (old=%d new=%d)", g, m.oldLineCount, m.newLineCount)
+		if g.OldEnd >= m.OldLineCount || g.NewEnd >= m.NewLineCount {
+			t.Fatalf("gap reaches EOF line boundary (unsafe for SetReplacements): %+v (old=%d new=%d)", g, m.OldLineCount, m.NewLineCount)
 		}
 	}
 
 	// ignoreWhitespace=true 或全文不匹配时优雅降级为紧凑模式。
-	wsFallback := buildSplitDiffModel("demo.go", patches[0], oldFull, newFull, true, true)
-	if wsFallback.fullFile || len(wsFallback.chunks) != 2 || len(wsFallback.compactHeaders) == 0 || len(wsFallback.oldFileNums) == 0 {
-		t.Fatalf("ignoreWhitespace should fall back to compact mode: full=%v chunks=%d hdrs=%d nums=%d", wsFallback.fullFile, len(wsFallback.chunks), len(wsFallback.compactHeaders), len(wsFallback.oldFileNums))
+	wsFallback := diffmodel.Build("demo.go", patches[0], oldFull, newFull, true, true)
+	if wsFallback.FullFile || len(wsFallback.Chunks) != 2 || len(wsFallback.CompactHeaders) == 0 || len(wsFallback.OldFileNums) == 0 {
+		t.Fatalf("ignoreWhitespace should fall back to compact mode: full=%v chunks=%d hdrs=%d nums=%d", wsFallback.FullFile, len(wsFallback.Chunks), len(wsFallback.CompactHeaders), len(wsFallback.OldFileNums))
 	}
-	mismatchFallback := buildSplitDiffModel("demo.go", patches[0], "different file\n", newFull, true, false)
-	if mismatchFallback.fullFile || len(mismatchFallback.chunks) != 2 {
-		t.Fatalf("mismatched full text should fall back to compact mode: full=%v chunks=%d", mismatchFallback.fullFile, len(mismatchFallback.chunks))
+	mismatchFallback := diffmodel.Build("demo.go", patches[0], "different file\n", newFull, true, false)
+	if mismatchFallback.FullFile || len(mismatchFallback.Chunks) != 2 {
+		t.Fatalf("mismatched full text should fall back to compact mode: full=%v chunks=%d", mismatchFallback.FullFile, len(mismatchFallback.Chunks))
 	}
 
 	// 新增文件与删除文件支持全文模式。
 	addPatch, _ := editor.ParsePatch("diff --git a/new.txt b/new.txt\nnew file mode 100644\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+hello\n+world\n")
-	addModel := buildSplitDiffModel("new.txt", addPatch[0], "", "hello\nworld\n", true, false)
-	if !addModel.fullFile || addModel.oldLineCount != 0 || addModel.newLineCount != 2 || len(addModel.chunks) != 1 || addModel.chunks[0].kind != splitChunkAdded {
+	addModel := diffmodel.Build("new.txt", addPatch[0], "", "hello\nworld\n", true, false)
+	if !addModel.FullFile || addModel.OldLineCount != 0 || addModel.NewLineCount != 2 || len(addModel.Chunks) != 1 || addModel.Chunks[0].Kind != diffmodel.ChunkAdded {
 		t.Fatalf("added file model mismatch: %+v", addModel)
 	}
 	delPatch, _ := editor.ParsePatch("diff --git a/old.txt b/old.txt\ndeleted file mode 100644\n--- a/old.txt\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-bye\n-now\n")
-	delModel := buildSplitDiffModel("old.txt", delPatch[0], "bye\nnow\n", "", true, false)
-	if !delModel.fullFile || delModel.oldLineCount != 2 || delModel.newLineCount != 0 || len(delModel.chunks) != 1 || delModel.chunks[0].kind != splitChunkDeleted {
+	delModel := diffmodel.Build("old.txt", delPatch[0], "bye\nnow\n", "", true, false)
+	if !delModel.FullFile || delModel.OldLineCount != 2 || delModel.NewLineCount != 0 || len(delModel.Chunks) != 1 || delModel.Chunks[0].Kind != diffmodel.ChunkDeleted {
 		t.Fatalf("deleted file model mismatch: %+v", delModel)
 	}
 }
 
 func TestSplitDiffAnchorScrollMappingMonotonic(t *testing.T) {
 	t.Parallel()
-	anchors := []scrollAnchor{
-		{oldY: 0, newY: 0},
-		{oldY: 100, newY: 100}, // pure add chunk start
-		{oldY: 100, newY: 700}, // pure add chunk end (+600px on new)
-		{oldY: 500, newY: 1100},
+	anchors := []diffmodel.ScrollAnchor{
+		{OldY: 0, NewY: 0},
+		{OldY: 100, NewY: 100}, // pure add chunk start
+		{OldY: 100, NewY: 700}, // pure add chunk end (+600px on new)
+		{OldY: 500, NewY: 1100},
 	}
-	if got := mapAnchorScrollY(anchors, 0, 300, 200, 800, true); got != 0 {
+	if got := diffmodel.MapAnchorScrollY(anchors, 0, 300, 200, 800, true); got != 0 {
 		t.Fatalf("top mapping = %.1f, want 0", got)
 	}
-	if got := mapAnchorScrollY(anchors, 200, 300, 200, 800, true); got != 800 {
+	if got := diffmodel.MapAnchorScrollY(anchors, 200, 300, 200, 800, true); got != 800 {
 		t.Fatalf("bottom mapping = %.1f, want 800", got)
 	}
 	prev := -1.0
 	for sy := 0.0; sy <= 800.0; sy += 25 {
-		oy := mapAnchorScrollY(anchors, sy, 300, 800, 200, false)
+		oy := diffmodel.MapAnchorScrollY(anchors, sy, 300, 800, 200, false)
 		if oy < prev-0.01 {
 			t.Fatalf("new->old mapping not monotonic at %.1f: %.2f < %.2f", sy, oy, prev)
 		}
@@ -183,7 +184,7 @@ func TestSplitDiffViewDualSideCheckboxesAndWCTreeSync(t *testing.T) {
 	p.DiffState.SetPatch(patches[0])
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "wc111", patch: patches[0]}
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "wc111", filePath: "demo.go"}
-	p.SplitDiff.setModel(buildSplitDiffModel("demo.go", patches[0], oldFull, newFull, true, false))
+	p.SplitDiff.setModel(diffmodel.Build("demo.go", patches[0], oldFull, newFull, true, false))
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
@@ -278,7 +279,7 @@ func TestSplitDiffReadOnlyAndFoldExpandControls(t *testing.T) {
 	p.DiffState.SetPatch(patches[0])
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "wc111", patch: patches[0]}
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "wc111", filePath: "demo.go"}
-	p.SplitDiff.setModel(buildSplitDiffModel("demo.go", patches[0], strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", true, false))
+	p.SplitDiff.setModel(diffmodel.Build("demo.go", patches[0], strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", true, false))
 
 	tt := ui.NewTester(app.View, 1280, 820)
 	tt.Frame()
@@ -353,7 +354,7 @@ func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	p := app.activeProject()
 	app.setActiveView(p, ViewWorkingCopy)
 	waitUntil(t, tt, queue, "wc diff loaded with 2 chunks", func() bool {
-		return !p.Loading && !p.DiffLoading && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 2
+		return !p.Loading && !p.DiffLoading && p.SplitDiff.ready() && len(p.SplitDiff.model.Chunks) == 2
 	})
 
 	// 1. 默认开启确认框：点击第 1 个块的 >> 弹出确认框，点取消不执行还原。
@@ -394,11 +395,11 @@ func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	if p.Loading {
 		t.Fatal("optimistic chunk revert must not lock toolbar/buttons with p.Loading")
 	}
-	if !p.SplitDiff.ready() || len(p.SplitDiff.model.chunks) != 1 {
-		t.Fatalf("expected immediate 1 remaining chunk after optimistic revert, got ready=%v chunks=%d", p.SplitDiff.ready(), len(p.SplitDiff.model.chunks))
+	if !p.SplitDiff.ready() || len(p.SplitDiff.model.Chunks) != 1 {
+		t.Fatalf("expected immediate 1 remaining chunk after optimistic revert, got ready=%v chunks=%d", p.SplitDiff.ready(), len(p.SplitDiff.model.Chunks))
 	}
 	waitUntil(t, tt, queue, "chunk 1 restored via jj restore and oplog synced", func() bool {
-		return !p.Loading && !p.chunkRevert.active && !p.DiffLoading && p.OpID != prevOpID && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 1
+		return !p.Loading && !p.chunkRevert.active && !p.DiffLoading && p.OpID != prevOpID && p.SplitDiff.ready() && len(p.SplitDiff.model.Chunks) == 1
 	})
 	if len(p.Operations) == 0 || p.Operations[0].Snapshot || !strings.Contains(strings.ToLower(p.Operations[0].Description), "restore") {
 		t.Fatalf("expected visible non-snapshot restore op immediately in p.Operations[0], got %+v", p.Operations)
@@ -450,7 +451,7 @@ func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	// 立刻发起撤销（验证 deferAfterChunkRevert 不会丢操作，且逐块撤销）。
 	app.execUndo(p)
 	waitUntil(t, tt, queue, "immediate undo after chunk 2 revert completed", func() bool {
-		return !p.Loading && !p.chunkRevert.active && !p.DiffLoading && p.OpID != prevOpID && len(p.WCFiles) == 1 && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 1
+		return !p.Loading && !p.chunkRevert.active && !p.DiffLoading && p.OpID != prevOpID && len(p.WCFiles) == 1 && p.SplitDiff.ready() && len(p.SplitDiff.model.Chunks) == 1
 	})
 	afterUndo2, err := os.ReadFile(filePath)
 	if err != nil {
@@ -547,7 +548,7 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	p.DiffResult = &jj.DiffResult{Path: "long.go", Patch: patchText}
 	p.DiffState.SetPatch(patches[0])
 	p.DiffAnnotations.source = diffAnnotationSource{opID: p.OpID, afterRev: p.WorkingCopy.CommitID, patch: patches[0]}
-	p.SplitDiff.setModel(buildSplitDiffModel("long.go", patches[0], oldFull, newFull, true, false))
+	p.SplitDiff.setModel(diffmodel.Build("long.go", patches[0], oldFull, newFull, true, false))
 	app.projects[p.ID] = p
 	app.projectOrder = []string{p.ID}
 	app.activeProjectID = p.ID
@@ -569,11 +570,11 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	anchorScreenYBefore := p.SplitDiff.oldEd.LineTop(71) - p.SplitDiff.oldEd.ScrollY()
 
 	// 立即乐观还原第 3 块（不触发后台 jj，仅验证纯原地更新与队列合并）。
-	ch3 := p.SplitDiff.model.chunks[2]
-	change3 := splitDiffChunkRevertChange(p.OpID, p.WorkingCopy.CommitID, "long.go", p.SplitDiff.model.patch, ch3)
+	ch3 := p.SplitDiff.model.Chunks[2]
+	change3 := chunkRevertChange(p.OpID, p.WorkingCopy.CommitID, "long.go", p.SplitDiff.model.Patch, ch3)
 	// 阻止后台 goroutine 跑 nil runner，先单独验证核心原地逻辑：
 	p.chunkRevert.active = true // 仅将任务入队以便验证队列合并与 0ms 状态
-	if !app.tryOptimisticRevertSplitChunk(p, change3, [2]int{ch3.oldStart, ch3.oldEnd}) {
+	if !app.tryOptimisticRevertSplitChunk(p, change3, [2]int{ch3.OldStart, ch3.OldEnd}) {
 		t.Fatal("expected optimistic revert to succeed")
 	}
 	tt.Frame()
@@ -583,12 +584,12 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	if math.Abs(anchorScreenYAfter-anchorScreenYBefore) > 1.5 {
 		t.Fatalf("anchor line screen Y jumped after chunk revert: before=%.2f after=%.2f (scrollY=%.2f)", anchorScreenYBefore, anchorScreenYAfter, p.SplitDiff.oldEd.ScrollY())
 	}
-	if len(p.SplitDiff.model.chunks) != 2 {
-		t.Fatalf("expected 2 chunks left, got %d", len(p.SplitDiff.model.chunks))
+	if len(p.SplitDiff.model.Chunks) != 2 {
+		t.Fatalf("expected 2 chunks left, got %d", len(p.SplitDiff.model.Chunks))
 	}
 	// 包含第 74 行的尾段折叠区必须保持展开，防止在用户眼前突然缩拢。
-	for _, g := range p.SplitDiff.model.gaps {
-		if ch3.oldStart <= g.oldEnd && ch3.oldEnd >= g.oldStart && !g.expanded {
+	for _, g := range p.SplitDiff.model.Gaps {
+		if ch3.OldStart <= g.OldEnd && ch3.OldEnd >= g.OldStart && !g.Expanded {
 			t.Fatalf("gap %+v covering reverted chunk should stay expanded", g)
 		}
 	}
@@ -599,9 +600,9 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	}
 
 	// 3. 连续快速再还原第 2 块（第 40 行）→ 按 FIFO 排入 2 条独立 restore 任务（不合并），保障逐块可见 oplog 与逐块撤回。
-	ch2 := p.SplitDiff.model.chunks[1]
-	change2 := splitDiffChunkRevertChange(p.OpID, p.WorkingCopy.CommitID, "long.go", p.SplitDiff.model.patch, ch2)
-	if !app.tryOptimisticRevertSplitChunk(p, change2, [2]int{ch2.oldStart, ch2.oldEnd}) {
+	ch2 := p.SplitDiff.model.Chunks[1]
+	change2 := chunkRevertChange(p.OpID, p.WorkingCopy.CommitID, "long.go", p.SplitDiff.model.Patch, ch2)
+	if !app.tryOptimisticRevertSplitChunk(p, change2, [2]int{ch2.OldStart, ch2.OldEnd}) {
 		t.Fatal("expected second rapid optimistic revert to succeed")
 	}
 	if len(p.chunkRevert.pending) != 2 {
@@ -760,7 +761,7 @@ func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
 	p := app.activeProject()
 	app.setActiveView(p, ViewWorkingCopy)
 	waitUntil(t, tt, queue, "wc diff loaded with 2 chunks", func() bool {
-		return !p.Loading && !p.DiffLoading && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 2
+		return !p.Loading && !p.DiffLoading && p.SplitDiff.ready() && len(p.SplitDiff.model.Chunks) == 2
 	})
 
 	revert2 := app.tr.T("diff.revert_chunk_tip") + " #2"
@@ -772,7 +773,7 @@ func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
 		t.Fatalf("expected non-blocking syncing hint while chunk restore is in flight")
 	}
 	waitUntil(t, tt, queue, "chunk 2 restore synced to op log", func() bool {
-		return !p.chunkRevert.active && len(p.SplitDiff.model.chunks) == 1 &&
+		return !p.chunkRevert.active && len(p.SplitDiff.model.Chunks) == 1 &&
 			len(p.Operations) > 0 && strings.Contains(p.Operations[0].Description, "restore into commit ")
 	})
 
@@ -786,7 +787,7 @@ func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
 		if p.DiffLoading {
 			sawDiffLoading = true
 		}
-		return !p.Loading && p.OpID != prevOpID && p.SplitDiff.ready() && len(p.SplitDiff.model.chunks) == 2
+		return !p.Loading && p.OpID != prevOpID && p.SplitDiff.ready() && len(p.SplitDiff.model.Chunks) == 2
 	})
 	if sawDiffLoading {
 		t.Fatal("fast undo must not flash p.DiffLoading")

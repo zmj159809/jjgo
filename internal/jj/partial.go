@@ -88,6 +88,8 @@ func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChang
 	if !validHexID(first.OpID, 128) || !(validHexID(first.CommitID, 40) || validHexID(first.CommitID, 64)) {
 		return errors.New("select a concrete revision and operation before applying hunks")
 	}
+
+	// 1. 校验选中文件归属同一操作与修订、路径唯一且补丁合法。
 	paths := make([]string, 0, len(changes))
 	files := make([]partialEditFile, 0, len(changes))
 	for _, change := range changes {
@@ -106,6 +108,8 @@ func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChang
 	if len(paths) != len(files) {
 		return errors.New("selected file paths must be unique")
 	}
+
+	// 2. 确认仓库操作未变化，且目标修订仍可见、可变且均为常规文本文件。
 	currentOp, err := c.CurrentOpID(ctx, true)
 	if err != nil {
 		return err
@@ -137,6 +141,7 @@ func (c *Client) ApplyPartialChanges(ctx context.Context, changes []PartialChang
 		}
 	}
 
+	// 3. 组装目标命令参数并交由内置局部编辑器执行。
 	var args []string
 	switch first.Action {
 	case PartialSplit:
@@ -184,67 +189,6 @@ func (c *Client) RestorePartialFast(ctx context.Context, change PartialChange) e
 	target := change.CommitID + " & ::visible_heads() & @"
 	args := RestoreArgs(target, change.Path)
 	return c.runPartialTool(ctx, bin, args, plan, "jj restore")
-}
-
-func (c *Client) runPartialTool(ctx context.Context, bin string, args []string, plan partialEditPlan, label string) error {
-	data, err := json.Marshal(plan)
-	if err != nil {
-		return err
-	}
-	if len(data) > maxPartialPlan {
-		return errors.New("the diff is too large to apply selected hunks")
-	}
-	planDir, err := os.MkdirTemp("", "jjgo-hunks-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(planDir)
-	planPath, err := filepath.Abs(filepath.Join(planDir, "plan.json"))
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(planPath, data, 0o600); err != nil {
-		return err
-	}
-	encodedPath := base64.RawURLEncoding.EncodeToString([]byte(planPath))
-	tool := "jjgo-hunks-" + strings.ToLower(rand.Text())
-	key := "merge-tools." + tool
-	args = slices.Insert(args, 1,
-		"--tool", tool,
-		"--config", key+".program="+tomlConfigString(bin),
-		"--config", key+".edit-args=["+tomlConfigString(PartialEditorFlag)+","+tomlConfigString(encodedPath)+`,"$left","$right","$output"]`,
-	)
-	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args})
-	return resultError(label, res)
-}
-
-func validHexID(id string, length int) bool {
-	if len(id) != length {
-		return false
-	}
-	_, err := hex.DecodeString(id)
-	return err == nil
-}
-
-func (plan partialEditPlan) validate() error {
-	files := plan.files()
-	if len(files) == 0 {
-		return errors.New("select at least one file before applying hunks")
-	}
-	seen := make(map[string]struct{}, len(files))
-	for _, file := range files {
-		if !SupportsPartialChange(file.Path, file.Patch) {
-			return fmt.Errorf("%s: select text hunks from a modified file", file.Path)
-		}
-		if _, ok := seen[file.Path]; ok {
-			return errors.New("selected file paths must be unique")
-		}
-		seen[file.Path] = struct{}{}
-		if !partialFileHasSelection(file) {
-			return fmt.Errorf("%s: select at least one hunk", file.Path)
-		}
-	}
-	return nil
 }
 
 // PreviewPartialRestore 基于单文件旧/新全文与 PartialRestore 变更，纯内存计算还原后的文件全文与剩余补丁。
@@ -361,33 +305,6 @@ func PartialChangeChunkCounts(change PartialChange) (selected, total int) {
 	return selected, total
 }
 
-func partialFileHasSelection(file partialEditFile) bool {
-	if len(file.Selected) == len(file.Patch.Hunks) && slices.Contains(file.Selected, true) {
-		return true
-	}
-	if len(file.SelectedLines) != len(file.Patch.Hunks) {
-		return false
-	}
-	for i, selected := range file.SelectedLines {
-		if len(selected) != len(file.Patch.Hunks[i].Lines) {
-			continue
-		}
-		for j, line := range file.Patch.Hunks[i].Lines {
-			if selected[j] && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (plan partialEditPlan) files() []partialEditFile {
-	if len(plan.Files) > 0 {
-		return plan.Files
-	}
-	return []partialEditFile{{Path: plan.Path, Patch: plan.Patch, Selected: plan.Selected, SelectedLines: plan.SelectedLines}}
-}
-
 // RunPartialEditor 将选中的文件差异写入 JJ 的临时 diff 编辑器输出目录。
 func RunPartialEditor(args []string) error {
 	if len(args) != 4 {
@@ -417,6 +334,59 @@ func RunPartialEditor(args []string) error {
 		return err
 	}
 	return plan.edit(args[1], args[2], args[3])
+}
+
+func (c *Client) runPartialTool(ctx context.Context, bin string, args []string, plan partialEditPlan, label string) error {
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return err
+	}
+	if len(data) > maxPartialPlan {
+		return errors.New("the diff is too large to apply selected hunks")
+	}
+	planDir, err := os.MkdirTemp("", "jjgo-hunks-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(planDir)
+	planPath, err := filepath.Abs(filepath.Join(planDir, "plan.json"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(planPath, data, 0o600); err != nil {
+		return err
+	}
+	encodedPath := base64.RawURLEncoding.EncodeToString([]byte(planPath))
+	tool := "jjgo-hunks-" + strings.ToLower(rand.Text())
+	key := "merge-tools." + tool
+	args = slices.Insert(args, 1,
+		"--tool", tool,
+		"--config", key+".program="+tomlConfigString(bin),
+		"--config", key+".edit-args=["+tomlConfigString(PartialEditorFlag)+","+tomlConfigString(encodedPath)+`,"$left","$right","$output"]`,
+	)
+	res := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args})
+	return resultError(label, res)
+}
+
+func (plan partialEditPlan) validate() error {
+	files := plan.files()
+	if len(files) == 0 {
+		return errors.New("select at least one file before applying hunks")
+	}
+	seen := make(map[string]struct{}, len(files))
+	for _, file := range files {
+		if !SupportsPartialChange(file.Path, file.Patch) {
+			return fmt.Errorf("%s: select text hunks from a modified file", file.Path)
+		}
+		if _, ok := seen[file.Path]; ok {
+			return errors.New("selected file paths must be unique")
+		}
+		seen[file.Path] = struct{}{}
+		if !partialFileHasSelection(file) {
+			return fmt.Errorf("%s: select at least one hunk", file.Path)
+		}
+	}
+	return nil
 }
 
 func (plan partialEditPlan) edit(leftDir, rightDir, outputDir string) error {
@@ -473,6 +443,33 @@ func (plan partialEditPlan) edit(leftDir, rightDir, outputDir string) error {
 		}
 	}
 	return nil
+}
+
+func (plan partialEditPlan) files() []partialEditFile {
+	if len(plan.Files) > 0 {
+		return plan.Files
+	}
+	return []partialEditFile{{Path: plan.Path, Patch: plan.Patch, Selected: plan.Selected, SelectedLines: plan.SelectedLines}}
+}
+
+func partialFileHasSelection(file partialEditFile) bool {
+	if len(file.Selected) == len(file.Patch.Hunks) && slices.Contains(file.Selected, true) {
+		return true
+	}
+	if len(file.SelectedLines) != len(file.Patch.Hunks) {
+		return false
+	}
+	for i, selected := range file.SelectedLines {
+		if len(selected) != len(file.Patch.Hunks[i].Lines) {
+			continue
+		}
+		for j, line := range file.Patch.Hunks[i].Lines {
+			if selected[j] && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func selectedPartialPatch(file partialEditFile, restore bool) editor.FilePatch {
@@ -552,6 +549,17 @@ func selectedPartialPatch(file partialEditFile, restore bool) editor.FilePatch {
 	return partial
 }
 
+func recomputePatchNewStarts(patch *editor.FilePatch) {
+	cumDelta := 0
+	for i := range patch.Hunks {
+		h := &patch.Hunks[i]
+		oldZero := patchZeroStart(h.OldStart, h.OldLines)
+		newZero := oldZero + cumDelta
+		h.NewStart = patchRangeStart(newZero, h.NewLines)
+		cumDelta += h.NewLines - h.OldLines
+	}
+}
+
 func patchRangeStart(position, count int) int {
 	if count == 0 {
 		return position
@@ -564,17 +572,6 @@ func patchZeroStart(start, count int) int {
 		return max(0, start)
 	}
 	return max(0, start-1)
-}
-
-func recomputePatchNewStarts(patch *editor.FilePatch) {
-	cumDelta := 0
-	for i := range patch.Hunks {
-		h := &patch.Hunks[i]
-		oldZero := patchZeroStart(h.OldStart, h.OldLines)
-		newZero := oldZero + cumDelta
-		h.NewStart = patchRangeStart(newZero, h.NewLines)
-		cumDelta += h.NewLines - h.OldLines
-	}
 }
 
 func readPartialFile(root *os.Root, path string) (string, fs.FileInfo, error) {
@@ -620,4 +617,12 @@ func writePartialFile(output *os.Root, path, text string, perm fs.FileMode) erro
 		return err
 	}
 	return output.Rename(tmp, path)
+}
+
+func validHexID(id string, length int) bool {
+	if len(id) != length {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
 }

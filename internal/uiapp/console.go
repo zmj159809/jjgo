@@ -22,98 +22,12 @@ func (a *App) renderStatusBar(c *ui.Context) {
 		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 		ui.Row(c).Key("status-bar").FillWidth().Height(26).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
 			AlignItems(ui.Center).Children(func() {
-			if p != nil {
-				components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
-				components.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
-
-				if ws := p.currentWorkspace(); ws != nil {
-					components.Badge(c.Key("status-ws-badge"), ws.Name, components.BadgeOptions{
-						Tone: components.BadgeNeutral,
-						Icon: lucide.Layers(),
-					})
-				}
-				if p.WorkingCopy != nil {
-					components.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), components.BadgeOptions{
-						Tone: components.BadgeAccent,
-					})
-				}
-				if n := p.conflictCount(); n > 0 {
-					components.Badge(c.Key("status-conflict-badge"), a.tr.Tf("status.conflicts", n), components.BadgeOptions{
-						Tone: components.BadgeDanger,
-					})
-				}
-				if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
-					label := a.tr.Tf("status.unreviewed", u)
-					unrevBtn := components.Button(c.Key("status-unreviewed-btn"), "", components.ButtonGhost).
-						Height(20).Padding(0, t.Space(1.5)).Radius(t.Radius).
-						Background(t.Surface).Border(1, a.theme.SubtleBorder).
-						Label(label).
-						Children(func() {
-							ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-								components.Icon(c, lucide.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
-								components.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
-							})
-						})
-					if unrevBtn.Clicked() {
-						if p.ActiveView == ViewLog && p.ReviewFilter == "unreviewed" {
-							p.ReviewFilter = ""
-						} else {
-							p.ReviewFilter = "unreviewed"
-							a.setActiveView(p, ViewLog)
-						}
-					}
-				}
-			} else {
-				components.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
-			}
-
+			// 1. 渲染左侧项目路径与状态徽章（工作区、@、冲突与未审核数）。
+			a.renderStatusBarProjectInfo(c, p)
 			ui.Spacer(c)
-
-			loading := a.globalLoading
-			busyMsg := a.globalBusyMsg
-			statusErr := a.globalErr
-			if statusErr == "" && a.configLoadError != "" {
-				statusErr = a.tr.Tf("status.config_load_failed", a.configLoadError)
-			}
-			toastMsg := a.globalToast
-			if p != nil {
-				if p.Loading {
-					loading = true
-					busyMsg = p.BusyMsg
-				} else if p.ReviewBusy {
-					loading = true
-					busyMsg = a.tr.T("review.save_in_progress")
-				}
-				if p.StatusErr != "" {
-					statusErr = p.StatusErr
-				}
-				if p.ToastMsg != "" && statusErr == "" {
-					toastMsg = p.ToastMsg
-				}
-			}
-
-			if loading {
-				msg := busyMsg
-				if msg == "" {
-					msg = a.tr.T("status.loading")
-				}
-				components.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
-			} else if statusErr != "" {
-				components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
-			} else if p != nil && (p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0) {
-				msg := a.tr.T("status.syncing_ops")
-				if n := len(p.chunkRevert.pending); n > 0 {
-					msg = a.tr.Tf("status.syncing_ops_queued", n)
-				}
-				components.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
-			} else if p != nil && p.ReviewStoreErr != "" {
-				components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
-			} else if toastMsg != "" {
-				components.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
-			} else {
-				components.Text(c, a.tr.T("status.ready")).SingleLine().TextColor(t.TextMuted)
-			}
-
+			// 2. 渲染右侧加载、错误、同步或就绪提示。
+			a.renderStatusBarMessage(c, p)
+			// 3. 渲染控制台抽屉开关按钮。
 			consoleLabel := fmt.Sprintf("%s (%d)", a.tr.T("toolbar.console"), len(a.commandLogs))
 			variant := components.ButtonGhost
 			if a.consoleOpen {
@@ -124,6 +38,103 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			}
 		})
 	})
+}
+
+func (a *App) renderStatusBarProjectInfo(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	if p == nil {
+		components.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
+		return
+	}
+	components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
+	components.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
+
+	if ws := p.currentWorkspace(); ws != nil {
+		components.Badge(c.Key("status-ws-badge"), ws.Name, components.BadgeOptions{
+			Tone: components.BadgeNeutral,
+			Icon: lucide.Layers(),
+		})
+	}
+	if p.WorkingCopy != nil {
+		components.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), components.BadgeOptions{
+			Tone: components.BadgeAccent,
+		})
+	}
+	if n := p.conflictCount(); n > 0 {
+		components.Badge(c.Key("status-conflict-badge"), a.tr.Tf("status.conflicts", n), components.BadgeOptions{
+			Tone: components.BadgeDanger,
+		})
+	}
+	if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
+		label := a.tr.Tf("status.unreviewed", u)
+		unrevBtn := components.Button(c.Key("status-unreviewed-btn"), "", components.ButtonGhost).
+			Height(20).Padding(0, t.Space(1.5)).Radius(t.Radius).
+			Background(t.Surface).Border(1, a.theme.SubtleBorder).
+			Label(label).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
+					components.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
+				})
+			})
+		if unrevBtn.Clicked() {
+			if p.ActiveView == ViewLog && p.ReviewFilter == "unreviewed" {
+				p.ReviewFilter = ""
+			} else {
+				p.ReviewFilter = "unreviewed"
+				a.setActiveView(p, ViewLog)
+			}
+		}
+	}
+}
+
+func (a *App) renderStatusBarMessage(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	loading := a.globalLoading
+	busyMsg := a.globalBusyMsg
+	statusErr := a.globalErr
+	if statusErr == "" && a.configLoadError != "" {
+		statusErr = a.tr.Tf("status.config_load_failed", a.configLoadError)
+	}
+	toastMsg := a.globalToast
+	if p != nil {
+		if p.Loading {
+			loading = true
+			busyMsg = p.BusyMsg
+		} else if p.ReviewBusy {
+			loading = true
+			busyMsg = a.tr.T("review.save_in_progress")
+		}
+		if p.StatusErr != "" {
+			statusErr = p.StatusErr
+		}
+		if p.ToastMsg != "" && statusErr == "" {
+			toastMsg = p.ToastMsg
+		}
+	}
+
+	switch {
+	case loading:
+		msg := busyMsg
+		if msg == "" {
+			msg = a.tr.T("status.loading")
+		}
+		components.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
+	case statusErr != "":
+		components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+	case p != nil && (p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0):
+		msg := a.tr.T("status.syncing_ops")
+		if n := len(p.chunkRevert.pending); n > 0 {
+			msg = a.tr.Tf("status.syncing_ops_queued", n)
+		}
+		components.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
+	case p != nil && p.ReviewStoreErr != "":
+		components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
+	case toastMsg != "":
+		components.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
+	default:
+		components.Text(c, a.tr.T("status.ready")).SingleLine().TextColor(t.TextMuted)
+	}
 }
 
 func (a *App) renderConsoleDrawer(c *ui.Context) {

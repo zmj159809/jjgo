@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,10 +13,10 @@ import (
 )
 
 const (
-	defaultCmdTimeout     = 30 * time.Second
-	defaultRemoteTimeout  = 120 * time.Second
-	externalToolTimeout   = 2 * time.Hour
-	cmdWaitDelay          = 2 * time.Second
+	defaultCmdTimeout    = 30 * time.Second
+	defaultRemoteTimeout = 120 * time.Second
+	externalToolTimeout  = 2 * time.Hour
+	cmdWaitDelay         = 2 * time.Second
 	// MaxLogHistory 限制控制台命令日志的最大保留条数。
 	MaxLogHistory         = 200
 	maxCapturedBytes      = 2048
@@ -83,6 +81,15 @@ type ExecRunner struct {
 	onLogged func(CommandLogEntry)
 }
 
+// limitedBuffer 最多捕获 limit 字节（limit <= 0 时不限制），并丢弃超出字节，
+// 确保子进程不会因 EPIPE 异常失败。
+type limitedBuffer struct {
+	data      []byte
+	limit     int
+	total     int64
+	truncated bool
+}
+
 // NewExecRunner 使用默认超时构造一个 ExecRunner。
 func NewExecRunner(binary string) *ExecRunner {
 	if strings.TrimSpace(binary) == "" {
@@ -134,198 +141,8 @@ func (r *ExecRunner) ClearLogs() {
 
 // Run 使用 --no-pager --color=never 和隐藏窗口执行请求的 jj 命令。
 func (r *ExecRunner) Run(ctx context.Context, req RunRequest) RunResult {
-	res, _ := r.run(ctx, req, false)
+	res, _ := r.run(ctx, &req, false)
 	return res
-}
-
-func (r *ExecRunner) runBytes(ctx context.Context, req RunRequest) (RunResult, []byte) {
-	return r.run(ctx, req, true)
-}
-
-func (r *ExecRunner) run(ctx context.Context, req RunRequest, rawStdout bool) (RunResult, []byte) {
-	r.mu.RLock()
-	binary := r.Binary
-	defaultTimeout := r.DefaultTimeout
-	remoteTimeout := r.RemoteTimeout
-	r.mu.RUnlock()
-
-	if strings.TrimSpace(binary) == "" {
-		binary = "jj"
-	}
-
-	args := buildCLIArgs(req)
-	timeout := req.Timeout
-	if timeout <= 0 {
-		if req.Remote {
-			timeout = remoteTimeout
-			if timeout <= 0 {
-				timeout = defaultRemoteTimeout
-			}
-		} else {
-			timeout = defaultTimeout
-			if timeout <= 0 {
-				timeout = defaultCmdTimeout
-			}
-		}
-	}
-
-	logged := logOperation(req.Args)
-	var command string
-	var targets map[string]string
-	if logged {
-		command = RedactRemoteURLs(strings.ReplaceAll(FormatCommandPreview(req.Args...), "\n", " "))
-		targets = r.consoleCommitChanges(ctx, req)
-	}
-
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(runCtx, binary, args...)
-	if req.Dir != "" {
-		cmd.Dir = req.Dir
-	}
-	if req.Remote {
-		cmd.Env = NonInteractiveGitEnv(os.Environ())
-	}
-
-	stderrLimit := defaultMaxStderrBytes
-	if req.MaxStderrBytes > 0 {
-		stderrLimit = req.MaxStderrBytes
-	} else if req.MaxStderrBytes < 0 {
-		stderrLimit = 0
-	}
-	stdout := limitedBuffer{limit: req.MaxStdoutBytes}
-	stderr := limitedBuffer{limit: stderrLimit}
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	start := time.Now()
-	err := startAndWaitProcess(runCtx, cmd)
-	dur := time.Since(start)
-
-	exitCode := 0
-	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
-		if runCtx.Err() == context.DeadlineExceeded {
-			if errors.Is(err, context.DeadlineExceeded) {
-				err = fmt.Errorf("command timed out after %s: %w", timeout, err)
-			} else {
-				err = fmt.Errorf("command timed out after %s: %w (%w)", timeout, context.DeadlineExceeded, err)
-			}
-		} else if errors.Is(runCtx.Err(), context.Canceled) && !errors.Is(err, context.Canceled) {
-			err = fmt.Errorf("command canceled: %w (%w)", context.Canceled, err)
-		}
-	}
-
-	var rawOut []byte
-	res := RunResult{
-		Stderr:          stderr.String(),
-		StdoutTotal:     stdout.total,
-		StdoutTruncated: stdout.truncated,
-		StderrTruncated: stderr.truncated,
-		ExitCode:        exitCode,
-		Duration:        dur,
-		Err:             err,
-	}
-	if rawStdout {
-		rawOut = stdout.data
-	} else {
-		res.Stdout = stdout.String()
-	}
-
-	if !logged {
-		return res, rawOut
-	}
-	stdoutText := res.Stdout
-	if rawStdout {
-		stdoutText = string(rawOut)
-	}
-	logOut, logErr := RedactRemoteURLs(stdoutText), RedactRemoteURLs(res.Stderr)
-	prefixes := r.consoleChangePrefixes(runCtx, req, command, logOut, logErr)
-	entry := CommandLogEntry{
-		ID:            r.nextID.Add(1),
-		Timestamp:     start,
-		Command:       truncateCaptured(shortenConsoleChangeIDs(command, prefixes, false)),
-		TargetChanges: consoleChangeLabels(command, targets),
-		Dir:           req.Dir,
-		Duration:      dur,
-		ExitCode:      exitCode,
-		Stdout:        truncateCaptured(shortenConsoleChangeIDs(logOut, prefixes, true)),
-		Stderr:        truncateCaptured(shortenConsoleChangeIDs(logErr, prefixes, true)),
-	}
-	if err != nil {
-		entry.Err = truncateCaptured(err.Error())
-	}
-
-	r.mu.Lock()
-	r.logs = append(r.logs, entry)
-	if len(r.logs) > MaxLogHistory {
-		copy(r.logs, r.logs[len(r.logs)-MaxLogHistory:])
-		clear(r.logs[MaxLogHistory:])
-		r.logs = r.logs[:MaxLogHistory]
-	}
-	cb := r.onLogged
-	r.mu.Unlock()
-
-	if cb != nil {
-		cb(entry)
-	}
-	return res, rawOut
-}
-
-// limitedBuffer 最多捕获 limit 字节（limit <= 0 时不限制），并丢弃超出字节，
-// 确保子进程不会因 EPIPE 异常失败。
-type limitedBuffer struct {
-	data      []byte
-	limit     int
-	total     int64
-	truncated bool
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	b.total += int64(n)
-	if b.limit <= 0 {
-		b.data = append(b.data, p...)
-		return n, nil
-	}
-	remain := b.limit - len(b.data)
-	take := min(n, remain)
-	if take > 0 {
-		if len(b.data)+take > cap(b.data) {
-			newCap := max(cap(b.data)*2, len(b.data)+take)
-			if newCap > b.limit {
-				newCap = b.limit
-			}
-			grown := make([]byte, len(b.data), newCap)
-			copy(grown, b.data)
-			b.data = grown
-		}
-		b.data = append(b.data, p[:take]...)
-	}
-	if take < n {
-		b.truncated = true
-	}
-	return n, nil
-}
-
-func (b *limitedBuffer) String() string {
-	return string(b.data)
-}
-
-func buildCLIArgs(req RunRequest) []string {
-	args := make([]string, 0, len(req.Args)+4)
-	args = append(args, "--no-pager", "--color=never")
-	if !req.UseDirOnly && strings.TrimSpace(req.Dir) != "" {
-		args = append(args, "-R", req.Dir)
-	}
-	args = append(args, req.Args...)
-	return args
 }
 
 // FormatCommandPreview 将 jj 参数格式化为可读的命令预览字符串。
@@ -368,272 +185,211 @@ func NonInteractiveGitEnv(base []string) []string {
 	return env
 }
 
-// 未知命令不予记录，避免新增的刷新查询淹没控制台。
-func logOperation(args []string) bool {
-	if len(args) == 0 {
-		return false
-	}
-	options := args
-	if i := slices.Index(options, "--"); i >= 0 {
-		options = options[:i]
-	}
-	if slices.Contains(options, "--help") || slices.Contains(options, "-h") || slices.Contains(options, "--dry-run") {
-		return false
-	}
-	if len(args) >= 2 {
-		switch args[0] {
-		case "op", "operation":
-			return slices.Contains([]string{"restore", "revert", "undo", "integrate", "abandon"}, args[1])
-		case "bookmark":
-			return slices.Contains([]string{"create", "set", "move", "advance", "rename", "delete", "forget", "track", "untrack"}, args[1])
-		case "tag":
-			return slices.Contains([]string{"set", "delete", "track", "untrack"}, args[1])
-		case "workspace":
-			return slices.Contains([]string{"add", "remove", "forget", "rename", "update-stale"}, args[1])
-		case "git":
-			if args[1] == "remote" {
-				return len(args) > 2 && slices.Contains([]string{"add", "remove", "rename", "set-url"}, args[2])
-			}
-			return !(args[1] == "push" && slices.Contains(options, "-n")) && slices.Contains([]string{"init", "clone", "fetch", "push", "import", "export"}, args[1])
-		}
-	}
-	if args[0] == "resolve" {
-		return !slices.Contains(options, "--list") && !slices.Contains(options, "-l")
-	}
-	return slices.Contains([]string{"new", "commit", "describe", "edit", "abandon", "restore", "rebase", "split", "squash", "simplify-parents", "duplicate", "absorb", "undo", "redo"}, args[0])
+func (r *ExecRunner) runBytes(ctx context.Context, req RunRequest) (RunResult, []byte) {
+	return r.run(ctx, &req, true)
 }
 
-var (
-	consoleCommitOrOpID = regexp.MustCompile(`\b(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40})\b`)
-	consoleFullCommitID = regexp.MustCompile(`\b(?:[0-9a-f]{64}|[0-9a-f]{40})\b`)
-	consoleFullChangeID = regexp.MustCompile(`\b[k-z]{32}\b`)
-	// JJ 的默认提交摘要会输出 8 字符 change ID 后接 commit ID。
-	consoleSummaryID = regexp.MustCompile(`\b[k-z]{8}[ \t]+[0-9a-f]{8,64}\b`)
-	consoleURL       = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*://[^\s"<>]+`)
-)
+func (r *ExecRunner) run(ctx context.Context, req *RunRequest, rawStdout bool) (RunResult, []byte) {
+	// 1. 解析可执行文件、超时时间与 stderr 缓冲上限。
+	binary, timeout, stderrLimit := r.resolveRunConfig(req)
+	args := buildCLIArgs(req)
 
-// consoleChangePrefixes 请求 JJ 在仓库内解析 ID，而非仅依赖当前可见日志或控制台条目。
-// 无法解析的 ID 保留原文。
-func (r *ExecRunner) consoleChangePrefixes(ctx context.Context, req RunRequest, command, stdout, stderr string) map[string]string {
-	if req.Dir == "" {
-		return nil
+	// 2. 对需记录的操作命令做脱敏预览，并预先查询目标提交的 change ID。
+	logged := logOperation(req.Args)
+	var command string
+	var targets map[string]string
+	if logged {
+		command = RedactRemoteURLs(strings.ReplaceAll(FormatCommandPreview(req.Args...), "\n", " "))
+		targets = r.consoleCommitChanges(ctx, *req)
 	}
-	const limit = 32
-	ids := make(map[string]struct{})
-	var terms []string
-	add := func(id string) {
-		if _, exists := ids[id]; exists || len(terms) >= limit {
-			return
+
+	// 3. 启动子进程并限制输出缓冲，避免管道堵塞或内存膨胀。
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, binary, args...)
+	if req.Dir != "" {
+		cmd.Dir = req.Dir
+	}
+	if req.Remote {
+		cmd.Env = NonInteractiveGitEnv(os.Environ())
+	}
+	stdout := limitedBuffer{limit: req.MaxStdoutBytes}
+	stderr := limitedBuffer{limit: stderrLimit}
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	start := time.Now()
+	err := startAndWaitProcess(runCtx, cmd)
+	dur := time.Since(start)
+
+	// 4. 归一化退出码与超时/取消错误。
+	exitCode, err := normalizeExecError(runCtx, timeout, err)
+
+	// 5. 组装运行结果，并按需写入脱敏后的控制台命令日志。
+	var rawOut []byte
+	res := RunResult{
+		Stderr:          stderr.String(),
+		StdoutTotal:     stdout.total,
+		StdoutTruncated: stdout.truncated,
+		StderrTruncated: stderr.truncated,
+		ExitCode:        exitCode,
+		Duration:        dur,
+		Err:             err,
+	}
+	if rawStdout {
+		rawOut = stdout.data
+	} else {
+		res.Stdout = stdout.String()
+	}
+
+	if logged {
+		stdoutText := res.Stdout
+		if rawStdout {
+			stdoutText = string(rawOut)
 		}
-		ids[id] = struct{}{}
-		terms = append(terms, "present(change_id("+id+"))")
+		r.recordCommandLog(runCtx, req, command, targets, start, dur, exitCode, stdoutText, res.Stderr, err)
 	}
-	for i, text := range []string{command, stdout, stderr} {
-		for _, id := range consoleFullChangeID.FindAllString(text, limit) {
-			add(id)
-		}
-		if i > 0 {
-			for _, pair := range consoleSummaryID.FindAllString(text, limit) {
-				add(pair[:8])
-			}
-		}
-	}
-	if len(terms) == 0 {
-		return nil
-	}
-	result := r.Run(ctx, RunRequest{
-		Dir: req.Dir, UseDirOnly: req.UseDirOnly, Timeout: 2 * time.Second,
-		Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", strings.Join(terms, " | "),
-			"-T", `change_id ++ " " ++ change_id.shortest().prefix() ++ "\n"`},
-	})
-	if result.Err != nil {
-		return nil
-	}
-	matched := make(map[string]string)
-	prefixes := make(map[string]string)
-	for _, line := range strings.Split(result.Stdout, "\n") {
-		parts := strings.Fields(line)
-		if len(parts) != 2 || len(parts[0]) != 32 || !strings.HasPrefix(parts[0], parts[1]) {
-			continue
-		}
-		full, prefix := parts[0], parts[1]
-		for _, id := range []string{full, full[:8]} {
-			if _, requested := ids[id]; !requested || len(prefix) > len(id) {
-				continue
-			}
-			if prev, exists := matched[id]; exists && prev != full {
-				delete(prefixes, id)
-				continue
-			}
-			matched[id], prefixes[id] = full, prefix
-		}
-	}
-	return prefixes
+	return res, rawOut
 }
 
-func shortenConsoleChangeIDs(s string, prefixes map[string]string, includeSummaries bool) string {
-	if len(prefixes) == 0 {
-		return s
-	}
-	if includeSummaries {
-		s = consoleSummaryID.ReplaceAllStringFunc(s, func(pair string) string {
-			if prefix := prefixes[pair[:8]]; prefix != "" {
-				return prefix + pair[8:]
-			}
-			return pair
-		})
-	}
-	return consoleFullChangeID.ReplaceAllStringFunc(s, func(id string) string {
-		if prefix := prefixes[id]; prefix != "" {
-			return prefix
-		}
-		return id
-	})
-}
+func (r *ExecRunner) resolveRunConfig(req *RunRequest) (binary string, timeout time.Duration, stderrLimit int) {
+	r.mu.RLock()
+	binary = r.Binary
+	defaultTimeout := r.DefaultTimeout
+	remoteTimeout := r.RemoteTimeout
+	r.mu.RUnlock()
 
-// 在变更操作可能隐藏相关修订之前，先解析精确提交选择器。
-// 该查询为只读操作，不会修改传给 JJ 的参数。
-func (r *ExecRunner) consoleCommitChanges(ctx context.Context, req RunRequest) map[string]string {
-	if req.Dir == "" || len(req.Args) == 0 {
-		return nil
+	if strings.TrimSpace(binary) == "" {
+		binary = "jj"
 	}
-	stopAtDoubleDash := true
-	switch req.Args[0] {
-	case "new", "describe", "edit", "abandon", "duplicate", "simplify-parents":
-		stopAtDoubleDash = false
-	case "restore", "rebase", "split", "squash", "absorb", "resolve", "bookmark", "tag":
-	default:
-		return nil
-	}
-	const limit = 16
-	var terms []string
-	seen := make(map[string]bool)
-	for i, arg := range req.Args[1:] {
-		if req.Args[i] == "-m" || req.Args[i] == "--message" || strings.HasPrefix(arg, "--message=") {
-			continue
-		}
-		if arg == "--" {
-			if stopAtDoubleDash {
-				break
+
+	timeout = req.Timeout
+	if timeout <= 0 {
+		if req.Remote {
+			timeout = remoteTimeout
+			if timeout <= 0 {
+				timeout = defaultRemoteTimeout
 			}
-			continue
-		}
-		for _, id := range consoleFullCommitID.FindAllString(arg, limit) {
-			if !seen[id] && len(terms) < limit {
-				terms = append(terms, "present(commit_id("+id+"))")
-				seen[id] = true
+		} else {
+			timeout = defaultTimeout
+			if timeout <= 0 {
+				timeout = defaultCmdTimeout
 			}
 		}
 	}
-	if len(terms) == 0 {
-		return nil
+
+	stderrLimit = defaultMaxStderrBytes
+	if req.MaxStderrBytes > 0 {
+		stderrLimit = req.MaxStderrBytes
+	} else if req.MaxStderrBytes < 0 {
+		stderrLimit = 0
 	}
-	result := r.Run(ctx, RunRequest{
-		Dir: req.Dir, UseDirOnly: req.UseDirOnly, Timeout: 2 * time.Second,
-		Args: []string{"log", "--ignore-working-copy", "--no-graph", "-r", strings.Join(terms, " | "),
-			"-T", `commit_id ++ " " ++ change_id.shortest().prefix() ++ "\n"`},
-	})
-	if result.Err != nil {
-		return nil
-	}
-	targets := make(map[string]string)
-	for _, line := range strings.Split(result.Stdout, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) == 2 && seen[fields[0]] {
-			targets[fields[0]] = fields[1]
-		}
-	}
-	return targets
+	return binary, timeout, stderrLimit
 }
 
-func consoleChangeLabels(command string, targets map[string]string) string {
-	if len(targets) == 0 {
-		return ""
+func (r *ExecRunner) recordCommandLog(
+	ctx context.Context,
+	req *RunRequest,
+	command string,
+	targets map[string]string,
+	start time.Time,
+	dur time.Duration,
+	exitCode int,
+	stdoutText string,
+	stderrText string,
+	err error,
+) {
+	logOut, logErr := RedactRemoteURLs(stdoutText), RedactRemoteURLs(stderrText)
+	prefixes := r.consoleChangePrefixes(ctx, *req, command, logOut, logErr)
+	entry := CommandLogEntry{
+		ID:            r.nextID.Add(1),
+		Timestamp:     start,
+		Command:       truncateCaptured(shortenConsoleChangeIDs(command, prefixes, false)),
+		TargetChanges: consoleChangeLabels(command, targets),
+		Dir:           req.Dir,
+		Duration:      dur,
+		ExitCode:      exitCode,
+		Stdout:        truncateCaptured(shortenConsoleChangeIDs(logOut, prefixes, true)),
+		Stderr:        truncateCaptured(shortenConsoleChangeIDs(logErr, prefixes, true)),
 	}
-	var labels []string
-	for _, id := range consoleFullCommitID.FindAllString(command, -1) {
-		if change := targets[id]; change != "" {
-			label := change + " (" + id[:12] + ")"
-			if !slices.Contains(labels, label) {
-				labels = append(labels, label)
+	if err != nil {
+		entry.Err = truncateCaptured(err.Error())
+	}
+
+	r.mu.Lock()
+	r.logs = append(r.logs, entry)
+	if len(r.logs) > MaxLogHistory {
+		copy(r.logs, r.logs[len(r.logs)-MaxLogHistory:])
+		clear(r.logs[MaxLogHistory:])
+		r.logs = r.logs[:MaxLogHistory]
+	}
+	cb := r.onLogged
+	r.mu.Unlock()
+
+	if cb != nil {
+		cb(entry)
+	}
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	b.total += int64(n)
+	if b.limit <= 0 {
+		b.data = append(b.data, p...)
+		return n, nil
+	}
+	remain := b.limit - len(b.data)
+	take := min(n, remain)
+	if take > 0 {
+		if len(b.data)+take > cap(b.data) {
+			newCap := max(cap(b.data)*2, len(b.data)+take)
+			if newCap > b.limit {
+				newCap = b.limit
 			}
+			grown := make([]byte, len(b.data), newCap)
+			copy(grown, b.data)
+			b.data = grown
 		}
+		b.data = append(b.data, p[:take]...)
 	}
-	return strings.Join(labels, ", ")
+	if take < n {
+		b.truncated = true
+	}
+	return n, nil
 }
 
-// RedactRemoteURLs 移除可能包含凭据或签名参数的 URL。
-func RedactRemoteURLs(s string) string {
-	return consoleURL.ReplaceAllStringFunc(s, func(raw string) string {
-		if !RemoteURLSafeForLog(raw) {
-			return "[redacted URL]"
+func (b *limitedBuffer) String() string {
+	return string(b.data)
+}
+
+func buildCLIArgs(req *RunRequest) []string {
+	args := make([]string, 0, len(req.Args)+4)
+	args = append(args, "--no-pager", "--color=never")
+	if !req.UseDirOnly && strings.TrimSpace(req.Dir) != "" {
+		args = append(args, "-R", req.Dir)
+	}
+	args = append(args, req.Args...)
+	return args
+}
+
+func normalizeExecError(runCtx context.Context, timeout time.Duration, err error) (int, error) {
+	if err == nil {
+		return 0, nil
+	}
+	exitCode := -1
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		exitCode = exitErr.ExitCode()
+	}
+	if runCtx.Err() == context.DeadlineExceeded {
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = fmt.Errorf("command timed out after %s: %w", timeout, err)
+		} else {
+			err = fmt.Errorf("command timed out after %s: %w (%w)", timeout, context.DeadlineExceeded, err)
 		}
-		return raw
-	})
-}
-
-func truncateCaptured(s string) string {
-	s = RedactRemoteURLs(s)
-	s = consoleCommitOrOpID.ReplaceAllStringFunc(s, func(id string) string { return id[:12] })
-	if len(s) <= maxCapturedBytes {
-		return s
+	} else if errors.Is(runCtx.Err(), context.Canceled) && !errors.Is(err, context.Canceled) {
+		err = fmt.Errorf("command canceled: %w (%w)", context.Canceled, err)
 	}
-	n := maxCapturedBytes
-	for n > 0 && s[n]&0xc0 == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
-}
-
-// RemoteErrorKind 对常见的非交互式远端同步失败进行分类。
-type RemoteErrorKind uint8
-
-const (
-	RemoteErrorOther RemoteErrorKind = iota
-	RemoteErrorTimeout
-	RemoteErrorAuth
-)
-
-// ClassifyRemoteError 检查失败的远端 RunResult 中是否包含超时或认证提示。
-func ClassifyRemoteError(res RunResult) RemoteErrorKind {
-	if res.Err != nil && (errors.Is(res.Err, context.DeadlineExceeded) || strings.Contains(strings.ToLower(res.Err.Error()), "timed out")) {
-		return RemoteErrorTimeout
-	}
-	combined := strings.ToLower(res.Stderr + "\n" + res.Stdout)
-	if res.Err != nil {
-		combined += "\n" + strings.ToLower(res.Err.Error())
-	}
-	authNeedles := []string{
-		"permission denied",
-		"authentication failed",
-		"could not read username",
-		"terminal prompts disabled",
-		"host key verification failed",
-		"publickey",
-		"bad credentials",
-		"http basic: access denied",
-		"unable to access",
-	}
-	for _, needle := range authNeedles {
-		if strings.Contains(combined, needle) {
-			return RemoteErrorAuth
-		}
-	}
-	return RemoteErrorOther
-}
-
-// FormatRemoteError 为远端命令失败包装用户可操作的诊断信息。
-func FormatRemoteError(op string, res RunResult) error {
-	base := resultError(op, res)
-	if base == nil {
-		return nil
-	}
-	switch ClassifyRemoteError(res) {
-	case RemoteErrorTimeout:
-		return fmt.Errorf("%w\n[remote-timeout] Check network/proxy connectivity or increase Remote Timeout in Settings", base)
-	case RemoteErrorAuth:
-		return fmt.Errorf("%w\n[remote-auth] Non-interactive auth failed; configure Git Credential Manager, `gh auth setup-git`, or `ssh-agent`", base)
-	default:
-		return base
-	}
+	return exitCode, err
 }

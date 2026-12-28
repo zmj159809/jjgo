@@ -9,6 +9,7 @@ import (
 
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/uiapp/diffmodel"
 )
 
 func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
@@ -24,7 +25,7 @@ func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	}
 	p.DiffState.SetPatch(patch)
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "c1", patch: patch}
-	p.SplitDiff.setModel(buildSplitDiffModel("a.txt", patch, "", "", false, false))
+	p.SplitDiff.setModel(diffmodel.Build("a.txt", patch, "", "", false, false))
 	ann := func(id, author, ts string) jj.FileAnnotation {
 		return jj.FileAnnotation{ChangeID: id, AuthorName: author, Time: ts}
 	}

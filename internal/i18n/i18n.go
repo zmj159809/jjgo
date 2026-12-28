@@ -11,6 +11,17 @@ const (
 	LocaleEn     = "en"
 )
 
+// Translator 解析本地化界面文案，并支持运行时切换语言。
+type Translator struct {
+	mu     sync.RWMutex
+	locale string
+}
+
+// NewTranslator 创建使用已解析语言初始化的 Translator。
+func NewTranslator(locale string) *Translator {
+	return &Translator{locale: ResolveLocale(locale, nil)}
+}
+
 // ResolveLocale 将显式语言偏好或系统首选语言列表解析为受支持的语言标签。
 func ResolveLocale(pref string, systemPreferred []string) string {
 	if loc := matchSupported(pref); loc != "" {
@@ -22,31 +33,6 @@ func ResolveLocale(pref string, systemPreferred []string) string {
 		}
 	}
 	return LocaleEn
-}
-
-func matchSupported(tag string) string {
-	norm := strings.ToLower(strings.TrimSpace(tag))
-	switch {
-	case norm == "":
-		return ""
-	case strings.HasPrefix(norm, "zh"):
-		return LocaleZhHans
-	case strings.HasPrefix(norm, "en"):
-		return LocaleEn
-	default:
-		return ""
-	}
-}
-
-// Translator 解析本地化界面文案，并支持运行时切换语言。
-type Translator struct {
-	mu     sync.RWMutex
-	locale string
-}
-
-// NewTranslator 创建使用已解析语言初始化的 Translator。
-func NewTranslator(locale string) *Translator {
-	return &Translator{locale: ResolveLocale(locale, nil)}
 }
 
 // Locale 返回当前生效的语言标签（"zh-Hans" 或 "en"）。
@@ -84,4 +70,18 @@ func (t *Translator) T(key string) string {
 // Tf 使用 fmt.Sprintf 格式化翻译模板字符串。
 func (t *Translator) Tf(key string, args ...any) string {
 	return fmt.Sprintf(t.T(key), args...)
+}
+
+func matchSupported(tag string) string {
+	norm := strings.ToLower(strings.TrimSpace(tag))
+	switch {
+	case norm == "":
+		return ""
+	case strings.HasPrefix(norm, "zh"):
+		return LocaleZhHans
+	case strings.HasPrefix(norm, "en"):
+		return LocaleEn
+	default:
+		return ""
+	}
 }

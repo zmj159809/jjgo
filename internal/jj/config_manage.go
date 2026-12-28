@@ -162,6 +162,22 @@ func SetJJConfig(ctx context.Context, runner Runner, dir, scope, key, value stri
 	return resultError("jj config set", res)
 }
 
+// InitGitRepo 在 dir 中初始化一个新的 colocated Jujutsu 仓库。
+func InitGitRepo(ctx context.Context, runner Runner, dir string) error {
+	if runner == nil {
+		return fmt.Errorf("jj runner is nil")
+	}
+	if strings.TrimSpace(dir) == "" {
+		return fmt.Errorf("directory is required")
+	}
+	res := runner.Run(ctx, RunRequest{
+		Dir:        dir,
+		UseDirOnly: true,
+		Args:       []string{"git", "init"},
+	})
+	return resultError("jj git init", res)
+}
+
 func isEditorConfigKey(key string) bool {
 	return key == "ui.diff-editor" || key == "ui.merge-editor"
 }
@@ -193,20 +209,4 @@ func jjConfigScopeArgs(scope, dir string) (string, bool, error) {
 	default:
 		return "", false, fmt.Errorf("unsupported jj config scope %q", scope)
 	}
-}
-
-// InitGitRepo 在 dir 中初始化一个新的 colocated Jujutsu 仓库。
-func InitGitRepo(ctx context.Context, runner Runner, dir string) error {
-	if runner == nil {
-		return fmt.Errorf("jj runner is nil")
-	}
-	if strings.TrimSpace(dir) == "" {
-		return fmt.Errorf("directory is required")
-	}
-	res := runner.Run(ctx, RunRequest{
-		Dir:        dir,
-		UseDirOnly: true,
-		Args:       []string{"git", "init"},
-	})
-	return resultError("jj git init", res)
 }

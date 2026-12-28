@@ -12,8 +12,6 @@ import (
 
 const historyMetadataBytes = 16 << 20
 
-var errHistoryOutputTooLarge = errors.New("history output exceeds the preview limit")
-
 const evolutionTemplate = `"{\"commit_id\":" ++ json(commit.commit_id()) ++ ` +
 	`",\"change_id\":" ++ json(commit.change_id()) ++ ` +
 	`",\"description\":" ++ json(commit.description()) ++ ` +
@@ -21,6 +19,14 @@ const evolutionTemplate = `"{\"commit_id\":" ++ json(commit.commit_id()) ++ ` +
 	`",\"time\":" ++ json(commit.committer().timestamp().local().format("%Y-%m-%d %H:%M")) ++ ` +
 	`",\"predecessors\":" ++ json(predecessors.map(|p| p.commit_id())) ++ ` +
 	`",\"predecessor_change_ids\":" ++ json(predecessors.map(|p| p.change_id())) ++ "}\n"`
+
+var errHistoryOutputTooLarge = errors.New("history output exceeds the preview limit")
+
+// FileHistoryEntry 将修订与文件在该修订时所处的路径配对。
+type FileHistoryEntry struct {
+	Revision
+	Path string
+}
 
 type EvolutionEntry struct {
 	Revision
@@ -40,20 +46,6 @@ type FileAttribution struct {
 	Missing   bool
 	Binary    bool
 	Truncated bool
-}
-
-func historyCommitID(id string) bool {
-	if len(id) != 40 && len(id) != 64 {
-		return false
-	}
-	_, err := hex.DecodeString(id)
-	return err == nil
-}
-
-// FileHistoryEntry 将修订与文件在该修订时所处的路径配对。
-type FileHistoryEntry struct {
-	Revision
-	Path string
 }
 
 func (c *Client) FileHistory(ctx context.Context, opID, commitID, filePath string, limit int) ([]Revision, error) {
@@ -120,22 +112,6 @@ func (c *Client) FileHistoryWithRenames(ctx context.Context, opID, commitID, fil
 	return out, nil
 }
 
-func (c *Client) findRenameOrigin(ctx context.Context, opID, commitID, curPath string) (string, bool) {
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
-	})
-	if res.Err != nil {
-		return "", false
-	}
-	for _, f := range parseDiffSummary(res.Stdout) {
-		if f.Path == curPath && (f.Status == FileRenamed || f.Status == FileCopied) && f.OldPath != "" && f.OldPath != curPath {
-			return f.OldPath, true
-		}
-	}
-	return "", false
-}
-
 func (c *Client) Evolution(ctx context.Context, opID, commitID string, limit int) ([]EvolutionEntry, error) {
 	if opID == "" || !historyCommitID(commitID) {
 		return nil, errors.New("change evolution requires an operation ID and a full commit ID")
@@ -196,4 +172,28 @@ func (c *Client) AnnotatedFile(ctx context.Context, opID, commitID, filePath str
 		result.Lines[i] = AttributedLine{FileAnnotation: metadata[i+1], Text: strings.TrimSuffix(line, "\r")}
 	}
 	return result, nil
+}
+
+func (c *Client) findRenameOrigin(ctx context.Context, opID, commitID, curPath string) (string, bool) {
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:  c.RepoPath,
+		Args: []string{"diff", "--at-op=" + opID, "-r", commitID, "--summary"},
+	})
+	if res.Err != nil {
+		return "", false
+	}
+	for _, f := range parseDiffSummary(res.Stdout) {
+		if f.Path == curPath && (f.Status == FileRenamed || f.Status == FileCopied) && f.OldPath != "" && f.OldPath != curPath {
+			return f.OldPath, true
+		}
+	}
+	return "", false
+}
+
+func historyCommitID(id string) bool {
+	if len(id) != 40 && len(id) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(id)
+	return err == nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uiapp/diffmodel"
 )
 
 const (
@@ -244,6 +245,21 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 	if ms.ready || d == nil {
 		return
 	}
+	// 1. 拼接三栏全文，记录冲突块行范围、块版本与可折叠公共区间。
+	leftText, resText, rightText := ms.buildMergeBuffers(d)
+
+	// 2. 创建三栏缓冲区并按文件路径绑定语法高亮语言。
+	leftBuf := editor.NewBuffer(leftText)
+	resBuf := editor.NewBuffer(resText)
+	rightBuf := editor.NewBuffer(rightText)
+	bindConflictMergeLanguage(d.filePath, leftBuf, resBuf, rightBuf)
+
+	// 3. 初始化三栏只读/可编辑编辑器状态并同步撤销基线。
+	ms.initMergeEditors(leftBuf, resBuf, rightBuf, initialBlock)
+	ms.syncBaseline(d, initialBlock)
+}
+
+func (ms *conflictMergeState) buildMergeBuffers(d *conflictDocument) (leftText, resText, rightText string) {
 	nBlocks := len(d.blocks)
 	var leftB, resB, rightB strings.Builder
 	ms.leftRanges = make([]conflictLineRange, nBlocks)
@@ -254,8 +270,8 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 
 	leftLine, resLine, rightLine := 0, 0, 0
 	for i := 0; i < nBlocks; i++ {
-		common := normalizeDiffEOL(d.common[i])
-		var lCommon, rCommon, resCommon conflictLineRange
+		common := diffmodel.NormalizeEOL(d.common[i])
+		var lCommon, resCommon, rCommon conflictLineRange
 		lCommon, leftLine = chunkLineSpan(leftLine, common)
 		resCommon, resLine = chunkLineSpan(resLine, common)
 		rCommon, rightLine = chunkLineSpan(rightLine, common)
@@ -263,28 +279,17 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 		resB.WriteString(common)
 		rightB.WriteString(common)
 
-		commonCount := lCommon.end - lCommon.start
-		if commonCount >= conflictFoldMinLines && strings.HasSuffix(common, "\n") {
+		if strings.HasSuffix(common, "\n") {
 			keepTop := conflictFoldContextLines
 			if i == 0 {
 				keepTop = 0
 			}
-			keepBot := conflictFoldContextLines
-			foldStartOff := keepTop
-			foldEndOff := commonCount - keepBot
-			if foldEndOff-foldStartOff >= 3 {
-				ms.gaps = append(ms.gaps, conflictCommonGap{
-					left:      conflictLineRange{start: lCommon.start + foldStartOff, end: lCommon.start + foldEndOff},
-					result:    conflictLineRange{start: resCommon.start + foldStartOff, end: resCommon.start + foldEndOff},
-					right:     conflictLineRange{start: rCommon.start + foldStartOff, end: rCommon.start + foldEndOff},
-					commonIdx: i,
-				})
-			}
+			ms.appendCommonGapIfLong(lCommon, resCommon, rCommon, keepTop, conflictFoldContextLines, i)
 		}
 
-		lt := normalizeDiffEOL(d.blocks[i].leftText)
-		bt := normalizeDiffEOL(bufferText(d.blocks[i].result.Buffer))
-		rt := normalizeDiffEOL(d.blocks[i].rightText)
+		lt := diffmodel.NormalizeEOL(d.blocks[i].leftText)
+		bt := diffmodel.NormalizeEOL(bufferText(d.blocks[i].result.Buffer))
+		rt := diffmodel.NormalizeEOL(d.blocks[i].rightText)
 		ms.leftRanges[i], leftLine = chunkLineSpan(leftLine, lt)
 		ms.resultRanges[i], resLine = chunkLineSpan(resLine, bt)
 		ms.rightRanges[i], rightLine = chunkLineSpan(rightLine, rt)
@@ -294,7 +299,7 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 		rightB.WriteString(rt)
 	}
 
-	tail := normalizeDiffEOL(d.common[nBlocks])
+	tail := diffmodel.NormalizeEOL(d.common[nBlocks])
 	var lTail, resTail, rTail conflictLineRange
 	lTail, _ = chunkLineSpan(leftLine, tail)
 	resTail, _ = chunkLineSpan(resLine, tail)
@@ -303,31 +308,40 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 	resB.WriteString(tail)
 	rightB.WriteString(tail)
 
-	tailCount := lTail.end - lTail.start
-	if tailCount >= conflictFoldMinLines {
-		foldStartOff := conflictFoldContextLines
-		foldEndOff := tailCount - 1 // 保留末行以确保 SetReplacements 结束行严格小于 LineCount
-		if foldEndOff-foldStartOff >= 3 {
-			ms.gaps = append(ms.gaps, conflictCommonGap{
-				left:      conflictLineRange{start: lTail.start + foldStartOff, end: lTail.start + foldEndOff},
-				result:    conflictLineRange{start: resTail.start + foldStartOff, end: resTail.start + foldEndOff},
-				right:     conflictLineRange{start: rTail.start + foldStartOff, end: rTail.start + foldEndOff},
-				commonIdx: nBlocks,
-			})
-		}
-	}
+	// 保留末行以确保 SetReplacements 结束行严格小于 LineCount。
+	ms.appendCommonGapIfLong(lTail, resTail, rTail, conflictFoldContextLines, 1, nBlocks)
+	return leftB.String(), resB.String(), rightB.String()
+}
 
-	leftBuf := editor.NewBuffer(leftB.String())
-	resBuf := editor.NewBuffer(resB.String())
-	rightBuf := editor.NewBuffer(rightB.String())
-	if d.filePath != "" {
-		if lang := editor.LanguageFor(d.filePath); lang != nil {
-			leftBuf.SetLanguage(lang)
-			resBuf.SetLanguage(lang)
-			rightBuf.SetLanguage(lang)
-		}
+func (ms *conflictMergeState) appendCommonGapIfLong(lSpan, resSpan, rSpan conflictLineRange, keepTop, keepBot, commonIdx int) {
+	spanLines := lSpan.end - lSpan.start
+	if spanLines < conflictFoldMinLines {
+		return
 	}
+	foldEndOff := spanLines - keepBot
+	if foldEndOff-keepTop < 3 {
+		return
+	}
+	ms.gaps = append(ms.gaps, conflictCommonGap{
+		left:      conflictLineRange{start: lSpan.start + keepTop, end: lSpan.start + foldEndOff},
+		result:    conflictLineRange{start: resSpan.start + keepTop, end: resSpan.start + foldEndOff},
+		right:     conflictLineRange{start: rSpan.start + keepTop, end: rSpan.start + foldEndOff},
+		commonIdx: commonIdx,
+	})
+}
 
+func bindConflictMergeLanguage(filePath string, leftBuf, resBuf, rightBuf *editor.Buffer) {
+	if filePath == "" {
+		return
+	}
+	if lang := editor.LanguageFor(filePath); lang != nil {
+		leftBuf.SetLanguage(lang)
+		resBuf.SetLanguage(lang)
+		rightBuf.SetLanguage(lang)
+	}
+}
+
+func (ms *conflictMergeState) initMergeEditors(leftBuf, resBuf, rightBuf *editor.Buffer, initialBlock int) {
 	ms.leftEd = editor.State{
 		Buffer:          leftBuf,
 		ReadOnly:        true,
@@ -366,7 +380,6 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 	ms.highlightsDirty = true
 	ms.foldsDirty = true
 	ms.ready = true
-	ms.syncBaseline(d, initialBlock)
 }
 
 func (ms *conflictMergeState) hasCollapsibleGaps() bool {
@@ -410,7 +423,7 @@ func (ms *conflictMergeState) replaceResultBlock(d *conflictDocument, idx int, n
 	if endLine < lineCount {
 		endOff = buf.Offset(editor.Pos{Line: endLine, Col: 0})
 	}
-	norm := normalizeDiffEOL(newText)
+	norm := diffmodel.NormalizeEOL(newText)
 	if endLine < lineCount && norm != "" && !strings.HasSuffix(norm, "\n") {
 		norm += "\n"
 	}
@@ -473,6 +486,7 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 	if !ms.ready || d == nil || ms.resultEd.Buffer == nil {
 		return
 	}
+	// 1. 检测缓冲区版本变化并按时间窗口合并写入撤销快照。
 	buf := ms.resultEd.Buffer
 	ver := buf.Version()
 	if ver == ms.lastResultVersion {
@@ -491,6 +505,7 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 	d.fullResultEdited = true
 	ms.highlightsDirty = true
 
+	// 2. 顺序重定位所有原始公共片段在编辑后全文中的字节区间。
 	full := buf.String()
 	nCommon := len(d.common)
 	commonStarts := make([]int, nCommon)
@@ -498,7 +513,7 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 	matched := make([]bool, nCommon)
 	cursor := 0
 	for i := 0; i < nCommon; i++ {
-		cm := normalizeDiffEOL(d.common[i])
+		cm := diffmodel.NormalizeEOL(d.common[i])
 		if i == 0 && cm == "" {
 			commonStarts[i], commonEnds[i], matched[i] = 0, 0, true
 			continue
@@ -520,8 +535,20 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 		cursor = end
 	}
 
+	// 3. 依据前后公共片段边界更新各冲突块的行范围。
+	ms.recomputeConflictResultRanges(buf, full, len(d.blocks), commonStarts, commonEnds, matched)
+
+	// 4. 重算可折叠公共区间并在失效时自动展开。
+	if ms.recomputeConflictGapRanges(buf, nCommon, commonStarts, commonEnds, matched) {
+		ms.foldsDirty = true
+	}
+	// 5. 更新撤销快照基线。
+	ms.syncBaseline(d, activeBlock)
+}
+
+func (ms *conflictMergeState) recomputeConflictResultRanges(buf *editor.Buffer, full string, nBlocks int, commonStarts, commonEnds []int, matched []bool) {
 	lineCount := buf.LineCount()
-	for i := range d.blocks {
+	for i := 0; i < nBlocks; i++ {
 		if matched[i] && matched[i+1] && commonEnds[i] <= commonStarts[i+1] {
 			sOff, eOff := commonEnds[i], commonStarts[i+1]
 			startLine := buf.Pos(sOff).Line
@@ -538,7 +565,10 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 			ms.resultRanges[i].end = max(ms.resultRanges[i].start, min(ms.resultRanges[i].end, lineCount))
 		}
 	}
+}
 
+func (ms *conflictMergeState) recomputeConflictGapRanges(buf *editor.Buffer, nCommon int, commonStarts, commonEnds []int, matched []bool) bool {
+	lineCount := buf.LineCount()
 	foldChanged := false
 	for gi := range ms.gaps {
 		ci := ms.gaps[gi].commonIdx
@@ -571,10 +601,7 @@ func (ms *conflictMergeState) syncFromResultEditor(d *conflictDocument, activeBl
 			foldChanged = true
 		}
 	}
-	if foldChanged {
-		ms.foldsDirty = true
-	}
-	ms.syncBaseline(d, activeBlock)
+	return foldChanged
 }
 
 func (ms *conflictMergeState) syncHighlights(d *conflictDocument, pal conflictMergePalette, dark bool, activeBlock int) {
@@ -736,31 +763,31 @@ func (ms *conflictMergeState) docHeights() (leftH, resH, rightH, viewH float64) 
 	return leftH, resH, rightH, viewH
 }
 
-func (ms *conflictMergeState) buildLeftResultAnchors() []scrollAnchor {
+func (ms *conflictMergeState) buildLeftResultAnchors() []diffmodel.ScrollAnchor {
 	leftH, resH, _, _ := ms.docHeights()
-	anchors := make([]scrollAnchor, 0, len(ms.resultRanges)*2+2)
-	anchors = append(anchors, scrollAnchor{oldY: 0, newY: 0})
+	anchors := make([]diffmodel.ScrollAnchor, 0, len(ms.resultRanges)*2+2)
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: 0, NewY: 0})
 	for i := range ms.resultRanges {
 		anchors = append(anchors,
-			scrollAnchor{oldY: ms.leftEd.LineTop(ms.leftRanges[i].start), newY: ms.resultEd.LineTop(ms.resultRanges[i].start)},
-			scrollAnchor{oldY: ms.leftEd.LineTop(ms.leftRanges[i].end), newY: ms.resultEd.LineTop(ms.resultRanges[i].end)},
+			diffmodel.ScrollAnchor{OldY: ms.leftEd.LineTop(ms.leftRanges[i].start), NewY: ms.resultEd.LineTop(ms.resultRanges[i].start)},
+			diffmodel.ScrollAnchor{OldY: ms.leftEd.LineTop(ms.leftRanges[i].end), NewY: ms.resultEd.LineTop(ms.resultRanges[i].end)},
 		)
 	}
-	anchors = append(anchors, scrollAnchor{oldY: leftH, newY: resH})
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: leftH, NewY: resH})
 	return anchors
 }
 
-func (ms *conflictMergeState) buildResultRightAnchors() []scrollAnchor {
+func (ms *conflictMergeState) buildResultRightAnchors() []diffmodel.ScrollAnchor {
 	_, resH, rightH, _ := ms.docHeights()
-	anchors := make([]scrollAnchor, 0, len(ms.resultRanges)*2+2)
-	anchors = append(anchors, scrollAnchor{oldY: 0, newY: 0})
+	anchors := make([]diffmodel.ScrollAnchor, 0, len(ms.resultRanges)*2+2)
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: 0, NewY: 0})
 	for i := range ms.resultRanges {
 		anchors = append(anchors,
-			scrollAnchor{oldY: ms.resultEd.LineTop(ms.resultRanges[i].start), newY: ms.rightEd.LineTop(ms.rightRanges[i].start)},
-			scrollAnchor{oldY: ms.resultEd.LineTop(ms.resultRanges[i].end), newY: ms.rightEd.LineTop(ms.rightRanges[i].end)},
+			diffmodel.ScrollAnchor{OldY: ms.resultEd.LineTop(ms.resultRanges[i].start), NewY: ms.rightEd.LineTop(ms.rightRanges[i].start)},
+			diffmodel.ScrollAnchor{OldY: ms.resultEd.LineTop(ms.resultRanges[i].end), NewY: ms.rightEd.LineTop(ms.rightRanges[i].end)},
 		)
 	}
-	anchors = append(anchors, scrollAnchor{oldY: resH, newY: rightH})
+	anchors = append(anchors, diffmodel.ScrollAnchor{OldY: resH, NewY: rightH})
 	return anchors
 }
 
@@ -770,8 +797,8 @@ func (ms *conflictMergeState) scrollFromResult(targetRes float64) {
 	maxRes := max(0, resH-vh)
 	maxRight := max(0, rightH-vh)
 	clampedRes := max(0, min(targetRes, maxRes))
-	targetLeft := mapAnchorScrollY(ms.buildLeftResultAnchors(), clampedRes, vh, maxRes, maxLeft, false)
-	targetRight := mapAnchorScrollY(ms.buildResultRightAnchors(), clampedRes, vh, maxRes, maxRight, true)
+	targetLeft := diffmodel.MapAnchorScrollY(ms.buildLeftResultAnchors(), clampedRes, vh, maxRes, maxLeft, false)
+	targetRight := diffmodel.MapAnchorScrollY(ms.buildResultRightAnchors(), clampedRes, vh, maxRes, maxRight, true)
 	ms.resultEd.SetScrollY(clampedRes)
 	ms.leftEd.SetScrollY(targetLeft)
 	ms.rightEd.SetScrollY(targetRight)
@@ -785,7 +812,7 @@ func (ms *conflictMergeState) scrollFromLeft(targetLeft float64) {
 	maxLeft := max(0, leftH-vh)
 	maxRes := max(0, resH-vh)
 	clampedLeft := max(0, min(targetLeft, maxLeft))
-	targetRes := mapAnchorScrollY(ms.buildLeftResultAnchors(), clampedLeft, vh, maxLeft, maxRes, true)
+	targetRes := diffmodel.MapAnchorScrollY(ms.buildLeftResultAnchors(), clampedLeft, vh, maxLeft, maxRes, true)
 	ms.scrollFromResult(targetRes)
 }
 
@@ -794,7 +821,7 @@ func (ms *conflictMergeState) scrollFromRight(targetRight float64) {
 	maxRes := max(0, resH-vh)
 	maxRight := max(0, rightH-vh)
 	clampedRight := max(0, min(targetRight, maxRight))
-	targetRes := mapAnchorScrollY(ms.buildResultRightAnchors(), clampedRight, vh, maxRight, maxRes, false)
+	targetRes := diffmodel.MapAnchorScrollY(ms.buildResultRightAnchors(), clampedRight, vh, maxRight, maxRes, false)
 	ms.scrollFromResult(targetRes)
 }
 
@@ -963,8 +990,8 @@ func (a *App) renderConflictRibbonGutter(
 	pal conflictMergePalette,
 	isRight bool,
 ) {
-	t := c.Theme()
 	s := &p.ConflictUI
+	// 1. 计算装订线列宽与悬停光标，绑定滚动/悬停/点击选块输入。
 	gm := computeConflictGutterMetrics(ms, isRight)
 	key := "conflict-left-gutter"
 	gutterTag := -1
@@ -980,7 +1007,30 @@ func (a *App) renderConflictRibbonGutter(
 	if ms.hoveredGutter == gutterTag && ms.hoveredBlock >= 0 {
 		gutter.Cursor(ui.CursorPointer)
 	}
+	attachConflictGutterInput(gutter, s, ms, gm, gutterTag, isRight)
 
+	// 2. 绘制左右分割线、行号底色带、激活块外框与三次贝塞尔飘带。
+	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
+		drawConflictRibbonGutter(pt, r, d, ms, &pal, gm, s.block, gutterTag, isRight)
+	})
+
+	// 3. 在可见视口内绘制行号、冲突行复选框与中央接受箭头按钮。
+	gutter.Children(func() {
+		vh := float32(max(ms.resultEd.ViewportHeight(), max(ms.leftEd.ViewportHeight(), ms.rightEd.ViewportHeight())))
+		if vh <= 0 {
+			vh = 480
+		}
+		if !isRight {
+			a.renderConflictGutterLineNums(c, ms, "left", &ms.leftEd, gm.leftNumX, gm.numW, vh)
+			a.renderConflictGutterLineNums(c, ms, "res", &ms.resultEd, gm.resNumX, gm.numW, vh)
+		} else {
+			a.renderConflictGutterLineNums(c, ms, "right", &ms.rightEd, gm.rightNumX, gm.numW, vh)
+		}
+		a.renderConflictGutterControls(c, p, d, ms, &pal, gm, vh, isRight)
+	})
+}
+
+func attachConflictGutterInput(gutter ui.Element, s *conflictUIState, ms *conflictMergeState, gm conflictGutterMetrics, gutterTag int, isRight bool) {
 	gutter.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
 		case ui.InputScroll:
@@ -1002,382 +1052,365 @@ func (a *App) renderConflictRibbonGutter(
 		}
 		return false
 	})
+}
 
-	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
-		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
-		pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
+func drawConflictRibbonGutter(
+	pt *ui.Painter,
+	r ui.Rect,
+	d *conflictDocument,
+	ms *conflictMergeState,
+	pal *conflictMergePalette,
+	gm conflictGutterMetrics,
+	activeBlock, gutterTag int,
+	isRight bool,
+) {
+	pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
+	pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
 
-		resScroll := ms.resultEd.ScrollY()
-		sideEd := &ms.leftEd
-		sideRanges := ms.leftRanges
-		if isRight {
-			sideEd = &ms.rightEd
-			sideRanges = ms.rightRanges
+	resScroll := ms.resultEd.ScrollY()
+	sideEd := &ms.leftEd
+	sideRanges := ms.leftRanges
+	if isRight {
+		sideEd = &ms.rightEd
+		sideRanges = ms.rightRanges
+	}
+	sideScroll := sideEd.ScrollY()
+	x0 := r.X + gm.ribbonX0
+	x1 := r.X + gm.ribbonX1
+	dx := (x1 - x0) * 0.55
+
+	for i := range d.blocks {
+		b := &d.blocks[i]
+		sr := sideRanges[i]
+		rr := ms.resultRanges[i]
+		sTop := float32(sideEd.LineTop(sr.start) - sideScroll)
+		sBot := float32(sideEd.LineTop(sr.end) - sideScroll)
+		rTop := float32(ms.resultEd.LineTop(rr.start) - resScroll)
+		rBot := float32(ms.resultEd.LineTop(rr.end) - resScroll)
+		if sr.end == sr.start {
+			sBot = sTop + 2
 		}
-		sideScroll := sideEd.ScrollY()
-		x0 := r.X + gm.ribbonX0
-		x1 := r.X + gm.ribbonX1
-		dx := (x1 - x0) * 0.55
+		if rr.end == rr.start {
+			rBot = rTop + 2
+		}
+		if sBot < -4 && rBot < -4 {
+			continue
+		}
+		if sTop > r.H+4 && rTop > r.H+4 {
+			continue
+		}
 
-		for i := range d.blocks {
-			b := &d.blocks[i]
-			sr := sideRanges[i]
-			rr := ms.resultRanges[i]
-			sTop := float32(sideEd.LineTop(sr.start) - sideScroll)
-			sBot := float32(sideEd.LineTop(sr.end) - sideScroll)
-			rTop := float32(ms.resultEd.LineTop(rr.start) - resScroll)
-			rBot := float32(ms.resultEd.LineTop(rr.end) - resScroll)
-			if sr.end == sr.start {
-				sBot = sTop + 2
-			}
-			if rr.end == rr.start {
-				rBot = rTop + 2
-			}
-			if sBot < -4 && rBot < -4 {
-				continue
-			}
-			if sTop > r.H+4 && rTop > r.H+4 {
-				continue
-			}
+		isActive := i == activeBlock
+		isHovered := ms.hoveredGutter == gutterTag && ms.hoveredBlock == i && !isActive
+		gutCol, ribFill, ribStroke, frameCol := conflictRibbonColors(pal, isRight, b.done, isActive, isHovered)
 
-			isActive := i == s.block
-			isHovered := ms.hoveredGutter == gutterTag && ms.hoveredBlock == i && !isActive
-			gutCol := pal.leftGutter
-			ribFill := pal.leftRibbon
-			ribStroke := pal.leftStroke
-			frameCol := pal.leftMark
-			if isActive {
-				gutCol = pal.leftGutterActive
-				ribFill = pal.leftRibbonActive
-				ribStroke = pal.leftStrokeActive
-			}
-			if isRight {
-				gutCol = pal.rightGutter
-				ribFill = pal.rightRibbon
-				ribStroke = pal.rightStroke
-				frameCol = pal.rightMark
+		// 左侧装订线左端为 Left、右端为 Result；右侧装订线左端为 Result、右端为 Right。
+		y0Top, y0Bot := sTop, sBot
+		y1Top, y1Bot := rTop, rBot
+		if isRight {
+			y0Top, y0Bot = rTop, rBot
+			y1Top, y1Bot = sTop, sBot
+		}
+		const frameW = float32(1.5)
+		if isRight {
+			if sr.end > sr.start {
+				pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1 - 1, H: max(1, sBot-sTop)}, gutCol, 0)
 				if isActive {
-					gutCol = pal.rightGutterActive
-					ribFill = pal.rightRibbonActive
-					ribStroke = pal.rightStrokeActive
-				}
-			}
-			if b.done {
-				gutCol = pal.resolvedGutter
-				ribFill = pal.resolvedRibbon
-				ribStroke = pal.resolvedStroke
-				if isActive {
-					frameCol = pal.resolvedActiveFrame
-					ribStroke = pal.resolvedActiveBar
-				}
-			} else if isHovered {
-				ribFill = ribFill.Alpha(min(float32(1), float32(ribFill.A)/255+0.12))
-				ribStroke = ribStroke.Alpha(min(float32(1), float32(ribStroke.A)/255+0.25))
-			}
-
-			// 左侧装订线左端为 Left、右端为 Result；右侧装订线左端为 Result、右端为 Right。
-			y0Top, y0Bot := sTop, sBot
-			y1Top, y1Bot := rTop, rBot
-			if isRight {
-				y0Top, y0Bot = rTop, rBot
-				y1Top, y1Bot = sTop, sBot
-			}
-
-			// 行号底色带与激活块连续外框边线
-			const frameW = float32(1.5)
-			if !isRight {
-				if sr.end > sr.start {
-					pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + sTop, W: gm.ribbonX0 - 1, H: max(1, sBot-sTop)}, gutCol, 0)
-					if isActive {
-						pt.Fill(ui.Rect{X: r.X, Y: r.Y + sTop, W: gm.ribbonX0, H: frameW}, frameCol, 0)
-						pt.Fill(ui.Rect{X: r.X, Y: r.Y + sBot - frameW, W: gm.ribbonX0, H: frameW}, frameCol, 0)
-					}
-				} else {
-					pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + sTop, W: gm.ribbonX0 - 1, H: 2}, ribStroke, 0)
-				}
-				if rr.end > rr.start {
-					pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1 - 1, H: max(1, rBot-rTop)}, gutCol, 0)
-					if isActive {
-						resFrame := pal.resultMark
-						if b.done {
-							resFrame = pal.resolvedActiveFrame
-						}
-						pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1, H: frameW}, resFrame, 0)
-						pt.Fill(ui.Rect{X: x1, Y: r.Y + rBot - frameW, W: r.W - gm.ribbonX1, H: frameW}, resFrame, 0)
-					}
-				} else {
-					pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
+					pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1, H: frameW}, frameCol, 0)
+					pt.Fill(ui.Rect{X: x1, Y: r.Y + sBot - frameW, W: r.W - gm.ribbonX1, H: frameW}, frameCol, 0)
 				}
 			} else {
-				if sr.end > sr.start {
-					pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1 - 1, H: max(1, sBot-sTop)}, gutCol, 0)
-					if isActive {
-						pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1, H: frameW}, frameCol, 0)
-						pt.Fill(ui.Rect{X: x1, Y: r.Y + sBot - frameW, W: r.W - gm.ribbonX1, H: frameW}, frameCol, 0)
-					}
-				} else {
-					pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
-				}
+				pt.Fill(ui.Rect{X: x1, Y: r.Y + sTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
 			}
-
-			var band ui.Path
-			band.MoveTo(x0, r.Y+y0Top).
-				CubeTo(x0+dx, r.Y+y0Top, x1-dx, r.Y+y1Top, x1, r.Y+y1Top).
-				LineTo(x1, r.Y+y1Bot).
-				CubeTo(x1-dx, r.Y+y1Bot, x0+dx, r.Y+y0Bot, x0, r.Y+y0Bot).
-				Close()
-			pt.FillPath(&band, ribFill)
-
-			var topCurve, botCurve ui.Path
-			topCurve.MoveTo(x0, r.Y+y0Top).CubeTo(x0+dx, r.Y+y0Top, x1-dx, r.Y+y1Top, x1, r.Y+y1Top)
-			botCurve.MoveTo(x0, r.Y+y0Bot).CubeTo(x0+dx, r.Y+y0Bot, x1-dx, r.Y+y1Bot, x1, r.Y+y1Bot)
-			strokeW := float32(1)
-			if isActive {
-				strokeW = 1.6
-				if !b.done {
-					strokeW = 2.2
-				}
-			}
-			pt.StrokePath(&topCurve, strokeW, ribStroke)
-			pt.StrokePath(&botCurve, strokeW, ribStroke)
-		}
-	})
-
-	gutter.Children(func() {
-		vh := float32(max(ms.resultEd.ViewportHeight(), max(ms.leftEd.ViewportHeight(), ms.rightEd.ViewportHeight())))
-		if vh <= 0 {
-			vh = 480
-		}
-		numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
-
-		renderLineNums := func(tag string, ed *editor.State, leftX float32) {
-			if ed.Buffer == nil {
-				return
-			}
-			lineCount := ed.Buffer.LineCount()
-			scrollY := ed.ScrollY()
-			first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
-			inCollapsedGap := func(line int) bool {
-				for _, g := range ms.gaps {
-					if g.expanded {
-						continue
-					}
-					gr := g.left
-					switch tag {
-					case "res":
-						gr = g.result
-					case "right":
-						gr = g.right
-					}
-					if line >= gr.start && line < gr.end {
-						return true
-					}
-				}
-				return false
-			}
-			for i := first; i <= last; i++ {
-				if inCollapsedGap(i) {
-					continue
-				}
-				top := ed.LineTop(i)
-				rowH := float32(ed.LineTop(i+1) - top)
-				if rowH <= 0.5 {
-					continue
-				}
-				y := float32(top - scrollY)
-				if y+rowH < -2 || y > vh+2 {
-					continue
-				}
-				ui.Row(c.Key(fmt.Sprintf("conflict-%s-ln-%d", tag, i))).
-					Absolute().Left(leftX).Top(y).Width(gm.numW).Height(rowH).
-					Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
-					Children(func() {
-						components.Text(c, strconv.Itoa(i+1)).
-							Font(a.theme.MonoFont.Family).FontSize(numFontSize).
-							TextColor(t.TextMuted).SingleLine()
-					})
-			}
-		}
-
-		if !isRight {
-			renderLineNums("left", &ms.leftEd, gm.leftNumX)
-			renderLineNums("res", &ms.resultEd, gm.resNumX)
 		} else {
-			renderLineNums("right", &ms.rightEd, gm.rightNumX)
+			if sr.end > sr.start {
+				pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + sTop, W: gm.ribbonX0 - 1, H: max(1, sBot-sTop)}, gutCol, 0)
+				if isActive {
+					pt.Fill(ui.Rect{X: r.X, Y: r.Y + sTop, W: gm.ribbonX0, H: frameW}, frameCol, 0)
+					pt.Fill(ui.Rect{X: r.X, Y: r.Y + sBot - frameW, W: gm.ribbonX0, H: frameW}, frameCol, 0)
+				}
+			} else {
+				pt.Fill(ui.Rect{X: r.X + 1, Y: r.Y + sTop, W: gm.ribbonX0 - 1, H: 2}, ribStroke, 0)
+			}
+			if rr.end > rr.start {
+				pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1 - 1, H: max(1, rBot-rTop)}, gutCol, 0)
+				if isActive {
+					resFrame := pal.resultMark
+					if b.done {
+						resFrame = pal.resolvedActiveFrame
+					}
+					pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1, H: frameW}, resFrame, 0)
+					pt.Fill(ui.Rect{X: x1, Y: r.Y + rBot - frameW, W: r.W - gm.ribbonX1, H: frameW}, resFrame, 0)
+				}
+			} else {
+				pt.Fill(ui.Rect{X: x1, Y: r.Y + rTop, W: r.W - gm.ribbonX1 - 1, H: 2}, ribStroke, 0)
+			}
 		}
 
-		sideEd := &ms.leftEd
-		sideRanges := ms.leftRanges
-		chkX := gm.leftChkX
-		chkKeyPrefix := "conflict-left-chk"
-		chkLabelKey := "conflict.selectLeftLine"
-		btnTip := a.tr.T("conflict.acceptLeftTip")
-		btnKeyPrefix := "conflict-apply-left"
-		btnIcon := lucide.ChevronsRight()
-		accentCol := pal.leftMark
+		var band ui.Path
+		band.MoveTo(x0, r.Y+y0Top).
+			CubeTo(x0+dx, r.Y+y0Top, x1-dx, r.Y+y1Top, x1, r.Y+y1Top).
+			LineTo(x1, r.Y+y1Bot).
+			CubeTo(x1-dx, r.Y+y1Bot, x0+dx, r.Y+y0Bot, x0, r.Y+y0Bot).
+			Close()
+		pt.FillPath(&band, ribFill)
+
+		var topCurve, botCurve ui.Path
+		topCurve.MoveTo(x0, r.Y+y0Top).CubeTo(x0+dx, r.Y+y0Top, x1-dx, r.Y+y1Top, x1, r.Y+y1Top)
+		botCurve.MoveTo(x0, r.Y+y0Bot).CubeTo(x0+dx, r.Y+y0Bot, x1-dx, r.Y+y1Bot, x1, r.Y+y1Bot)
+		strokeW := float32(1)
+		if isActive {
+			strokeW = 1.6
+			if !b.done {
+				strokeW = 2.2
+			}
+		}
+		pt.StrokePath(&topCurve, strokeW, ribStroke)
+		pt.StrokePath(&botCurve, strokeW, ribStroke)
+	}
+}
+
+func conflictRibbonColors(pal *conflictMergePalette, isRight, done, isActive, isHovered bool) (gutCol, ribFill, ribStroke, frameCol ui.Color) {
+	if !isRight {
+		gutCol, ribFill, ribStroke, frameCol = pal.leftGutter, pal.leftRibbon, pal.leftStroke, pal.leftMark
+		if isActive {
+			gutCol, ribFill, ribStroke = pal.leftGutterActive, pal.leftRibbonActive, pal.leftStrokeActive
+		}
+	} else {
+		gutCol, ribFill, ribStroke, frameCol = pal.rightGutter, pal.rightRibbon, pal.rightStroke, pal.rightMark
+		if isActive {
+			gutCol, ribFill, ribStroke = pal.rightGutterActive, pal.rightRibbonActive, pal.rightStrokeActive
+		}
+	}
+	if done {
+		gutCol, ribFill, ribStroke = pal.resolvedGutter, pal.resolvedRibbon, pal.resolvedStroke
+		if isActive {
+			frameCol, ribStroke = pal.resolvedActiveFrame, pal.resolvedActiveBar
+		}
+	} else if isHovered {
+		ribFill = ribFill.Alpha(min(float32(1), float32(ribFill.A)/255+0.12))
+		ribStroke = ribStroke.Alpha(min(float32(1), float32(ribStroke.A)/255+0.25))
+	}
+	return gutCol, ribFill, ribStroke, frameCol
+}
+
+func (a *App) renderConflictGutterLineNums(c *ui.Context, ms *conflictMergeState, tag string, ed *editor.State, leftX, numW, vh float32) {
+	if ed.Buffer == nil {
+		return
+	}
+	t := c.Theme()
+	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
+	lineCount := ed.Buffer.LineCount()
+	scrollY := ed.ScrollY()
+	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
+	for i := first; i <= last; i++ {
+		if conflictLineInCollapsedGap(ms.gaps, tag, i) {
+			continue
+		}
+		top := ed.LineTop(i)
+		rowH := float32(ed.LineTop(i+1) - top)
+		if rowH <= 0.5 {
+			continue
+		}
+		y := float32(top - scrollY)
+		if y+rowH < -2 || y > vh+2 {
+			continue
+		}
+		ui.Row(c.Key(fmt.Sprintf("conflict-%s-ln-%d", tag, i))).
+			Absolute().Left(leftX).Top(y).Width(numW).Height(rowH).
+			Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
+			Children(func() {
+				components.Text(c, strconv.Itoa(i+1)).
+					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
+					TextColor(t.TextMuted).SingleLine()
+			})
+	}
+}
+
+// conflictLineInCollapsedGap 保持与原实现一致的线性扫描语义。
+func conflictLineInCollapsedGap(gaps []conflictCommonGap, tag string, line int) bool {
+	for _, g := range gaps {
+		if g.expanded {
+			continue
+		}
+		gr := g.left
+		switch tag {
+		case "res":
+			gr = g.result
+		case "right":
+			gr = g.right
+		}
+		if line >= gr.start && line < gr.end {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) renderConflictGutterControls(
+	c *ui.Context,
+	p *ProjectUIState,
+	d *conflictDocument,
+	ms *conflictMergeState,
+	pal *conflictMergePalette,
+	gm conflictGutterMetrics,
+	vh float32,
+	isRight bool,
+) {
+	t := c.Theme()
+	s := &p.ConflictUI
+	sideEd := &ms.leftEd
+	sideRanges := ms.leftRanges
+	chkX := gm.leftChkX
+	chkKeyPrefix := "conflict-left-chk"
+	chkLabelKey := "conflict.selectLeftLine"
+	btnTip := a.tr.T("conflict.acceptLeftTip")
+	btnKeyPrefix := "conflict-apply-left"
+	btnIcon := lucide.ChevronsRight()
+	accentCol := pal.leftMark
+	if isRight {
+		sideEd = &ms.rightEd
+		sideRanges = ms.rightRanges
+		chkX = gm.rightChkX
+		chkKeyPrefix = "conflict-right-chk"
+		chkLabelKey = "conflict.selectRightLine"
+		btnTip = a.tr.T("conflict.acceptRightTip")
+		btnKeyPrefix = "conflict-apply-right"
+		btnIcon = lucide.ChevronsLeft()
+		accentCol = pal.rightMark
+	}
+	sideScroll := sideEd.ScrollY()
+	resScroll := ms.resultEd.ScrollY()
+	locked := s.busy || p.writing || p.guardOps > 0
+
+	for i := range d.blocks {
+		blockIdx := i
+		b := &d.blocks[i]
+		sr := sideRanges[i]
+		rr := ms.resultRanges[i]
+		sTop := float32(sideEd.LineTop(sr.start) - sideScroll)
+		sBot := float32(sideEd.LineTop(sr.end) - sideScroll)
+		rTop := float32(ms.resultEd.LineTop(rr.start) - resScroll)
+		rBot := float32(ms.resultEd.LineTop(rr.end) - resScroll)
+		if sBot < -24 && rBot < -24 {
+			continue
+		}
+		if sTop > vh+24 && rTop > vh+24 {
+			continue
+		}
+
+		// 冲突行逐行勾选框
+		flags := b.leftSelected
 		if isRight {
-			sideEd = &ms.rightEd
-			sideRanges = ms.rightRanges
-			chkX = gm.rightChkX
-			chkKeyPrefix = "conflict-right-chk"
-			chkLabelKey = "conflict.selectRightLine"
-			btnTip = a.tr.T("conflict.acceptRightTip")
-			btnKeyPrefix = "conflict-apply-right"
-			btnIcon = lucide.ChevronsLeft()
-			accentCol = pal.rightMark
+			flags = b.rightSelected
 		}
-		sideScroll := sideEd.ScrollY()
-		resScroll := ms.resultEd.ScrollY()
-		locked := s.busy || p.writing || p.guardOps > 0
-
-		renderCheckbox := func(cbKey, label string, topY, rowH float32, checked bool, onToggle func()) {
-			val := checked
-			cb := ui.CheckboxBase(c.Key(cbKey), &val).
-				Absolute().Left(chkX).Top(topY).Width(gm.chkW - 2).Height(rowH).
-				Center().FocusRing(false).Disabled(locked).Label(label)
-			if !locked {
-				cb.Cursor(ui.CursorPointer)
-			}
-			on, focus := val, cb.FocusVisible()
-			cb.Children(func() {
-				box := ui.Box(c).Size(13, 13).Radius(3).Shrink(0).PassThrough()
-				border := t.Border.Mix(t.Text, 0.30)
-				if !on && cb.Hovered() {
-					border = accentCol
-				}
-				if on {
-					box.Background(accentCol)
-				} else {
-					box.Background(t.Surface).Border(1, border)
-				}
-				box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					if on {
-						var mark ui.Path
-						mark.MoveTo(r.X+r.W*0.20, r.Y+r.H*0.52).
-							LineTo(r.X+r.W*0.42, r.Y+r.H*0.72).
-							LineTo(r.X+r.W*0.80, r.Y+r.H*0.28)
-						pt.StrokePath(&mark, 1.6, t.AccentText)
-					}
-					if focus {
-						pt.FocusRing(r, [4]float32{3, 3, 3, 3})
-					}
-				})
-			})
-			cb.OnClick(onToggle)
-		}
-
-		for i := range d.blocks {
-			blockIdx := i
-			b := &d.blocks[i]
-			sr := sideRanges[i]
-			rr := ms.resultRanges[i]
-			sTop := float32(sideEd.LineTop(sr.start) - sideScroll)
-			sBot := float32(sideEd.LineTop(sr.end) - sideScroll)
-			rTop := float32(ms.resultEd.LineTop(rr.start) - resScroll)
-			rBot := float32(ms.resultEd.LineTop(rr.end) - resScroll)
-			if sBot < -24 && rBot < -24 {
+		for lineOff := 0; lineOff < sr.end-sr.start && lineOff < len(flags); lineOff++ {
+			bufLine := sr.start + lineOff
+			top := sideEd.LineTop(bufLine)
+			rowH := float32(sideEd.LineTop(bufLine+1) - top)
+			if rowH <= 0.5 {
 				continue
 			}
-			if sTop > vh+24 && rTop > vh+24 {
+			y := float32(top - sideScroll)
+			if y+rowH < -2 || y > vh+2 {
 				continue
 			}
+			li := lineOff
+			renderConflictGutterCheckbox(
+				c, fmt.Sprintf("%s-%d-%d", chkKeyPrefix, blockIdx, li),
+				a.tr.Tf(chkLabelKey, bufLine+1),
+				chkX, y, gm.chkW-2, rowH,
+				flags[li], locked, accentCol, t,
+				func() {
+					ms.recordUndo(d, blockIdx)
+					b.toggleLine(isRight, li)
+					s.block = blockIdx
+					s.err = ""
+					ms.highlightsDirty = true
+					ms.syncBaseline(d, s.block)
+				},
+			)
+		}
 
-			// 冲突行逐行勾选框
-			flags := b.leftSelected
+		// 中央 » / « 箭头按钮：该侧有勾选行时应用选中行，无勾选行时接受整块。
+		anchorY := max(sTop, rTop)
+		if anchorY > vh-20 {
+			anchorY = min(sTop, rTop)
+		}
+		if anchorY < -18 || anchorY > vh {
+			continue
+		}
+		tip := btnTip
+		if b.hasSelected(isRight) {
 			if isRight {
-				flags = b.rightSelected
-			}
-			for lineOff := 0; lineOff < sr.end-sr.start && lineOff < len(flags); lineOff++ {
-				bufLine := sr.start + lineOff
-				top := sideEd.LineTop(bufLine)
-				rowH := float32(sideEd.LineTop(bufLine+1) - top)
-				if rowH <= 0.5 {
-					continue
-				}
-				y := float32(top - sideScroll)
-				if y+rowH < -2 || y > vh+2 {
-					continue
-				}
-				li := lineOff
-				checked := flags[li]
-				renderCheckbox(
-					fmt.Sprintf("%s-%d-%d", chkKeyPrefix, blockIdx, li),
-					a.tr.Tf(chkLabelKey, bufLine+1),
-					y, rowH, checked,
-					func() {
-						ms.recordUndo(d, blockIdx)
-						b.toggleLine(isRight, li)
-						s.block = blockIdx
-						s.err = ""
-						ms.highlightsDirty = true
-						ms.syncBaseline(d, s.block)
-					},
-				)
-			}
-
-			// 中央 » / « 箭头按钮：该侧有勾选行时应用选中行，无勾选行时接受整块。
-			anchorY := max(sTop, rTop)
-			if anchorY > vh-20 {
-				anchorY = min(sTop, rTop)
-			}
-			if anchorY < -18 || anchorY > vh {
-				continue
-			}
-			tip := btnTip
-			if b.hasSelected(isRight) {
-				if isRight {
-					tip = a.tr.T("conflict.applyRight")
-				} else {
-					tip = a.tr.T("conflict.applyLeft")
-				}
-			}
-			btnY := max(float32(1), min(anchorY, vh-19))
-			btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
-			btn := ui.Box(c.Key(fmt.Sprintf("%s-%d", btnKeyPrefix, blockIdx))).
-				Absolute().Left(btnX).Top(btnY).Size(20, 18).
-				Center().Radius(4).Focusable().Role(ui.RoleButton).
-				Label(fmt.Sprintf("%s #%d", tip, blockIdx+1)).
-				Tooltip(tip)
-			if !locked {
-				btn.Cursor(ui.CursorPointer)
-				switch {
-				case btn.Pressed():
-					btn.Background(t.SurfacePressed)
-				case btn.Hovered():
-					btn.Background(t.SurfaceHover)
-				case blockIdx == s.block && !b.done:
-					btn.Background(accentCol.Alpha(0.18)).Border(1, accentCol.Alpha(0.65))
-				}
-			}
-			iconCol := accentCol
-			if b.done && !btn.Hovered() {
-				iconCol = t.TextMuted
-			}
-			if locked {
-				iconCol = t.TextMuted
-			}
-			btn.Children(func() {
-				components.Icon(c, btnIcon).Size(12, 12).TextColor(iconCol)
-			})
-			if !locked && btn.Clicked() {
-				if b.hasSelected(isRight) {
-					ms.recordUndo(d, blockIdx)
-					if text, ok := b.applySelectedLines(isRight); ok {
-						ms.replaceResultBlock(d, blockIdx, text)
-					}
-				} else {
-					src := &b.left
-					if isRight {
-						src = &b.right
-					}
-					ms.recordUndo(d, blockIdx)
-					b.accept(src)
-					ms.replaceResultBlock(d, blockIdx, bufferText(src.Buffer))
-				}
-				s.block = blockIdx
-				s.err = ""
-				ms.syncBaseline(d, s.block)
+				tip = a.tr.T("conflict.applyRight")
+			} else {
+				tip = a.tr.T("conflict.applyLeft")
 			}
 		}
-	})
+		btnY := max(float32(1), min(anchorY, vh-19))
+		btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
+		btn := ui.Box(c.Key(fmt.Sprintf("%s-%d", btnKeyPrefix, blockIdx))).
+			Absolute().Left(btnX).Top(btnY).Size(20, 18).
+			Center().Radius(4).Focusable().Role(ui.RoleButton).
+			Label(fmt.Sprintf("%s #%d", tip, blockIdx+1)).
+			Tooltip(tip)
+		if !locked {
+			btn.Cursor(ui.CursorPointer)
+			switch {
+			case btn.Pressed():
+				btn.Background(t.SurfacePressed)
+			case btn.Hovered():
+				btn.Background(t.SurfaceHover)
+			case blockIdx == s.block && !b.done:
+				btn.Background(accentCol.Alpha(0.18)).Border(1, accentCol.Alpha(0.65))
+			}
+		}
+		iconCol := accentCol
+		if (b.done && !btn.Hovered()) || locked {
+			iconCol = t.TextMuted
+		}
+		btn.Children(func() {
+			components.Icon(c, btnIcon).Size(12, 12).TextColor(iconCol)
+		})
+		if !locked && btn.Clicked() {
+			if b.hasSelected(isRight) {
+				ms.recordUndo(d, blockIdx)
+				if text, ok := b.applySelectedLines(isRight); ok {
+					ms.replaceResultBlock(d, blockIdx, text)
+				}
+			} else {
+				src := &b.left
+				if isRight {
+					src = &b.right
+				}
+				ms.recordUndo(d, blockIdx)
+				b.accept(src)
+				ms.replaceResultBlock(d, blockIdx, bufferText(src.Buffer))
+			}
+			s.block = blockIdx
+			s.err = ""
+			ms.syncBaseline(d, s.block)
+		}
+	}
+}
+
+func renderConflictGutterCheckbox(
+	c *ui.Context,
+	cbKey, label string,
+	leftX, topY, width, rowH float32,
+	checked, locked bool,
+	accentCol ui.Color,
+	t *ui.Theme,
+	onToggle func(),
+) {
+	val := checked
+	cb := ui.CheckboxBase(c.Key(cbKey), &val).
+		Absolute().Left(leftX).Top(topY).Width(width).Height(rowH).
+		Center().FocusRing(false).Disabled(locked).Label(label)
+	if !locked {
+		cb.Cursor(ui.CursorPointer)
+	}
+	renderGutterCheckboxVisual(c, cb, val, cb.FocusVisible(), accentCol, t)
+	cb.OnClick(onToggle)
 }

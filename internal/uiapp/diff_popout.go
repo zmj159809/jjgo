@@ -175,31 +175,10 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 		if !a.diffPopout.open {
 			return
 		}
+		// 1. 初始化浮窗默认居中尺寸并计算本帧绘制矩形。
 		vw, vh := c.Size()
 		topMin := a.diffPopoutTopMin(c)
-		availH := max(0, vh-topMin)
-		if !a.diffPopout.initialized {
-			w := clampFloat32(vw*0.72, min(diffPopoutMinW, vw), max(min(diffPopoutMinW, vw), vw-32))
-			h := clampFloat32(vh*0.72, min(diffPopoutMinH, availH), max(min(diffPopoutMinH, availH), availH-32))
-			a.diffPopout.w = w
-			a.diffPopout.h = h
-			a.diffPopout.x = max(0, (vw-w)/2)
-			a.diffPopout.y = topMin + max(0, (availH-h)/2)
-			a.diffPopout.initialized = true
-		}
-
-		var drawX, drawY, drawW, drawH float32
-		if a.diffPopout.maximized {
-			insetX := min(diffPopoutMaxInset, vw/2)
-			insetY := min(diffPopoutMaxInset, availH/2)
-			drawX = insetX
-			drawY = topMin + insetY
-			drawW = max(0, vw-2*insetX)
-			drawH = max(0, availH-2*insetY)
-		} else {
-			a.clampDiffPopout(topMin, vw, vh)
-			drawX, drawY, drawW, drawH = a.clampedDiffPopoutRect(topMin, vw, vh)
-		}
+		drawX, drawY, drawW, drawH := a.resolveDiffPopoutRect(topMin, vw, vh)
 
 		t := c.Theme()
 		p := a.activeProject()
@@ -219,56 +198,12 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 			Clip()
 
 		panel.Children(func() {
-			titleBar := ui.Row(c).Key("diff-popout-titlebar").
-				FillWidth().
-				Padding(t.Space(1.5), t.Space(2.5)).
-				Gap(t.Space(1.5)).
-				AlignItems(ui.Center).
-				Background(t.Background)
-			if !a.diffPopout.maximized {
-				titleBar = titleBar.Cursor(ui.CursorMove)
-			}
-			titleBar.Children(func() {
-				components.Icon(c, lucide.PictureInPicture2()).Size(14, 14).TextColor(t.TextMuted)
-				components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-
-				maxIcon := lucide.Maximize2()
-				maxLabel := a.tr.T("diff.popout.maximize")
-				if a.diffPopout.maximized {
-					maxIcon = lucide.Minimize2()
-					maxLabel = a.tr.T("diff.popout.restore")
-				}
-				if components.Button(c.Key("diff-popout-maximize"), "", components.ButtonGhost).
-					Padding(t.Space(0.75), t.Space(1.25)).
-					Label(maxLabel).
-					Tooltip(maxLabel).
-					Children(func() {
-						components.Icon(c, maxIcon).Size(13, 13)
-					}).Clicked() {
-					a.toggleDiffPopoutMaximize(topMin, vw, vh)
-				}
-
-				dockLabel := a.tr.T("diff.dock_back")
-				if components.Button(c.Key("diff-popout-dock"), "", components.ButtonGhost).
-					Padding(t.Space(0.75), t.Space(1.25)).
-					Label(dockLabel).
-					Tooltip(dockLabel).
-					Children(func() {
-						components.Icon(c, lucide.X()).Size(13, 13)
-					}).Clicked() {
-					a.closeDiffPopout()
-				}
-			})
-			if !a.diffPopout.maximized {
-				if dx, dy, ok := titleBar.Dragged(); ok {
-					a.diffPopout.x += dx
-					a.diffPopout.y += dy
-					a.clampDiffPopout(topMin, vw, vh)
-				}
-			}
+			// 2. 渲染浮窗标题栏（拖拽移动、最大化/还原、停靠回主窗口）。
+			a.renderDiffPopoutTitleBar(c, title, topMin, vw, vh)
 
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
+			// 3. 渲染 Diff 预览内容区。
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 				if p == nil || !target.ok {
 					ui.Column(c).Key("diff-popout-empty").Fill().Center().Padding(t.Space(4)).Children(func() {
@@ -281,11 +216,82 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 		})
 		// 消费浮动面板内的点击事件，防止穿透到后方元素。
 		_ = panel.Clicked()
-		// 缩放手柄骑跨圆角面板边缘（内外各 4px），既避开标题栏按钮与右侧滚动条，又不被圆角裁剪。
+		// 4. 非最大化状态下渲染 8 向边缘缩放手柄。
 		if !a.diffPopout.maximized {
 			a.renderDiffPopoutResizeHandles(c, topMin, vw, vh, drawX, drawY, drawW, drawH)
 		}
 	})
+}
+
+func (a *App) resolveDiffPopoutRect(topMin, vw, vh float32) (drawX, drawY, drawW, drawH float32) {
+	availH := max(0, vh-topMin)
+	if !a.diffPopout.initialized {
+		w := clampFloat32(vw*0.72, min(diffPopoutMinW, vw), max(min(diffPopoutMinW, vw), vw-32))
+		h := clampFloat32(vh*0.72, min(diffPopoutMinH, availH), max(min(diffPopoutMinH, availH), availH-32))
+		a.diffPopout.w = w
+		a.diffPopout.h = h
+		a.diffPopout.x = max(0, (vw-w)/2)
+		a.diffPopout.y = topMin + max(0, (availH-h)/2)
+		a.diffPopout.initialized = true
+	}
+	if a.diffPopout.maximized {
+		insetX := min(diffPopoutMaxInset, vw/2)
+		insetY := min(diffPopoutMaxInset, availH/2)
+		return insetX, topMin + insetY, max(0, vw-2*insetX), max(0, availH-2*insetY)
+	}
+	a.clampDiffPopout(topMin, vw, vh)
+	return a.clampedDiffPopoutRect(topMin, vw, vh)
+}
+
+func (a *App) renderDiffPopoutTitleBar(c *ui.Context, title string, topMin, vw, vh float32) {
+	t := c.Theme()
+	titleBar := ui.Row(c).Key("diff-popout-titlebar").
+		FillWidth().
+		Padding(t.Space(1.5), t.Space(2.5)).
+		Gap(t.Space(1.5)).
+		AlignItems(ui.Center).
+		Background(t.Background)
+	if !a.diffPopout.maximized {
+		titleBar = titleBar.Cursor(ui.CursorMove)
+	}
+	titleBar.Children(func() {
+		components.Icon(c, lucide.PictureInPicture2()).Size(14, 14).TextColor(t.TextMuted)
+		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+
+		maxIcon := lucide.Maximize2()
+		maxLabel := a.tr.T("diff.popout.maximize")
+		if a.diffPopout.maximized {
+			maxIcon = lucide.Minimize2()
+			maxLabel = a.tr.T("diff.popout.restore")
+		}
+		if components.Button(c.Key("diff-popout-maximize"), "", components.ButtonGhost).
+			Padding(t.Space(0.75), t.Space(1.25)).
+			Label(maxLabel).
+			Tooltip(maxLabel).
+			Children(func() {
+				components.Icon(c, maxIcon).Size(13, 13)
+			}).Clicked() {
+			a.toggleDiffPopoutMaximize(topMin, vw, vh)
+		}
+
+		dockLabel := a.tr.T("diff.dock_back")
+		if components.Button(c.Key("diff-popout-dock"), "", components.ButtonGhost).
+			Padding(t.Space(0.75), t.Space(1.25)).
+			Label(dockLabel).
+			Tooltip(dockLabel).
+			Children(func() {
+				components.Icon(c, lucide.X()).Size(13, 13)
+			}).Clicked() {
+			a.closeDiffPopout()
+		}
+	})
+	if !a.diffPopout.maximized {
+		if dx, dy, ok := titleBar.Dragged(); ok {
+			a.diffPopout.x += dx
+			a.diffPopout.y += dy
+			a.clampDiffPopout(topMin, vw, vh)
+		}
+	}
 }
 
 type diffPopoutResizeSpec struct {

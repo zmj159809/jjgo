@@ -14,6 +14,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/uiapp/query"
 	"jjgo/internal/workspace"
 )
 
@@ -34,9 +35,10 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	visible, snapCount := filterVisibleOperations(p.Operations, false)
-	if snapCount < 2 || len(visible) == 0 || len(visible) != len(p.Operations)-snapCount {
-		t.Fatalf("unexpected filter counts: total=%d visible=%d snapCount=%d", len(p.Operations), len(visible), snapCount)
+	pageView := query.BuildOpsPageView(p.Operations, false, query.OpsPaginationState{}, query.OpsBucketLabels{})
+	snapCount := pageView.SnapshotCount
+	if snapCount < 2 || pageView.VisibleTotal == 0 || pageView.VisibleTotal != len(p.Operations)-snapCount {
+		t.Fatalf("unexpected filter counts: total=%d visible=%d snapCount=%d", len(p.Operations), pageView.VisibleTotal, snapCount)
 	}
 	if p.OpsShowSnapshots {
 		t.Fatal("expected OpsShowSnapshots false by default")
@@ -72,87 +74,9 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 	}
 }
 
-func TestBuildOpsPageViewTimeBucketing(t *testing.T) {
-	t.Parallel()
-	labels := opsBucketLabels{All: "All", Root: "Root", Unknown: "Unknown date"}
-	ops := []jj.Operation{
-		{ID: "op-1", Description: "new year tz", Time: "2026-01-01 00:30:00 -0700"},
-		{ID: "op-2", Description: "prev year same iso week", Time: "2025-12-29 22:15:00 +0800"},
-		{ID: "op-3", Description: "clock skew back to new year", Time: "2026-01-01 00:10:00 -0700"},
-		{ID: "op-4", Description: "snapshot skipped", Time: "2025-11-15 12:00:00 +0000", Snapshot: true},
-		{ID: "op-5", Description: "bad date", Time: "not-a-timestamp"},
-		{ID: "op-6", Description: "dated root", Time: "2025-11-01 09:00:00 +0800", Root: true},
-		{ID: "op-7", Description: "epoch root utc", Time: "1970-01-01 00:00:00 +0000", Root: true},
-		{ID: "op-8", Description: "epoch root neg tz", Time: "1969-12-31 16:00:00 -0800", Root: true},
-	}
-
-	allView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeAll}, labels)
-	if allView.SnapshotCount != 1 || allView.VisibleTotal != 7 {
-		t.Fatalf("all counts: snap=%d visible=%d", allView.SnapshotCount, allView.VisibleTotal)
-	}
-	if len(allView.Buckets) != 1 || allView.Buckets[0].Key != opsBucketAll || allView.Buckets[0].Label != "All" {
-		t.Fatalf("unexpected all buckets: %+v", allView.Buckets)
-	}
-	if allView.PageSize != defaultOpsPageSize || allView.Page != 1 || allView.TotalPages != 1 {
-		t.Fatalf("unexpected default paging: size=%d page=%d total=%d", allView.PageSize, allView.Page, allView.TotalPages)
-	}
-
-	dayView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeDay}, labels)
-	wantDayKeys := []string{"2026-01-01", "2025-12-29", opsBucketUnknown, "2025-11-01", opsBucketRoot}
-	if len(dayView.Buckets) != len(wantDayKeys) {
-		t.Fatalf("day buckets = %d, want %d (%+v)", len(dayView.Buckets), len(wantDayKeys), dayView.Buckets)
-	}
-	for i, wantKey := range wantDayKeys {
-		if dayView.Buckets[i].Key != wantKey {
-			t.Fatalf("day bucket[%d] = %q, want %q", i, dayView.Buckets[i].Key, wantKey)
-		}
-	}
-	if len(dayView.Buckets[0].Operations) != 2 || dayView.Buckets[0].Operations[0].ID != "op-1" || dayView.Buckets[0].Operations[1].ID != "op-3" {
-		t.Fatalf("clock skew day merge failed: %+v", dayView.Buckets[0].Operations)
-	}
-	if len(dayView.Buckets[4].Operations) != 2 || dayView.Buckets[4].Label != "Root" {
-		t.Fatalf("epoch root bucket failed: %+v", dayView.Buckets[4])
-	}
-	if dayView.Buckets[2].Label != "Unknown date" {
-		t.Fatalf("unknown bucket label = %q", dayView.Buckets[2].Label)
-	}
-	if dayView.Buckets[3].Operations[0].ID != "op-6" {
-		t.Fatalf("real-dated root op should stay in its date bucket, got %+v", dayView.Buckets[3])
-	}
-
-	weekView := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeWeek}, labels)
-	if len(weekView.Buckets) < 1 || weekView.Buckets[0].Key != "2026-W01" || weekView.Buckets[0].Label != "2025-12-29 ~ 2026-01-04" {
-		t.Fatalf("cross-year week bucket = %+v", weekView.Buckets)
-	}
-	if len(weekView.Buckets[0].Operations) != 3 {
-		t.Fatalf("cross-year week op count = %d, want 3", len(weekView.Buckets[0].Operations))
-	}
-
-	sameYearWeek := buildOpsPageView([]jj.Operation{
-		{ID: "w1", Time: "2026-12-08 10:00:00 +0800"},
-	}, false, opsPaginationState{TimeUnit: opsTimeWeek}, labels)
-	if sameYearWeek.Buckets[0].Key != "2026-W50" || sameYearWeek.Buckets[0].Label != "2026-12-07 ~ 12-13" {
-		t.Fatalf("same-year week bucket = %+v", sameYearWeek.Buckets[0])
-	}
-
-	monthView := buildOpsPageView(ops, true, opsPaginationState{TimeUnit: opsTimeMonth}, labels)
-	wantMonthKeys := []string{"2026-01", "2025-12", "2025-11", opsBucketUnknown, opsBucketRoot}
-	if len(monthView.Buckets) != len(wantMonthKeys) {
-		t.Fatalf("month buckets = %d, want %d", len(monthView.Buckets), len(wantMonthKeys))
-	}
-	for i, wantKey := range wantMonthKeys {
-		if monthView.Buckets[i].Key != wantKey {
-			t.Fatalf("month bucket[%d] = %q, want %q", i, monthView.Buckets[i].Key, wantKey)
-		}
-	}
-	if len(monthView.Buckets[2].Operations) != 2 {
-		t.Fatalf("expected 2025-11 to include snapshot + dated root when showSnapshots=true, got %d", len(monthView.Buckets[2].Operations))
-	}
-}
-
 func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
 	t.Parallel()
-	labels := opsBucketLabels{All: "All", Root: "Root", Unknown: "Unknown date"}
+	labels := query.OpsBucketLabels{All: "All", Root: "Root", Unknown: "Unknown date"}
 	ops := []jj.Operation{
 		{ID: "op-6", Time: "2026-12-08 14:30:00 +0800"},
 		{ID: "op-5", Time: "2026-12-08 11:15:00 +0800", Snapshot: true},
@@ -162,7 +86,7 @@ func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
 		{ID: "op-1", Time: "1970-01-01 00:00:00 +0000", Root: true},
 	}
 
-	vShow := buildOpsPageView(ops, true, opsPaginationState{TimeUnit: opsTimeAll, Page: 3, PageSize: 2}, labels)
+	vShow := query.BuildOpsPageView(ops, true, query.OpsPaginationState{TimeUnit: query.OpsTimeAll, Page: 3, PageSize: 2}, labels)
 	if vShow.Page != 3 || vShow.TotalPages != 3 || vShow.RangeStart != 5 || vShow.RangeEnd != 6 {
 		t.Fatalf("unexpected page 3 metrics: %+v", vShow)
 	}
@@ -176,13 +100,13 @@ func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
 		t.Fatalf("unexpected page summaries: %+v", vShow.Pages)
 	}
 
-	vHide := buildOpsPageView(ops, false, opsPaginationState{TimeUnit: opsTimeAll, Page: 3, PageSize: 2}, labels)
+	vHide := query.BuildOpsPageView(ops, false, query.OpsPaginationState{TimeUnit: query.OpsTimeAll, Page: 3, PageSize: 2}, labels)
 	if vHide.Page != 2 || vHide.TotalPages != 2 || vHide.RangeStart != 3 || vHide.RangeEnd != 4 {
 		t.Fatalf("expected page clamped to 2/2: %+v", vHide)
 	}
 
-	vDay := buildOpsPageView(ops, true, opsPaginationState{
-		TimeUnit:       opsTimeDay,
+	vDay := query.BuildOpsPageView(ops, true, query.OpsPaginationState{
+		TimeUnit:       query.OpsTimeDay,
 		SelectedBucket: "1999-01-01",
 		Page:           99,
 		PageSize:       2,
@@ -194,10 +118,10 @@ func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
 		t.Fatalf("unexpected day page summaries: %+v", vDay.Pages)
 	}
 
-	vCrossYear := buildOpsPageView([]jj.Operation{
+	vCrossYear := query.BuildOpsPageView([]jj.Operation{
 		{ID: "c2", Time: "2026-01-05 10:00:00 +0800"},
 		{ID: "c1", Time: "2025-12-28 08:00:00 +0800"},
-	}, false, opsPaginationState{TimeUnit: opsTimeAll, Page: 1, PageSize: 10}, labels)
+	}, false, query.OpsPaginationState{TimeUnit: query.OpsTimeAll, Page: 1, PageSize: 10}, labels)
 	if len(vCrossYear.Pages) != 1 || vCrossYear.Pages[0].TimeRange != "2025-12-28 ~ 2026-01-05" {
 		t.Fatalf("cross-year summary = %+v", vCrossYear.Pages)
 	}
@@ -290,7 +214,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	}
 
 	assertNoOverflow("initial day mode")
-	if p.OpsPagination.TimeUnit != opsTimeDay || !tt.HasText("2026-12-08 (27)") {
+	if p.OpsPagination.TimeUnit != query.OpsTimeDay || !tt.HasText("2026-12-08 (27)") {
 		t.Fatalf("expected initial Day mode 2026-12-08 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 	dayRect, okDay := tt.Find("Day")
@@ -385,7 +309,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	}
 	tt.Frame()
 	assertNoOverflow("day mode")
-	if p.OpsPagination.TimeUnit != opsTimeDay || p.OpsPagination.Page != 1 || !tt.HasText("2026-12-08 (27)") {
+	if p.OpsPagination.TimeUnit != query.OpsTimeDay || p.OpsPagination.Page != 1 || !tt.HasText("2026-12-08 (27)") {
 		t.Fatalf("expected Day bucket 2026-12-08 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 	if err := tt.Click("Older period"); err != nil {
@@ -408,7 +332,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	}
 	tt.Frame()
 	assertNoOverflow("week mode")
-	if p.OpsPagination.TimeUnit != opsTimeWeek || !tt.HasText("2026-12-07 ~ 12-13 (27)") {
+	if p.OpsPagination.TimeUnit != query.OpsTimeWeek || !tt.HasText("2026-12-07 ~ 12-13 (27)") {
 		t.Fatalf("expected Week bucket 2026-12-07 ~ 12-13 (27), state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 	if err := tt.Click("Month"); err != nil {
@@ -416,7 +340,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	}
 	tt.Frame()
 	assertNoOverflow("month mode")
-	if p.OpsPagination.TimeUnit != opsTimeMonth || !tt.HasText("2026-12 (47)") {
+	if p.OpsPagination.TimeUnit != query.OpsTimeMonth || !tt.HasText("2026-12 (47)") {
 		t.Fatalf("expected Month bucket 2026-12 (47), state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 	if err := tt.Click("Older period"); err != nil {
@@ -427,7 +351,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 		t.Fatalf("click Older period to Root: %v", err)
 	}
 	tt.Frame()
-	if p.OpsPagination.SelectedBucket != opsBucketRoot || !tt.HasText("Root (1)") || !tt.HasText("root operation init") {
+	if p.OpsPagination.SelectedBucket != query.OpsBucketRoot || !tt.HasText("Root (1)") || !tt.HasText("root operation init") {
 		t.Fatalf("expected Root bucket, state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 
@@ -444,7 +368,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	}
 
 	p.OpsPagination.PageSize = 10
-	p.OpsPagination.TimeUnit = opsTimeMonth
+	p.OpsPagination.TimeUnit = query.OpsTimeMonth
 	p.OpsPagination.SelectedBucket = "2026-12"
 	p.OpsPagination.Page = 2
 	tt.Frame()
@@ -827,7 +751,7 @@ func TestOperationsViewLoadsRecentThenAllOnDemand_Slow(t *testing.T) {
 		t.Fatalf("entering Operations must keep capped recent ops until Load All: len=%d hasMore=%v loading=%v",
 			len(p.Operations), p.OpsPagination.HasMore, p.OpsPagination.LoadingAll)
 	}
-	if !tt.HasText("Load All") || !tt.HasText("Showing latest 3") || p.OpsPagination.TimeUnit != opsTimeDay {
+	if !tt.HasText("Load All") || !tt.HasText("Showing latest 3") || p.OpsPagination.TimeUnit != query.OpsTimeDay {
 		t.Fatalf("expected default Day view with Load All and Showing latest 3, state=%+v texts=%q", p.OpsPagination, tt.Texts())
 	}
 	if err := tt.Click("All"); err != nil {

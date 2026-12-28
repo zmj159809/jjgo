@@ -257,6 +257,7 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 			editIdx = revsetFavoriteIndex(favorites, s.SelectedName)
 		}
 
+		// 1. 渲染对话框标题栏与数量徽章。
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
@@ -266,139 +267,152 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 			components.Badge(c, strconv.Itoa(len(favorites)), components.BadgeOptions{Tone: components.BadgeNeutral})
 		})
 
-		components.Text(c, a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(t.TextMuted)
-		if len(favorites) == 0 {
-			ui.Column(c.Key("saved-revsets-empty")).FillWidth().Padding(t.Space(2)).
-				Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-				components.Text(c, a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(t.TextMuted)
-			})
-		} else {
-			listHeight := float32(len(favorites))*58 + 12
-			if listHeight > 232 {
-				listHeight = 232
-			}
-			ui.Scroll(c.Key("saved-revsets-list")).FillWidth().Height(listHeight).
-				Padding(t.Space(1)).Gap(t.Space(1)).
-				Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-				for _, favorite := range favorites {
-					favorite := favorite
-					selected := config.SameRevsetFavoriteName(s.SelectedName, favorite.Name)
-					applied := query != "" && strings.TrimSpace(favorite.Expression) == query
-					rowBg := ui.Transparent
-					rowBorder := a.theme.SubtleBorder
-					if selected {
-						rowBg = t.Surface
-						rowBorder = t.Accent
-					} else if applied {
-						rowBg = t.Accent.Alpha(0.08)
-						rowBorder = t.Accent.Alpha(0.35)
-					}
-					ui.Row(c.Key("saved-revset-row-"+favorite.Name)).FillWidth().
-						Padding(t.Space(0.75), t.Space(1.25)).Gap(t.Space(1)).
-						AlignItems(ui.Center).Background(rowBg).Border(1, rowBorder).Radius(t.Radius).Children(func() {
-						applyLabel := a.tr.Tf("log.saved.action.apply_named", favorite.Name)
-						apply := components.Button(c, "", components.ButtonGhost).
-							Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(0.75)).
-							Label(applyLabel).Tooltip(applyLabel)
-						apply.Children(func() {
-							ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-								components.Icon(c, lucide.Play()).Size(13, 13).TextColor(t.TextMuted)
-								ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-									ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-										components.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-										if applied {
-											components.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
-										}
-									})
-									components.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
-										TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-								})
-							})
-						})
-						if apply.Clicked() {
-							a.applyRevsetFavorite(p, favorite)
-						}
-
-						editLabel := a.tr.Tf("log.saved.action.edit_named", favorite.Name)
-						if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
-							Label(editLabel).Tooltip(editLabel).
-							Children(func() {
-								components.Icon(c, lucide.Pencil()).Size(13, 13).TextColor(t.TextMuted)
-							}).Clicked() {
-							a.openRevsetFavoriteDialog(p, "", favorite.Name)
-						}
-
-						deleteLabel := a.tr.Tf("log.saved.action.delete_named", favorite.Name)
-						if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
-							Label(deleteLabel).Tooltip(deleteLabel).
-							Children(func() {
-								components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
-							}).Clicked() {
-							a.deleteRevsetFavorite(p, favorite.Name)
-						}
-					})
-				}
-			})
-		}
+		// 2. 渲染已保存 Revset 列表（应用、编辑、删除）。
+		a.renderSavedRevsetList(c, p, s, favorites, query)
 
 		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 
-		heading := a.tr.T("log.saved.dialog.new")
-		if editIdx >= 0 {
-			heading = a.tr.Tf("log.saved.dialog.edit", favorites[editIdx].Name)
-		}
-		ui.Column(c.Key("saved-revset-editor")).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
-			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-			components.Text(c, heading).Bold().FontSize(13)
+		// 3. 渲染新建/编辑表单与校验提示。
+		a.renderSavedRevsetEditor(c, p, s, favorites, editIdx)
 
-			components.Text(c, a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(t.TextMuted)
-			nameInput := components.TextBox(c, &s.Name, components.TextBoxOptions{}).
-				Label(a.tr.T("log.saved.dialog.name")).
-				Placeholder(a.tr.T("log.saved.dialog.name_placeholder")).
-				FillWidth()
-
-			components.Text(c, a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(t.TextMuted)
-			expressionInput := components.TextBox(c, &s.Expression, components.TextBoxOptions{}).
-				Label(a.tr.T("log.saved.dialog.expression")).
-				Placeholder(a.tr.T("log.saved.dialog.expression_placeholder")).
-				FillWidth()
-			if nameInput.Changed() || expressionInput.Changed() {
-				s.Err = ""
-			}
-
-			name := strings.TrimSpace(s.Name)
-			expression := strings.TrimSpace(s.Expression)
-			required := name == "" || expression == ""
-			duplicate := name != "" && revsetFavoriteNameUsed(favorites, name, editIdx)
-			switch {
-			case duplicate:
-				components.Text(c, a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(t.Danger)
-			case s.Err != "":
-				components.Text(c, s.Err).FontSize(12).TextColor(t.Danger)
-			case a.cfgPath == "":
-				components.Text(c, a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(t.Warning)
-			}
-
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
-				if editIdx >= 0 {
-					if components.Button(c.Key("saved-revset-new"), a.tr.T("log.saved.dialog.reset"), components.ButtonGhost).Clicked() {
-						s.SelectedName = ""
-						s.Name = ""
-						s.Expression = ""
-						s.Err = ""
-					}
-				}
-				save := components.Button(c.Key("saved-revset-save"), a.tr.T("log.saved.dialog.save"), components.ButtonPrimary).
-					Disabled(required || duplicate || a.cfgPath == "")
-				if save.Clicked() && !required && !duplicate && a.cfgPath != "" {
-					a.saveRevsetFavorite(p)
-				}
-			})
-		})
-
+		// 4. 渲染底部关闭按钮。
 		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 			if components.Button(c.Key("saved-revsets-close"), a.tr.T("log.saved.dialog.close"), components.ButtonSecondary).Clicked() {
 				s.Open = false
+			}
+		})
+	})
+}
+
+func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, query string) {
+	t := c.Theme()
+	components.Text(c, a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(t.TextMuted)
+	if len(favorites) == 0 {
+		ui.Column(c.Key("saved-revsets-empty")).FillWidth().Padding(t.Space(2)).
+			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(t.TextMuted)
+		})
+		return
+	}
+	listHeight := float32(len(favorites))*58 + 12
+	if listHeight > 232 {
+		listHeight = 232
+	}
+	ui.Scroll(c.Key("saved-revsets-list")).FillWidth().Height(listHeight).
+		Padding(t.Space(1)).Gap(t.Space(1)).
+		Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		for _, favorite := range favorites {
+			favorite := favorite
+			selected := config.SameRevsetFavoriteName(s.SelectedName, favorite.Name)
+			applied := query != "" && strings.TrimSpace(favorite.Expression) == query
+			rowBg := ui.Transparent
+			rowBorder := a.theme.SubtleBorder
+			if selected {
+				rowBg = t.Surface
+				rowBorder = t.Accent
+			} else if applied {
+				rowBg = t.Accent.Alpha(0.08)
+				rowBorder = t.Accent.Alpha(0.35)
+			}
+			ui.Row(c.Key("saved-revset-row-"+favorite.Name)).FillWidth().
+				Padding(t.Space(0.75), t.Space(1.25)).Gap(t.Space(1)).
+				AlignItems(ui.Center).Background(rowBg).Border(1, rowBorder).Radius(t.Radius).Children(func() {
+				applyLabel := a.tr.Tf("log.saved.action.apply_named", favorite.Name)
+				apply := components.Button(c, "", components.ButtonGhost).
+					Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(0.75)).
+					Label(applyLabel).Tooltip(applyLabel)
+				apply.Children(func() {
+					ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.Play()).Size(13, 13).TextColor(t.TextMuted)
+						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
+							ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+								components.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								if applied {
+									components.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
+								}
+							})
+							components.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
+								TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+						})
+					})
+				})
+				if apply.Clicked() {
+					a.applyRevsetFavorite(p, favorite)
+				}
+
+				editLabel := a.tr.Tf("log.saved.action.edit_named", favorite.Name)
+				if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+					Label(editLabel).Tooltip(editLabel).
+					Children(func() {
+						components.Icon(c, lucide.Pencil()).Size(13, 13).TextColor(t.TextMuted)
+					}).Clicked() {
+					a.openRevsetFavoriteDialog(p, "", favorite.Name)
+				}
+
+				deleteLabel := a.tr.Tf("log.saved.action.delete_named", favorite.Name)
+				if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+					Label(deleteLabel).Tooltip(deleteLabel).
+					Children(func() {
+						components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+					}).Clicked() {
+					a.deleteRevsetFavorite(p, favorite.Name)
+				}
+			})
+		}
+	})
+}
+
+func (a *App) renderSavedRevsetEditor(c *ui.Context, p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, editIdx int) {
+	t := c.Theme()
+	heading := a.tr.T("log.saved.dialog.new")
+	if editIdx >= 0 {
+		heading = a.tr.Tf("log.saved.dialog.edit", favorites[editIdx].Name)
+	}
+	ui.Column(c.Key("saved-revset-editor")).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
+		Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		components.Text(c, heading).Bold().FontSize(13)
+
+		components.Text(c, a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(t.TextMuted)
+		nameInput := components.TextBox(c, &s.Name, components.TextBoxOptions{}).
+			Label(a.tr.T("log.saved.dialog.name")).
+			Placeholder(a.tr.T("log.saved.dialog.name_placeholder")).
+			FillWidth()
+
+		components.Text(c, a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(t.TextMuted)
+		expressionInput := components.TextBox(c, &s.Expression, components.TextBoxOptions{}).
+			Label(a.tr.T("log.saved.dialog.expression")).
+			Placeholder(a.tr.T("log.saved.dialog.expression_placeholder")).
+			FillWidth()
+		if nameInput.Changed() || expressionInput.Changed() {
+			s.Err = ""
+		}
+
+		name := strings.TrimSpace(s.Name)
+		expression := strings.TrimSpace(s.Expression)
+		required := name == "" || expression == ""
+		duplicate := name != "" && revsetFavoriteNameUsed(favorites, name, editIdx)
+		switch {
+		case duplicate:
+			components.Text(c, a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(t.Danger)
+		case s.Err != "":
+			components.Text(c, s.Err).FontSize(12).TextColor(t.Danger)
+		case a.cfgPath == "":
+			components.Text(c, a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(t.Warning)
+		}
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
+			if editIdx >= 0 {
+				if components.Button(c.Key("saved-revset-new"), a.tr.T("log.saved.dialog.reset"), components.ButtonGhost).Clicked() {
+					s.SelectedName = ""
+					s.Name = ""
+					s.Expression = ""
+					s.Err = ""
+				}
+			}
+			save := components.Button(c.Key("saved-revset-save"), a.tr.T("log.saved.dialog.save"), components.ButtonPrimary).
+				Disabled(required || duplicate || a.cfgPath == "")
+			if save.Clicked() && !required && !duplicate && a.cfgPath != "" {
+				a.saveRevsetFavorite(p)
 			}
 		})
 	})

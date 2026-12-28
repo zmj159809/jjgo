@@ -43,6 +43,36 @@ type Project struct {
 	watchGen  uint64
 }
 
+// WorkingCopySyncResult 表示轻量级工作副本快照同步的结果。
+type WorkingCopySyncResult struct {
+	OpID        string
+	WorkingCopy *jj.Revision
+	WCFiles     []jj.ChangedFile
+	Operations  []jj.Operation
+	OpsHasMore  bool
+}
+
+type snapshotFetchData struct {
+	opID       string
+	opLimit    int
+	skipOps    bool
+	logHasMore bool
+	divergent  []jj.Revision
+	revs       []jj.Revision
+	wc         *jj.Revision
+	wcFiles    []jj.ChangedFile
+	bms        []jj.Bookmark
+	bmsErr     error
+	tags       []jj.Tag
+	tagsErr    error
+	remotes    []jj.Remote
+	remErr     error
+	ops        []jj.Operation
+	opsErr     error
+	workspaces []jj.Workspace
+	wsErr      error
+}
+
 // NewProject 根据配置条目与 jj.Runner 构建 Project。
 func NewProject(entry config.ProjectEntry, runner jj.Runner) *Project {
 	return &Project{
@@ -78,6 +108,7 @@ func (p *Project) FetchSnapshot(ctx context.Context, revset string, logLimit, op
 // FetchSnapshotAtOp 在精确的 opID 处加载完整原子快照，不触发工作区快照也不修改 op_heads。
 // 传入 opLimit < 0 可跳过 OpLog 加载（并将 OpsHasMore 标记为 true 以便懒加载）。
 func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, logLimit, opLimit int) (Snapshot, error) {
+	// 1. 校验 opID 并规范化日志与操作历史查询上限（多查 1 条用于判断 hasMore）。
 	if opID == "" {
 		return Snapshot{}, errors.New("opID is required")
 	}
@@ -85,30 +116,22 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	if opLimit == 0 {
 		opLimit = defaultOpLogLimit
 	}
-
-	var (
-		revs       []jj.Revision
-		bms        []jj.Bookmark
-		tags       []jj.Tag
-		remotes    []jj.Remote
-		ops        []jj.Operation
-		workspaces []jj.Workspace
-		revsErr    error
-		bmsErr     error
-		tagsErr    error
-		remErr     error
-		opsErr     error
-		wsErr      error
-		wg         sync.WaitGroup
-	)
-
 	queryLimit := logLimit
 	if logLimit > 0 {
 		queryLimit = logLimit + 1
 	}
 	opQueryLimit := opLimit + 1
 
-	var divergent []jj.Revision
+	// 2. 并发拉取分叉列表、提交日志、引用元数据、操作日志与工作区。
+	data := snapshotFetchData{
+		opID:    opID,
+		opLimit: opLimit,
+		skipOps: skipOps,
+	}
+	var (
+		revsErr error
+		wg      sync.WaitGroup
+	)
 	wg.Add(6)
 	if !skipOps {
 		wg.Add(1)
@@ -116,113 +139,50 @@ func (p *Project) FetchSnapshotAtOp(ctx context.Context, opID, revset string, lo
 	go func() {
 		defer wg.Done()
 		// 独立于日志 revset 查询：分叉的兄弟节点可能被当前过滤条件排除。
-		divergent, _ = p.Client.LogLite(ctx, opID, "divergent()", 0)
+		data.divergent, _ = p.Client.LogLite(ctx, opID, "divergent()", 0)
 	}()
 	go func() {
 		defer wg.Done()
-		revs, revsErr = p.Client.LogLite(ctx, opID, revset, queryLimit)
+		data.revs, revsErr = p.Client.LogLite(ctx, opID, revset, queryLimit)
 	}()
 	go func() {
 		defer wg.Done()
-		bms, bmsErr = p.Client.Bookmarks(ctx, opID)
+		data.bms, data.bmsErr = p.Client.Bookmarks(ctx, opID)
 	}()
 	go func() {
 		defer wg.Done()
-		tags, tagsErr = p.Client.Tags(ctx, opID)
+		data.tags, data.tagsErr = p.Client.Tags(ctx, opID)
 	}()
 	go func() {
 		defer wg.Done()
-		remotes, remErr = p.Client.Remotes(ctx, opID)
+		data.remotes, data.remErr = p.Client.Remotes(ctx, opID)
 	}()
 	if !skipOps {
 		go func() {
 			defer wg.Done()
-			ops, opsErr = p.Client.OpLog(ctx, opID, opQueryLimit)
+			data.ops, data.opsErr = p.Client.OpLog(ctx, opID, opQueryLimit)
 		}()
 	}
 	go func() {
 		defer wg.Done()
-		workspaces, wsErr = p.Client.Workspaces(ctx, opID)
+		data.workspaces, data.wsErr = p.Client.Workspaces(ctx, opID)
 	}()
 	wg.Wait()
 
+	// 3. 校验核心日志结果，截断超出 logLimit 的探测记录。
 	if revsErr != nil {
 		return Snapshot{}, revsErr
 	}
-
-	logHasMore := false
-	if logLimit > 0 && len(revs) > logLimit {
-		revs = revs[:logLimit]
-		logHasMore = true
+	if logLimit > 0 && len(data.revs) > logLimit {
+		data.revs = data.revs[:logLimit]
+		data.logHasMore = true
 	}
 
-	var wc *jj.Revision
-	for i := range revs {
-		if revs[i].CurrentWorkingCopy {
-			cp := revs[i]
-			wc = &cp
-			break
-		}
-	}
-	if wc == nil {
-		if wcRevs, wcErr := p.Client.LogLite(ctx, opID, "@", 1); wcErr == nil && len(wcRevs) == 1 {
-			cp := wcRevs[0]
-			wc = &cp
-		}
-	}
+	// 4. 定位当前工作副本 @ 并加载其变更文件列表。
+	data.wc, data.wcFiles = p.resolveWorkingCopyAndFiles(ctx, opID, data.revs)
 
-	var wcFiles []jj.ChangedFile
-	if wc != nil {
-		wcFiles, _ = p.Client.RevisionFiles(ctx, opID, wc.CommitID)
-	}
-
-	// 核心 Log 成功时，非致命元数据错误应优雅降级。
-	if bmsErr != nil {
-		bms = nil
-	}
-	if tagsErr != nil {
-		tags = nil
-	}
-	if remErr != nil {
-		remotes = nil
-	}
-	opsHasMore := skipOps
-	if skipOps {
-		ops = nil
-	} else if opsErr != nil {
-		ops = nil
-	} else if len(ops) > opLimit {
-		ops = ops[:opLimit]
-		opsHasMore = true
-	}
-	if wsErr != nil {
-		workspaces = nil
-	}
-
-	return Snapshot{
-		OpID:        opID,
-		Divergent:   divergent,
-		Revisions:   revs,
-		GraphRows:   jj.BuildGraph(revs),
-		LogHasMore:  logHasMore,
-		WorkingCopy: wc,
-		WCFiles:     wcFiles,
-		Bookmarks:   bms,
-		Tags:        tags,
-		Remotes:     remotes,
-		Operations:  ops,
-		OpsHasMore:  opsHasMore,
-		Workspaces:  workspaces,
-	}, nil
-}
-
-// WorkingCopySyncResult 表示轻量级工作副本快照同步的结果。
-type WorkingCopySyncResult struct {
-	OpID        string
-	WorkingCopy *jj.Revision
-	WCFiles     []jj.ChangedFile
-	Operations  []jj.Operation
-	OpsHasMore  bool
+	// 5. 对非致命元数据错误执行优雅降级并构建 DAG 图谱快照。
+	return finalizeSnapshot(data), nil
 }
 
 // SyncWorkingCopy 触发一次 @ 工作副本快照并原子更新内部 lastOpID，仅拉取最新 @ 修订与变更文件列表。
@@ -407,5 +367,67 @@ func (p *Project) StopWatch() {
 	p.mu.Unlock()
 	if stop != nil {
 		stop()
+	}
+}
+
+func (p *Project) resolveWorkingCopyAndFiles(ctx context.Context, opID string, revs []jj.Revision) (*jj.Revision, []jj.ChangedFile) {
+	var wc *jj.Revision
+	for i := range revs {
+		if revs[i].CurrentWorkingCopy {
+			cp := revs[i]
+			wc = &cp
+			break
+		}
+	}
+	if wc == nil {
+		if wcRevs, wcErr := p.Client.LogLite(ctx, opID, "@", 1); wcErr == nil && len(wcRevs) == 1 {
+			cp := wcRevs[0]
+			wc = &cp
+		}
+	}
+
+	var wcFiles []jj.ChangedFile
+	if wc != nil {
+		wcFiles, _ = p.Client.RevisionFiles(ctx, opID, wc.CommitID)
+	}
+	return wc, wcFiles
+}
+
+func finalizeSnapshot(data snapshotFetchData) Snapshot {
+	// 核心 Log 成功时，非致命元数据错误应优雅降级。
+	if data.bmsErr != nil {
+		data.bms = nil
+	}
+	if data.tagsErr != nil {
+		data.tags = nil
+	}
+	if data.remErr != nil {
+		data.remotes = nil
+	}
+	opsHasMore := data.skipOps
+	if data.skipOps || data.opsErr != nil {
+		data.ops = nil
+	} else if len(data.ops) > data.opLimit {
+		data.ops = data.ops[:data.opLimit]
+		opsHasMore = true
+	}
+	if data.wsErr != nil {
+		data.workspaces = nil
+	}
+
+	return Snapshot{
+		OpID:        data.opID,
+		Divergent:   data.divergent,
+		Revisions:   data.revs,
+		GraphRows:   jj.BuildGraph(data.revs),
+		LogHasMore:  data.logHasMore,
+		WorkingCopy: data.wc,
+		WCFiles:     data.wcFiles,
+		Bookmarks:   data.bms,
+		Tags:        data.tags,
+		Remotes:     data.remotes,
+		Operations:  data.ops,
+		OpsHasMore:  opsHasMore,
+		Workspaces:  data.workspaces,
 	}
 }

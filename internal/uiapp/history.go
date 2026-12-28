@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"jjgo/internal/jj"
+	uquery "jjgo/internal/uiapp/query"
 )
 
 const historyLimit = 200
@@ -124,7 +125,7 @@ func (a *App) reloadHistoryEntries(initial bool) {
 			entries, err = client.FileHistoryWithRenames(ctx, query.opID, query.commitID, query.filePath, limit+1)
 			rowPaths = make(map[string]string, len(entries))
 			for _, entry := range entries {
-				rows = append(rows, jj.EvolutionEntry{Revision: entry.Revision, Time: shortTime(entry.AuthorTime)})
+				rows = append(rows, jj.EvolutionEntry{Revision: entry.Revision, Time: uquery.ShortTime(entry.AuthorTime)})
 				rowPaths[entry.CommitID] = entry.Path
 			}
 		}

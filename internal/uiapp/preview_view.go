@@ -114,7 +114,23 @@ func (a *App) setPreviewMode(p *ProjectUIState, mode PreviewMode, beforeRev, aft
 	}
 }
 
+type previewFetchResult struct {
+	beforeRes jj.FileContentResult
+	afterRes  jj.FileContentResult
+	beforeErr error
+	afterErr  error
+	kind      preview.Kind
+	beforeImg ui.ImageSource
+	afterImg  ui.ImageSource
+	bw, bh    int
+	aw, ah    int
+	beforeTxt string
+	afterTxt  string
+	langName  string
+}
+
 func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePath string, force bool) {
+	// 1. 校验目标并重置预览状态，记录本次加载代际与字节上限。
 	if p == nil || p.Project == nil || p.OpID == "" || afterRev == "" || !canRenderPreview(filePath) {
 		return
 	}
@@ -135,136 +151,142 @@ func (a *App) loadPreviewContent(p *ProjectUIState, beforeRev, afterRev, filePat
 	opID := p.OpID
 	ctx := p.bgContext()
 
+	// 2. 后台读取前后文件内容并按类型解码图片、SVG、结构化文本或源码。
 	a.goBG(func() {
-		afterRes, afterErr := client.FileShowBytes(ctx, opID, afterRev, filePath, maxBytes)
-		var beforeRes jj.FileContentResult
-		var beforeErr error
-		if beforeRev != "" {
-			beforeRes, beforeErr = client.FileShowBytes(ctx, opID, beforeRev, filePath, maxBytes)
-		} else {
-			beforeRes = jj.FileContentResult{Path: filePath, Missing: true}
-		}
-
-		kind := preview.DetectKind(filePath, afterRes.Data)
-		if len(afterRes.Data) == 0 && len(beforeRes.Data) > 0 {
-			kind = preview.DetectKind(filePath, beforeRes.Data)
-		}
-
-		var (
-			beforeImg, afterImg ui.ImageSource
-			bw, bh, aw, ah      int
-			beforeTxt, afterTxt string
-			langName            string
-		)
-
-		switch kind {
-		case preview.KindImage:
-			if !afterRes.Missing && !afterRes.Truncated && len(afterRes.Data) > 0 {
-				if bmp, err := ui.DecodeBitmap(afterRes.Data); err == nil {
-					afterImg = bmp
-					aw, ah = bmp.Size()
-				}
-			}
-			if !beforeRes.Missing && !beforeRes.Truncated && len(beforeRes.Data) > 0 {
-				if bmp, err := ui.DecodeBitmap(beforeRes.Data); err == nil {
-					beforeImg = bmp
-					bw, bh = bmp.Size()
-				}
-			}
-		case preview.KindSVG:
-			if !afterRes.Missing && !afterRes.Truncated && len(afterRes.Data) > 0 {
-				if svgDoc, err := ui.ParseSVG(afterRes.Data); err == nil {
-					afterImg = svgDoc
-				}
-			}
-			if !beforeRes.Missing && !beforeRes.Truncated && len(beforeRes.Data) > 0 {
-				if svgDoc, err := ui.ParseSVG(beforeRes.Data); err == nil {
-					beforeImg = svgDoc
-				}
-			}
-		case preview.KindStructured:
-			if !afterRes.Missing && !afterRes.Truncated {
-				afterTxt, langName = preview.FormatStructured(filePath, afterRes.Data)
-			}
-			if !beforeRes.Missing && !beforeRes.Truncated {
-				beforeTxt, langName = preview.FormatStructured(filePath, beforeRes.Data)
-			}
-		case preview.KindMarkdown:
-			if !afterRes.Missing && !afterRes.Truncated {
-				afterTxt = strings.ReplaceAll(string(afterRes.Data), "\r\n", "\n")
-			}
-			if !beforeRes.Missing && !beforeRes.Truncated {
-				beforeTxt = strings.ReplaceAll(string(beforeRes.Data), "\r\n", "\n")
-			}
-		case preview.KindCode:
-			if !afterRes.Missing && !afterRes.Truncated {
-				afterTxt = strings.ReplaceAll(string(afterRes.Data), "\r\n", "\n")
-			}
-			if !beforeRes.Missing && !beforeRes.Truncated {
-				beforeTxt = strings.ReplaceAll(string(beforeRes.Data), "\r\n", "\n")
-			}
-		}
-
+		res := fetchAndDecodePreview(ctx, client, opID, beforeRev, afterRev, filePath, maxBytes)
+		// 3. 回到主线程校验代际与 opID，释放原始字节并装配预览视图状态。
 		a.postUI(func() {
-			if a.isProjectClosed(p) || gen != p.Preview.Gen || opID != p.OpID {
-				return
-			}
-			p.Preview.Loading = false
-			if afterErr != nil {
-				p.Preview.Err = afterErr.Error()
-				return
-			}
-			if beforeErr != nil {
-				p.Preview.Err = beforeErr.Error()
-				return
-			}
-
-			beforeRes.Data = nil
-			afterRes.Data = nil
-			p.Preview.Kind = kind
-			p.Preview.BeforeContent = &beforeRes
-			p.Preview.AfterContent = &afterRes
-			p.Preview.BeforeImage = beforeImg
-			p.Preview.AfterImage = afterImg
-			p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH = bw, bh
-			p.Preview.AfterBitmapW, p.Preview.AfterBitmapH = aw, ah
-			if kind == preview.KindMarkdown {
-				p.Preview.BeforeText = beforeTxt
-				p.Preview.AfterText = afterTxt
-			} else {
-				p.Preview.BeforeText = ""
-				p.Preview.AfterText = ""
-			}
-
-			if kind == preview.KindStructured || kind == preview.KindCode {
-				lang := editor.LanguageFor(filePath)
-				if lang == nil && langName != "" {
-					lang = editor.LanguageNamed(langName)
-				}
-				p.Preview.AfterEditor.ReadOnly = true
-				p.Preview.AfterEditor.Buffer = editor.NewBuffer(afterTxt)
-				if lang != nil {
-					p.Preview.AfterEditor.Buffer.SetLanguage(lang)
-				}
-				p.Preview.BeforeEditor.ReadOnly = true
-				p.Preview.BeforeEditor.Buffer = editor.NewBuffer(beforeTxt)
-				if lang != nil {
-					p.Preview.BeforeEditor.Buffer.SetLanguage(lang)
-				}
-			}
-
-			if kind == preview.KindMarkdown {
-				p.Preview.BeforeMD = markdown.Options{
-					WrapCode:  true,
-					LoadImage: newRepoMarkdownImageLoader(client, opID, beforeRev, filePath, maxBytes),
-				}
-				p.Preview.AfterMD = markdown.Options{
-					WrapCode:  true,
-					LoadImage: newRepoMarkdownImageLoader(client, opID, afterRev, filePath, maxBytes),
-				}
-			}
+			a.applyPreviewFetchResult(p, gen, opID, client, beforeRev, afterRev, filePath, maxBytes, res)
 		})
 	})
+}
+
+func fetchAndDecodePreview(ctx context.Context, client *jj.Client, opID, beforeRev, afterRev, filePath string, maxBytes int64) *previewFetchResult {
+	var res previewFetchResult
+	res.afterRes, res.afterErr = client.FileShowBytes(ctx, opID, afterRev, filePath, maxBytes)
+	if beforeRev != "" {
+		res.beforeRes, res.beforeErr = client.FileShowBytes(ctx, opID, beforeRev, filePath, maxBytes)
+	} else {
+		res.beforeRes = jj.FileContentResult{Path: filePath, Missing: true}
+	}
+
+	res.kind = preview.DetectKind(filePath, res.afterRes.Data)
+	if len(res.afterRes.Data) == 0 && len(res.beforeRes.Data) > 0 {
+		res.kind = preview.DetectKind(filePath, res.beforeRes.Data)
+	}
+
+	switch res.kind {
+	case preview.KindImage:
+		res.afterImg, res.aw, res.ah = decodePreviewBitmap(res.afterRes)
+		res.beforeImg, res.bw, res.bh = decodePreviewBitmap(res.beforeRes)
+	case preview.KindSVG:
+		res.afterImg = decodePreviewSVG(res.afterRes)
+		res.beforeImg = decodePreviewSVG(res.beforeRes)
+	case preview.KindStructured:
+		if !res.afterRes.Missing && !res.afterRes.Truncated {
+			res.afterTxt, res.langName = preview.FormatStructured(filePath, res.afterRes.Data)
+		}
+		if !res.beforeRes.Missing && !res.beforeRes.Truncated {
+			res.beforeTxt, res.langName = preview.FormatStructured(filePath, res.beforeRes.Data)
+		}
+	case preview.KindMarkdown, preview.KindCode:
+		if !res.afterRes.Missing && !res.afterRes.Truncated {
+			res.afterTxt = strings.ReplaceAll(string(res.afterRes.Data), "\r\n", "\n")
+		}
+		if !res.beforeRes.Missing && !res.beforeRes.Truncated {
+			res.beforeTxt = strings.ReplaceAll(string(res.beforeRes.Data), "\r\n", "\n")
+		}
+	}
+	return &res
+}
+
+func decodePreviewBitmap(file jj.FileContentResult) (ui.ImageSource, int, int) {
+	if file.Missing || file.Truncated || len(file.Data) == 0 {
+		return nil, 0, 0
+	}
+	bmp, err := ui.DecodeBitmap(file.Data)
+	if err != nil {
+		return nil, 0, 0
+	}
+	w, h := bmp.Size()
+	return bmp, w, h
+}
+
+func decodePreviewSVG(file jj.FileContentResult) ui.ImageSource {
+	if file.Missing || file.Truncated || len(file.Data) == 0 {
+		return nil
+	}
+	svgDoc, err := ui.ParseSVG(file.Data)
+	if err != nil {
+		return nil
+	}
+	return svgDoc
+}
+
+func (a *App) applyPreviewFetchResult(
+	p *ProjectUIState,
+	gen uint64,
+	opID string,
+	client *jj.Client,
+	beforeRev, afterRev, filePath string,
+	maxBytes int64,
+	res *previewFetchResult,
+) {
+	if a.isProjectClosed(p) || gen != p.Preview.Gen || opID != p.OpID {
+		return
+	}
+	p.Preview.Loading = false
+	if res.afterErr != nil {
+		p.Preview.Err = res.afterErr.Error()
+		return
+	}
+	if res.beforeErr != nil {
+		p.Preview.Err = res.beforeErr.Error()
+		return
+	}
+
+	// 立即清空原始字节切片，避免大文件数据长期驻留 UI 状态。
+	res.beforeRes.Data = nil
+	res.afterRes.Data = nil
+	p.Preview.Kind = res.kind
+	p.Preview.BeforeContent = &res.beforeRes
+	p.Preview.AfterContent = &res.afterRes
+	p.Preview.BeforeImage = res.beforeImg
+	p.Preview.AfterImage = res.afterImg
+	p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH = res.bw, res.bh
+	p.Preview.AfterBitmapW, p.Preview.AfterBitmapH = res.aw, res.ah
+	if res.kind == preview.KindMarkdown {
+		p.Preview.BeforeText = res.beforeTxt
+		p.Preview.AfterText = res.afterTxt
+		p.Preview.BeforeMD = markdown.Options{
+			WrapCode:  true,
+			LoadImage: newRepoMarkdownImageLoader(client, opID, beforeRev, filePath, maxBytes),
+		}
+		p.Preview.AfterMD = markdown.Options{
+			WrapCode:  true,
+			LoadImage: newRepoMarkdownImageLoader(client, opID, afterRev, filePath, maxBytes),
+		}
+	} else {
+		p.Preview.BeforeText = ""
+		p.Preview.AfterText = ""
+	}
+
+	if res.kind == preview.KindStructured || res.kind == preview.KindCode {
+		lang := editor.LanguageFor(filePath)
+		if lang == nil && res.langName != "" {
+			lang = editor.LanguageNamed(res.langName)
+		}
+		p.Preview.AfterEditor.ReadOnly = true
+		p.Preview.AfterEditor.Buffer = editor.NewBuffer(res.afterTxt)
+		if lang != nil {
+			p.Preview.AfterEditor.Buffer.SetLanguage(lang)
+		}
+		p.Preview.BeforeEditor.ReadOnly = true
+		p.Preview.BeforeEditor.Buffer = editor.NewBuffer(res.beforeTxt)
+		if lang != nil {
+			p.Preview.BeforeEditor.Buffer.SetLanguage(lang)
+		}
+	}
 }
 
 func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string, maxBytes int64) func(string) (ui.ImageSource, error) {
@@ -327,197 +349,225 @@ func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, a
 func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout, readOnly bool) {
 	t := c.Theme()
 	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
-		components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
-		title := a.tr.T("diff.select_file")
-		if selectedFile != "" {
-			title = selectedFile
-		}
-		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		// 1. 渲染文件标题、只读徽章与“在工作副本中打开”入口。
+		a.renderPreviewHeaderTitle(c, p, afterRev, selectedFile, readOnly)
 
-		if readOnly && selectedFile != "" {
-			components.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), components.BadgeOptions{})
-			if p.WorkingCopy != nil && afterRev == p.WorkingCopy.CommitID {
-				if components.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), components.ButtonOutline).
-					Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-					p.WCSelectedFile = selectedFile
-					a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, selectedFile)
-					a.setActiveView(p, ViewWorkingCopy)
-				}
-			}
-		}
-
+		// 2. 支持渲染预览的文件显示 Diff/渲染/并排切换按钮。
 		if canRender {
-			ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				modeBtn := func(key string, m PreviewMode, label string) {
-					variant := components.ButtonOutline
-					if mode == m {
-						variant = components.ButtonSecondary
-					}
-					if components.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-						a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
-					}
-				}
-				modeBtn("pv-mode-diff", PreviewDiff, a.tr.T("preview.mode.diff"))
-				modeBtn("pv-mode-render", PreviewRender, a.tr.T("preview.mode.render"))
-				modeBtn("pv-mode-side", PreviewSideBySide, a.tr.T("preview.mode.side_by_side"))
-			})
+			a.renderPreviewModeToggle(c, p, beforeRev, afterRev, selectedFile, mode)
 		}
 
+		// 3. Diff 模式下渲染增删统计、块导航、归属开关、折叠开关与部分暂存入口。
 		if mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
-			added, deleted := p.DiffState.Stats()
-			if added > 0 || deleted > 0 {
-				ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					if added > 0 {
-						components.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
-					}
-					if deleted > 0 {
-						components.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
-					}
-				})
-			}
-
-			hunks := p.DiffState.Hunks()
-			chunkCount := len(hunks)
-			badgeKey := "diff.hunk_count"
-			if p.DiffLayout == editor.DiffSplit && p.SplitDiff.ready() {
-				chunkCount = len(p.SplitDiff.model.chunks)
-				badgeKey = "diff.chunk_count"
-			}
-			if chunkCount > 0 {
-				components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
-				if components.Button(c, a.tr.T("diff.prev_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-					a.stepDiffHunk(p, -1)
-				}
-				if components.Button(c, a.tr.T("diff.next_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-					a.stepDiffHunk(p, 1)
-				}
-			}
-
-			// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
-			if len(p.DiffAnnotations.source.patch.Hunks) > 0 {
-				blameVar := components.ButtonOutline
-				blameTip := a.tr.T("diff.annotate.show")
-				if p.DiffAnnotations.shown {
-					blameVar = components.ButtonSecondary
-					blameTip = a.tr.T("diff.annotate.hide")
-				}
-				blameBtn := components.Button(c.Key("diff-blame-toggle"), "", blameVar).
-					Padding(t.Space(0.75), t.Space(1.5)).
-					Label(a.tr.T("diff.blame")).
-					Tooltip(blameTip).
-					Children(func() {
-						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, lucide.Clock3()).Size(13, 13)
-							components.Text(c, a.tr.T("diff.blame")).FontSize(12)
-						})
-					})
-				a.attachDiffAnnotationsMenu(blameBtn, p)
-				if blameBtn.Clicked() {
-					a.toggleDiffAnnotations(p)
-				}
-			}
-
-			if p.DiffLayout == editor.DiffSplit && p.SplitDiff.hasCollapsibleGaps() {
-				allExp := p.SplitDiff.allGapsExpanded()
-				foldLabel := a.tr.T("diff.expand_all")
-				foldIcon := lucide.UnfoldVertical()
-				if allExp {
-					foldLabel = a.tr.T("diff.collapse_all")
-					foldIcon = lucide.FoldVertical()
-				}
-				if components.Button(c.Key("diff-fold-toggle"), "", components.ButtonGhost).
-					Padding(t.Space(0.75), t.Space(1.5)).
-					Label(foldLabel).
-					Tooltip(foldLabel).
-					Children(func() {
-						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, foldIcon).Size(13, 13)
-							components.Text(c, foldLabel).FontSize(12)
-						})
-					}).Clicked() {
-					p.SplitDiff.setAllGapsExpanded(!allExp)
-				}
-			}
-
-			partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
-			if partialEnabled {
-				components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
-					Padding(t.Space(0.75), t.Space(1.5)).
-					Disabled(p.Loading).
-					OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
-			}
-			if !readOnly {
-				if count := a.partialSelectionCount(p.ID); count > 0 {
-					components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.actions_short", count), components.ButtonPrimary).
-						Padding(t.Space(0.75), t.Space(1.5)).
-						Disabled(p.Loading).
-						OnClick(func() { a.openPartialBatchDialog(p) })
-				}
-			}
+			a.renderPreviewDiffMetaControls(c, p, afterRev, selectedFile, isRange, readOnly)
 		}
 
+		// 4. Diff 模式下渲染忽略空白与双栏/统一布局切换。
 		if mode == PreviewDiff {
-			wsVar := components.ButtonOutline
-			if p.DiffIgnoreWhitespace {
-				wsVar = components.ButtonSecondary
+			a.renderPreviewDiffViewControls(c, p, beforeRev, afterRev, selectedFile, isRange)
+		}
+
+		// 5. 渲染外部 Diff、外部打开与浮窗弹出按钮。
+		a.renderPreviewExternalControls(c, p, beforeRev, afterRev, selectedFile, isRange, inPopout)
+	})
+}
+
+func (a *App) renderPreviewHeaderTitle(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, readOnly bool) {
+	t := c.Theme()
+	components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
+	title := a.tr.T("diff.select_file")
+	if selectedFile != "" {
+		title = selectedFile
+	}
+	components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+
+	if readOnly && selectedFile != "" {
+		components.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), components.BadgeOptions{})
+		if p.WorkingCopy != nil && afterRev == p.WorkingCopy.CommitID {
+			if components.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), components.ButtonOutline).
+				Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+				p.WCSelectedFile = selectedFile
+				a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, selectedFile)
+				a.setActiveView(p, ViewWorkingCopy)
 			}
-			if components.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
-				Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
-				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-				p.DiffIgnoreWhitespace = !p.DiffIgnoreWhitespace
-				if selectedFile != "" {
-					if isRange {
-						a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, false)
-					} else {
-						a.loadSingleFileDiff(p, afterRev, selectedFile, false)
-					}
-				}
+		}
+	}
+}
+
+func (a *App) renderPreviewModeToggle(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode) {
+	t := c.Theme()
+	ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		modeBtn := func(key string, m PreviewMode, label string) {
+			variant := components.ButtonOutline
+			if mode == m {
+				variant = components.ButtonSecondary
 			}
-			ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				splitVar := components.ButtonOutline
-				unifiedVar := components.ButtonOutline
-				if p.DiffLayout == editor.DiffSplit {
-					splitVar = components.ButtonSecondary
-				} else {
-					unifiedVar = components.ButtonSecondary
-				}
-				if components.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-					a.setDiffLayout(p, editor.DiffSplit)
-				}
-				if components.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-					a.setDiffLayout(p, editor.DiffUnified)
-				}
+			if components.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+				a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
+			}
+		}
+		modeBtn("pv-mode-diff", PreviewDiff, a.tr.T("preview.mode.diff"))
+		modeBtn("pv-mode-render", PreviewRender, a.tr.T("preview.mode.render"))
+		modeBtn("pv-mode-side", PreviewSideBySide, a.tr.T("preview.mode.side_by_side"))
+	})
+}
+
+func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, isRange, readOnly bool) {
+	t := c.Theme()
+	added, deleted := p.DiffState.Stats()
+	if added > 0 || deleted > 0 {
+		ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+			if added > 0 {
+				components.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+			}
+			if deleted > 0 {
+				components.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+			}
+		})
+	}
+
+	chunkCount := len(p.DiffState.Hunks())
+	badgeKey := "diff.hunk_count"
+	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.ready() {
+		chunkCount = len(p.SplitDiff.model.Chunks)
+		badgeKey = "diff.chunk_count"
+	}
+	if chunkCount > 0 {
+		components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
+		if components.Button(c, a.tr.T("diff.prev_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.stepDiffHunk(p, -1)
+		}
+		if components.Button(c, a.tr.T("diff.next_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.stepDiffHunk(p, 1)
+		}
+	}
+
+	// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
+	if len(p.DiffAnnotations.source.patch.Hunks) > 0 {
+		blameVar := components.ButtonOutline
+		blameTip := a.tr.T("diff.annotate.show")
+		if p.DiffAnnotations.shown {
+			blameVar = components.ButtonSecondary
+			blameTip = a.tr.T("diff.annotate.hide")
+		}
+		blameBtn := components.Button(c.Key("diff-blame-toggle"), "", blameVar).
+			Padding(t.Space(0.75), t.Space(1.5)).
+			Label(a.tr.T("diff.blame")).
+			Tooltip(blameTip).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.Clock3()).Size(13, 13)
+					components.Text(c, a.tr.T("diff.blame")).FontSize(12)
+				})
 			})
+		a.attachDiffAnnotationsMenu(blameBtn, p)
+		if blameBtn.Clicked() {
+			a.toggleDiffAnnotations(p)
 		}
+	}
 
-		if selectedFile != "" {
-			if components.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), components.ButtonGhost).
-				Tooltip(a.tr.T("diff.open_external_tip")).
-				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-				a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange)
-			}
-			if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
-				Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
-				a.openPreviewFileExternal(p, selectedFile)
-			}
+	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.hasCollapsibleGaps() {
+		allExp := p.SplitDiff.allGapsExpanded()
+		foldLabel := a.tr.T("diff.expand_all")
+		foldIcon := lucide.UnfoldVertical()
+		if allExp {
+			foldLabel = a.tr.T("diff.collapse_all")
+			foldIcon = lucide.FoldVertical()
 		}
+		if components.Button(c.Key("diff-fold-toggle"), "", components.ButtonGhost).
+			Padding(t.Space(0.75), t.Space(1.5)).
+			Label(foldLabel).
+			Tooltip(foldLabel).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, foldIcon).Size(13, 13)
+					components.Text(c, foldLabel).FontSize(12)
+				})
+			}).Clicked() {
+			p.SplitDiff.setAllGapsExpanded(!allExp)
+		}
+	}
 
-		if !a.diffPopout.open && !inPopout {
-			popLabel := a.tr.T("diff.popout")
-			if components.Button(c.Key("diff-popout"), "", components.ButtonGhost).
+	if !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil {
+		components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
+			Padding(t.Space(0.75), t.Space(1.5)).
+			Disabled(p.Loading).
+			OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
+	}
+	if !readOnly {
+		if count := a.partialSelectionCount(p.ID); count > 0 {
+			components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.actions_short", count), components.ButtonPrimary).
 				Padding(t.Space(0.75), t.Space(1.5)).
-				Label(popLabel).
-				Tooltip(popLabel).
-				Children(func() {
-					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.PictureInPicture2()).Size(13, 13)
-						components.Text(c, popLabel).FontSize(12)
-					})
-				}).Clicked() {
-				a.openDiffPopout()
+				Disabled(p.Loading).
+				OnClick(func() { a.openPartialBatchDialog(p) })
+		}
+	}
+}
+
+func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	t := c.Theme()
+	wsVar := components.ButtonOutline
+	if p.DiffIgnoreWhitespace {
+		wsVar = components.ButtonSecondary
+	}
+	if components.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
+		Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
+		Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		p.DiffIgnoreWhitespace = !p.DiffIgnoreWhitespace
+		if selectedFile != "" {
+			if isRange {
+				a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, false)
+			} else {
+				a.loadSingleFileDiff(p, afterRev, selectedFile, false)
 			}
+		}
+	}
+	ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		splitVar := components.ButtonOutline
+		unifiedVar := components.ButtonOutline
+		if p.DiffLayout == editor.DiffSplit {
+			splitVar = components.ButtonSecondary
+		} else {
+			unifiedVar = components.ButtonSecondary
+		}
+		if components.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.setDiffLayout(p, editor.DiffSplit)
+		}
+		if components.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.setDiffLayout(p, editor.DiffUnified)
 		}
 	})
+}
+
+func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
+	t := c.Theme()
+	if selectedFile != "" {
+		if components.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), components.ButtonGhost).
+			Tooltip(a.tr.T("diff.open_external_tip")).
+			Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange)
+		}
+		if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
+			Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+			a.openPreviewFileExternal(p, selectedFile)
+		}
+	}
+
+	if !a.diffPopout.open && !inPopout {
+		popLabel := a.tr.T("diff.popout")
+		if components.Button(c.Key("diff-popout"), "", components.ButtonGhost).
+			Padding(t.Space(0.75), t.Space(1.5)).
+			Label(popLabel).
+			Tooltip(popLabel).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.PictureInPicture2()).Size(13, 13)
+					components.Text(c, popLabel).FontSize(12)
+				})
+			}).Clicked() {
+			a.openDiffPopout()
+		}
+	}
 }
 
 func (a *App) openExternalDiffTool(p *ProjectUIState, beforeRev, afterRev, rel string, isRange bool) {
@@ -640,32 +690,46 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	}).SplitReset(50).Fill()
 }
 
+type previewSideView struct {
+	content *jj.FileContentResult
+	img     ui.ImageSource
+	imgW    int
+	imgH    int
+	mdText  string
+	mdOpts  *markdown.Options
+	edState *editor.State
+}
+
+func pickPreviewSide(p *ProjectUIState, isBefore bool) previewSideView {
+	if isBefore {
+		return previewSideView{
+			content: p.Preview.BeforeContent,
+			img:     p.Preview.BeforeImage,
+			imgW:    p.Preview.BeforeBitmapW,
+			imgH:    p.Preview.BeforeBitmapH,
+			mdText:  p.Preview.BeforeText,
+			mdOpts:  &p.Preview.BeforeMD,
+			edState: &p.Preview.BeforeEditor,
+		}
+	}
+	return previewSideView{
+		content: p.Preview.AfterContent,
+		img:     p.Preview.AfterImage,
+		imgW:    p.Preview.AfterBitmapW,
+		imgH:    p.Preview.AfterBitmapH,
+		mdText:  p.Preview.AfterText,
+		mdOpts:  &p.Preview.AfterMD,
+		edState: &p.Preview.AfterEditor,
+	}
+}
+
 func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore bool, selectedFile string) {
 	t := c.Theme()
-	var content *jj.FileContentResult
-	var img ui.ImageSource
-	var imgW, imgH int
-	var mdText string
-	var mdOpts *markdown.Options
-	var edState *editor.State
+	// 1. 选取当前侧（Before/After）的内容、图像与编辑器状态。
+	side := pickPreviewSide(p, isBefore)
 
-	if isBefore {
-		content = p.Preview.BeforeContent
-		img = p.Preview.BeforeImage
-		imgW, imgH = p.Preview.BeforeBitmapW, p.Preview.BeforeBitmapH
-		mdText = p.Preview.BeforeText
-		mdOpts = &p.Preview.BeforeMD
-		edState = &p.Preview.BeforeEditor
-	} else {
-		content = p.Preview.AfterContent
-		img = p.Preview.AfterImage
-		imgW, imgH = p.Preview.AfterBitmapW, p.Preview.AfterBitmapH
-		mdText = p.Preview.AfterText
-		mdOpts = &p.Preview.AfterMD
-		edState = &p.Preview.AfterEditor
-	}
-
-	if content == nil || content.Missing {
+	// 2. 处理缺失与截断占位状态。
+	if side.content == nil || side.content.Missing {
 		msgKey := "preview.missing_after"
 		if isBefore {
 			msgKey = "preview.missing_before"
@@ -676,7 +740,7 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 		return
 	}
 
-	if content.Truncated {
+	if side.content.Truncated {
 		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
 			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
 			components.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
@@ -687,59 +751,142 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 		return
 	}
 
+	// 3. 按文件类型渲染 Markdown、位图（维护 0->1->2 像素释放状态机）、SVG、源码或二进制占位。
 	switch p.Preview.Kind {
 	case preview.KindMarkdown:
 		ui.Scroll(c).Fill().Padding(t.Space(3)).Children(func() {
-			markdown.View(c, mdText, mdOpts).FillWidth()
+			markdown.View(c, side.mdText, side.mdOpts).FillWidth()
 		})
 	case preview.KindImage:
-		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Text(c, a.tr.Tf("preview.image_dims", imgW, imgH, preview.FormatByteSize(content.SizeBytes))).
-				FontSize(12).TextColor(t.TextMuted)
-			if img != nil {
-				if bmp, ok := img.(*ui.Bitmap); ok {
-					state := &p.Preview.AfterBitmapState
-					if isBefore {
-						state = &p.Preview.BeforeBitmapState
-					}
-					switch *state {
-					case 0:
-						*state = 1
-					case 1:
-						bmp.ReleasePixels()
-						*state = 2
-					}
-				}
-				ui.Image(c, img).Fit(ui.Contain).Fill().MinHeight(120)
-			} else {
-				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
-			}
-		})
+		a.renderPreviewBitmapSide(c, p, isBefore, side)
 	case preview.KindSVG:
 		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(content.SizeBytes))).
+			components.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(side.content.SizeBytes))).
 				FontSize(12).TextColor(t.TextMuted)
-			if img != nil {
-				ui.Image(c, img).Fit(ui.Contain).Fill().MinHeight(120)
+			if side.img != nil {
+				ui.Image(c, side.img).Fit(ui.Contain).Fill().MinHeight(120)
 			} else {
 				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
 			}
 		})
-	case preview.KindStructured:
-		edState.Theme = a.theme.Editor
-		edState.Font = a.theme.MonoFont
-		edState.ReadOnly = true
-		editor.View(c, edState).Fill()
 	case preview.KindBinary:
 		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
 			components.Badge(c, "BINARY", components.BadgeOptions{Tone: components.BadgeWarning})
-			components.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(content.SizeBytes))).TextColor(t.TextMuted)
+			components.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(side.content.SizeBytes))).TextColor(t.TextMuted)
 		})
 	default:
-		// 纯代码文件：若用户选择了渲染/并排模式，则显示只读高亮源码视图
-		edState.Theme = a.theme.Editor
-		edState.Font = a.theme.MonoFont
-		edState.ReadOnly = true
-		editor.View(c, edState).Fill()
+		// 结构化文件与纯代码文件：显示只读高亮源码视图。
+		side.edState.Theme = a.theme.Editor
+		side.edState.Font = a.theme.MonoFont
+		side.edState.ReadOnly = true
+		editor.View(c, side.edState).Fill()
 	}
+}
+
+func (a *App) renderPreviewBitmapSide(c *ui.Context, p *ProjectUIState, isBefore bool, side previewSideView) {
+	t := c.Theme()
+	ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+		components.Text(c, a.tr.Tf("preview.image_dims", side.imgW, side.imgH, preview.FormatByteSize(side.content.SizeBytes))).
+			FontSize(12).TextColor(t.TextMuted)
+		if side.img == nil {
+			components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+			return
+		}
+		if bmp, ok := side.img.(*ui.Bitmap); ok {
+			state := &p.Preview.AfterBitmapState
+			if isBefore {
+				state = &p.Preview.BeforeBitmapState
+			}
+			// 首帧上传纹理后再于次帧释放 CPU 像素缓冲（0 -> 1 -> 2）。
+			switch *state {
+			case 0:
+				*state = 1
+			case 1:
+				bmp.ReleasePixels()
+				*state = 2
+			}
+		}
+		ui.Image(c, side.img).Fit(ui.Contain).Fill().MinHeight(120)
+	})
+}
+
+func (a *App) renderDiffBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	a.renderDiffBodyEx(c, p, beforeRev, afterRev, selectedFile, isRange, false)
+}
+
+func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, readOnly bool) {
+	t := c.Theme()
+	if p.DiffLoading {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T("diff.loading")).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.DiffErr != "" {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, p.DiffErr).TextColor(t.Danger)
+		})
+		return
+	}
+	if p.DiffResult == nil {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.DiffResult.Binary {
+		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
+			components.Badge(c, "BINARY", components.BadgeOptions{Tone: components.BadgeWarning})
+			components.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted)
+		})
+		return
+	}
+	if p.DiffResult.Truncated {
+		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
+			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
+			components.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
+			if components.Button(c, a.tr.T("diff.force_load"), components.ButtonPrimary).Clicked() {
+				if isRange {
+					a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, true)
+				} else {
+					a.loadSingleFileDiff(p, afterRev, selectedFile, true)
+				}
+			}
+		})
+		return
+	}
+	if p.DiffResult.Patch == "" {
+		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
+			components.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+		})
+		return
+	}
+
+	p.DiffState.Layout = p.DiffLayout
+	p.DiffState.Theme = a.theme.Editor
+	p.DiffState.Font = a.theme.MonoFont
+	partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
+	p.DiffState.LineSelection = partialEnabled
+	a.renderDiffAnnotations(c, p)
+	a.renderAnnotatedDiffEx(c, p, afterRev, selectedFile, partialEnabled)
+}
+
+func (a *App) stepDiffHunk(p *ProjectUIState, delta int) {
+	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.ready() {
+		p.SplitDiff.stepChunk(delta)
+		return
+	}
+	hunks := p.DiffState.Hunks()
+	if len(hunks) == 0 {
+		return
+	}
+	cur, _ := p.DiffState.CurrentHunk()
+	next := cur + delta
+	if next < 0 {
+		next = len(hunks) - 1
+	} else if next >= len(hunks) {
+		next = 0
+	}
+	p.DiffState.GoToHunk(next)
+	p.DiffState.Focus()
 }

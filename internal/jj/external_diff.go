@@ -10,6 +10,36 @@ import (
 // ErrNoDiffEditorConfigured 表示仓库与用户 JJ 配置中均未设置 ui.diff-editor。
 var ErrNoDiffEditorConfigured = errors.New("ui.diff-editor is not configured")
 
+// OpenExternalDiff 使用配置的 ui.diff-editor 运行 `jj diff --tool`。
+func (c *Client) OpenExternalDiff(ctx context.Context, opID, fromRev, toRev, commitID, filePath string, ignoreWhitespace bool) error {
+	tool, err := c.ResolveDiffEditor(ctx)
+	if err != nil {
+		return err
+	}
+	args, err := ExternalDiffArgs(tool, opID, fromRev, toRev, commitID, filePath, ignoreWhitespace)
+	if err != nil {
+		return err
+	}
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:     c.RepoPath,
+		Args:    args,
+		Timeout: externalToolTimeout,
+	})
+	return resultError("jj diff --tool", res)
+}
+
+// ResolveDiffEditor 优先从仓库作用域解析 ui.diff-editor，其次回退到用户作用域。
+func (c *Client) ResolveDiffEditor(ctx context.Context) (string, error) {
+	if snap, err := ReadJJConfig(ctx, c.Runner, c.RepoPath, "repo"); err == nil && strings.TrimSpace(snap.DiffEditor) != "" {
+		return strings.TrimSpace(snap.DiffEditor), nil
+	}
+	snap, err := ReadJJConfig(ctx, c.Runner, c.RepoPath, "user")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(snap.DiffEditor), nil
+}
+
 // ExternalDiffArgs 根据配置的 ui.diff-editor 值构造 `jj diff --tool ...` 的参数。
 func ExternalDiffArgs(configuredTool, opID, fromRev, toRev, commitID, filePath string, ignoreWhitespace bool) ([]string, error) {
 	tool := strings.TrimSpace(configuredTool)
@@ -55,34 +85,4 @@ func ExternalDiffArgs(configuredTool, opID, fromRev, toRev, commitID, filePath s
 		args = append(args, "--", filesetPath(norm))
 	}
 	return args, nil
-}
-
-// ResolveDiffEditor 优先从仓库作用域解析 ui.diff-editor，其次回退到用户作用域。
-func (c *Client) ResolveDiffEditor(ctx context.Context) (string, error) {
-	if snap, err := ReadJJConfig(ctx, c.Runner, c.RepoPath, "repo"); err == nil && strings.TrimSpace(snap.DiffEditor) != "" {
-		return strings.TrimSpace(snap.DiffEditor), nil
-	}
-	snap, err := ReadJJConfig(ctx, c.Runner, c.RepoPath, "user")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(snap.DiffEditor), nil
-}
-
-// OpenExternalDiff 使用配置的 ui.diff-editor 运行 `jj diff --tool`。
-func (c *Client) OpenExternalDiff(ctx context.Context, opID, fromRev, toRev, commitID, filePath string, ignoreWhitespace bool) error {
-	tool, err := c.ResolveDiffEditor(ctx)
-	if err != nil {
-		return err
-	}
-	args, err := ExternalDiffArgs(tool, opID, fromRev, toRev, commitID, filePath, ignoreWhitespace)
-	if err != nil {
-		return err
-	}
-	res := c.Runner.Run(ctx, RunRequest{
-		Dir:     c.RepoPath,
-		Args:    args,
-		Timeout: externalToolTimeout,
-	})
-	return resultError("jj diff --tool", res)
 }

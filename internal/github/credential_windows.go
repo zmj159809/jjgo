@@ -5,14 +5,40 @@ package github
 import (
 	"encoding/base64"
 	"errors"
-	"golang.org/x/sys/windows"
 	"os/exec"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 // CanRemember 报告当前平台是否支持持久化加密保存 GitHub PAT。
 const CanRemember = true
+
+// Seal 使用 Windows DPAPI 加密 GitHub PAT 并返回 Base64 编码字符串。
+func Seal(t string) (string, error) {
+	if !validToken(t) {
+		return "", errors.New("invalid GitHub PAT")
+	}
+	b := []byte(t)
+	defer clear(b)
+	cipher, e := dpapi(b, true)
+	return base64.StdEncoding.EncodeToString(cipher), e
+}
+
+// Unseal 使用 Windows DPAPI 解密此前通过 Seal 保存的 Base64 编码 GitHub PAT。
+func Unseal(s string) (string, error) {
+	if len(s) > 24000 {
+		return "", errors.New("invalid saved PAT")
+	}
+	b, e := base64.StdEncoding.DecodeString(s)
+	if e != nil {
+		return "", errors.New("invalid saved PAT")
+	}
+	plain, e := dpapi(b, false)
+	defer clear(plain)
+	return string(plain), e
+}
 
 func hideWindow(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
@@ -38,27 +64,4 @@ func dpapi(data []byte, encrypt bool) ([]byte, error) {
 	b := unsafe.Slice(out.Data, out.Size)
 	defer clear(b)
 	return append([]byte(nil), b...), nil
-}
-// Seal 使用 Windows DPAPI 加密 GitHub PAT 并返回 Base64 编码字符串。
-func Seal(t string) (string, error) {
-	if !validToken(t) {
-		return "", errors.New("invalid GitHub PAT")
-	}
-	b := []byte(t)
-	defer clear(b)
-	cipher, e := dpapi(b, true)
-	return base64.StdEncoding.EncodeToString(cipher), e
-}
-// Unseal 使用 Windows DPAPI 解密此前通过 Seal 保存的 Base64 编码 GitHub PAT。
-func Unseal(s string) (string, error) {
-	if len(s) > 24000 {
-		return "", errors.New("invalid saved PAT")
-	}
-	b, e := base64.StdEncoding.DecodeString(s)
-	if e != nil {
-		return "", errors.New("invalid saved PAT")
-	}
-	plain, e := dpapi(b, false)
-	defer clear(plain)
-	return string(plain), e
 }

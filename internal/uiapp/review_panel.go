@@ -27,6 +27,7 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 
 	ui.Column(c).Key("review-panel").FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).
 		Background(t.Surface).Border(1, a.reviewBorderColor(eff)).Radius(t.Radius).Children(func() {
+		// 1. 若审核存储异常则显示警告条。
 		if p.ReviewStoreErr != "" {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
 				Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
@@ -34,93 +35,117 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 				components.Text(c, a.tr.Tf("review.store_error", p.ReviewStoreErr)).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
 			})
 		}
-		ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Wrap().Children(func() {
-			components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(a.reviewStatusColor(eff))
-			components.Text(c, a.tr.T("review.title")).Bold().FontSize(12)
-			a.renderReviewBadge(c, "rev-panel-badge", eff)
-
-			if totalFiles > 0 {
-				components.Badge(c.Key("rev-files-progress"), a.tr.Tf("review.files_progress", doneFiles, totalFiles), components.BadgeOptions{
-					Tone: components.BadgeNeutral,
-				})
-			}
-
-			ui.Spacer(c)
-
-			// 三态分段按钮：Unreviewed | Confirmed | Pending
-			ui.Row(c.Key("rev-state-group")).Padding(2, 3).Gap(2).AlignItems(ui.Center).
-				Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-				stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {
-					variant := components.ButtonGhost
-					if eff == activeMatch {
-						variant = components.ButtonToolbar
-					}
-					if components.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
-						a.saveRevisionReview(p, rev, func(store *review.Store, resolved jj.Revision) error {
-							return store.SetStatus(resolved, st, reviewer)
-						}, nil)
-					}
-				}
-				stateBtn("rev-btn-unreviewed", review.StatusUnreviewed, review.EffectiveUnreviewed, a.tr.T("review.action.unreviewed"))
-				stateBtn("rev-btn-pending", review.StatusPending, review.EffectivePending, a.tr.T("review.action.pending"))
-				stateBtn("rev-btn-confirmed", review.StatusConfirmed, review.EffectiveConfirmed, a.tr.T("review.action.confirmed"))
-			})
-
-			if components.Button(c.Key("rev-export-md"), "", components.ButtonGhost).
-				Size(24, 24).Padding(0).Center().Radius(4).
-				Label(a.tr.T("review.export_md")).
-				Tooltip(a.tr.T("review.export_md")).
-				Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).
-				Clicked() {
-				md := review.ExportMarkdown(p.Name, p.Revisions, p.ReviewStore, a.cfg.SelfEmailAliases)
-				c.WriteClipboard(md)
-				msg := a.tr.T("toast.review_exported")
-				p.ToastMsg = msg
-				a.pushToast(components.ToastSuccess, msg)
-			}
-		})
-
+		// 2. 渲染标题、状态徽章、进度、三态分段按钮与导出入口。
+		a.renderReviewPanelHeader(c, p, &rev, eff, doneFiles, totalFiles, reviewer, canEdit)
+		// 3. 若审核记录已过期则渲染对比横幅。
 		if eff == review.EffectiveStale && recPtr != nil {
-			shortOld := recPtr.ReviewedCommitID
-			if len(shortOld) > 8 {
-				shortOld = shortOld[:8]
-			}
-			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
-				Background(t.Background).Border(1, a.theme.ReviewStale).Radius(t.Radius).Children(func() {
-				components.Icon(c, lucide.TriangleAlert()).Size(13, 13).TextColor(a.theme.ReviewStale)
-				components.Text(c, a.tr.Tf("review.stale_banner", shortOld)).FontSize(12).TextColor(a.theme.ReviewStale).Grow(1).MinWidth(0)
-				if components.Button(c.Key("rev-stale-cmp"), a.tr.T("review.stale_compare"), components.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.openCompare(p, recPtr.ReviewedCommitID, rev.CommitID)
-				}
+			a.renderReviewStaleBanner(c, p, &rev, recPtr)
+		}
+		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		// 4. 渲染审核备注输入框与保存按钮。
+		a.renderReviewNoteRow(c, p, &rev, reviewer, canEdit)
+	})
+}
+
+func (a *App) renderReviewPanelHeader(
+	c *ui.Context,
+	p *ProjectUIState,
+	rev *jj.Revision,
+	eff review.EffectiveStatus,
+	doneFiles, totalFiles int,
+	reviewer string,
+	canEdit bool,
+) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Wrap().Children(func() {
+		components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(a.reviewStatusColor(eff))
+		components.Text(c, a.tr.T("review.title")).Bold().FontSize(12)
+		a.renderReviewBadge(c, "rev-panel-badge", eff)
+
+		if totalFiles > 0 {
+			components.Badge(c.Key("rev-files-progress"), a.tr.Tf("review.files_progress", doneFiles, totalFiles), components.BadgeOptions{
+				Tone: components.BadgeNeutral,
 			})
 		}
 
-		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		ui.Spacer(c)
 
-		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Start).Children(func() {
-			ui.Column(c).Key("rev-note-wrap").Grow(1).MinWidth(0).Children(func() {
-				inp := components.TextBox(c, &p.ReviewNoteText, components.TextBoxOptions{Multiline: true}).
-					Placeholder(a.tr.T("review.note_placeholder")).
-					Lines(1, 3).
-					FillWidth()
-				if inp.Changed() {
-					p.ReviewNoteDirty = true
+		// 三态分段按钮：Unreviewed | Confirmed | Pending
+		ui.Row(c.Key("rev-state-group")).Padding(2, 3).Gap(2).AlignItems(ui.Center).
+			Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+			stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {
+				variant := components.ButtonGhost
+				if eff == activeMatch {
+					variant = components.ButtonToolbar
 				}
-			})
-			if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
-				Padding(t.Space(0.75), t.Space(1.75)).Disabled(!canEdit).Clicked() {
-				note := p.ReviewNoteText
-				a.saveRevisionReview(p, rev, func(store *review.Store, resolved jj.Revision) error {
-					return store.SetNote(resolved, note, reviewer)
-				}, func() {
-					if p.ReviewNoteChangeID == rev.ChangeID && p.ReviewNoteText == note {
-						p.ReviewNoteDirty = false
-						p.syncReviewNoteFromStore(p.selectedRevision())
-					}
-				})
+				if components.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
+					a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
+						return store.SetStatus(resolved, st, reviewer)
+					}, nil)
+				}
+			}
+			stateBtn("rev-btn-unreviewed", review.StatusUnreviewed, review.EffectiveUnreviewed, a.tr.T("review.action.unreviewed"))
+			stateBtn("rev-btn-pending", review.StatusPending, review.EffectivePending, a.tr.T("review.action.pending"))
+			stateBtn("rev-btn-confirmed", review.StatusConfirmed, review.EffectiveConfirmed, a.tr.T("review.action.confirmed"))
+		})
+
+		if components.Button(c.Key("rev-export-md"), "", components.ButtonGhost).
+			Size(24, 24).Padding(0).Center().Radius(4).
+			Label(a.tr.T("review.export_md")).
+			Tooltip(a.tr.T("review.export_md")).
+			Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).
+			Clicked() {
+			md := review.ExportMarkdown(p.Name, p.Revisions, p.ReviewStore, a.cfg.SelfEmailAliases)
+			c.WriteClipboard(md)
+			msg := a.tr.T("toast.review_exported")
+			p.ToastMsg = msg
+			a.pushToast(components.ToastSuccess, msg)
+		}
+	})
+}
+
+func (a *App) renderReviewStaleBanner(c *ui.Context, p *ProjectUIState, rev *jj.Revision, recPtr *review.Record) {
+	t := c.Theme()
+	shortOld := recPtr.ReviewedCommitID
+	if len(shortOld) > 8 {
+		shortOld = shortOld[:8]
+	}
+	ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
+		Background(t.Background).Border(1, a.theme.ReviewStale).Radius(t.Radius).Children(func() {
+		components.Icon(c, lucide.TriangleAlert()).Size(13, 13).TextColor(a.theme.ReviewStale)
+		components.Text(c, a.tr.Tf("review.stale_banner", shortOld)).FontSize(12).TextColor(a.theme.ReviewStale).Grow(1).MinWidth(0)
+		if components.Button(c.Key("rev-stale-cmp"), a.tr.T("review.stale_compare"), components.ButtonOutline).
+			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+			a.openCompare(p, recPtr.ReviewedCommitID, rev.CommitID)
+		}
+	})
+}
+
+func (a *App) renderReviewNoteRow(c *ui.Context, p *ProjectUIState, rev *jj.Revision, reviewer string, canEdit bool) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Start).Children(func() {
+		ui.Column(c).Key("rev-note-wrap").Grow(1).MinWidth(0).Children(func() {
+			inp := components.TextBox(c, &p.ReviewNoteText, components.TextBoxOptions{Multiline: true}).
+				Placeholder(a.tr.T("review.note_placeholder")).
+				Lines(1, 3).
+				FillWidth()
+			if inp.Changed() {
+				p.ReviewNoteDirty = true
 			}
 		})
+		if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
+			Padding(t.Space(0.75), t.Space(1.75)).Disabled(!canEdit).Clicked() {
+			note := p.ReviewNoteText
+			changeID := rev.ChangeID
+			a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
+				return store.SetNote(resolved, note, reviewer)
+			}, func() {
+				if p.ReviewNoteChangeID == changeID && p.ReviewNoteText == note {
+					p.ReviewNoteDirty = false
+					p.syncReviewNoteFromStore(p.selectedRevision())
+				}
+			})
+		}
 	})
 }
 

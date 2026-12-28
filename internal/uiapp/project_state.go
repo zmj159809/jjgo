@@ -11,6 +11,7 @@ import (
 	"github.com/oneo-me/onevra/source/components/command"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
+	"jjgo/internal/uiapp/query"
 	"jjgo/internal/workspace"
 )
 
@@ -176,7 +177,7 @@ type ProjectUIState struct {
 	OpShowLoading    bool
 	OpShowErr        string
 	OpsShowSnapshots bool
-	OpsPagination    opsPaginationState
+	OpsPagination    query.OpsPaginationState
 	opsPageCache     opsPageViewCache
 	OpsAbandonBackup *opsAbandonBackup
 	opsForceReplace  bool
@@ -378,7 +379,7 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		FileSplitRatio:         30,
 		CompareFileSelectedRow: -1,
 		OpSelectedRow:          -1,
-		OpsPagination:          opsPaginationState{TimeUnit: opsTimeDay, Page: 1, PageSize: defaultOpsPageSize},
+		OpsPagination:          query.OpsPaginationState{TimeUnit: query.OpsTimeDay, Page: 1, PageSize: query.DefaultOpsPageSize},
 		wcCheckPtrs:            make(map[string]*bool),
 		reviewCheckPtrs:        make(map[string]*bool),
 		DiffLayout:             diffLayout,
@@ -1025,9 +1026,9 @@ func (p *ProjectUIState) tryPrependFullOperations(opID string, incoming []jj.Ope
 	}
 	p.OpsPagination.LoadGen++
 	p.OpsPagination.LoadingAll = false
-	p.OpsPagination.LoadingKind = opsLoadNone
-	p.OpsPagination.FailedKind = opsLoadNone
-	p.OpsPagination.FailedIntent = opsLoadIntentNone
+	p.OpsPagination.LoadingKind = query.OpsLoadNone
+	p.OpsPagination.FailedKind = query.OpsLoadNone
+	p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
 	p.OpsPagination.LoadErr = ""
 	if isFull {
 		p.OpsPagination.HasMore = false
@@ -1088,9 +1089,9 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		p.Operations = snap.Operations
 		p.OpsPagination.LoadGen++
 		p.OpsPagination.LoadingAll = false
-		p.OpsPagination.LoadingKind = opsLoadNone
-		p.OpsPagination.FailedKind = opsLoadNone
-		p.OpsPagination.FailedIntent = opsLoadIntentNone
+		p.OpsPagination.LoadingKind = query.OpsLoadNone
+		p.OpsPagination.FailedKind = query.OpsLoadNone
+		p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
 		p.OpsPagination.LoadErr = ""
 		p.OpsPagination.HasMore = snap.OpsHasMore
 		if !snap.OpsHasMore {

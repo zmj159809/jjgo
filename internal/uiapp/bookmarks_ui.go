@@ -115,119 +115,135 @@ func (a *App) renderRefsSidebar(c *ui.Context, p *ProjectUIState) {
 		sidebar.Background(a.theme.SidebarBg)
 	}
 	sidebar.Children(func() {
-		searchStrip := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center)
-		if !useBackdrop {
-			searchStrip.Background(t.Surface)
-		}
-		searchStrip.Children(func() {
-			ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
-				components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
-					LeadingIcon: lucide.Search(),
-				}).Placeholder(a.tr.T("refs.search_placeholder")).FillWidth()
+		// 1. 渲染顶部搜索框与新建书签按钮。
+		a.renderRefsSearchBar(c, p, useBackdrop)
+		ui.Box(c).FillWidth().Height(1).Background(t.Border)
+
+		// 2. 获取缓存后的引用集合，依次渲染工作区、本地/远端书签与标签分组。
+		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
+		refs := a.cachedRefsSidebar(p, query)
+		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
+			a.renderRefsWorkspacesSection(c, p, refs.workspaces)
+			a.renderRefsBookmarksSection(c, p, refs, query != "")
+			a.renderRefsTagsSection(c, p, refs.tags)
+		})
+	})
+}
+
+func (a *App) renderRefsSearchBar(c *ui.Context, p *ProjectUIState, useBackdrop bool) {
+	t := c.Theme()
+	searchStrip := ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center)
+	if !useBackdrop {
+		searchStrip.Background(t.Surface)
+	}
+	searchStrip.Children(func() {
+		ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
+			components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
+				LeadingIcon: lucide.Search(),
+			}).Placeholder(a.tr.T("refs.search_placeholder")).FillWidth()
+		})
+		createBtn := components.Button(c.Key("refs-create-btn"), "", components.ButtonOutline).
+			Padding(t.Space(0.75), t.Space(1.25)).
+			Label(a.tr.T("refs.create")).
+			Disabled(p.Loading).
+			Children(func() {
+				components.Icon(c, lucide.Plus()).Size(13, 13)
 			})
-			createBtn := components.Button(c.Key("refs-create-btn"), "", components.ButtonOutline).
-				Padding(t.Space(0.75), t.Space(1.25)).
-				Label(a.tr.T("refs.create")).
-				Disabled(p.Loading).
-				Children(func() {
-					components.Icon(c, lucide.Plus()).Size(13, 13)
-				})
-			if createBtn.Clicked() {
+		if createBtn.Clicked() {
+			target := p.SelectedCommitID
+			if target == "" && p.WorkingCopy != nil {
+				target = p.WorkingCopy.CommitID
+			}
+			a.openBookmarkCreateDialog(p, target)
+		}
+	})
+}
+
+func (a *App) renderRefsWorkspacesSection(c *ui.Context, p *ProjectUIState, workspaces []jj.Workspace) {
+	t := c.Theme()
+	a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
+		"refs-create-ws-btn", a.tr.T("refs.workspace_create"), lucide.Plus(), func() {
+			target := p.SelectedCommitID
+			if target == "" && p.WorkingCopy != nil {
+				target = p.WorkingCopy.CommitID
+			}
+			label := ""
+			if target != "" {
+				label = p.revisionLabel(target)
+			}
+			a.openWorkspaceCreateDialog(p, target, label, "")
+		})
+	if !p.WorkspacesExpanded {
+		return
+	}
+	if len(workspaces) == 0 {
+		components.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
+		return
+	}
+	for _, ws := range workspaces {
+		a.renderWorkspaceRow(c, p, ws)
+	}
+}
+
+func (a *App) renderRefsBookmarksSection(c *ui.Context, p *ProjectUIState, refs *refsSidebarCache, filtering bool) {
+	t := c.Theme()
+	a.renderRefGroupHeader(c, "refs-hdr-local", a.tr.T("refs.bookmarks"), len(refs.local), &p.LocalExpanded)
+	if p.LocalExpanded {
+		if len(refs.local) == 0 {
+			components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+		} else {
+			a.renderBookmarkTree(c, p, "local:", refs.localTree, 0, filtering)
+		}
+	}
+
+	a.renderRefGroupHeaderWithAction(c, "refs-hdr-remote", a.tr.T("refs.remotes"), len(refs.remote), &p.RemotesExpanded,
+		"refs-manage-remotes", a.tr.T("remotes.manage"), lucide.Link(), func() {
+			a.openRemotesDialog(p)
+		})
+	if p.RemotesExpanded {
+		if len(refs.remote) == 0 {
+			components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+		} else {
+			a.renderBookmarkTree(c, p, "remote:", refs.remoteTree, 0, filtering)
+		}
+	}
+}
+
+func (a *App) renderRefsTagsSection(c *ui.Context, p *ProjectUIState, tags []mergedTag) {
+	t := c.Theme()
+	a.renderRefGroupHeaderWithActions(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
+		refHeaderAction{
+			key:      "refs-push-tags-btn",
+			label:    a.tr.T("refs.tag_push_all"),
+			icon:     lucide.CloudUpload(),
+			disabled: p.Loading || len(p.localTags()) == 0 || len(p.Remotes) == 0,
+			onAction: func() {
+				a.openPushTagDialog(p, "")
+			},
+		},
+		refHeaderAction{
+			key:   "refs-create-tag-btn",
+			label: a.tr.T("refs.tag_create"),
+			icon:  lucide.Plus(),
+			onAction: func() {
 				target := p.SelectedCommitID
 				if target == "" && p.WorkingCopy != nil {
 					target = p.WorkingCopy.CommitID
 				}
-				a.openBookmarkCreateDialog(p, target)
-			}
-		})
-
-		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-
-		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
-		refs := a.cachedRefsSidebar(p, query)
-		workspaces := refs.workspaces
-		local := refs.local
-		remote := refs.remote
-		tags := refs.tags
-
-		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1.5)).Gap(t.Space(1.5)).Children(func() {
-			a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
-				"refs-create-ws-btn", a.tr.T("refs.workspace_create"), lucide.Plus(), func() {
-					target := p.SelectedCommitID
-					if target == "" && p.WorkingCopy != nil {
-						target = p.WorkingCopy.CommitID
-					}
-					label := ""
-					if target != "" {
-						label = p.revisionLabel(target)
-					}
-					a.openWorkspaceCreateDialog(p, target, label, "")
-				})
-			if p.WorkspacesExpanded {
-				if len(workspaces) == 0 {
-					components.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
-				} else {
-					for _, ws := range workspaces {
-						a.renderWorkspaceRow(c, p, ws)
-					}
-				}
-			}
-
-			a.renderRefGroupHeader(c, "refs-hdr-local", a.tr.T("refs.bookmarks"), len(local), &p.LocalExpanded)
-			if p.LocalExpanded {
-				if len(local) == 0 {
-					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
-				} else {
-					a.renderBookmarkTree(c, p, "local:", refs.localTree, 0, query != "")
-				}
-			}
-
-			a.renderRefGroupHeaderWithAction(c, "refs-hdr-remote", a.tr.T("refs.remotes"), len(remote), &p.RemotesExpanded,
-				"refs-manage-remotes", a.tr.T("remotes.manage"), lucide.Link(), func() {
-					a.openRemotesDialog(p)
-				})
-			if p.RemotesExpanded {
-				if len(remote) == 0 {
-					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
-				} else {
-					a.renderBookmarkTree(c, p, "remote:", refs.remoteTree, 0, query != "")
-				}
-			}
-
-			a.renderRefGroupHeaderWithActions(c, "refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
-				refHeaderAction{
-					key:      "refs-push-tags-btn",
-					label:    a.tr.T("refs.tag_push_all"),
-					icon:     lucide.CloudUpload(),
-					disabled: p.Loading || len(p.localTags()) == 0 || len(p.Remotes) == 0,
-					onAction: func() {
-						a.openPushTagDialog(p, "")
-					},
-				},
-				refHeaderAction{
-					key:   "refs-create-tag-btn",
-					label: a.tr.T("refs.tag_create"),
-					icon:  lucide.Plus(),
-					onAction: func() {
-						target := p.SelectedCommitID
-						if target == "" && p.WorkingCopy != nil {
-							target = p.WorkingCopy.CommitID
-						}
-						a.openTagCreateDialog(p, target)
-					},
-				},
-			)
-			if p.TagsExpanded {
-				if len(tags) == 0 {
-					components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
-				} else {
-					for _, tg := range tags {
-						a.renderMergedTagRow(c, p, tg)
-					}
-				}
-			}
-		})
-	})
+				a.openTagCreateDialog(p, target)
+			},
+		},
+	)
+	if !p.TagsExpanded {
+		return
+	}
+	if len(tags) == 0 {
+		components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+		return
+	}
+	for _, tg := range tags {
+		a.renderMergedTagRow(c, p, tg)
+	}
 }
 
 type refHeaderAction struct {
@@ -376,6 +392,7 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 	}
 
 	ui.Row(c.Key("ref-ws-row-" + ws.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		// 1. 渲染工作区主行按钮与点击跳转。
 		row := components.Button(c.Key("ref-ws-"+ws.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).Tooltip(tooltip).
 			Children(func() {
@@ -401,61 +418,71 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 		if row.Clicked() && ws.TargetCommitID != "" {
 			a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
 		}
-		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item(a.tr.T("refs.workspace_jump")).Disabled(ws.TargetCommitID == "").Chosen() {
-				a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
-			}
-			if !ws.Current && ws.Root != "" {
-				if m.Item(a.tr.T("refs.workspace_open_tab")).Chosen() {
-					a.OpenDirectory(ws.Root)
-				}
-			}
-			if ws.Root != "" {
-				m.Separator()
-				if m.Item(a.tr.T("refs.workspace_copy_path")).Chosen() {
-					services.WriteClipboard(ws.Root)
-					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
-				}
-			}
-			m.Separator()
-			switch {
-			case ws.Name == "default":
-				m.Item(a.tr.T("refs.workspace_delete_default_hint")).Disabled(true)
-			case ws.Current:
-				m.Item(a.tr.T("refs.workspace_delete_current_hint")).Disabled(true)
-			default:
-				if m.Item(a.tr.T("refs.workspace_delete")).Disabled(p.Loading).Chosen() {
-					a.promptWorkspaceDelete(p, ws)
-				}
-			}
-		})
+		// 2. 绑定工作区右键菜单。
+		a.attachWorkspaceContextMenu(services, row, p, ws)
+		// 3. 渲染打开标签页与删除工作区快捷按钮。
+		a.renderWorkspaceRowActions(c, p, ws)
+	})
+}
 
+func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element, p *ProjectUIState, ws jj.Workspace) {
+	target.ContextMenu(func(m *ui.Menu) {
+		if m.Item(a.tr.T("refs.workspace_jump")).Disabled(ws.TargetCommitID == "").Chosen() {
+			a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
+		}
 		if !ws.Current && ws.Root != "" {
-			openBtn := components.Button(c.Key("ref-ws-open-"+ws.Name), "", components.ButtonGhost).
-				Size(22, 22).Padding(0).Center().Radius(4).
-				Label(a.tr.T("refs.workspace_open_tab") + " " + ws.Name).
-				Tooltip(a.tr.T("refs.workspace_open_tab")).
-				Children(func() {
-					components.Icon(c, lucide.ExternalLink()).Size(12, 12).TextColor(t.TextMuted)
-				})
-			if openBtn.Clicked() {
+			if m.Item(a.tr.T("refs.workspace_open_tab")).Chosen() {
 				a.OpenDirectory(ws.Root)
 			}
 		}
-		if canDeleteWorkspace(ws) {
-			delBtn := components.Button(c.Key("ref-ws-del-"+ws.Name), "", components.ButtonGhost).
-				Size(22, 22).Padding(0).Center().Radius(4).
-				Label(a.tr.T("refs.workspace_delete") + " " + ws.Name).
-				Tooltip(a.tr.T("refs.workspace_delete")).
-				Disabled(p.Loading).
-				Children(func() {
-					components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
-				})
-			if delBtn.Clicked() {
+		if ws.Root != "" {
+			m.Separator()
+			if m.Item(a.tr.T("refs.workspace_copy_path")).Chosen() {
+				services.WriteClipboard(ws.Root)
+				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+			}
+		}
+		m.Separator()
+		switch {
+		case ws.Name == "default":
+			m.Item(a.tr.T("refs.workspace_delete_default_hint")).Disabled(true)
+		case ws.Current:
+			m.Item(a.tr.T("refs.workspace_delete_current_hint")).Disabled(true)
+		default:
+			if m.Item(a.tr.T("refs.workspace_delete")).Disabled(p.Loading).Chosen() {
 				a.promptWorkspaceDelete(p, ws)
 			}
 		}
 	})
+}
+
+func (a *App) renderWorkspaceRowActions(c *ui.Context, p *ProjectUIState, ws jj.Workspace) {
+	t := c.Theme()
+	if !ws.Current && ws.Root != "" {
+		openBtn := components.Button(c.Key("ref-ws-open-"+ws.Name), "", components.ButtonGhost).
+			Size(22, 22).Padding(0).Center().Radius(4).
+			Label(a.tr.T("refs.workspace_open_tab") + " " + ws.Name).
+			Tooltip(a.tr.T("refs.workspace_open_tab")).
+			Children(func() {
+				components.Icon(c, lucide.ExternalLink()).Size(12, 12).TextColor(t.TextMuted)
+			})
+		if openBtn.Clicked() {
+			a.OpenDirectory(ws.Root)
+		}
+	}
+	if canDeleteWorkspace(ws) {
+		delBtn := components.Button(c.Key("ref-ws-del-"+ws.Name), "", components.ButtonGhost).
+			Size(22, 22).Padding(0).Center().Radius(4).
+			Label(a.tr.T("refs.workspace_delete") + " " + ws.Name).
+			Tooltip(a.tr.T("refs.workspace_delete")).
+			Disabled(p.Loading).
+			Children(func() {
+				components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+			})
+		if delBtn.Clicked() {
+			a.promptWorkspaceDelete(p, ws)
+		}
+	}
 }
 
 func filterWorkspaces(items []jj.Workspace, query string) []jj.Workspace {
@@ -763,6 +790,7 @@ func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) 
 		iconClr = a.theme.RemoteBookmark
 	}
 	ui.Row(c.Key("ref-tag-row-" + m.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
+		// 1. 渲染标签主行与状态徽章（冲突、已删、同步范围与远端名）。
 		row := components.Button(c.Key("ref-tag-"+m.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).
 			Tooltip(a.tagRowTooltip(m)).
@@ -775,58 +803,7 @@ func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) 
 							components.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 						}
 					})
-					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						if m.hasConflict() {
-							components.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), components.BadgeOptions{
-								Tone: components.BadgeDanger,
-							})
-						}
-						if m.isLocalDeleted() {
-							components.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), components.BadgeOptions{
-								Tone: components.BadgeWarning,
-							})
-							if len(m.Remotes) > 0 {
-								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
-									Tone: components.BadgeAccent,
-									Icon: lucide.Cloud(),
-								})
-							}
-						} else {
-							switch m.locationKind() {
-							case tagLocationBoth:
-								if m.isSyncedWithRemotes() {
-									components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
-										Tone: components.BadgeSuccess,
-										Icon: lucide.CloudCheck(),
-									})
-								} else {
-									components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
-										Tone: components.BadgeWarning,
-										Icon: lucide.CloudAlert(),
-									})
-								}
-							case tagLocationRemoteOnly:
-								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
-									Tone: components.BadgeAccent,
-									Icon: lucide.Cloud(),
-								})
-							default:
-								components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), components.BadgeOptions{
-									Tone: components.BadgeNeutral,
-									Icon: lucide.Laptop(),
-								})
-							}
-						}
-						if len(m.Remotes) > 0 {
-							remotesText := strings.Join(m.remoteNames(), ", ")
-							remotesClr := t.TextMuted
-							if m.locationKind() == tagLocationBoth && !m.isSyncedWithRemotes() {
-								remotesText += " · " + a.tr.T("refs.tag_unsynced")
-								remotesClr = t.Warning
-							}
-							components.Text(c, remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-						}
-					})
+					a.renderMergedTagBadges(c, m)
 				})
 			})
 		if row.Clicked() {
@@ -834,38 +811,99 @@ func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) 
 				a.jumpToCommit(p, target, "tags()")
 			}
 		}
+		// 2. 绑定右键菜单并渲染推送/删除快捷按钮。
 		a.attachMergedTagContextMenu(row, p, m)
+		a.renderMergedTagActions(c, p, m)
+	})
+}
 
-		if m.Local != nil {
-			tagName := m.Name
-			pushBtn := components.Button(c.Key("ref-tag-push-"+tagName), "", components.ButtonGhost).
-				Size(22, 22).Padding(0).Center().Radius(4).
-				Label(a.tr.T("refs.tag_push") + " " + tagName).
-				Tooltip(a.tr.T("refs.tag_push")).
-				Disabled(p.Loading || len(p.Remotes) == 0).
-				Children(func() {
-					components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+func (a *App) renderMergedTagBadges(c *ui.Context, m mergedTag) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		if m.hasConflict() {
+			components.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), components.BadgeOptions{
+				Tone: components.BadgeDanger,
+			})
+		}
+		if m.isLocalDeleted() {
+			components.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), components.BadgeOptions{
+				Tone: components.BadgeWarning,
+			})
+			if len(m.Remotes) > 0 {
+				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
+					Tone: components.BadgeAccent,
+					Icon: lucide.Cloud(),
 				})
-			if pushBtn.Clicked() {
-				a.openPushTagDialog(p, tagName)
+			}
+		} else {
+			switch m.locationKind() {
+			case tagLocationBoth:
+				if m.isSyncedWithRemotes() {
+					components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
+						Tone: components.BadgeSuccess,
+						Icon: lucide.CloudCheck(),
+					})
+				} else {
+					components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
+						Tone: components.BadgeWarning,
+						Icon: lucide.CloudAlert(),
+					})
+				}
+			case tagLocationRemoteOnly:
+				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
+					Tone: components.BadgeAccent,
+					Icon: lucide.Cloud(),
+				})
+			default:
+				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), components.BadgeOptions{
+					Tone: components.BadgeNeutral,
+					Icon: lucide.Laptop(),
+				})
 			}
 		}
-
-		if m.hasLocalPresent() {
-			tagName := m.Name
-			delBtn := components.Button(c.Key("ref-tag-del-"+tagName), "", components.ButtonGhost).
-				Size(22, 22).Padding(0).Center().Radius(4).
-				Label(a.tr.T("refs.tag_delete") + " " + tagName).
-				Tooltip(a.tr.T("refs.tag_delete")).
-				Disabled(p.Loading).
-				Children(func() {
-					components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
-				})
-			if delBtn.Clicked() {
-				a.promptTagDelete(p, tagName)
+		if len(m.Remotes) > 0 {
+			remotesText := strings.Join(m.remoteNames(), ", ")
+			remotesClr := t.TextMuted
+			if m.locationKind() == tagLocationBoth && !m.isSyncedWithRemotes() {
+				remotesText += " · " + a.tr.T("refs.tag_unsynced")
+				remotesClr = t.Warning
 			}
+			components.Text(c, remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		}
 	})
+}
+
+func (a *App) renderMergedTagActions(c *ui.Context, p *ProjectUIState, m mergedTag) {
+	t := c.Theme()
+	if m.Local != nil {
+		tagName := m.Name
+		pushBtn := components.Button(c.Key("ref-tag-push-"+tagName), "", components.ButtonGhost).
+			Size(22, 22).Padding(0).Center().Radius(4).
+			Label(a.tr.T("refs.tag_push") + " " + tagName).
+			Tooltip(a.tr.T("refs.tag_push")).
+			Disabled(p.Loading || len(p.Remotes) == 0).
+			Children(func() {
+				components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+			})
+		if pushBtn.Clicked() {
+			a.openPushTagDialog(p, tagName)
+		}
+	}
+
+	if m.hasLocalPresent() {
+		tagName := m.Name
+		delBtn := components.Button(c.Key("ref-tag-del-"+tagName), "", components.ButtonGhost).
+			Size(22, 22).Padding(0).Center().Radius(4).
+			Label(a.tr.T("refs.tag_delete") + " " + tagName).
+			Tooltip(a.tr.T("refs.tag_delete")).
+			Disabled(p.Loading).
+			Children(func() {
+				components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+			})
+		if delBtn.Clicked() {
+			a.promptTagDelete(p, tagName)
+		}
+	}
 }
 
 func (a *App) attachMergedTagContextMenu(target ui.Element, p *ProjectUIState, m mergedTag) {

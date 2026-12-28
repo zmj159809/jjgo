@@ -28,6 +28,43 @@ type cappedBuffer struct {
 	limit int
 }
 
+// FormatStructured 对 JSON 进行美化缩进，或对 TOML/YAML 结构化配置规范化换行符。
+// 返回格式化后的文本及简短的语言标识符（"json"、"toml"、"yaml"）。
+func FormatStructured(filePath string, data []byte) (string, string) {
+	ext := strings.ToLower(path.Ext(strings.ReplaceAll(strings.TrimSpace(filePath), `\`, `/`)))
+
+	switch ext {
+	case ".json":
+		if pretty, err := indentJSONBounded(data, jsonIndentLimit(len(data))); err == nil {
+			return pretty, "json"
+		}
+		return normalizeLineEndings(data), "json"
+	case ".toml":
+		return normalizeLineEndings(data), "toml"
+	case ".yaml", ".yml":
+		return normalizeLineEndings(data), "yaml"
+	default:
+		return normalizeLineEndings(data), ""
+	}
+}
+
+// FormatByteSize 将字节数渲染为易读的大小字符串（B / KB / MB）。
+func FormatByteSize(n int) string {
+	if n < 0 {
+		n = 0
+	}
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.1f KB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%.2f MB", float64(n)/(1024*1024))
+	}
+}
+
+// --- JSON 有界缩进与换行规范化内部辅助 ---
+
 func (b *cappedBuffer) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > b.limit {
 		return 0, errFormattedTooLarge
@@ -58,21 +95,6 @@ func indentJSONBounded(data []byte, limit int) (string, error) {
 		return "", err
 	}
 	return dst.buf.String(), nil
-}
-
-func writeNewlineIndent(w io.Writer, depth int) error {
-	if _, err := w.Write(newlineByte); err != nil {
-		return err
-	}
-	remaining := depth * 2
-	for remaining > 0 {
-		chunk := min(remaining, len(indentSpaces))
-		if _, err := w.Write(indentSpaces[:chunk]); err != nil {
-			return err
-		}
-		remaining -= chunk
-	}
-	return nil
 }
 
 func writeIndentedJSON(w io.Writer, data []byte) error {
@@ -174,37 +196,17 @@ func writeIndentedJSON(w io.Writer, data []byte) error {
 	return nil
 }
 
-// FormatStructured 对 JSON 进行美化缩进，或对 TOML/YAML 结构化配置规范化换行符。
-// 返回格式化后的文本及简短的语言标识符（"json"、"toml"、"yaml"）。
-func FormatStructured(filePath string, data []byte) (string, string) {
-	ext := strings.ToLower(path.Ext(strings.ReplaceAll(strings.TrimSpace(filePath), `\`, `/`)))
-
-	switch ext {
-	case ".json":
-		if pretty, err := indentJSONBounded(data, jsonIndentLimit(len(data))); err == nil {
-			return pretty, "json"
+func writeNewlineIndent(w io.Writer, depth int) error {
+	if _, err := w.Write(newlineByte); err != nil {
+		return err
+	}
+	remaining := depth * 2
+	for remaining > 0 {
+		chunk := min(remaining, len(indentSpaces))
+		if _, err := w.Write(indentSpaces[:chunk]); err != nil {
+			return err
 		}
-		return normalizeLineEndings(data), "json"
-	case ".toml":
-		return normalizeLineEndings(data), "toml"
-	case ".yaml", ".yml":
-		return normalizeLineEndings(data), "yaml"
-	default:
-		return normalizeLineEndings(data), ""
+		remaining -= chunk
 	}
-}
-
-// FormatByteSize 将字节数渲染为易读的大小字符串（B / KB / MB）。
-func FormatByteSize(n int) string {
-	if n < 0 {
-		n = 0
-	}
-	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1024*1024:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	default:
-		return fmt.Sprintf("%.2f MB", float64(n)/(1024*1024))
-	}
+	return nil
 }

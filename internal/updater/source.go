@@ -112,17 +112,14 @@ type MirrorSource struct {
 	probeAt        time.Time
 }
 
-// DefaultManifestURL 返回 GitHub 稳定通道清单地址（避免 GitHub API 限流）。
-func DefaultManifestURL(repo, target string) string {
-	repo = strings.Trim(strings.TrimSpace(repo), "/")
-	if repo == "" {
-		repo = DefaultRepo
-	}
-	target = strings.TrimSpace(target)
-	if target == "" {
-		target = runtime.GOOS + "-" + runtime.GOARCH
-	}
-	return fmt.Sprintf("https://github.com/%s/releases/latest/download/update-%s.json", repo, target)
+type stalledBody struct {
+	body    io.ReadCloser
+	cancel  context.CancelFunc
+	d       time.Duration
+	last    atomic.Int64
+	stalled atomic.Bool
+	done    atomic.Bool
+	timer   *time.Timer
 }
 
 // NewMirrorSource 创建一个新的 MirrorSource。
@@ -188,99 +185,23 @@ func NewMirrorSource(opts Options) *MirrorSource {
 	return s
 }
 
-func buildHardenedClient(base *http.Client) *http.Client {
-	var c http.Client
-	if base != nil {
-		c = *base
-	} else {
-		c.Transport = netproxy.Transport().Clone()
+// DefaultManifestURL 返回 GitHub 稳定通道清单地址（避免 GitHub API 限流）。
+func DefaultManifestURL(repo, target string) string {
+	repo = strings.Trim(strings.TrimSpace(repo), "/")
+	if repo == "" {
+		repo = DefaultRepo
 	}
-	c.Timeout = 0
-	policy := c.CheckRedirect
-	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if err := checkRedirect(req, via); err != nil {
-			return err
-		}
-		req.Header.Del("Authorization")
-		if policy != nil {
-			if err := policy(req, via); err != nil {
-				return fmt.Errorf("%w: %w", errRedirect, err)
-			}
-		}
-		return checkRedirect(req, via)
+	target = strings.TrimSpace(target)
+	if target == "" {
+		target = runtime.GOOS + "-" + runtime.GOARCH
 	}
-	return &c
-}
-
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= 10 {
-		return fmt.Errorf("%w: stopped after 10", errRedirect)
-	}
-	if err := checkScheme(req.URL); err != nil {
-		return fmt.Errorf("%w to %s: %w", errRedirect, req.URL.Redacted(), err)
-	}
-	return nil
-}
-
-func checkScheme(u *url.URL) error {
-	if u == nil {
-		return errors.New("empty update URL")
-	}
-	if strings.EqualFold(u.Scheme, "https") {
-		return nil
-	}
-	if strings.EqualFold(u.Scheme, "http") && isLoopback(u.Hostname()) {
-		return nil
-	}
-	return errors.New("updates need HTTPS")
-}
-
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func ensureTrailingSlash(raw string) string {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
-		return ""
-	}
-	if strings.HasSuffix(raw, "/") {
-		return raw
-	}
-	return raw + "/"
+	return fmt.Sprintf("https://github.com/%s/releases/latest/download/update-%s.json", repo, target)
 }
 
 // RewriteGitHubURL 将 GitHub Release 下载地址改写为镜像前缀地址；
 // 防重复拼接，非 GitHub 允许域名或直连/自动模式时原样返回。
 func RewriteGitHubURL(rawURL, mirror string) string {
 	return rewriteURLWithHosts(rawURL, mirror, defaultGitHubHosts)
-}
-
-func rewriteURLWithHosts(rawURL, mirror string, allowedHosts map[string]bool) string {
-	m := strings.TrimSpace(mirror)
-	if m == "" || strings.EqualFold(m, MirrorDirect) || strings.EqualFold(m, MirrorAuto) {
-		return rawURL
-	}
-	m = ensureTrailingSlash(m)
-	if strings.HasPrefix(rawURL, m) {
-		return rawURL
-	}
-	u, err := url.Parse(rawURL)
-	if err != nil || (!strings.EqualFold(u.Scheme, "https") && !(strings.EqualFold(u.Scheme, "http") && isLoopback(u.Hostname()))) {
-		return rawURL
-	}
-	host := strings.ToLower(u.Hostname())
-	if allowedHosts == nil {
-		allowedHosts = defaultGitHubHosts
-	}
-	if !allowedHosts[host] {
-		return rawURL
-	}
-	return m + rawURL
 }
 
 // ManifestURL 返回基础 GitHub 清单地址。
@@ -327,10 +248,6 @@ func (s *MirrorSource) LastProbeResults() []MirrorProbeResult {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return slices.Clone(s.probeResults)
-}
-
-func (s *MirrorSource) probeCacheValidLocked(now time.Time) bool {
-	return !s.probeAt.IsZero() && now.Sub(s.probeAt) < s.probeCacheTTL
 }
 
 // ProbeMirrors 并发探测内置镜像池的真实清单地址并校验返回包含非空 version 的 JSON。
@@ -393,6 +310,46 @@ func (s *MirrorSource) ProbeMirrors(ctx context.Context) []MirrorProbeResult {
 	return slices.Clone(results)
 }
 
+// Manifest 实现 mygo.UpdateSource，按当前策略获取 update-<target>.json。
+func (s *MirrorSource) Manifest(ctx context.Context, prereleases bool) (io.ReadCloser, error) {
+	if prereleases {
+		return nil, errors.New("prerelease update channel is not supported by mirror source")
+	}
+	candidates, err := s.resolveCandidates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, used, err := s.fetchWithCandidates(ctx, s.manifestURL, candidates, true)
+	if err != nil {
+		return nil, err
+	}
+	s.recordActive(used)
+	return body, nil
+}
+
+// Open 实现 mygo.UpdateSource，按当前策略下载归档或增量补丁。
+func (s *MirrorSource) Open(ctx context.Context, rawURL string) (io.ReadCloser, error) {
+	if !s.shouldRewrite(rawURL) {
+		return s.httpGetWithRetry(ctx, rawURL, false)
+	}
+	candidates, err := s.resolveCandidates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	body, used, err := s.fetchWithCandidates(ctx, rawURL, candidates, false)
+	if err != nil {
+		return nil, err
+	}
+	s.recordActive(used)
+	return body, nil
+}
+
+// --- MirrorSource 内部探测与回退流程 ---
+
+func (s *MirrorSource) probeCacheValidLocked(now time.Time) bool {
+	return !s.probeAt.IsZero() && now.Sub(s.probeAt) < s.probeCacheTTL
+}
+
 func (s *MirrorSource) probeSingleMirror(ctx context.Context, preset MirrorPreset) MirrorProbeResult {
 	res := MirrorProbeResult{
 		ID:   preset.ID,
@@ -433,49 +390,6 @@ func (s *MirrorSource) probeSingleMirror(ctx context.Context, preset MirrorPrese
 	}
 	res.Latency = max(s.now().Sub(start), 0)
 	return res
-}
-
-func fastestHealthyMirror(results []MirrorProbeResult) string {
-	for _, r := range results {
-		if r.Err == nil && r.URL != "" {
-			return r.URL
-		}
-	}
-	return ""
-}
-
-// Manifest 实现 mygo.UpdateSource，按当前策略获取 update-<target>.json。
-func (s *MirrorSource) Manifest(ctx context.Context, prereleases bool) (io.ReadCloser, error) {
-	if prereleases {
-		return nil, errors.New("prerelease update channel is not supported by mirror source")
-	}
-	candidates, err := s.resolveCandidates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	body, used, err := s.fetchWithCandidates(ctx, s.manifestURL, candidates, true)
-	if err != nil {
-		return nil, err
-	}
-	s.recordActive(used)
-	return body, nil
-}
-
-// Open 实现 mygo.UpdateSource，按当前策略下载归档或增量补丁。
-func (s *MirrorSource) Open(ctx context.Context, rawURL string) (io.ReadCloser, error) {
-	if !s.shouldRewrite(rawURL) {
-		return s.httpGetWithRetry(ctx, rawURL, false)
-	}
-	candidates, err := s.resolveCandidates(ctx)
-	if err != nil {
-		return nil, err
-	}
-	body, used, err := s.fetchWithCandidates(ctx, rawURL, candidates, false)
-	if err != nil {
-		return nil, err
-	}
-	s.recordActive(used)
-	return body, nil
 }
 
 func (s *MirrorSource) shouldRewrite(rawURL string) bool {
@@ -582,13 +496,6 @@ func (s *MirrorSource) fetchWithCandidates(ctx context.Context, rawURL string, c
 		return nil, "", errs[0]
 	}
 	return nil, "", fmt.Errorf("all update sources failed: %w", errors.Join(errs...))
-}
-
-func candidateLabel(mirror string) string {
-	if mirror == "" {
-		return MirrorDirect
-	}
-	return mirror
 }
 
 func (s *MirrorSource) recordActive(used string) {
@@ -702,6 +609,113 @@ func (s *MirrorSource) httpGetWithRetry(ctx context.Context, rawURL string, hasF
 	}
 }
 
+// --- 底层 HTTP 安全策略、URL 改写与停滞检测 ---
+
+func buildHardenedClient(base *http.Client) *http.Client {
+	var c http.Client
+	if base != nil {
+		c = *base
+	} else {
+		c.Transport = netproxy.Transport().Clone()
+	}
+	c.Timeout = 0
+	policy := c.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := checkRedirect(req, via); err != nil {
+			return err
+		}
+		req.Header.Del("Authorization")
+		if policy != nil {
+			if err := policy(req, via); err != nil {
+				return fmt.Errorf("%w: %w", errRedirect, err)
+			}
+		}
+		return checkRedirect(req, via)
+	}
+	return &c
+}
+
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("%w: stopped after 10", errRedirect)
+	}
+	if err := checkScheme(req.URL); err != nil {
+		return fmt.Errorf("%w to %s: %w", errRedirect, req.URL.Redacted(), err)
+	}
+	return nil
+}
+
+func checkScheme(u *url.URL) error {
+	if u == nil {
+		return errors.New("empty update URL")
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return nil
+	}
+	if strings.EqualFold(u.Scheme, "http") && isLoopback(u.Hostname()) {
+		return nil
+	}
+	return errors.New("updates need HTTPS")
+}
+
+func isLoopback(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func ensureTrailingSlash(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.HasSuffix(raw, "/") {
+		return raw
+	}
+	return raw + "/"
+}
+
+func rewriteURLWithHosts(rawURL, mirror string, allowedHosts map[string]bool) string {
+	m := strings.TrimSpace(mirror)
+	if m == "" || strings.EqualFold(m, MirrorDirect) || strings.EqualFold(m, MirrorAuto) {
+		return rawURL
+	}
+	m = ensureTrailingSlash(m)
+	if strings.HasPrefix(rawURL, m) {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || (!strings.EqualFold(u.Scheme, "https") && !(strings.EqualFold(u.Scheme, "http") && isLoopback(u.Hostname()))) {
+		return rawURL
+	}
+	host := strings.ToLower(u.Hostname())
+	if allowedHosts == nil {
+		allowedHosts = defaultGitHubHosts
+	}
+	if !allowedHosts[host] {
+		return rawURL
+	}
+	return m + rawURL
+}
+
+func fastestHealthyMirror(results []MirrorProbeResult) string {
+	for _, r := range results {
+		if r.Err == nil && r.URL != "" {
+			return r.URL
+		}
+	}
+	return ""
+}
+
+func candidateLabel(mirror string) string {
+	if mirror == "" {
+		return MirrorDirect
+	}
+	return mirror
+}
+
 func transientStatus(code int) bool {
 	switch code {
 	case http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusBadGateway,
@@ -717,16 +731,6 @@ func retryAfter(h string) time.Duration {
 		return 0
 	}
 	return min(time.Duration(n)*time.Second, 30*time.Second)
-}
-
-type stalledBody struct {
-	body    io.ReadCloser
-	cancel  context.CancelFunc
-	d       time.Duration
-	last    atomic.Int64
-	stalled atomic.Bool
-	done    atomic.Bool
-	timer   *time.Timer
 }
 
 func newStalledBody(body io.ReadCloser, cancel context.CancelFunc, d time.Duration) *stalledBody {

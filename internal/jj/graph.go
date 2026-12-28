@@ -49,6 +49,7 @@ func BuildGraph(revs []Revision) []GraphRow {
 		return nil
 	}
 
+	// 1. 记录当前可见集合，供出边判断是否在页边界被省略。
 	present := make(map[string]bool, len(revs))
 	for _, r := range revs {
 		present[r.CommitID] = true
@@ -57,18 +58,11 @@ func BuildGraph(revs []Revision) []GraphRow {
 	rows := make([]GraphRow, len(revs))
 	var lanes []activeLane
 	nextColor := 0
-	allocColor := func() int {
-		c := nextColor % 8
-		nextColor++
-		return c
-	}
 
 	for i, rev := range revs {
-		row := GraphRow{
-			Style: nodeStyleFor(rev),
-		}
+		row := GraphRow{Style: nodeStyleFor(rev)}
 
-		// 查找所有期望该 commitID 的活动泳道。
+		// 2. 匹配所有指向当前提交的活动泳道（合并入边），否则分配空闲泳道。
 		var matched []int
 		for col, l := range lanes {
 			if l.commitID == rev.CommitID {
@@ -94,23 +88,15 @@ func BuildGraph(revs []Revision) []GraphRow {
 			if row.Column == len(lanes) {
 				lanes = append(lanes, activeLane{})
 			}
-			row.ColorIdx = allocColor()
+			row.ColorIdx = allocLaneColor(&nextColor)
 			lanes[row.Column] = activeLane{commitID: rev.CommitID, colorIdx: row.ColorIdx}
 		}
 
-		// 其余所有非空泳道均直通穿过当前行。
-		for col, l := range lanes {
-			if col != row.Column && l.commitID != "" {
-				row.PassLanes = append(row.PassLanes, GraphLane{
-					Column:   col,
-					ColorIdx: l.colorIdx,
-				})
-			}
-		}
-
+		// 3. 收集未命中当前提交的直通泳道。
+		collectPassLanes(lanes, &row)
 		maxCols := max(len(lanes), row.Column+1)
 
-		// 路由指向父提交的出边。
+		// 4. 路由指向第一父提交和其余合并父提交的出边。
 		if len(rev.Parents) == 0 {
 			lanes[row.Column] = activeLane{}
 		} else {
@@ -147,41 +133,62 @@ func BuildGraph(revs []Revision) []GraphRow {
 						IsMerge:  true,
 						Elided:   !present[parentID],
 					})
-				} else {
-					newCol := findFreeLane(lanes)
-					c := allocColor()
-					if newCol == len(lanes) {
-						lanes = append(lanes, activeLane{})
-					}
-					lanes[newCol] = activeLane{commitID: parentID, colorIdx: c}
-					row.OutEdges = append(row.OutEdges, GraphEdge{
-						FromCol:  row.Column,
-						ToCol:    newCol,
-						ColorIdx: c,
-						IsMerge:  true,
-						Elided:   !present[parentID],
-					})
+					continue
 				}
+				newCol := findFreeLane(lanes)
+				c := allocLaneColor(&nextColor)
+				if newCol == len(lanes) {
+					lanes = append(lanes, activeLane{})
+				}
+				lanes[newCol] = activeLane{commitID: parentID, colorIdx: c}
+				row.OutEdges = append(row.OutEdges, GraphEdge{
+					FromCol:  row.Column,
+					ToCol:    newCol,
+					ColorIdx: c,
+					IsMerge:  true,
+					Elided:   !present[parentID],
+				})
 			}
 		}
 
-		// 被省略的边在当前行终止，绝不会变成直通泳道。
-		for _, edge := range row.OutEdges {
-			maxCols = max(maxCols, edge.ToCol+1)
-			if edge.Elided {
-				lanes[edge.ToCol] = activeLane{}
-			}
-		}
-		// 裁剪末尾空闲泳道，使 MaxCols 在合并后能够回缩。
-		for len(lanes) > 0 && lanes[len(lanes)-1].commitID == "" {
-			lanes = lanes[:len(lanes)-1]
-		}
-		maxCols = max(maxCols, len(lanes), row.Column+1)
+		// 5. 终止被省略的边并裁剪末尾空泳道，使 MaxCols 能在合并后回缩。
+		lanes, maxCols = finalizeRowLanes(lanes, &row, maxCols)
 		row.MaxCols = maxCols
 		rows[i] = row
 	}
 
 	return rows
+}
+
+func collectPassLanes(lanes []activeLane, row *GraphRow) {
+	for col, l := range lanes {
+		if col != row.Column && l.commitID != "" {
+			row.PassLanes = append(row.PassLanes, GraphLane{
+				Column:   col,
+				ColorIdx: l.colorIdx,
+			})
+		}
+	}
+}
+
+func finalizeRowLanes(ls []activeLane, row *GraphRow, maxCols int) ([]activeLane, int) {
+	// 被省略的边在当前行终止，绝不会变成直通泳道。
+	for _, edge := range row.OutEdges {
+		maxCols = max(maxCols, edge.ToCol+1)
+		if edge.Elided {
+			ls[edge.ToCol] = activeLane{}
+		}
+	}
+	for len(ls) > 0 && ls[len(ls)-1].commitID == "" {
+		ls = ls[:len(ls)-1]
+	}
+	return ls, max(maxCols, len(ls), row.Column+1)
+}
+
+func allocLaneColor(nextColor *int) int {
+	c := *nextColor % 8
+	*nextColor++
+	return c
 }
 
 func nodeStyleFor(r Revision) NodeStyle {

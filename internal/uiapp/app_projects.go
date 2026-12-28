@@ -1,0 +1,408 @@
+package uiapp
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/config"
+	"jjgo/internal/jj"
+	"jjgo/internal/review"
+	"jjgo/internal/workspace"
+)
+
+func (a *App) activeProject() *ProjectUIState {
+	if a.activeProjectID == "" {
+		return nil
+	}
+	return a.projects[a.activeProjectID]
+}
+
+// ReopenLastProject 恢复上次打开的项目（为保持兼容性保留）。
+func (a *App) ReopenLastProject() {
+	a.ReopenLastProjects()
+}
+
+// ReopenLastProjects 从配置恢复已打开的项目标签并激活上次选中的标签。
+func (a *App) ReopenLastProjects() {
+	ids := slices.Clone(a.cfg.OpenProjectIDs)
+	if len(ids) == 0 && a.cfg.ActiveProjectID != "" {
+		ids = []string{a.cfg.ActiveProjectID}
+	}
+	targetActive := a.cfg.ActiveProjectID
+	var validIDs []string
+	var validPaths []string
+	for _, id := range ids {
+		entry, ok := a.cfg.FindProject(id)
+		if !ok || entry.Path == "" {
+			continue
+		}
+		if info, err := os.Stat(entry.Path); err != nil || !info.IsDir() {
+			continue
+		}
+		validIDs = append(validIDs, entry.ID)
+		validPaths = append(validPaths, entry.Path)
+	}
+	if len(validPaths) == 0 {
+		return
+	}
+	a.restoreOrder = validIDs
+	a.restoreActive = targetActive
+	for _, path := range validPaths {
+		a.openDirectoryInternal(path, true)
+	}
+}
+
+// OpenDirectory 检查 dir 并将其作为 JJ 仓库打开（在新建或已有标签页中），或提示执行 Git colocate 初始化。
+func (a *App) OpenDirectory(dir string) {
+	a.openDirectoryInternal(dir, false)
+}
+
+func (a *App) promptOpenDirectory() {
+	a.goBG(func() {
+		dir, err := a.openDirDialog()
+		a.postUI(func() {
+			if err != nil {
+				a.setError(a.tr.Tf("err.open_dir", err))
+				return
+			}
+			if strings.TrimSpace(dir) != "" {
+				a.OpenDirectory(dir)
+			}
+		})
+	})
+}
+
+func (a *App) openDirectoryInternal(dir string, restoring bool) {
+	clean := filepath.Clean(dir)
+	a.pendingOpens++
+	a.globalLoading = true
+	a.globalBusyMsg = a.tr.T("status.loading")
+	if !restoring {
+		a.globalErr = ""
+		a.globalToast = ""
+	}
+
+	a.goBG(func() {
+		kind, root, err := jj.DetectRepo(context.Background(), a.runner, clean)
+		a.postUI(func() {
+			if a.pendingOpens > 0 {
+				a.pendingOpens--
+			}
+			if a.pendingOpens == 0 {
+				a.globalLoading = false
+				a.globalBusyMsg = ""
+			}
+			if err != nil {
+				if !restoring {
+					a.setError(a.tr.Tf("err.open_dir", err))
+				}
+			} else {
+				switch kind {
+				case jj.RepoKindJJ:
+					a.activateRepoInternal(root, restoring)
+				case jj.RepoKindGit:
+					if !restoring && !a.colocateDlg.Open {
+						a.colocateDlg = ColocateDialogState{
+							Open: true,
+							Dir:  root,
+						}
+					}
+				default:
+					if !restoring {
+						a.setError(a.tr.T("err.not_a_repo"))
+					}
+				}
+			}
+			if restoring && a.pendingOpens == 0 {
+				if a.restoreActive != "" && a.projects[a.restoreActive] != nil {
+					a.activeProjectID = a.restoreActive
+					a.wsMgr.SetActive(a.restoreActive)
+				}
+				a.restoreOrder = nil
+				a.restoreActive = ""
+			}
+		})
+	})
+}
+
+func (a *App) insertRestoredProjectOrder(id string) {
+	if slices.Contains(a.projectOrder, id) {
+		return
+	}
+	wantPos := slices.Index(a.restoreOrder, id)
+	if wantPos < 0 {
+		a.projectOrder = append(a.projectOrder, id)
+		return
+	}
+	insertAt := len(a.projectOrder)
+	for i, existingID := range a.projectOrder {
+		existingPos := slices.Index(a.restoreOrder, existingID)
+		if existingPos < 0 || existingPos > wantPos {
+			insertAt = i
+			break
+		}
+	}
+	a.projectOrder = slices.Insert(a.projectOrder, insertAt, id)
+}
+
+func (a *App) activateRepo(root string) {
+	a.activateRepoInternal(root, false)
+}
+
+func (a *App) activateRepoInternal(root string, restoring bool) {
+	var entry config.ProjectEntry
+	if restoring {
+		savedOpen := slices.Clone(a.cfg.OpenProjectIDs)
+		savedActive := a.cfg.ActiveProjectID
+		entry = a.cfg.UpsertProject(root, time.Now())
+		a.cfg.OpenProjectIDs = savedOpen
+		if savedActive != "" {
+			a.cfg.ActiveProjectID = savedActive
+		}
+	} else {
+		entry = a.cfg.UpsertProject(root, time.Now())
+		a.saveConfigQuietly()
+	}
+
+	proj, added := a.wsMgr.Open(entry, a.runner, func(observed *workspace.Project, newOpID string) {
+		a.postUI(func() {
+			if p := a.projects[observed.ID]; p != nil && p.Project == observed {
+				a.refreshProjectAtOp(p, newOpID)
+			}
+		})
+	})
+
+	if existing, ok := a.projects[entry.ID]; ok && !added {
+		if !restoring {
+			a.activeProjectID = existing.ID
+			a.wsMgr.SetActive(existing.ID)
+		}
+		existing.OpenErrorDialogOnFailure = true
+		a.RefreshProject(existing, true)
+		return
+	}
+
+	diffLayout := editor.DiffSplit
+	if entry.DiffLayout == "unified" || (entry.DiffLayout == "" && a.cfg.DefaultDiffLayout == "unified") {
+		diffLayout = editor.DiffUnified
+	}
+	activeView := ViewLog
+	switch entry.ActiveView {
+	case "working":
+		activeView = ViewWorkingCopy
+	case "compare":
+		activeView = ViewCompare
+	case "ops":
+		activeView = ViewOperations
+	case "files":
+		activeView = ViewFiles
+	}
+
+	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
+	p.applySavedSplitRatios(entry.SplitRatios)
+	p.OpenErrorDialogOnFailure = true
+	if restoring {
+		a.insertRestoredProjectOrder(p.ID)
+	} else if !slices.Contains(a.projectOrder, p.ID) {
+		a.projectOrder = append(a.projectOrder, p.ID)
+	}
+	a.projects[p.ID] = p
+	a.initGitRefBackend(p)
+	a.checkDoctor(p)
+	if restoring {
+		if a.restoreActive == p.ID || a.activeProjectID == "" {
+			a.activeProjectID = p.ID
+			a.wsMgr.SetActive(p.ID)
+		}
+	} else {
+		a.activeProjectID = p.ID
+	}
+	a.RefreshProject(p, true)
+}
+
+func (a *App) switchProject(id string) {
+	if _, ok := a.projects[id]; !ok {
+		return
+	}
+	a.activeProjectID = id
+	a.wsMgr.SetActive(id)
+	a.cfg.ActiveProjectID = id
+	a.saveConfigQuietly()
+}
+
+func (a *App) closeProject(id string) bool {
+	p := a.projects[id]
+	if p == nil {
+		return true
+	}
+	if p.ConflictUI.busy || p.ConflictUI.doc.dirty() {
+		a.switchProject(id)
+		p.ActiveView = ViewConflict
+		if !p.ConflictUI.busy {
+			p.ConflictUI.err = a.tr.T("conflict.draft")
+		}
+		return false
+	}
+	for _, path := range p.FileTabs {
+		if doc := p.FileDocuments[path]; doc != nil && doc.Editor.Buffer != nil && doc.Editor.Buffer.Modified() {
+			a.switchProject(id)
+			a.setActiveView(p, ViewFiles)
+			p.FileActivePath = path
+			a.closeWorkspaceFileTab(p, path)
+			return false
+		}
+	}
+	p.cancelJobs()
+	p.resetDiffAnnotations()
+	a.closeProjectDialogs(id)
+	nextID := a.wsMgr.Close(id)
+	delete(a.projects, id)
+	if idx := slices.Index(a.projectOrder, id); idx >= 0 {
+		a.projectOrder = append(a.projectOrder[:idx], a.projectOrder[idx+1:]...)
+	}
+	a.activeProjectID = nextID
+	if a.activeProject() == nil {
+		a.closeDiffPopout()
+	}
+	a.cfg.RemoveOpenProject(id)
+	a.saveConfigQuietly()
+	return true
+}
+
+func (a *App) removeRecentProject(id string) bool {
+	if id == "" || a.projects[id] != nil {
+		return false
+	}
+	entry, ok := a.cfg.FindProject(id)
+	if !ok {
+		return false
+	}
+	name := strings.TrimSpace(entry.Name)
+	if name == "" {
+		name = filepath.Base(entry.Path)
+	}
+
+	next := a.cfg
+	next.Projects = slices.Clone(a.cfg.Projects)
+	next.OpenProjectIDs = slices.Clone(a.cfg.OpenProjectIDs)
+	if !next.RemoveProject(id) {
+		return false
+	}
+	if a.cfgPath != "" {
+		if err := config.Save(a.cfgPath, next); err != nil {
+			a.pushToast(components.ToastError, a.tr.Tf("toast.recent_remove_failed", err))
+			return false
+		}
+	}
+	a.cfg = next
+	a.pushToast(components.ToastSuccess, a.tr.Tf("toast.recent_removed", name))
+	return true
+}
+
+func (a *App) initRepoInDirectory() {
+	a.goBG(func() {
+		dir, err := a.openDirDialog()
+		a.postUI(func() {
+			if err != nil {
+				a.setError(a.tr.Tf("err.open_dir", err))
+				return
+			}
+			clean := filepath.Clean(strings.TrimSpace(dir))
+			if clean == "" || clean == "." {
+				return
+			}
+			a.globalLoading = true
+			a.globalBusyMsg = a.tr.T("status.loading")
+			a.globalErr = ""
+			a.goBG(func() {
+				err := jj.InitGitRepo(context.Background(), a.runner, clean)
+				a.postUI(func() {
+					a.globalLoading = false
+					a.globalBusyMsg = ""
+					if err != nil {
+						a.setError(err.Error())
+						return
+					}
+					msg := a.tr.T("toast.repo_initialized")
+					a.globalToast = msg
+					a.pushToast(components.ToastSuccess, msg)
+					a.activateRepo(clean)
+				})
+			})
+		})
+	})
+}
+
+func (a *App) recordProjectOpenError(p *ProjectUIState, err error) {
+	p.StatusErr = err.Error()
+	if !p.OpenErrorDialogOnFailure {
+		return
+	}
+	kind := openRepoIssueError
+	if errors.Is(err, jj.ErrStaleWorkingCopy) {
+		kind = openRepoIssueStaleWorkspace
+	}
+	p.OpenIssue = openRepoIssue{Kind: kind, Message: err.Error(), Open: true}
+}
+
+func (a *App) renderWorkspaceOpenIssueDialog(c *ui.Context) {
+	p := a.activeProject()
+	if p == nil || !p.OpenIssue.Open {
+		return
+	}
+	t := c.Theme()
+	components.Dialog(c.Key("workspace-open-issue-dialog"), &p.OpenIssue.Open, components.DialogOptions{
+		Label: a.tr.T("workspace.open_issue.title"),
+	}, func(_ ui.Element) {
+		components.Text(c, a.tr.T("workspace.open_issue.message")).TextColor(t.TextMuted)
+		components.Text(c, p.OpenIssue.Message).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
+		if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
+			components.Text(c, a.tr.T("workspace.open_issue.stale_hint")).TextColor(t.TextMuted)
+			components.Text(c, "jj workspace update-stale").Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+		}
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
+			components.Button(c, a.tr.T("workspace.open_issue.close"), components.ButtonSecondary).
+				OnClick(func() { p.OpenIssue.Open = false })
+			if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
+				components.Button(c, a.tr.T("workspace.open_issue.repair"), components.ButtonPrimary).
+					Disabled(p.Loading).OnClick(func() { a.updateStaleWorkspace(p) })
+			}
+		})
+	})
+}
+
+func (a *App) updateStaleWorkspace(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.Loading || p.OpenIssue.Kind != openRepoIssueStaleWorkspace {
+		return
+	}
+	if !p.beginWrite(a.tr.T("workspace.open_issue.repairing")) {
+		return
+	}
+	client := p.Project.Client
+	ctx := p.bgContext()
+	a.goBG(func() {
+		err := client.UpdateStaleWorkspace(ctx)
+		a.postUI(func() {
+			p.endWrite()
+			if a.isProjectClosed(p) {
+				return
+			}
+			if err != nil {
+				p.StatusErr = err.Error()
+				p.OpenIssue.Message = err.Error()
+				p.OpenIssue.Open = true
+				return
+			}
+			p.OpenIssue = openRepoIssue{}
+			a.RefreshProject(p, true)
+		})
+	})
+}

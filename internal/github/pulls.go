@@ -15,6 +15,11 @@ import (
 	"strings"
 )
 
+var (
+	pullCommit       = regexp.MustCompile(`^[a-f0-9]{40}$`)
+	temporaryPullRef = regexp.MustCompile(`^refs/remotes/jjgo-pull-[a-f0-9]{24}/head$`)
+)
+
 // PullRequest 表示 GitHub 拉取请求的核心元数据。
 type PullRequest struct {
 	Number   int     `json:"number"`
@@ -45,15 +50,10 @@ type PullRequestDraft struct {
 	Body     string
 }
 
-var pullCommit = regexp.MustCompile(`^[a-f0-9]{40}$`)
-var temporaryPullRef = regexp.MustCompile(`^refs/remotes/jjgo-pull-[a-f0-9]{24}/head$`)
-
-func pullRepositoryPath(repo string) (string, error) {
-	source, err := Parse(repo)
-	if err != nil || source.Name != repo {
-		return "", errors.New("invalid GitHub repository name")
-	}
-	return "/repos/" + repo, nil
+// PullCheckSummary 汇总提交对应的检查运行（check runs）与状态（statuses）计数。
+type PullCheckSummary struct {
+	Passed, Failed, Pending int
+	Partial                 bool
 }
 
 // URL 返回该拉取请求在 GitHub.com 上的网页链接；参数非法时返回空字符串。
@@ -134,16 +134,6 @@ func (s Service) CreatePullRequest(ctx context.Context, a Auth, repo string, dra
 	return result, err
 }
 
-func validPullBranch(branch string) bool {
-	return branch != "" && strings.TrimSpace(branch) == branch && !strings.ContainsAny(branch, ":\x00\r\n")
-}
-
-// PullCheckSummary 汇总提交对应的检查运行（check runs）与状态（statuses）计数。
-type PullCheckSummary struct {
-	Passed, Failed, Pending int
-	Partial                 bool
-}
-
 // PullChecks 查询指定提交的检查运行与状态并汇总结果。
 func (s Service) PullChecks(ctx context.Context, a Auth, repo, commitID string) (PullCheckSummary, error) {
 	path, err := pullRepositoryPath(repo)
@@ -213,4 +203,18 @@ func (s Service) FetchPullHead(ctx context.Context, a Auth, source Source, numbe
 		return errors.New("Git could not fetch the pull request. Check Git installation, remote access and credentials")
 	}
 	return nil
+}
+
+// --- PR 校验内部辅助 ---
+
+func pullRepositoryPath(repo string) (string, error) {
+	source, err := Parse(repo)
+	if err != nil || source.Name != repo {
+		return "", errors.New("invalid GitHub repository name")
+	}
+	return "/repos/" + repo, nil
+}
+
+func validPullBranch(branch string) bool {
+	return branch != "" && strings.TrimSpace(branch) == branch && !strings.ContainsAny(branch, ":\x00\r\n")
 }

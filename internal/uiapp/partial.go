@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/oneo-me/onevra/source/components"
 	"jjgo/internal/jj"
+	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/workspace"
 )
 
@@ -684,7 +685,7 @@ func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, 
 	if wcCommit == "" || rev != wcCommit || p.OpID == "" {
 		return
 	}
-	patch := p.SplitDiff.model.patch
+	patch := p.SplitDiff.model.Patch
 	if !jj.SupportsPartialChange(path, patch) {
 		return
 	}
@@ -721,7 +722,7 @@ func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, 
 
 // requestRevertSplitChunk 响应双栏 Diff 中 >> 单块还原按钮。
 // 默认弹出确认框（允许勾选不再询问）；若已关闭确认则直接执行还原。
-func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch splitDiffChunk) {
+func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch diffmodel.Chunk) {
 	if p == nil || p.writing || p.guardOps > 0 || path == "" || p.OpID == "" {
 		return
 	}
@@ -732,15 +733,15 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch sp
 	if wcCommit == "" || rev != wcCommit {
 		return
 	}
-	patch := p.SplitDiff.model.patch
+	patch := p.SplitDiff.model.Patch
 	if !jj.SupportsPartialChange(path, patch) {
 		return
 	}
-	change := splitDiffChunkRevertChange(p.OpID, wcCommit, path, patch, ch)
+	change := chunkRevertChange(p.OpID, wcCommit, path, patch, ch)
 	if !jj.PartialFileHasSelection(change) {
 		return
 	}
-	oldRange := [2]int{ch.oldStart, ch.oldEnd}
+	oldRange := [2]int{ch.OldStart, ch.OldEnd}
 	if a.cfg.SkipChunkRevertConfirm {
 		a.execRevertSplitChunk(p, change, oldRange)
 		return
@@ -768,14 +769,14 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch sp
 	}
 }
 
-func formatSplitChunkLineRange(m splitDiffModel, ch splitDiffChunk) string {
+func formatSplitChunkLineRange(m diffmodel.Model, ch diffmodel.Chunk) string {
 	var start, end int
-	if ch.newEnd > ch.newStart {
-		start = splitDiffDisplayLineNum(m.newFileNums, ch.newStart, m.fullFile)
-		end = splitDiffDisplayLineNum(m.newFileNums, ch.newEnd-1, m.fullFile)
-	} else if ch.oldEnd > ch.oldStart {
-		start = splitDiffDisplayLineNum(m.oldFileNums, ch.oldStart, m.fullFile)
-		end = splitDiffDisplayLineNum(m.oldFileNums, ch.oldEnd-1, m.fullFile)
+	if ch.NewEnd > ch.NewStart {
+		start = diffmodel.DisplayLineNum(m.NewFileNums, ch.NewStart, m.FullFile)
+		end = diffmodel.DisplayLineNum(m.NewFileNums, ch.NewEnd-1, m.FullFile)
+	} else if ch.OldEnd > ch.OldStart {
+		start = diffmodel.DisplayLineNum(m.OldFileNums, ch.OldStart, m.FullFile)
+		end = diffmodel.DisplayLineNum(m.OldFileNums, ch.OldEnd-1, m.FullFile)
 	}
 	if start <= 0 {
 		return ""
@@ -784,6 +785,35 @@ func formatSplitChunkLineRange(m splitDiffModel, ch splitDiffChunk) string {
 		return fmt.Sprintf("L%d", start)
 	}
 	return fmt.Sprintf("L%d–L%d", start, end)
+}
+
+// chunkRevertChange 为单个 diffmodel.Chunk 构造精确到行的 PartialRestore 请求。
+func chunkRevertChange(opID, commitID, path string, patch editor.FilePatch, ch diffmodel.Chunk) jj.PartialChange {
+	selLines := make([][]bool, len(patch.Hunks))
+	if ch.HunkIdx >= 0 && ch.HunkIdx < len(patch.Hunks) {
+		h := patch.Hunks[ch.HunkIdx]
+		row := make([]bool, len(h.Lines))
+		for _, idx := range ch.OldPatchLines {
+			if idx >= 0 && idx < len(row) {
+				row[idx] = true
+			}
+		}
+		for _, idx := range ch.NewPatchLines {
+			if idx >= 0 && idx < len(row) {
+				row[idx] = true
+			}
+		}
+		selLines[ch.HunkIdx] = row
+	}
+	return jj.PartialChange{
+		OpID:          opID,
+		CommitID:      commitID,
+		Path:          path,
+		Patch:         patch,
+		Selected:      make([]bool, len(patch.Hunks)),
+		SelectedLines: selLines,
+		Action:        jj.PartialRestore,
+	}
 }
 
 func (a *App) execRevertSplitChunk(p *ProjectUIState, change jj.PartialChange, oldRange [2]int) {
@@ -816,17 +846,17 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 		return false
 	}
 	m := p.SplitDiff.model
-	if !p.SplitDiff.ready() || !m.fullFile || !m.hasRaw || m.filePath != change.Path {
+	if !p.SplitDiff.ready() || !m.FullFile || !m.HasRaw || m.FilePath != change.Path {
 		return false
 	}
-	updatedRawNew, remainingPatch, err := jj.PreviewPartialRestore(m.rawOldText, m.rawNewText, change)
+	updatedRawNew, remainingPatch, err := jj.PreviewPartialRestore(m.RawOldText, m.RawNewText, change)
 	if err != nil {
 		return false
 	}
 
 	p.StatusErr = ""
 	path := change.Path
-	prevRawNew := m.rawNewText
+	prevRawNew := m.RawNewText
 
 	// 1. 同步迁移本文件其余变更块的勾选状态与左侧文件树三态。
 	if len(remainingPatch.Hunks) == 0 {
@@ -852,7 +882,7 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 			}
 		}
 
-		nextModel := buildFullFileSplitModel(path, remainingPatch, m.rawOldText, updatedRawNew)
+		nextModel := diffmodel.BuildFullFile(path, remainingPatch, m.RawOldText, updatedRawNew)
 		p.SplitDiff.updateModelPreservingView(nextModel, [][2]int{oldRange})
 		p.DiffState.SetPatch(remainingPatch)
 		p.DiffAnnotations.source.patch = remainingPatch
@@ -1019,104 +1049,27 @@ func (a *App) mergeSyncedOperations(p *ProjectUIState, res workspace.WorkingCopy
 
 func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopySyncResult, syncSeq uint64, partialSync bool) {
 	q := &p.chunkRevert
-	oldWCCommit := ""
-	if p.WorkingCopy != nil {
-		oldWCCommit = p.WorkingCopy.CommitID
-	}
-
-	p.OpID = res.OpID
-	p.clearOpsAbandonBackupIfStale()
-	q.nextOpID = res.OpID
-	p.WorkingCopy = res.WorkingCopy
-	if res.WorkingCopy != nil {
-		q.nextCommitID = res.WorkingCopy.CommitID
-		for i := range p.Revisions {
-			if p.Revisions[i].CurrentWorkingCopy || (oldWCCommit != "" && p.Revisions[i].CommitID == oldWCCommit) {
-				p.Revisions[i] = *res.WorkingCopy
-				break
-			}
-		}
-		if p.SelectedCommitID != "" && p.SelectedCommitID == oldWCCommit {
-			p.SelectedCommitID = res.WorkingCopy.CommitID
-			p.FilesLoadedOpID = ""
-		}
-	}
-
+	// 1. 应用工作副本头信息并同步 Revisions、SelectedCommitID 与部分勾选键。
 	hasMore := partialSync || len(q.pending) > 0 || q.seq != syncSeq
-	if res.WorkingCopy != nil {
-		a.rebindPartialSelections(p, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore)
-	}
+	a.updateWCHeadFromSync(p, res, hasMore)
 
-	// 若仍有后续还原任务排队，或本次仅做了轻同步（未拉取文件与操作历史）：
-	// 继续执行下一块 restore 或补拉一次无快照头信息，绝不覆盖当前乐观 UI。
+	// 2. 若仍有后续还原任务排队或仅完成轻同步，继续推进队列或补拉无快照头信息。
 	if hasMore {
-		if len(q.pending) > 0 {
-			a.pumpChunkRevertQueue(p)
-			return
-		}
-		syncSeq = q.seq
-		opsLimit := a.chunkRevertOpsFetchLimit(p)
-		q.syncing = true
-		proj := p.Project
-		ctx := p.bgContext()
-		a.goBG(func() {
-			nextRes, err := proj.SyncWorkingCopyHead(ctx, false, true, opsLimit)
-			a.postUI(func() {
-				q.syncing = false
-				if a.isProjectClosed(p) {
-					p.chunkRevert = chunkRevertQueue{}
-					return
-				}
-				if err != nil {
-					q.pending = nil
-					q.active = false
-					q.nextOpID = ""
-					q.nextCommitID = ""
-					q.needFullRefresh = false
-					p.StatusErr = a.localizeRemoteError(err)
-					a.drainChunkRevertAfterSync(p)
-					a.RefreshProject(p, true)
-					return
-				}
-				a.applyWorkingCopySync(p, nextRes, syncSeq, false)
-			})
-		})
+		a.continueWorkingCopySync(p)
 		return
 	}
 
+	// 3. 合并操作历史并重建工作副本文件树与三态勾选状态。
 	a.mergeSyncedOperations(p, res)
 	p.WCFiles = res.WCFiles
 	p.WCFileTreeData = buildFileTree(res.WCFiles)
 	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
 	p.syncWCCheckboxes(res.WCFiles)
 
-	if p.ActiveView == ViewWorkingCopy && res.WorkingCopy != nil {
-		inWC := false
-		for _, f := range res.WCFiles {
-			if f.Path == p.WCSelectedFile {
-				inWC = true
-				break
-			}
-		}
-		if inWC && !p.DiffLoading && p.DiffResult != nil && p.DiffResult.Path == p.WCSelectedFile &&
-			p.SplitDiff.ready() && p.SplitDiff.model.filePath == p.WCSelectedFile {
-			a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
-			p.diffLoadedKey = diffLoadKey{
-				opID:             res.OpID,
-				afterRev:         res.WorkingCopy.CommitID,
-				filePath:         p.WCSelectedFile,
-				ignoreWhitespace: p.DiffIgnoreWhitespace,
-			}
-			p.DiffAnnotations.source.opID = res.OpID
-			p.DiffAnnotations.source.afterRev = res.WorkingCopy.CommitID
-			if p.DiffAnnotations.shown {
-				a.refreshDiffAnnotationsSilent(p)
-			}
-		} else {
-			a.ensureWorkingCopyDiffSelected(p, res.WorkingCopy.CommitID)
-		}
-	}
+	// 4. 在工作副本视图中保留已就绪的双栏 Diff（仅刷新键与归属）或回退重选。
+	a.syncWCActiveDiffAfterRevert(p, res)
 
+	// 5. 清空队列运行态，并按需触发全量刷新与后续写入回调。
 	q.active = false
 	q.nextOpID = ""
 	q.nextCommitID = ""
@@ -1126,6 +1079,99 @@ func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopyS
 		a.RefreshProject(p, true)
 	}
 	a.drainChunkRevertAfterSync(p)
+}
+
+func (a *App) updateWCHeadFromSync(p *ProjectUIState, res workspace.WorkingCopySyncResult, hasMore bool) {
+	q := &p.chunkRevert
+	oldWCCommit := ""
+	if p.WorkingCopy != nil {
+		oldWCCommit = p.WorkingCopy.CommitID
+	}
+
+	p.OpID = res.OpID
+	p.clearOpsAbandonBackupIfStale()
+	q.nextOpID = res.OpID
+	p.WorkingCopy = res.WorkingCopy
+	if res.WorkingCopy == nil {
+		return
+	}
+	q.nextCommitID = res.WorkingCopy.CommitID
+	for i := range p.Revisions {
+		if p.Revisions[i].CurrentWorkingCopy || (oldWCCommit != "" && p.Revisions[i].CommitID == oldWCCommit) {
+			p.Revisions[i] = *res.WorkingCopy
+			break
+		}
+	}
+	if p.SelectedCommitID != "" && p.SelectedCommitID == oldWCCommit {
+		p.SelectedCommitID = res.WorkingCopy.CommitID
+		p.FilesLoadedOpID = ""
+	}
+	a.rebindPartialSelections(p, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore)
+}
+
+func (a *App) continueWorkingCopySync(p *ProjectUIState) {
+	q := &p.chunkRevert
+	if len(q.pending) > 0 {
+		a.pumpChunkRevertQueue(p)
+		return
+	}
+	syncSeq := q.seq
+	opsLimit := a.chunkRevertOpsFetchLimit(p)
+	q.syncing = true
+	proj := p.Project
+	ctx := p.bgContext()
+	a.goBG(func() {
+		nextRes, err := proj.SyncWorkingCopyHead(ctx, false, true, opsLimit)
+		a.postUI(func() {
+			q.syncing = false
+			if a.isProjectClosed(p) {
+				p.chunkRevert = chunkRevertQueue{}
+				return
+			}
+			if err != nil {
+				q.pending = nil
+				q.active = false
+				q.nextOpID = ""
+				q.nextCommitID = ""
+				q.needFullRefresh = false
+				p.StatusErr = a.localizeRemoteError(err)
+				a.drainChunkRevertAfterSync(p)
+				a.RefreshProject(p, true)
+				return
+			}
+			a.applyWorkingCopySync(p, nextRes, syncSeq, false)
+		})
+	})
+}
+
+func (a *App) syncWCActiveDiffAfterRevert(p *ProjectUIState, res workspace.WorkingCopySyncResult) {
+	if p.ActiveView != ViewWorkingCopy || res.WorkingCopy == nil {
+		return
+	}
+	inWC := false
+	for _, f := range res.WCFiles {
+		if f.Path == p.WCSelectedFile {
+			inWC = true
+			break
+		}
+	}
+	if inWC && !p.DiffLoading && p.DiffResult != nil && p.DiffResult.Path == p.WCSelectedFile &&
+		p.SplitDiff.ready() && p.SplitDiff.model.FilePath == p.WCSelectedFile {
+		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
+		p.diffLoadedKey = diffLoadKey{
+			opID:             res.OpID,
+			afterRev:         res.WorkingCopy.CommitID,
+			filePath:         p.WCSelectedFile,
+			ignoreWhitespace: p.DiffIgnoreWhitespace,
+		}
+		p.DiffAnnotations.source.opID = res.OpID
+		p.DiffAnnotations.source.afterRev = res.WorkingCopy.CommitID
+		if p.DiffAnnotations.shown {
+			a.refreshDiffAnnotationsSilent(p)
+		}
+		return
+	}
+	a.ensureWorkingCopyDiffSelected(p, res.WorkingCopy.CommitID)
 }
 
 func (a *App) drainChunkRevertAfterSync(p *ProjectUIState) {

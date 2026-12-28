@@ -33,68 +33,6 @@ type Store struct {
 	onChange   func([]Record)
 }
 
-// SetOnChange 注册在本地评审变更持久化后调用的回调。
-func (s *Store) SetOnChange(fn func([]Record)) {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	s.onChange = fn
-	s.mu.Unlock()
-}
-
-// MergeRecords 将传入的评审记录合并到 Store 中，按评审人分别保留记录，
-// 并以 UpdatedAt 最新者优先派生按 ChangeID 合并的视图。
-func (s *Store) MergeRecords(incoming []Record) (bool, error) {
-	if s == nil || len(incoming) == 0 {
-		return false, nil
-	}
-	s.mu.Lock()
-	s.ensureMapsLocked()
-	rollback := s.snapshotForSaveLocked()
-	changed := false
-	touched := make(map[string]struct{})
-	for _, rec := range incoming {
-		if rec.ChangeID == "" {
-			continue
-		}
-		rk := reviewerKey(rec.Reviewer)
-		if s.byReviewer[rk] == nil {
-			s.byReviewer[rk] = make(map[string]Record)
-		}
-		existing, ok := s.byReviewer[rk][rec.ChangeID]
-		if !ok || recordWins(rec, existing) {
-			s.byReviewer[rk][rec.ChangeID] = cloneRecord(rec)
-			touched[rec.ChangeID] = struct{}{}
-			changed = true
-		}
-	}
-	for changeID := range touched {
-		s.recomputeMergedLocked(changeID)
-	}
-	var err error
-	if changed {
-		err = s.saveLocked()
-	}
-	if err != nil {
-		rollback()
-		changed = false
-	}
-	s.mu.Unlock()
-	return changed, err
-}
-
-// StorePath 计算 repoPath 在 reviewsDir 下对应的确定性 JSON 存储路径。
-func StorePath(reviewsDir, repoPath string) string {
-	norm := filepath.ToSlash(filepath.Clean(repoPath))
-	return reviewStorePath(reviewsDir, "project:"+norm)
-}
-
-func reviewStorePath(reviewsDir, key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return filepath.Join(reviewsDir, hex.EncodeToString(sum[:8])+".json")
-}
-
 // LoadStore 为 repoPath 加载（或初始化一个空的）评审 Store。
 func LoadStore(reviewsDir, repoPath string) (*Store, error) {
 	cleanRepo := filepath.Clean(repoPath)
@@ -157,6 +95,63 @@ func EmptyStore(repoPath string) *Store {
 		records:    make(map[string]Record),
 		byReviewer: make(map[string]map[string]Record),
 	}
+}
+
+// StorePath 计算 repoPath 在 reviewsDir 下对应的确定性 JSON 存储路径。
+func StorePath(reviewsDir, repoPath string) string {
+	norm := filepath.ToSlash(filepath.Clean(repoPath))
+	return reviewStorePath(reviewsDir, "project:"+norm)
+}
+
+// SetOnChange 注册在本地评审变更持久化后调用的回调。
+func (s *Store) SetOnChange(fn func([]Record)) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+// MergeRecords 将传入的评审记录合并到 Store 中，按评审人分别保留记录，
+// 并以 UpdatedAt 最新者优先派生按 ChangeID 合并的视图。
+func (s *Store) MergeRecords(incoming []Record) (bool, error) {
+	if s == nil || len(incoming) == 0 {
+		return false, nil
+	}
+	s.mu.Lock()
+	s.ensureMapsLocked()
+	rollback := s.snapshotForSaveLocked()
+	changed := false
+	touched := make(map[string]struct{})
+	for _, rec := range incoming {
+		if rec.ChangeID == "" {
+			continue
+		}
+		rk := reviewerKey(rec.Reviewer)
+		if s.byReviewer[rk] == nil {
+			s.byReviewer[rk] = make(map[string]Record)
+		}
+		existing, ok := s.byReviewer[rk][rec.ChangeID]
+		if !ok || recordWins(rec, existing) {
+			s.byReviewer[rk][rec.ChangeID] = cloneRecord(rec)
+			touched[rec.ChangeID] = struct{}{}
+			changed = true
+		}
+	}
+	for changeID := range touched {
+		s.recomputeMergedLocked(changeID)
+	}
+	var err error
+	if changed {
+		err = s.saveLocked()
+	}
+	if err != nil {
+		rollback()
+		changed = false
+	}
+	s.mu.Unlock()
+	return changed, err
 }
 
 // Records 返回存储的防御性快照，包含当前日志视图之外的评审记录。
@@ -450,6 +445,11 @@ func (s *Store) recomputeMergedLocked(changeID string) {
 		return
 	}
 	s.records[changeID] = cloneRecord(best)
+}
+
+func reviewStorePath(reviewsDir, key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return filepath.Join(reviewsDir, hex.EncodeToString(sum[:8])+".json")
 }
 
 func nextRecordTimestamp(now, prev time.Time) time.Time {

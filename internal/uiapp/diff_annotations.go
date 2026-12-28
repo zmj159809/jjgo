@@ -13,6 +13,7 @@ import (
 	"github.com/oneo-me/onevra/source/components"
 
 	"jjgo/internal/jj"
+	"jjgo/internal/uiapp/diffmodel"
 )
 
 type diffAnnotationFields struct {
@@ -500,93 +501,122 @@ func (a *App) renderSplitDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, 
 			compactLines = p.DiffAnnotations.lines.after
 		}
 
-		// 若持有逐行 map（来自真实 FileAnnotate），直接按可见缓冲行映射真实文件行号（支持全文折叠展开）。
+		// 1. 若持有逐行 map（来自真实 FileAnnotate），按可见缓冲行映射真实文件行号（支持全文折叠展开）。
 		if len(byLine) > 0 {
-			first, last := splitVisibleLineRange(ed, lineCount, scroll, vh)
-			for i := first; i <= last; i++ {
-				top := ed.LineTop(i)
-				if ed.LineTop(i+1)-top <= 0.5 {
-					continue
-				}
-				y := top - scroll
-				if y+labelHeight < 0 || y >= vh {
-					continue
-				}
-				fileNo := splitDiffDisplayLineNum(fileNums, i, fullFile)
-				ann, ok := byLine[fileNo]
-				if !ok {
-					continue
-				}
-				txt := formatSingleAnnotation(ann, fields)
-				if txt == "" {
-					continue
-				}
-				var hint string
-				if tip := formatTooltipAnnotation(ann); tip != "" {
-					if side == editor.DiffOld {
-						hint = a.tr.Tf("diff.annotate.before", tip)
-					} else {
-						hint = a.tr.Tf("diff.annotate.after", tip)
-					}
-				}
-				box := ui.Box(c.Key(i)).Absolute().Left(6).Top(float32(y) + 1).Width(width - 12).Height(labelHeight).Justify(ui.Start).AlignItems(ui.Center)
-				box.Tooltip(hint)
-				if ann.ChangeID != "" || ann.CommitID != "" {
-					target := ann
-					box.Cursor(ui.CursorPointer).OnClick(func() {
-						a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
-					})
-				}
-				box.Children(func() {
-					text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-					if ann.ChangeID != "" || ann.CommitID != "" {
-						text.TextColor(a.theme.SelectedAccent)
-					}
-				})
-			}
+			a.renderSplitAnnotationMapColumn(c, p, side, width, ed, fileNums, lineCount, fullFile, byLine, fields, scroll, vh, labelHeight)
 			return
 		}
-
-		// 回退：使用紧凑补丁行坐标（兼容直接注入 DiffAnnotations.lines 的测试场景）。
+		// 2. 回退：使用紧凑补丁行坐标（兼容直接注入 DiffAnnotations.lines 的测试场景）。
 		if len(compactLines) == 0 || fullFile {
 			return
 		}
-		first := sort.Search(len(compactLines), func(i int) bool {
-			return ed.LineTop(compactLines[i].Line) >= scroll-labelHeight
+		a.renderSplitAnnotationCompactColumn(c, p, side, width, ed, compactLines, fields, scroll, vh, labelHeight)
+	})
+}
+
+func (a *App) renderSplitAnnotationMapColumn(
+	c *ui.Context,
+	p *ProjectUIState,
+	side editor.DiffSide,
+	width float32,
+	ed *editor.State,
+	fileNums []int,
+	lineCount int,
+	fullFile bool,
+	byLine map[int]jj.FileAnnotation,
+	fields diffAnnotationFields,
+	scroll, vh float64,
+	labelHeight float32,
+) {
+	first, last := splitVisibleLineRange(ed, lineCount, scroll, vh)
+	for i := first; i <= last; i++ {
+		top := ed.LineTop(i)
+		if ed.LineTop(i+1)-top <= 0.5 {
+			continue
+		}
+		y := top - scroll
+		if y+float64(labelHeight) < 0 || y >= vh {
+			continue
+		}
+		fileNo := diffmodel.DisplayLineNum(fileNums, i, fullFile)
+		ann, ok := byLine[fileNo]
+		if !ok {
+			continue
+		}
+		txt := formatSingleAnnotation(ann, fields)
+		if txt == "" {
+			continue
+		}
+		a.renderSplitAnnotationEntry(c, p, side, i, y, width, labelHeight, txt, ann)
+	}
+}
+
+func (a *App) renderSplitAnnotationCompactColumn(
+	c *ui.Context,
+	p *ProjectUIState,
+	side editor.DiffSide,
+	width float32,
+	ed *editor.State,
+	compactLines []diffAnnotationLine,
+	fields diffAnnotationFields,
+	scroll, vh float64,
+	labelHeight float32,
+) {
+	first := sort.Search(len(compactLines), func(i int) bool {
+		return ed.LineTop(compactLines[i].Line) >= scroll-float64(labelHeight)
+	})
+	for i := first; i < len(compactLines); i++ {
+		line := compactLines[i]
+		y := ed.LineTop(line.Line) - scroll
+		if y >= vh {
+			break
+		}
+		txt := line.text(fields)
+		if txt == "" {
+			continue
+		}
+		target := line.After
+		if side == editor.DiffOld || (target.ChangeID == "" && target.CommitID == "") {
+			target = line.Before
+		}
+		a.renderSplitAnnotationEntry(c, p, side, i, y, width, labelHeight, txt, target)
+	}
+}
+
+func (a *App) renderSplitAnnotationEntry(
+	c *ui.Context,
+	p *ProjectUIState,
+	side editor.DiffSide,
+	key int,
+	y float64,
+	width, labelHeight float32,
+	txt string,
+	target jj.FileAnnotation,
+) {
+	var hint string
+	if tip := formatTooltipAnnotation(target); tip != "" {
+		if side == editor.DiffOld {
+			hint = a.tr.Tf("diff.annotate.before", tip)
+		} else {
+			hint = a.tr.Tf("diff.annotate.after", tip)
+		}
+	}
+	a.renderDiffAnnotationBox(c, p, key, float32(y)+1, width-12, labelHeight, txt, hint, target)
+}
+
+func (a *App) renderDiffAnnotationBox(c *ui.Context, p *ProjectUIState, key int, top, width, height float32, txt, hint string, target jj.FileAnnotation) {
+	t := c.Theme()
+	box := ui.Box(c.Key(key)).Absolute().Left(6).Top(top).Width(width).Height(height).Justify(ui.Start).AlignItems(ui.Center)
+	box.Tooltip(hint)
+	if target.ChangeID != "" || target.CommitID != "" {
+		box.Cursor(ui.CursorPointer).OnClick(func() {
+			a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
 		})
-		for i := first; i < len(compactLines); i++ {
-			line := compactLines[i]
-			y := ed.LineTop(line.Line) - scroll
-			if y >= vh {
-				break
-			}
-			txt := line.text(fields)
-			if txt == "" {
-				continue
-			}
-			box := ui.Box(c.Key(i)).Absolute().Left(6).Top(float32(y) + 1).Width(width - 12).Height(labelHeight).Justify(ui.Start).AlignItems(ui.Center)
-			target := line.After
-			if side == editor.DiffOld || (target.ChangeID == "" && target.CommitID == "") {
-				target = line.Before
-			}
-			if tip := formatTooltipAnnotation(target); tip != "" {
-				if side == editor.DiffOld {
-					box.Tooltip(a.tr.Tf("diff.annotate.before", tip))
-				} else {
-					box.Tooltip(a.tr.Tf("diff.annotate.after", tip))
-				}
-			}
-			if target.ChangeID != "" || target.CommitID != "" {
-				box.Cursor(ui.CursorPointer).OnClick(func() {
-					a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
-				})
-			}
-			box.Children(func() {
-				text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				if target.ChangeID != "" || target.CommitID != "" {
-					text.TextColor(a.theme.SelectedAccent)
-				}
-			})
+	}
+	box.Children(func() {
+		text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		if target.ChangeID != "" || target.CommitID != "" {
+			text.TextColor(a.theme.SelectedAccent)
 		}
 	})
 }

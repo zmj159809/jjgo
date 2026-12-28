@@ -225,6 +225,7 @@ func (a *App) prefetchConflictSnapshots(p *ProjectUIState, commit string, gen ui
 }
 
 func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
+	// 1. 校验并发忙状态、索引越界与未保存草稿。
 	s := &p.ConflictUI
 	if s.busy || index < 0 || index >= len(s.files) {
 		return
@@ -233,6 +234,8 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 		s.err = a.tr.T("conflict.draft")
 		return
 	}
+
+	// 2. 处理只读历史修订或不支持手动合并的冲突文件。
 	f := s.files[index]
 	s.err = ""
 	if s.rev.CommitID != s.head.Commit {
@@ -250,13 +253,14 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 		s.sidebarSyncPending = true
 		return
 	}
+
+	// 3. 同步快照缓存键并进入加载态（若已有文档则暂留旧内容避免闪烁）。
 	s.syncSnapshotCacheCommit(s.head.Commit)
 	if discard {
 		delete(s.snapshotCache, f.Path)
 	}
 	cachedText, cacheHit := s.snapshotCache[f.Path]
-	keepExisting := s.selected >= 0 && s.doc != nil
-	if !keepExisting {
+	if s.selected < 0 || s.doc == nil {
 		s.selected = index
 		s.block = 0
 		s.doc = nil
@@ -265,49 +269,62 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 	s.fileLoading = true
 	s.loadingPath = f.Path
 	s.sidebarSyncPending = true
-	c, root, head, id, ctx := p.Project.Client, p.Path, s.head, p.ID, p.bgContext()
+
+	// 4. 命中缓存时先解析并静默二次校验工作副本身份；未命中时并发校验并拉取快照后回填缓存。
 	if cacheHit {
-		a.goBG(func() {
-			d, err := buildConflictDocumentFromSnapshot(root, f.Path, cachedText)
-			a.postUI(func() {
-				s.busy = false
-				s.fileLoading = false
-				s.loadingPath = ""
-				s.sidebarSyncPending = true
-				if a.projects[id] != p {
-					return
-				}
-				if err != nil {
-					s.selected = index
-					s.block = 0
-					s.doc = nil
-					s.err = err.Error()
-					return
-				}
+		a.loadConflictFileFromCache(p, index, f.Path, cachedText, s.head)
+		return
+	}
+	a.loadConflictFileFromRepo(p, index, f.Path, s.head)
+}
+
+func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, filePath, cachedText string, head jj.ConflictHead) {
+	s := &p.ConflictUI
+	c, root, id, ctx := p.Project.Client, p.Path, p.ID, p.bgContext()
+	a.goBG(func() {
+		d, err := buildConflictDocumentFromSnapshot(root, filePath, cachedText)
+		a.postUI(func() {
+			s.busy = false
+			s.fileLoading = false
+			s.loadingPath = ""
+			s.sidebarSyncPending = true
+			if a.projects[id] != p {
+				return
+			}
+			if err != nil {
 				s.selected = index
 				s.block = 0
-				s.doc = d
-				// 后台静默校验工作副本身份；保存时会再次执行完整校验。
-				a.goBG(func() {
-					headErr := sameConflictHead(ctx, c, head)
-					if headErr == nil || ctx.Err() != nil {
+				s.doc = nil
+				s.err = err.Error()
+				return
+			}
+			s.selected = index
+			s.block = 0
+			s.doc = d
+			// 后台静默校验工作副本身份；保存时会再次执行完整校验。
+			a.goBG(func() {
+				headErr := sameConflictHead(ctx, c, head)
+				if headErr == nil || ctx.Err() != nil {
+					return
+				}
+				a.postUI(func() {
+					if a.projects[id] != p {
 						return
 					}
-					a.postUI(func() {
-						if a.projects[id] != p {
-							return
-						}
-						if p.ConflictUI.head == head && p.ConflictUI.err == "" {
-							p.ConflictUI.err = headErr.Error()
-						}
-					})
+					if p.ConflictUI.head == head && p.ConflictUI.err == "" {
+						p.ConflictUI.err = headErr.Error()
+					}
 				})
 			})
 		})
-		return
-	}
+	})
+}
+
+func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, filePath string, head jj.ConflictHead) {
+	s := &p.ConflictUI
+	c, root, id, ctx := p.Project.Client, p.Path, p.ID, p.bgContext()
 	a.goBG(func() {
-		d, rawText, err := loadConflictDocumentWithSnapshot(ctx, c, root, head, f.Path)
+		d, rawText, err := loadConflictDocumentWithSnapshot(ctx, c, root, head, filePath)
 		a.postUI(func() {
 			s.busy = false
 			s.fileLoading = false
@@ -327,7 +344,7 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 				if s.snapshotCache == nil {
 					s.snapshotCache = make(map[string]string)
 				}
-				s.snapshotCache[f.Path] = rawText
+				s.snapshotCache[filePath] = rawText
 			}
 			s.selected = index
 			s.block = 0

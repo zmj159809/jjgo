@@ -15,15 +15,28 @@ import (
 	"time"
 )
 
-var repoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,100}$`)
-
-// 保持克隆目标目录名跨平台可移植，即使导入请求源自非 Windows 系统也拒绝设备保留名。
-var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
+var (
+	repoName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,100}$`)
+	// 保持克隆目标目录名跨平台可移植，即使导入请求源自非 Windows 系统也拒绝设备保留名。
+	reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)`)
+	percent      = regexp.MustCompile(`(?:^|\s)(100|[1-9]?[0-9])%`)
+)
 
 // Source 表示经校验规范化后的 GitHub 仓库来源。
 type Source struct {
 	Name, URL string
 	SSH       bool
+}
+
+type cloneRunner func(context.Context, string, string, []string, []string, io.Writer) error
+
+// progressSink 仅输出已知阶段名与数字百分比，绝不透传远端可控文本、认证头或凭据助手诊断信息。
+type progressSink struct {
+	partial []byte
+	emit    func(string)
+	last    string
+	lastAt  time.Time
+	lines   int
 }
 
 // Parse 仅接受可规范化的 GitHub HTTPS/SSH 地址或 owner/repo 输入。
@@ -68,83 +81,6 @@ func Parse(input string) (Source, error) {
 	return Source{s, base + s + ".git", ssh}, nil
 }
 
-type cloneRunner func(context.Context, string, string, []string, []string, io.Writer) error
-
-func execClone(ctx context.Context, binary, dir string, args, env []string, log io.Writer) error {
-	cmd := exec.CommandContext(ctx, binary, args...)
-	hideWindow(cmd)
-	cmd.Dir = dir
-	cmd.Env = env
-	cmd.Stdout = log
-	cmd.Stderr = log
-	cmd.WaitDelay = 2 * time.Second
-	return runCloneProcess(ctx, cmd)
-}
-func cloneEnv(src Source, auth Auth) []string {
-	var env []string
-	for _, s := range os.Environ() {
-		k, _, _ := strings.Cut(strings.ToUpper(s), "=")
-		if strings.HasPrefix(k, "GIT_TRACE") || (strings.HasPrefix(k, "GIT_CONFIG_") && k != "GIT_CONFIG_GLOBAL" && k != "GIT_CONFIG_SYSTEM" && k != "GIT_CONFIG_NOSYSTEM") || k == "GIT_CURL_VERBOSE" || k == "RUST_LOG" || k == "GIT_TERMINAL_PROMPT" || k == "GCM_INTERACTIVE" || k == "GH_TOKEN" || k == "GITHUB_TOKEN" || k == "GIT_SSH_COMMAND" {
-			continue
-		}
-		env = append(env, s)
-	}
-	env = append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
-	if src.SSH {
-		return append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes")
-	}
-	if auth.token != "" {
-		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + auth.token))
-		env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=http."+src.URL+".extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic, "GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false")
-	}
-	return env
-}
-
-// progressSink 仅输出已知阶段名与数字百分比，绝不透传远端可控文本、认证头或凭据助手诊断信息。
-type progressSink struct {
-	partial []byte
-	emit    func(string)
-	last    string
-	lastAt  time.Time
-	lines   int
-}
-
-var percent = regexp.MustCompile(`(?:^|\s)(100|[1-9]?[0-9])%`)
-
-func (p *progressSink) flush() {
-	line := strings.ToLower(string(p.partial))
-	p.partial = p.partial[:0]
-	if line == "" {
-		return
-	}
-	p.lines++
-	msg := fmt.Sprintf("JJ · %d", p.lines)
-	for _, key := range []string{"fetching", "receiving objects", "resolving deltas", "counting objects", "compressing objects", "checking out", "cloning", "working copy"} {
-		if strings.Contains(line, key) {
-			msg = key
-			break
-		}
-	}
-	if m := percent.FindStringSubmatch(line); len(m) > 0 {
-		msg += " " + m[1] + "%"
-	}
-	if p.emit != nil && msg != p.last && (p.lastAt.IsZero() || time.Since(p.lastAt) > 100*time.Millisecond) {
-		p.last = msg
-		p.lastAt = time.Now()
-		p.emit(msg)
-	}
-}
-func (p *progressSink) Write(data []byte) (int, error) {
-	for _, b := range data {
-		if b == '\n' || b == '\r' {
-			p.flush()
-		} else if len(p.partial) < 2048 {
-			p.partial = append(p.partial, b)
-		}
-	}
-	return len(data), nil
-}
-
 // Clone 以原子方式预留新目录，绝不复用或递归删除任何目录（失败时亦然）。
 func (s Service) Clone(ctx context.Context, input, parent string, auth Auth, progress func(string)) (string, error) {
 	src, err := Parse(input)
@@ -181,4 +117,72 @@ func (s Service) Clone(ctx context.Context, input, parent string, auth Auth, pro
 		return "", fmt.Errorf("JJ clone failed; check network, access and destination %s", dest)
 	}
 	return dest, nil
+}
+
+// --- 克隆进程执行与脱敏进度输出内部辅助 ---
+
+func execClone(ctx context.Context, binary, dir string, args, env []string, log io.Writer) error {
+	cmd := exec.CommandContext(ctx, binary, args...)
+	hideWindow(cmd)
+	cmd.Dir = dir
+	cmd.Env = env
+	cmd.Stdout = log
+	cmd.Stderr = log
+	cmd.WaitDelay = 2 * time.Second
+	return runCloneProcess(ctx, cmd)
+}
+
+func cloneEnv(src Source, auth Auth) []string {
+	var env []string
+	for _, s := range os.Environ() {
+		k, _, _ := strings.Cut(strings.ToUpper(s), "=")
+		if strings.HasPrefix(k, "GIT_TRACE") || (strings.HasPrefix(k, "GIT_CONFIG_") && k != "GIT_CONFIG_GLOBAL" && k != "GIT_CONFIG_SYSTEM" && k != "GIT_CONFIG_NOSYSTEM") || k == "GIT_CURL_VERBOSE" || k == "RUST_LOG" || k == "GIT_TERMINAL_PROMPT" || k == "GCM_INTERACTIVE" || k == "GH_TOKEN" || k == "GITHUB_TOKEN" || k == "GIT_SSH_COMMAND" {
+			continue
+		}
+		env = append(env, s)
+	}
+	env = append(env, "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	if src.SSH {
+		return append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o StrictHostKeyChecking=yes")
+	}
+	if auth.token != "" {
+		basic := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + auth.token))
+		env = append(env, "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=http."+src.URL+".extraHeader", "GIT_CONFIG_VALUE_0=Authorization: Basic "+basic, "GIT_CONFIG_KEY_1=http.followRedirects", "GIT_CONFIG_VALUE_1=false")
+	}
+	return env
+}
+
+func (p *progressSink) Write(data []byte) (int, error) {
+	for _, b := range data {
+		if b == '\n' || b == '\r' {
+			p.flush()
+		} else if len(p.partial) < 2048 {
+			p.partial = append(p.partial, b)
+		}
+	}
+	return len(data), nil
+}
+
+func (p *progressSink) flush() {
+	line := strings.ToLower(string(p.partial))
+	p.partial = p.partial[:0]
+	if line == "" {
+		return
+	}
+	p.lines++
+	msg := fmt.Sprintf("JJ · %d", p.lines)
+	for _, key := range []string{"fetching", "receiving objects", "resolving deltas", "counting objects", "compressing objects", "checking out", "cloning", "working copy"} {
+		if strings.Contains(line, key) {
+			msg = key
+			break
+		}
+	}
+	if m := percent.FindStringSubmatch(line); len(m) > 0 {
+		msg += " " + m[1] + "%"
+	}
+	if p.emit != nil && msg != p.last && (p.lastAt.IsZero() || time.Since(p.lastAt) > 100*time.Millisecond) {
+		p.last = msg
+		p.lastAt = time.Now()
+		p.emit(msg)
+	}
 }

@@ -75,6 +75,7 @@ func (s *conflictUIState) pruneResolvedConflicts() {
 }
 
 func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
+	// 1. 归一化查询词并校验缓存是否命中。
 	query := strings.ToLower(strings.TrimSpace(s.fileFilter))
 	cache := &s.sidebarCache
 	if cache.valid &&
@@ -85,29 +86,66 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 		return cache
 	}
 
-	activeSet := make(map[string]bool, len(s.files))
-	for _, f := range s.files {
-		activeSet[f.Path] = true
-	}
-
+	// 2. 排除仍处于冲突列表中的路径并对会话已解决文件去重，汇总总数。
+	resolvedDedup := dedupResolvedConflicts(s.files, s.resolvedFiles)
 	counts := conflictSidebarCounts{
 		unresolved: len(s.files),
+		resolved:   len(resolvedDedup),
 	}
-	resolvedDedup := make([]string, 0, len(s.resolvedFiles))
-	seenResolved := make(map[string]bool, len(s.resolvedFiles))
-	for _, p := range s.resolvedFiles {
+	counts.all = counts.unresolved + counts.resolved
+
+	// 3. 根据状态筛选与关键字构建条目、路径映射与文件树输入。
+	items, byPath, changed := filterConflictSidebarItems(s, resolvedDedup, counts.all, query)
+	counts.matched = len(items)
+
+	// 4. 构建文件树、默认展开目录并汇总各目录的冲突/已解决计数。
+	tree := buildFileTree(changed)
+	openAllTreeDirs(&s.fileTree, tree)
+	dirCounts := countConflictDirStatuses(items, len(tree.dirs))
+
+	// 5. 写入缓存副本并标记侧栏需要重新同步选中行。
+	*cache = conflictSidebarCache{
+		valid:     true,
+		files:     slices.Clone(s.files),
+		resolved:  slices.Clone(s.resolvedFiles),
+		query:     query,
+		status:    s.fileStatusFilter,
+		items:     items,
+		byPath:    byPath,
+		tree:      tree,
+		dirCounts: dirCounts,
+		counts:    counts,
+	}
+	s.sidebarSyncPending = true
+	return cache
+}
+
+func dedupResolvedConflicts(files []jj.ConflictEntry, resolved []string) []string {
+	activeSet := make(map[string]bool, len(files))
+	for _, f := range files {
+		activeSet[f.Path] = true
+	}
+	resolvedDedup := make([]string, 0, len(resolved))
+	seenResolved := make(map[string]bool, len(resolved))
+	for _, p := range resolved {
 		if p == "" || activeSet[p] || seenResolved[p] {
 			continue
 		}
 		seenResolved[p] = true
 		resolvedDedup = append(resolvedDedup, p)
 	}
-	counts.resolved = len(resolvedDedup)
-	counts.all = counts.unresolved + counts.resolved
+	return resolvedDedup
+}
 
-	items := make([]conflictSidebarItem, 0, counts.all)
-	byPath := make(map[string]conflictSidebarItem, counts.all)
-	changed := make([]jj.ChangedFile, 0, counts.all)
+func filterConflictSidebarItems(
+	s *conflictUIState,
+	resolvedDedup []string,
+	capacity int,
+	query string,
+) ([]conflictSidebarItem, map[string]conflictSidebarItem, []jj.ChangedFile) {
+	items := make([]conflictSidebarItem, 0, capacity)
+	byPath := make(map[string]conflictSidebarItem, capacity)
+	changed := make([]jj.ChangedFile, 0, capacity)
 	matchesQuery := func(p string) bool {
 		return query == "" || strings.Contains(strings.ToLower(p), query)
 	}
@@ -144,12 +182,11 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 			changed = append(changed, jj.ChangedFile{Path: p})
 		}
 	}
+	return items, byPath, changed
+}
 
-	counts.matched = len(items)
-	tree := buildFileTree(changed)
-	openAllTreeDirs(&s.fileTree, tree)
-
-	dirCounts := make(map[string][2]int, len(tree.dirs))
+func countConflictDirStatuses(items []conflictSidebarItem, dirCap int) map[string][2]int {
+	dirCounts := make(map[string][2]int, dirCap)
 	for _, it := range items {
 		norm := strings.TrimPrefix(it.path, "/")
 		parts := strings.Split(norm, "/")
@@ -164,21 +201,7 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 			dirCounts[dir] = dc
 		}
 	}
-
-	*cache = conflictSidebarCache{
-		valid:     true,
-		files:     slices.Clone(s.files),
-		resolved:  slices.Clone(s.resolvedFiles),
-		query:     query,
-		status:    s.fileStatusFilter,
-		items:     items,
-		byPath:    byPath,
-		tree:      tree,
-		dirCounts: dirCounts,
-		counts:    counts,
-	}
-	s.sidebarSyncPending = true
-	return cache
+	return dirCounts
 }
 
 func (s *conflictUIState) selectedConflictPath() string {
@@ -218,108 +241,19 @@ func (a *App) renderConflictSidebar(c *ui.Context, p *ProjectUIState) {
 	}
 
 	selectItem := func(info conflictSidebarItem) {
-		if s.busy {
-			s.sidebarSyncPending = true
-			return
-		}
-		if info.resolved {
-			s.notice = a.tr.Tf("conflict.resolvedNotice", info.path)
-			s.sidebarSyncPending = true
-			return
-		}
-		if info.fileIndex < 0 || info.fileIndex == s.selected {
-			return
-		}
-		prev := s.selected
-		a.loadConflictFile(p, info.fileIndex)
-		if !s.fileLoading && s.selected == prev {
-			s.sidebarSyncPending = true
-		}
+		a.selectConflictSidebarItem(p, info)
 	}
 
 	ui.Column(c.Key("conflict-sidebar")).Fill().Background(t.Surface).
 		Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
-		// 标题 + 文件树/平铺切换
-		ui.Row(c.Key("conflict-sidebar-header")).FillWidth().
-			Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(1)).
-			AlignItems(ui.Center).Background(t.Background).Children(func() {
-			components.Text(c, headerLabel).Bold().FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			modeBtn := func(key, tipKey string, icon *ui.SVG, mode conflictFileViewMode) {
-				variant := components.ButtonGhost
-				if s.fileViewMode == mode {
-					variant = components.ButtonSecondary
-				}
-				btn := components.Button(c.Key(key), "", variant).
-					Size(24, 22).Padding(0).Center().Radius(4).
-					Label(a.tr.T(tipKey)).
-					Tooltip(a.tr.T(tipKey)).
-					Children(func() {
-						components.Icon(c, icon).Size(13, 13)
-					})
-				if btn.Clicked() && s.fileViewMode != mode {
-					s.fileViewMode = mode
-					s.sidebarSyncPending = true
-				}
-			}
-			modeBtn("conflict-view-tree", "conflict.viewTree", lucide.FolderTree(), conflictFileViewTree)
-			modeBtn("conflict-view-flat", "conflict.viewFlat", lucide.List(), conflictFileViewFlat)
-		})
-
-		// 搜索框 + 状态筛选
-		ui.Column(c.Key("conflict-sidebar-filters")).FillWidth().
-			Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
-			ui.Row(c).FillWidth().Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					components.TextBox(c.Key("conflict-filter-input"), &s.fileFilter, components.TextBoxOptions{
-						LeadingIcon: lucide.Search(),
-					}).Bind(&s.filterHandle).
-						Label(a.tr.T("conflict.filterPlaceholder")).
-						Placeholder(a.tr.T("conflict.filterPlaceholder")).
-						FillWidth()
-				})
-				if s.fileFilter != "" {
-					clearBtn := components.Button(c.Key("conflict-filter-clear"), "", components.ButtonGhost).
-						Size(22, 22).Padding(0).Center().Radius(4).
-						Label(a.tr.T("conflict.clearFilter")).
-						Tooltip(a.tr.T("conflict.clearFilter")).
-						Children(func() {
-							components.Icon(c, lucide.X()).Size(12, 12).TextColor(t.TextMuted)
-						})
-					if clearBtn.Clicked() {
-						s.fileFilter = ""
-						s.sidebarSyncPending = true
-					}
-				}
-			})
-			ui.Row(c.Key("conflict-status-filters")).FillWidth().Gap(t.Space(0.75)).Wrap().AlignItems(ui.Center).Children(func() {
-				for _, st := range []struct {
-					key    string
-					filter conflictFileStatusFilter
-					label  string
-				}{
-					{"conflict-status-all", conflictFilterAll, a.tr.Tf("conflict.statusAll", counts.all)},
-					{"conflict-status-unresolved", conflictFilterUnresolved, a.tr.Tf("conflict.statusUnresolved", counts.unresolved)},
-					{"conflict-status-resolved", conflictFilterResolved, a.tr.Tf("conflict.statusResolved", counts.resolved)},
-				} {
-					variant := components.ButtonGhost
-					if s.fileStatusFilter == st.filter {
-						variant = components.ButtonSecondary
-					}
-					filter := st.filter
-					components.Button(c.Key(st.key), st.label, variant).
-						Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
-						OnClick(func() {
-							if s.fileStatusFilter != filter {
-								s.fileStatusFilter = filter
-								s.sidebarSyncPending = true
-							}
-						})
-				}
-			})
-		})
+		// 1. 渲染侧栏标题与文件树/平铺视图切换按钮。
+		a.renderConflictSidebarHeader(c, s, headerLabel)
+		// 2. 渲染搜索框与状态筛选按钮组。
+		a.renderConflictSidebarFilters(c, s, counts)
 
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
+		// 3. 空状态显示提示；否则按当前视图模式渲染文件树或平铺列表。
 		if len(cache.items) == 0 {
 			emptyKey := "conflict.filterEmpty"
 			if s.fileStatusFilter == conflictFilterResolved && counts.resolved == 0 {
@@ -337,6 +271,110 @@ func (a *App) renderConflictSidebar(c *ui.Context, p *ProjectUIState) {
 		} else {
 			a.renderConflictFileFlat(c, s, cache, selectedPath, activeAllDone, selectItem)
 		}
+	})
+}
+
+func (a *App) selectConflictSidebarItem(p *ProjectUIState, info conflictSidebarItem) {
+	s := &p.ConflictUI
+	if s.busy {
+		s.sidebarSyncPending = true
+		return
+	}
+	if info.resolved {
+		s.notice = a.tr.Tf("conflict.resolvedNotice", info.path)
+		s.sidebarSyncPending = true
+		return
+	}
+	if info.fileIndex < 0 || info.fileIndex == s.selected {
+		return
+	}
+	prev := s.selected
+	a.loadConflictFile(p, info.fileIndex)
+	if !s.fileLoading && s.selected == prev {
+		s.sidebarSyncPending = true
+	}
+}
+
+func (a *App) renderConflictSidebarHeader(c *ui.Context, s *conflictUIState, headerLabel string) {
+	t := c.Theme()
+	ui.Row(c.Key("conflict-sidebar-header")).FillWidth().
+		Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(1)).
+		AlignItems(ui.Center).Background(t.Background).Children(func() {
+		components.Text(c, headerLabel).Bold().FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		modeBtn := func(key, tipKey string, icon *ui.SVG, mode conflictFileViewMode) {
+			variant := components.ButtonGhost
+			if s.fileViewMode == mode {
+				variant = components.ButtonSecondary
+			}
+			btn := components.Button(c.Key(key), "", variant).
+				Size(24, 22).Padding(0).Center().Radius(4).
+				Label(a.tr.T(tipKey)).
+				Tooltip(a.tr.T(tipKey)).
+				Children(func() {
+					components.Icon(c, icon).Size(13, 13)
+				})
+			if btn.Clicked() && s.fileViewMode != mode {
+				s.fileViewMode = mode
+				s.sidebarSyncPending = true
+			}
+		}
+		modeBtn("conflict-view-tree", "conflict.viewTree", lucide.FolderTree(), conflictFileViewTree)
+		modeBtn("conflict-view-flat", "conflict.viewFlat", lucide.List(), conflictFileViewFlat)
+	})
+}
+
+func (a *App) renderConflictSidebarFilters(c *ui.Context, s *conflictUIState, counts conflictSidebarCounts) {
+	t := c.Theme()
+	ui.Column(c.Key("conflict-sidebar-filters")).FillWidth().
+		Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
+		ui.Row(c).FillWidth().Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				components.TextBox(c.Key("conflict-filter-input"), &s.fileFilter, components.TextBoxOptions{
+					LeadingIcon: lucide.Search(),
+				}).Bind(&s.filterHandle).
+					Label(a.tr.T("conflict.filterPlaceholder")).
+					Placeholder(a.tr.T("conflict.filterPlaceholder")).
+					FillWidth()
+			})
+			if s.fileFilter != "" {
+				clearBtn := components.Button(c.Key("conflict-filter-clear"), "", components.ButtonGhost).
+					Size(22, 22).Padding(0).Center().Radius(4).
+					Label(a.tr.T("conflict.clearFilter")).
+					Tooltip(a.tr.T("conflict.clearFilter")).
+					Children(func() {
+						components.Icon(c, lucide.X()).Size(12, 12).TextColor(t.TextMuted)
+					})
+				if clearBtn.Clicked() {
+					s.fileFilter = ""
+					s.sidebarSyncPending = true
+				}
+			}
+		})
+		ui.Row(c.Key("conflict-status-filters")).FillWidth().Gap(t.Space(0.75)).Wrap().AlignItems(ui.Center).Children(func() {
+			for _, st := range []struct {
+				key    string
+				filter conflictFileStatusFilter
+				label  string
+			}{
+				{"conflict-status-all", conflictFilterAll, a.tr.Tf("conflict.statusAll", counts.all)},
+				{"conflict-status-unresolved", conflictFilterUnresolved, a.tr.Tf("conflict.statusUnresolved", counts.unresolved)},
+				{"conflict-status-resolved", conflictFilterResolved, a.tr.Tf("conflict.statusResolved", counts.resolved)},
+			} {
+				variant := components.ButtonGhost
+				if s.fileStatusFilter == st.filter {
+					variant = components.ButtonSecondary
+				}
+				filter := st.filter
+				components.Button(c.Key(st.key), st.label, variant).
+					Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
+					OnClick(func() {
+						if s.fileStatusFilter != filter {
+							s.fileStatusFilter = filter
+							s.sidebarSyncPending = true
+						}
+					})
+			}
+		})
 	})
 }
 

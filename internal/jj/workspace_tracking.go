@@ -94,15 +94,6 @@ func (index *WorkspaceTracking) NeedsIgnoreRule(ctx context.Context, item string
 	return ignored == "", err
 }
 
-func (index *WorkspaceTracking) checkIgnore(ctx context.Context, input string) (string, error) {
-	output, err := index.git(ctx, input, "check-ignore", "--no-index", "--stdin", "-z")
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return "", nil
-	}
-	return output, err
-}
-
 func (index *WorkspaceTracking) Untrack(ctx context.Context, item string) error {
 	if !index.Tracked(item) || !fs.ValidPath(item) || item == "." {
 		return fmt.Errorf("not a tracked workspace entry: %q", item)
@@ -145,6 +136,15 @@ func (index *WorkspaceTracking) Statuses(ctx context.Context, entries []string) 
 		}
 	}
 	return statuses
+}
+
+func (index *WorkspaceTracking) checkIgnore(ctx context.Context, input string) (string, error) {
+	output, err := index.git(ctx, input, "check-ignore", "--no-index", "--stdin", "-z")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	return output, err
 }
 
 func (index *WorkspaceTracking) git(ctx context.Context, input string, args ...string) (string, error) {

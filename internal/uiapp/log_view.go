@@ -10,6 +10,7 @@ import (
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 	"jjgo/internal/theme"
+	"jjgo/internal/uiapp/query"
 )
 
 func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
@@ -33,108 +34,123 @@ func (a *App) renderWelcomeView(c *ui.Context) {
 	ui.Column(c).Key("welcome-view").Fill().Center().Padding(t.Space(6)).Children(func() {
 		ui.Column(c).Width(600).MaxWidth(600).Padding(t.Space(6)).Gap(t.Space(4)).
 			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius + 4).Children(func() {
-			ui.Row(c).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
-				a.renderAppLogo(c, 52)
-				ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-					components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(19)
-					components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted).FontSize(12.5)
-				})
-			})
-
-			ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
-				if components.Button(c.Key("welcome-open-btn"), "", components.ButtonPrimary).
-					Padding(t.Space(1.25), t.Space(2.5)).
-					Children(func() {
-						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, lucide.FolderOpen()).Size(14, 14)
-							components.Text(c, a.tr.T("toolbar.open_local")).Bold().SingleLine()
-						})
-					}).Clicked() {
-					a.promptOpenDirectory()
-				}
-				if components.Button(c.Key("welcome-gh-btn"), "", components.ButtonSecondary).
-					Padding(t.Space(1.25), t.Space(2.5)).
-					Children(func() {
-						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, lucide.CloudDownload()).Size(14, 14)
-							components.Text(c, a.tr.T("gh.launch")).SingleLine()
-						})
-					}).Clicked() {
-					a.importUI.open = true
-				}
-				if components.Button(c.Key("welcome-init-btn"), "", components.ButtonOutline).
-					Padding(t.Space(1.25), t.Space(2.25)).
-					Children(func() {
-						ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, lucide.FolderPlus()).Size(14, 14)
-							components.Text(c, a.tr.T("welcome.init_btn")).SingleLine()
-						})
-					}).Clicked() {
-					a.initRepoInDirectory()
-				}
-			})
-
+			// 1. 渲染应用标题与主操作按钮组（打开/GitHub 导入/初始化）。
+			a.renderWelcomeHeroActions(c)
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-
-			components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
-			removeRecentID := ""
-			if len(a.cfg.Projects) == 0 {
-				components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
-			} else {
-				ui.Column(c).FillWidth().Gap(t.Space(1.25)).Children(func() {
-					for i, proj := range a.cfg.Projects {
-						if i >= 6 {
-							break
-						}
-						pr := proj
-						ui.Row(c.Key("recent-row-" + pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-							rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
-								Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
-								Children(func() {
-									ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-										components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
-										components.Text(c, pr.Name).Bold().SingleLine()
-										components.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-									})
-								})
-							if rowBtn.Clicked() {
-								a.OpenDirectory(pr.Path)
-							}
-							if a.projects[pr.ID] == nil {
-								removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
-								removeBtn := components.Button(c.Key("recent-remove-"+pr.ID), "", components.ButtonGhost).
-									Size(34, 34).Padding(0).Center().Radius(t.Radius).
-									Label(removeLabel).
-									Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint"))
-								removeBtn.Children(func() {
-									components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
-								})
-								if removeBtn.Clicked() {
-									removeRecentID = pr.ID
-								}
-							}
-						})
-					}
-				})
-			}
-			if removeRecentID != "" {
-				a.removeRecentProject(removeRecentID)
-			}
-
+			// 2. 渲染最近打开项目列表（移除操作延迟到循环外执行）。
+			a.renderWelcomeRecentProjects(c)
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-				components.Text(c, a.tr.T("welcome.quick_links")).FontSize(12).TextColor(t.TextMuted)
-				ui.Spacer(c)
-				if components.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), components.ButtonGhost).
-					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.openSettingsDialog(SettingsTabAppearance)
-				}
-				if components.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), components.ButtonGhost).
-					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.openSettingsDialog(SettingsTabShortcuts)
-				}
-			})
+			// 3. 渲染底部设置与快捷键快捷链接。
+			a.renderWelcomeFooterLinks(c)
 		})
+	})
+}
+
+func (a *App) renderWelcomeHeroActions(c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
+		a.renderAppLogo(c, 52)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
+			components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(19)
+			components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted).FontSize(12.5)
+		})
+	})
+
+	ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
+		if components.Button(c.Key("welcome-open-btn"), "", components.ButtonPrimary).
+			Padding(t.Space(1.25), t.Space(2.5)).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.FolderOpen()).Size(14, 14)
+					components.Text(c, a.tr.T("toolbar.open_local")).Bold().SingleLine()
+				})
+			}).Clicked() {
+			a.promptOpenDirectory()
+		}
+		if components.Button(c.Key("welcome-gh-btn"), "", components.ButtonSecondary).
+			Padding(t.Space(1.25), t.Space(2.5)).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.CloudDownload()).Size(14, 14)
+					components.Text(c, a.tr.T("gh.launch")).SingleLine()
+				})
+			}).Clicked() {
+			a.importUI.open = true
+		}
+		if components.Button(c.Key("welcome-init-btn"), "", components.ButtonOutline).
+			Padding(t.Space(1.25), t.Space(2.25)).
+			Children(func() {
+				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
+					components.Icon(c, lucide.FolderPlus()).Size(14, 14)
+					components.Text(c, a.tr.T("welcome.init_btn")).SingleLine()
+				})
+			}).Clicked() {
+			a.initRepoInDirectory()
+		}
+	})
+}
+
+func (a *App) renderWelcomeRecentProjects(c *ui.Context) {
+	t := c.Theme()
+	components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
+	if len(a.cfg.Projects) == 0 {
+		components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
+		return
+	}
+	removeRecentID := ""
+	ui.Column(c).FillWidth().Gap(t.Space(1.25)).Children(func() {
+		for i, proj := range a.cfg.Projects {
+			if i >= 6 {
+				break
+			}
+			pr := proj
+			ui.Row(c.Key("recent-row-" + pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+				rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
+					Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
+					Children(func() {
+						ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+							components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
+							components.Text(c, pr.Name).Bold().SingleLine()
+							components.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						})
+					})
+				if rowBtn.Clicked() {
+					a.OpenDirectory(pr.Path)
+				}
+				if a.projects[pr.ID] == nil {
+					removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
+					removeBtn := components.Button(c.Key("recent-remove-"+pr.ID), "", components.ButtonGhost).
+						Size(34, 34).Padding(0).Center().Radius(t.Radius).
+						Label(removeLabel).
+						Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint"))
+					removeBtn.Children(func() {
+						components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+					})
+					if removeBtn.Clicked() {
+						removeRecentID = pr.ID
+					}
+				}
+			})
+		}
+	})
+	if removeRecentID != "" {
+		a.removeRecentProject(removeRecentID)
+	}
+}
+
+func (a *App) renderWelcomeFooterLinks(c *ui.Context) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+		components.Text(c, a.tr.T("welcome.quick_links")).FontSize(12).TextColor(t.TextMuted)
+		ui.Spacer(c)
+		if components.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), components.ButtonGhost).
+			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+			a.openSettingsDialog(SettingsTabAppearance)
+		}
+		if components.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), components.ButtonGhost).
+			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+			a.openSettingsDialog(SettingsTabShortcuts)
+		}
 	})
 }
 
@@ -154,259 +170,12 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	p.logDropHover = ""
 	ui.Column(c).Key("log-left-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
-		// 单独绑定草稿：watcher 刷新不得提交输入到一半的表达式。
-		apply := func() {
-			query := logSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
-			if query == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
-				return
-			}
-			p.TrackedGraphBookmarks = nil
-			p.LogLimitOverride = 0
-			p.RevsetQuery, p.RevsetPreset = query, ""
-			if query == "" {
-				p.RevsetPreset = "default"
-			}
-			a.RefreshLogOnly(p)
-		}
-		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
-			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).Key("revset-search-wrap").Grow(1).MinWidth(0).Children(func() {
-					inp := components.TextBox(c, &p.LogSearchText, components.TextBoxOptions{
-						LeadingIcon: lucide.Search(),
-					}).Bind(&a.logSearchHandle).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
-					if inp.Submitted() {
-						apply()
-					}
-				})
-				toggle := func(key, label string, on *bool) {
-					v := components.ButtonGhost
-					if *on {
-						v = components.ButtonPrimary
-					}
-					components.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
-				}
-				toggle("log.regex", ".*", &p.LogSearchRegex)
-				toggle("log.case", "Aa", &p.LogSearchCase)
-				toggle("log.diff_search", "Diff", &p.LogSearchDiff)
-				if !p.LogSearchRegex && !p.LogSearchDiff && isLogRevset(p.LogSearchText) {
-					run := components.Button(c.Key("apply-revset"), "Revset", components.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
-					if run.Clicked() {
-						apply()
-					}
-				}
-				if p.LogSearchText != "" || p.RevsetQuery != "" {
-					if components.Button(c, a.tr.T("log.search_clear"), components.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
-						p.TrackedGraphBookmarks = nil
-						p.LogLimitOverride = 0
-						p.RevsetQuery, p.LogSearchText = "", ""
-						p.RevsetPreset = "default"
-						a.RefreshLogOnly(p)
-					}
-				}
-			})
-
-			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				ui.Row(c.Key("log-left-filters")).Grow(1).MinWidth(0).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Children(func() {
-					presets := []struct {
-						id     string
-						revset string
-						label  string
-					}{
-						{"default", "", a.tr.T("log.preset.default")},
-						{"all", "all()", a.tr.T("log.preset.all")},
-						{"ancestors", "::@", a.tr.T("log.preset.ancestors")},
-						{"mine", "mine()", a.tr.T("log.preset.mine")},
-						{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
-					}
-					for _, pr := range presets {
-						active := p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0
-						variant := components.ButtonOutline
-						if active {
-							variant = components.ButtonSecondary
-						}
-						btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
-						if pr.revset != "" {
-							btn.Tooltip(pr.revset)
-						}
-						if btn.Clicked() {
-							p.TrackedGraphBookmarks = nil
-							p.LogLimitOverride = 0
-							if active && pr.id != "default" {
-								p.RevsetPreset = "default"
-								p.RevsetQuery = ""
-								p.LogSearchText, p.LogSearchRegex = "", false
-							} else {
-								p.RevsetPreset = pr.id
-								p.RevsetQuery = pr.revset
-								p.LogSearchText, p.LogSearchRegex = pr.revset, false
-							}
-							a.RefreshLogOnly(p)
-						}
-					}
-					a.renderSavedRevsetMenu(c, p)
-					if n := len(p.TrackedGraphBookmarks); n != 0 {
-						components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
-							OnClick(func() {
-								p.TrackedGraphBookmarks = nil
-								p.LogLimitOverride = 0
-								a.RefreshLogOnly(p)
-							})
-					}
-				})
-
-				activeFilter := p.ReviewFilter
-				if activeFilter == "all" || activeFilter == "stale" {
-					activeFilter = ""
-				}
-				reviewFilters := []struct {
-					id    string
-					label string
-				}{
-					{"others", a.tr.T("review.filter.others")},
-					{"unreviewed", a.tr.T("review.filter.unreviewed")},
-					{"pending", a.tr.T("review.filter.pending")},
-					{"confirmed", a.tr.T("review.filter.confirmed")},
-				}
-				activeFilterLabel := ""
-				for _, rf := range reviewFilters {
-					if rf.id == activeFilter {
-						activeFilterLabel = rf.label
-						break
-					}
-				}
-				filterActive := activeFilterLabel != ""
-				syncDisabled := p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0
-
-				ui.Row(c.Key("log-review-controls")).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					filterVariant := components.ButtonGhost
-					filterText := a.tr.T("review.filter_placeholder")
-					if filterActive {
-						filterVariant = components.ButtonSecondary
-						filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
-					}
-					filterBtn := components.Button(c.Key("rev-filter-menu"), "", filterVariant).
-						Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
-						Label(filterText).
-						Tooltip(filterText)
-					if !filterActive {
-						bg := t.Surface
-						if !filterBtn.IsDisabled() {
-							switch {
-							case filterBtn.Pressed():
-								bg = t.SurfacePressed
-							case filterBtn.Hovered():
-								bg = t.SurfaceHover
-							}
-						}
-						filterBtn.Background(bg).Border(1, a.theme.SubtleBorder)
-					}
-					filterBtn.Children(func() {
-						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-							iconClr := t.TextMuted
-							if filterActive {
-								iconClr = a.theme.SelectedAccent
-							}
-							components.Icon(c, lucide.ShieldCheck()).Size(12, 12).TextColor(iconClr)
-							components.Text(c, filterText).FontSize(12).SingleLine()
-							components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
-						})
-					})
-					components.MenuButton(c, filterBtn, func(m *components.Menu) {
-						for _, rf := range reviewFilters {
-							label := rf.label
-							if rf.id == activeFilter {
-								label = "✓ " + label
-							}
-							if m.Item(label).Chosen() {
-								if p.ReviewFilter == rf.id {
-									p.ReviewFilter = ""
-								} else {
-									p.ReviewFilter = rf.id
-								}
-							}
-						}
-					})
-
-					if p.GitRefBackend != nil {
-						syncTooltip := a.tr.T("review.sync_button")
-						if len(p.Remotes) == 0 {
-							syncTooltip = a.tr.T("review.push_no_remote")
-						}
-						components.Button(c.Key("rev-sync-btn"), "", components.ButtonGhost).
-							Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
-							Border(1, a.theme.SubtleBorder).Background(t.Surface).
-							Disabled(syncDisabled).
-							Label(a.tr.T("review.sync_button")).
-							Tooltip(syncTooltip).
-							Children(func() {
-								ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-									components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
-									components.Text(c, a.tr.T("review.sync_button")).FontSize(12).SingleLine()
-								})
-							}).
-							OnClick(func() { a.pushReviewRecords(p) })
-					}
-				})
-			})
-
-			// 固定对比基线或双行多选操作横幅
-			if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
-				ui.Row(c).Key("multi-sel-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
-					AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
-					components.Text(c, fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
-						FontSize(12).Bold().Grow(1).MinWidth(0)
-					if components.Button(c.Key("banner-compare-2"), a.tr.T("compare.selected_compare"), components.ButtonPrimary).
-						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						a.openCompare(p, cmpFrom.CommitID, cmpTo.CommitID)
-					}
-					if components.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
-					}
-					if components.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						a.promptParallelize(p)
-					}
-				})
-			} else if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
-				ui.Row(c).Key("multi-sel-n-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
-					AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
-					components.Text(c, a.tr.Tf("merge.selected_n", len(chosen))).
-						FontSize(12).Bold().Grow(1).MinWidth(0)
-					if components.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), components.ButtonPrimary).
-						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						ids := make([]string, len(chosen))
-						for i, r := range chosen {
-							ids[i] = r.CommitID
-						}
-						a.openMergeDialogParents(p, ids)
-					}
-					if components.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), components.ButtonOutline).
-						Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-						a.promptParallelize(p)
-					}
-				})
-			} else if p.CompareBaseCommitID != "" {
-				ui.Row(c).Key("pinned-base-banner").FillWidth().Padding(t.Space(0.75), t.Space(2)).Gap(t.Space(2)).
-					AlignItems(ui.Center).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
-					components.Text(c, a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
-					if p.SelectedCommitID != "" && p.SelectedCommitID != p.CompareBaseCommitID {
-						if components.Button(c.Key("banner-cmp-base"), a.tr.T("compare.with_base"), components.ButtonOutline).
-							Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-							a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
-						}
-					}
-					if components.Button(c.Key("banner-clear-base"), a.tr.T("log.search_clear"), components.ButtonGhost).
-						Padding(t.Space(0.5), t.Space(1.25)).Clicked() {
-						p.CompareBaseCommitID = ""
-						p.CompareBaseLabel = ""
-					}
-				})
-			}
-		})
+		// 1. 渲染搜索框、正则/大小写/Diff 开关、预设、收藏、审核筛选与多选操作横幅。
+		a.renderLogToolbarAndBanners(c, p)
 
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
+		// 2. 获取可见修订与泳道图；若为空则显示提示并按需保留分页栏。
 		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 		if len(visRevs) == 0 {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
@@ -418,181 +187,469 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 			return
 		}
 
-		p.LogList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
-		p.LogList.Selected = &p.SelectedRow
-		p.LogList.Selection = &p.LogSelection
-		p.LogList.SelectionColor = t.Selection
-		p.LogList.Key = func(row int) any {
-			return visRevs[row].CommitID
-		}
-		a.configureLogDrag(p, visRevs)
-		services := c.Services()
-		p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
-			if row < 0 || row >= len(visRevs) {
-				return
-			}
-			r := visRevs[row]
-			if p.SelectedCommitID != r.CommitID {
-				a.onSelectLogRevision(p, row, r)
-			}
-			if m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).Chosen() {
-				a.execNew(p, r.CommitID)
-			}
-			if m.Item(a.tr.T("detail.action.edit")).Disabled(p.Loading || r.Immutable || r.CurrentWorkingCopy).Chosen() {
-				a.execEdit(p, r.CommitID)
-			}
-			if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
-				a.openDescribeDialog(p, r)
-			}
-			if r.Conflict && m.Item(a.tr.T("merge.open")).Disabled(p.Loading).Chosen() {
-				a.openConflictView(p, r)
-			}
-			if m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").Chosen() {
-				services.WriteClipboard(r.DisplayChangeID())
-				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
-			}
-			wc := p.WorkingCopy
-			disableWCAction := p.Loading || wc == nil || wc.Immutable || wc.Root || wc.CommitID == r.CommitID
-			if m.Item(a.tr.T("node.rebase")).Disabled(disableWCAction).Chosen() {
-				a.promptRebaseHere(p, r)
-			}
-			m.Separator()
-			m.Submenu(a.tr.T("log.menu.compare"), func(m *ui.Menu) {
-				disableCompareWC := p.OpID == "" || wc == nil || wc.CommitID == "" || wc.CommitID == r.CommitID || r.CurrentWorkingCopy
-				if m.Item(a.tr.T("compare.with_working_copy")).Disabled(disableCompareWC).Chosen() {
-					if !disableCompareWC {
-						a.openCompare(p, r.CommitID, wc.CommitID)
-					}
-				}
-				if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
-					a.openHistoryDialog(p, r.CommitID, "", false)
-				}
-				if m.Item(a.tr.T("compare.set_base")).Chosen() {
-					p.CompareBaseCommitID = r.CommitID
-					p.CompareBaseLabel = r.DisplayChangeID()
-				}
-				if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
-					if m.Item(a.tr.T("compare.with_base")).Chosen() {
-						a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
-					}
-				}
-			})
-			m.Submenu(a.tr.T("log.menu.rewrite"), func(m *ui.Menu) {
-				if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.openSquashDialog(p, r, nil)
-				}
-				if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.openSplitDialog(p, r, nil)
-				}
-				if m.Item(a.tr.T("action.simplify_parents")).Disabled(p.Loading || r.Immutable || r.Root || len(r.Parents) < 2).Chosen() {
-					a.execSimplifyParents(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
-					a.execDuplicate(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.execAbsorb(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("action.fix")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-					a.promptFix(p, r)
-				}
-				if m.Item(a.tr.T("action.revert")).Disabled(p.Loading || r.Root).Chosen() {
-					a.promptRevert(p, r)
-				}
-			})
-			m.Submenu(a.tr.T("log.menu.bookmarks"), func(m *ui.Menu) {
-				if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
-					a.openBookmarkCreateDialog(p, r.CommitID)
-				}
-				if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
-					a.execBookmarkAdvance(p, nil, r.CommitID)
-				}
-				m.Separator()
-				if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
-					a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())
-				}
-			})
-			m.Submenu(a.tr.T("refs.tags"), func(m *ui.Menu) {
-				if m.Item(a.tr.T("refs.tag_create")).Disabled(p.Loading || r.Root).Chosen() {
-					a.openTagCreateDialog(p, r.CommitID)
-				}
-				for _, tg := range p.localTagsForCommit(r.CommitID) {
-					if m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
-						a.openPushTagDialog(p, tg.Name)
-					}
-					if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
-						a.promptTagDelete(p, tg.Name)
-					}
-				}
-			})
-			m.Separator()
-			if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
-				a.promptAbandon(p, r)
-			}
-		}
-		graphW := graphColumnWidth(visGraph)
-		cols := []ui.TableColumn{
-			{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 52, MaxWidth: 180},
-			{ID: "change", Title: a.tr.T("log.col.change"), Width: 90, MinWidth: 74},
-			{ID: "summary", Title: a.tr.T("log.col.summary")},
-			{ID: "author", Title: a.tr.T("log.col.author"), Width: 110, MinWidth: 70},
-			{ID: "time", Title: a.tr.T("log.col.time"), Width: 130, MinWidth: 90},
-		}
+		// 3. 配置拖拽、右键菜单并渲染日志泳道表。
+		a.renderLogTable(c, p, visRevs, visGraph)
 
-		tbl := ui.Table(c, &p.LogList, cols, len(visRevs), func(row, col int) {
-			rev := visRevs[row]
-			selected := row == p.SelectedRow || p.LogSelection.Has(rev.CommitID)
-			prefixClr, restClr, summaryClr, metaClr := a.logRowColors(rev, selected)
-			cell := ui.Row(c.Key(fmt.Sprintf("log-drop-%s-%d", rev.CommitID, col))).Fill().AlignItems(ui.Center)
-			cell.Children(func() {
-				switch col {
-				case 0:
-					var gr jj.GraphRow
-					if row < len(visGraph) {
-						gr = visGraph[row]
-					}
-					th := a.theme
-					ui.Box(c).Fill().Draw(func(painter *ui.Painter, bounds ui.Rect) {
-						drawGraphCell(painter, bounds, gr, th)
-					})
-				case 1:
-					prefix, rest := graphChangeIDParts(rev)
-					ui.RichText(c, ui.Span{Text: prefix, Color: prefixClr, Weight: 700}, ui.Span{Text: rest, Color: restClr}).
-						Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-				case 2:
-					a.renderLogSummaryCell(c, p, rev, selected, summaryClr)
-				case 3:
-					author := rev.AuthorName
-					if author == "" {
-						author = rev.AuthorEmail
-					}
-					components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
-				case 4:
-					components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
-				}
-			})
-			if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
-				p.logDropHover = rev.CommitID
-			}
-			hoverID := rev.CommitID
-			hoverClr := t.Accent.Alpha(0.18)
-			cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-				if p.logDropHover == hoverID {
-					painter.Fill(bounds, hoverClr, 0)
-				}
-			})
-			if d, ok := ui.Drop[*logRowDrag](cell); ok {
-				a.openDropActionDialog(p, d, rev)
-			}
-		}).FillWidth().Grow(1).MinHeight(0)
-
-		if tbl.Changed() && p.SelectedRow >= 0 && p.SelectedRow < len(visRevs) {
-			a.onSelectLogRevision(p, p.SelectedRow, visRevs[p.SelectedRow])
-		}
+		// 4. 若仍有更多历史修订则渲染底部分页栏。
 		if p.LogHasMore {
 			a.renderLogPaginationBar(c, p)
 		}
 	})
+}
+
+func (a *App) renderLogToolbarAndBanners(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	// 单独绑定草稿：watcher 刷新不得提交输入到一半的表达式。
+	apply := func() {
+		queryStr := query.LogSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
+		if queryStr == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
+			return
+		}
+		p.TrackedGraphBookmarks = nil
+		p.LogLimitOverride = 0
+		p.RevsetQuery, p.RevsetPreset = queryStr, ""
+		if queryStr == "" {
+			p.RevsetPreset = "default"
+		}
+		a.RefreshLogOnly(p)
+	}
+	ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
+		a.renderLogSearchRow(c, p, apply)
+		a.renderLogFilterRow(c, p)
+		a.renderLogSelectionBanner(c, p)
+	})
+}
+
+func (a *App) renderLogSearchRow(c *ui.Context, p *ProjectUIState, apply func()) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		ui.Column(c).Key("revset-search-wrap").Grow(1).MinWidth(0).Children(func() {
+			inp := components.TextBox(c, &p.LogSearchText, components.TextBoxOptions{
+				LeadingIcon: lucide.Search(),
+			}).Bind(&a.logSearchHandle).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
+			if inp.Submitted() {
+				apply()
+			}
+		})
+		toggle := func(key, label string, on *bool) {
+			v := components.ButtonGhost
+			if *on {
+				v = components.ButtonPrimary
+			}
+			components.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
+		}
+		toggle("log.regex", ".*", &p.LogSearchRegex)
+		toggle("log.case", "Aa", &p.LogSearchCase)
+		toggle("log.diff_search", "Diff", &p.LogSearchDiff)
+		if !p.LogSearchRegex && !p.LogSearchDiff && query.IsLogRevset(p.LogSearchText) {
+			run := components.Button(c.Key("apply-revset"), "Revset", components.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
+			if run.Clicked() {
+				apply()
+			}
+		}
+		if p.LogSearchText != "" || p.RevsetQuery != "" {
+			if components.Button(c, a.tr.T("log.search_clear"), components.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
+				p.TrackedGraphBookmarks = nil
+				p.LogLimitOverride = 0
+				p.RevsetQuery, p.LogSearchText = "", ""
+				p.RevsetPreset = "default"
+				a.RefreshLogOnly(p)
+			}
+		}
+	})
+}
+
+func (a *App) renderLogFilterRow(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
+		ui.Row(c.Key("log-left-filters")).Grow(1).MinWidth(0).Gap(t.Space(1)).Wrap().AlignItems(ui.Center).Children(func() {
+			presets := []struct {
+				id     string
+				revset string
+				label  string
+			}{
+				{"default", "", a.tr.T("log.preset.default")},
+				{"all", "all()", a.tr.T("log.preset.all")},
+				{"ancestors", "::@", a.tr.T("log.preset.ancestors")},
+				{"mine", "mine()", a.tr.T("log.preset.mine")},
+				{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
+			}
+			for _, pr := range presets {
+				active := p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0
+				variant := components.ButtonOutline
+				if active {
+					variant = components.ButtonSecondary
+				}
+				btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
+				if pr.revset != "" {
+					btn.Tooltip(pr.revset)
+				}
+				if btn.Clicked() {
+					p.TrackedGraphBookmarks = nil
+					p.LogLimitOverride = 0
+					if active && pr.id != "default" {
+						p.RevsetPreset = "default"
+						p.RevsetQuery = ""
+						p.LogSearchText, p.LogSearchRegex = "", false
+					} else {
+						p.RevsetPreset = pr.id
+						p.RevsetQuery = pr.revset
+						p.LogSearchText, p.LogSearchRegex = pr.revset, false
+					}
+					a.RefreshLogOnly(p)
+				}
+			}
+			a.renderSavedRevsetMenu(c, p)
+			if n := len(p.TrackedGraphBookmarks); n != 0 {
+				components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
+					OnClick(func() {
+						p.TrackedGraphBookmarks = nil
+						p.LogLimitOverride = 0
+						a.RefreshLogOnly(p)
+					})
+			}
+		})
+
+		a.renderLogReviewControls(c, p)
+	})
+}
+
+func (a *App) renderLogReviewControls(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	activeFilter := p.ReviewFilter
+	if activeFilter == "all" || activeFilter == "stale" {
+		activeFilter = ""
+	}
+	reviewFilters := []struct {
+		id    string
+		label string
+	}{
+		{"others", a.tr.T("review.filter.others")},
+		{"unreviewed", a.tr.T("review.filter.unreviewed")},
+		{"pending", a.tr.T("review.filter.pending")},
+		{"confirmed", a.tr.T("review.filter.confirmed")},
+	}
+	activeFilterLabel := ""
+	for _, rf := range reviewFilters {
+		if rf.id == activeFilter {
+			activeFilterLabel = rf.label
+			break
+		}
+	}
+	filterActive := activeFilterLabel != ""
+	syncDisabled := p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0
+
+	ui.Row(c.Key("log-review-controls")).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		filterVariant := components.ButtonGhost
+		filterText := a.tr.T("review.filter_placeholder")
+		if filterActive {
+			filterVariant = components.ButtonSecondary
+			filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
+		}
+		filterBtn := components.Button(c.Key("rev-filter-menu"), "", filterVariant).
+			Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
+			Label(filterText).
+			Tooltip(filterText)
+		if !filterActive {
+			bg := t.Surface
+			if !filterBtn.IsDisabled() {
+				switch {
+				case filterBtn.Pressed():
+					bg = t.SurfacePressed
+				case filterBtn.Hovered():
+					bg = t.SurfaceHover
+				}
+			}
+			filterBtn.Background(bg).Border(1, a.theme.SubtleBorder)
+		}
+		filterBtn.Children(func() {
+			ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+				iconClr := t.TextMuted
+				if filterActive {
+					iconClr = a.theme.SelectedAccent
+				}
+				components.Icon(c, lucide.ShieldCheck()).Size(12, 12).TextColor(iconClr)
+				components.Text(c, filterText).FontSize(12).SingleLine()
+				components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
+			})
+		})
+		components.MenuButton(c, filterBtn, func(m *components.Menu) {
+			for _, rf := range reviewFilters {
+				label := rf.label
+				if rf.id == activeFilter {
+					label = "✓ " + label
+				}
+				if m.Item(label).Chosen() {
+					if p.ReviewFilter == rf.id {
+						p.ReviewFilter = ""
+					} else {
+						p.ReviewFilter = rf.id
+					}
+				}
+			}
+		})
+
+		if p.GitRefBackend != nil {
+			syncTooltip := a.tr.T("review.sync_button")
+			if len(p.Remotes) == 0 {
+				syncTooltip = a.tr.T("review.push_no_remote")
+			}
+			components.Button(c.Key("rev-sync-btn"), "", components.ButtonGhost).
+				Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
+				Border(1, a.theme.SubtleBorder).Background(t.Surface).
+				Disabled(syncDisabled).
+				Label(a.tr.T("review.sync_button")).
+				Tooltip(syncTooltip).
+				Children(func() {
+					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
+						components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+						components.Text(c, a.tr.T("review.sync_button")).FontSize(12).SingleLine()
+					})
+				}).
+				OnClick(func() { a.pushReviewRecords(p) })
+		}
+	})
+}
+
+func (a *App) renderLogSelectionBanner(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	// 固定对比基线或双行/多行多选操作横幅
+	if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
+		ui.Row(c).Key("multi-sel-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
+			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
+			components.Text(c, fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
+				FontSize(12).Bold().Grow(1).MinWidth(0)
+			if components.Button(c.Key("banner-compare-2"), a.tr.T("compare.selected_compare"), components.ButtonPrimary).
+				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+				a.openCompare(p, cmpFrom.CommitID, cmpTo.CommitID)
+			}
+			if components.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+				a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
+			}
+			if components.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+				a.promptParallelize(p)
+			}
+		})
+		return
+	}
+	if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
+		ui.Row(c).Key("multi-sel-n-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
+			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.Tf("merge.selected_n", len(chosen))).
+				FontSize(12).Bold().Grow(1).MinWidth(0)
+			if components.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), components.ButtonPrimary).
+				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+				ids := make([]string, len(chosen))
+				for i, r := range chosen {
+					ids[i] = r.CommitID
+				}
+				a.openMergeDialogParents(p, ids)
+			}
+			if components.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
+				a.promptParallelize(p)
+			}
+		})
+		return
+	}
+	if p.CompareBaseCommitID != "" {
+		ui.Row(c).Key("pinned-base-banner").FillWidth().Padding(t.Space(0.75), t.Space(2)).Gap(t.Space(2)).
+			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+			if p.SelectedCommitID != "" && p.SelectedCommitID != p.CompareBaseCommitID {
+				if components.Button(c.Key("banner-cmp-base"), a.tr.T("compare.with_base"), components.ButtonOutline).
+					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
+					a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
+				}
+			}
+			if components.Button(c.Key("banner-clear-base"), a.tr.T("log.search_clear"), components.ButtonGhost).
+				Padding(t.Space(0.5), t.Space(1.25)).Clicked() {
+				p.CompareBaseCommitID = ""
+				p.CompareBaseLabel = ""
+			}
+		})
+	}
+}
+
+func (a *App) renderLogTable(c *ui.Context, p *ProjectUIState, visRevs []jj.Revision, visGraph []jj.GraphRow) {
+	t := c.Theme()
+	p.LogList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
+	p.LogList.Selected = &p.SelectedRow
+	p.LogList.Selection = &p.LogSelection
+	p.LogList.SelectionColor = t.Selection
+	p.LogList.Key = func(row int) any {
+		return visRevs[row].CommitID
+	}
+	a.configureLogDrag(p, visRevs)
+	services := c.Services()
+	p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
+		a.buildLogRowContextMenu(m, p, visRevs, row, services)
+	}
+	graphW := graphColumnWidth(visGraph)
+	cols := []ui.TableColumn{
+		{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 52, MaxWidth: 180},
+		{ID: "change", Title: a.tr.T("log.col.change"), Width: 90, MinWidth: 74},
+		{ID: "summary", Title: a.tr.T("log.col.summary")},
+		{ID: "author", Title: a.tr.T("log.col.author"), Width: 110, MinWidth: 70},
+		{ID: "time", Title: a.tr.T("log.col.time"), Width: 130, MinWidth: 90},
+	}
+
+	tbl := ui.Table(c, &p.LogList, cols, len(visRevs), func(row, col int) {
+		rev := visRevs[row]
+		selected := row == p.SelectedRow || p.LogSelection.Has(rev.CommitID)
+		prefixClr, restClr, summaryClr, metaClr := a.logRowColors(rev, selected)
+		cell := ui.Row(c.Key(fmt.Sprintf("log-drop-%s-%d", rev.CommitID, col))).Fill().AlignItems(ui.Center)
+		cell.Children(func() {
+			switch col {
+			case 0:
+				var gr jj.GraphRow
+				if row < len(visGraph) {
+					gr = visGraph[row]
+				}
+				th := a.theme
+				ui.Box(c).Fill().Draw(func(painter *ui.Painter, bounds ui.Rect) {
+					drawGraphCell(painter, bounds, gr, th)
+				})
+			case 1:
+				prefix, rest := graphChangeIDParts(rev)
+				ui.RichText(c, ui.Span{Text: prefix, Color: prefixClr, Weight: 700}, ui.Span{Text: rest, Color: restClr}).
+					Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			case 2:
+				a.renderLogSummaryCell(c, p, rev, selected, summaryClr)
+			case 3:
+				author := rev.AuthorName
+				if author == "" {
+					author = rev.AuthorEmail
+				}
+				components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
+			case 4:
+				components.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
+			}
+		})
+		if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
+			p.logDropHover = rev.CommitID
+		}
+		hoverID := rev.CommitID
+		hoverClr := t.Accent.Alpha(0.18)
+		cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+			if p.logDropHover == hoverID {
+				painter.Fill(bounds, hoverClr, 0)
+			}
+		})
+		if d, ok := ui.Drop[*logRowDrag](cell); ok {
+			a.openDropActionDialog(p, d, rev)
+		}
+	}).FillWidth().Grow(1).MinHeight(0)
+
+	if tbl.Changed() && p.SelectedRow >= 0 && p.SelectedRow < len(visRevs) {
+		a.onSelectLogRevision(p, p.SelectedRow, visRevs[p.SelectedRow])
+	}
+}
+
+func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj.Revision, row int, services ui.Services) {
+	if row < 0 || row >= len(visRevs) {
+		return
+	}
+	r := visRevs[row]
+	if p.SelectedCommitID != r.CommitID {
+		a.onSelectLogRevision(p, row, r)
+	}
+	if m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).Chosen() {
+		a.execNew(p, r.CommitID)
+	}
+	if m.Item(a.tr.T("detail.action.edit")).Disabled(p.Loading || r.Immutable || r.CurrentWorkingCopy).Chosen() {
+		a.execEdit(p, r.CommitID)
+	}
+	if m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).Chosen() {
+		a.openDescribeDialog(p, r)
+	}
+	if r.Conflict && m.Item(a.tr.T("merge.open")).Disabled(p.Loading).Chosen() {
+		a.openConflictView(p, r)
+	}
+	if m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").Chosen() {
+		services.WriteClipboard(r.DisplayChangeID())
+		a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+	}
+	wc := p.WorkingCopy
+	disableWCAction := p.Loading || wc == nil || wc.Immutable || wc.Root || wc.CommitID == r.CommitID
+	if m.Item(a.tr.T("node.rebase")).Disabled(disableWCAction).Chosen() {
+		a.promptRebaseHere(p, r)
+	}
+	m.Separator()
+	m.Submenu(a.tr.T("log.menu.compare"), func(m *ui.Menu) {
+		disableCompareWC := p.OpID == "" || wc == nil || wc.CommitID == "" || wc.CommitID == r.CommitID || r.CurrentWorkingCopy
+		if m.Item(a.tr.T("compare.with_working_copy")).Disabled(disableCompareWC).Chosen() {
+			if !disableCompareWC {
+				a.openCompare(p, r.CommitID, wc.CommitID)
+			}
+		}
+		if m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").Chosen() {
+			a.openHistoryDialog(p, r.CommitID, "", false)
+		}
+		if m.Item(a.tr.T("compare.set_base")).Chosen() {
+			p.CompareBaseCommitID = r.CommitID
+			p.CompareBaseLabel = r.DisplayChangeID()
+		}
+		if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
+			if m.Item(a.tr.T("compare.with_base")).Chosen() {
+				a.openCompare(p, p.CompareBaseCommitID, r.CommitID)
+			}
+		}
+	})
+	m.Submenu(a.tr.T("log.menu.rewrite"), func(m *ui.Menu) {
+		if m.Item(a.tr.T("action.squash")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+			a.openSquashDialog(p, r, nil)
+		}
+		if m.Item(a.tr.T("action.split")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+			a.openSplitDialog(p, r, nil)
+		}
+		if m.Item(a.tr.T("action.simplify_parents")).Disabled(p.Loading || r.Immutable || r.Root || len(r.Parents) < 2).Chosen() {
+			a.execSimplifyParents(p, r.CommitID)
+		}
+		if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
+			a.execDuplicate(p, r.CommitID)
+		}
+		if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+			a.execAbsorb(p, r.CommitID)
+		}
+		if m.Item(a.tr.T("action.fix")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+			a.promptFix(p, r)
+		}
+		if m.Item(a.tr.T("action.revert")).Disabled(p.Loading || r.Root).Chosen() {
+			a.promptRevert(p, r)
+		}
+	})
+	m.Submenu(a.tr.T("log.menu.bookmarks"), func(m *ui.Menu) {
+		if m.Item(a.tr.T("refs.create")).Disabled(p.Loading).Chosen() {
+			a.openBookmarkCreateDialog(p, r.CommitID)
+		}
+		if m.Item(a.tr.T("refs.advance")).Disabled(p.Loading).Chosen() {
+			a.execBookmarkAdvance(p, nil, r.CommitID)
+		}
+		m.Separator()
+		if m.Item(a.tr.T("refs.workspace_from_change")).Disabled(p.Loading || r.Root).Chosen() {
+			a.openWorkspaceCreateDialog(p, r.CommitID, p.revisionLabel(r.CommitID), "ws-"+r.DisplayChangeID())
+		}
+	})
+	m.Submenu(a.tr.T("refs.tags"), func(m *ui.Menu) {
+		if m.Item(a.tr.T("refs.tag_create")).Disabled(p.Loading || r.Root).Chosen() {
+			a.openTagCreateDialog(p, r.CommitID)
+		}
+		for _, tg := range p.localTagsForCommit(r.CommitID) {
+			if m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).Chosen() {
+				a.openPushTagDialog(p, tg.Name)
+			}
+			if m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).Chosen() {
+				a.promptTagDelete(p, tg.Name)
+			}
+		}
+	})
+	m.Separator()
+	if m.Item(a.tr.T("detail.action.abandon")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
+		a.promptAbandon(p, r)
+	}
 }
 
 func (a *App) renderLogPaginationBar(c *ui.Context, p *ProjectUIState) {
@@ -821,7 +878,7 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					author = fmt.Sprintf("%s <%s>", rev.AuthorName, rev.AuthorEmail)
 				}
 				components.Text(c, a.tr.T("detail.author")+": "+author).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				components.Text(c, shortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				components.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			})
 
 			desc := strings.TrimSpace(rev.Description)
@@ -995,11 +1052,4 @@ func (a *App) renderChangedFileTreeWithState(
 			onSelectFile(item)
 		}
 	}
-}
-
-func shortTime(s string) string {
-	if len(s) >= 16 {
-		return s[:16]
-	}
-	return s
 }
