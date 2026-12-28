@@ -3,6 +3,7 @@ package jj
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,13 +13,102 @@ import (
 )
 
 func TestResultErrorClassifiesStaleWorkingCopy(t *testing.T) {
+	cause := errors.New("exit status 1")
 	err := resultError("jj op log", RunResult{
 		Stderr:   "Error: The working copy is stale (not updated since operation ec3dee34dcd1).",
 		ExitCode: 1,
-		Err:      errors.New("exit status 1"),
+		Err:      cause,
 	})
 	if !errors.Is(err, ErrStaleWorkingCopy) {
 		t.Fatalf("stale working-copy error = %v, want ErrStaleWorkingCopy", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("stale working-copy error = %v, want wrapped cause", err)
+	}
+	if !strings.HasPrefix(err.Error(), "jj op log (exit 1): Error: The working copy is stale") {
+		t.Fatalf("stale working-copy error message = %q, want exit code header", err.Error())
+	}
+}
+
+func TestResultErrorPreservesExitCodeAndCause(t *testing.T) {
+	t.Parallel()
+	if err := resultError("jj diff --tool", RunResult{}); err != nil {
+		t.Fatalf("nil Err returned %v, want nil", err)
+	}
+
+	banner := "ja-netfilter 2025.3.0\nA javaagent framework :)"
+	exitCause := errors.New("exit status 2")
+	cases := []struct {
+		name      string
+		op        string
+		res       RunResult
+		wantMsg   string
+		wantCause error
+	}{
+		{
+			name:      "nonzero exit with noisy stderr",
+			op:        "jj diff --tool",
+			res:       RunResult{Stderr: banner, ExitCode: 2, Err: exitCause},
+			wantMsg:   "jj diff --tool (exit 2): " + banner,
+			wantCause: exitCause,
+		},
+		{
+			name:      "nonzero exit with stdout fallback",
+			op:        "jj diff --tool",
+			res:       RunResult{Stdout: banner, ExitCode: 1, Err: exitCause},
+			wantMsg:   "jj diff --tool (exit 1): " + banner,
+			wantCause: exitCause,
+		},
+		{
+			name:      "timeout with stderr preserves timeout",
+			op:        "jj diff --tool",
+			res:       RunResult{Stderr: banner, ExitCode: -1, Err: fmt.Errorf("command timed out after 2h0m0s: %w", context.DeadlineExceeded)},
+			wantMsg:   "jj diff --tool (command timed out after 2h0m0s: context deadline exceeded): " + banner,
+			wantCause: context.DeadlineExceeded,
+		},
+		{
+			name:      "canceled with stderr preserves cancel",
+			op:        "jj diff --tool",
+			res:       RunResult{Stderr: banner, ExitCode: 1, Err: fmt.Errorf("command canceled: %w", context.Canceled)},
+			wantMsg:   "jj diff --tool (command canceled: context canceled): " + banner,
+			wantCause: context.Canceled,
+		},
+		{
+			name:      "missing exit code falls back to redacted err",
+			op:        "git fetch",
+			res:       RunResult{Stderr: "fatal: failed", Err: errors.New("cannot access https://user:secret@example.test/repo")},
+			wantMsg:   "git fetch (cannot access [redacted URL]): fatal: failed",
+			wantCause: nil,
+		},
+		{
+			name:      "duplicate error text omitted from label",
+			op:        "jj status",
+			res:       RunResult{Stderr: "boom", ExitCode: -1, Err: errors.New("boom")},
+			wantMsg:   "jj status: boom",
+			wantCause: nil,
+		},
+		{
+			name:      "empty output keeps wrapped err",
+			op:        "jj diff --tool",
+			res:       RunResult{ExitCode: 3, Err: exitCause},
+			wantMsg:   "jj diff --tool: exit status 2",
+			wantCause: exitCause,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := resultError(tc.op, tc.res)
+			if err == nil {
+				t.Fatalf("resultError returned nil, want %q", tc.wantMsg)
+			}
+			if err.Error() != tc.wantMsg {
+				t.Fatalf("resultError() = %q, want %q", err.Error(), tc.wantMsg)
+			}
+			if tc.wantCause != nil && !errors.Is(err, tc.wantCause) {
+				t.Fatalf("errors.Is(%v, %v) = false, want true", err, tc.wantCause)
+			}
+		})
 	}
 }
 

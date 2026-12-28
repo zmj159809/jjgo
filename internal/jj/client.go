@@ -49,13 +49,28 @@ const (
 // ErrStaleWorkingCopy 标识可通过 workspace update-stale 修复的 Jujutsu 工作副本过期错误。
 var ErrStaleWorkingCopy = errors.New("stale working copy")
 
+type wrappedMessageError struct {
+	message string
+	cause   error
+}
+
+func (e wrappedMessageError) Error() string { return e.message }
+
+func (e wrappedMessageError) Unwrap() error { return e.cause }
+
 type staleWorkingCopyError struct {
 	message string
+	cause   error
 }
 
 func (e staleWorkingCopyError) Error() string { return e.message }
 
-func (e staleWorkingCopyError) Unwrap() error { return ErrStaleWorkingCopy }
+func (e staleWorkingCopyError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrStaleWorkingCopy}
+	}
+	return []error{ErrStaleWorkingCopy, e.cause}
+}
 
 var (
 	statChangesRe = regexp.MustCompile(`^(.+?)\s+\|\s+(\d+)\s*([+-]*)$`)
@@ -501,12 +516,26 @@ func resultError(op string, res RunResult) error {
 	}
 	if msg != "" {
 		redacted := RedactRemoteURLs(msg)
+		label := resultErrorLabel(op, res, redacted)
+		full := fmt.Sprintf("%s: %s", label, redacted)
 		if strings.Contains(strings.ToLower(msg), "working copy is stale") {
-			return staleWorkingCopyError{message: fmt.Sprintf("%s: %s", op, redacted)}
+			return staleWorkingCopyError{message: full, cause: res.Err}
 		}
-		return fmt.Errorf("%s: %s", op, redacted)
+		return wrappedMessageError{message: full, cause: res.Err}
 	}
 	return fmt.Errorf("%s: %w", op, res.Err)
+}
+
+func resultErrorLabel(op string, res RunResult, redactedMsg string) string {
+	if !errors.Is(res.Err, context.DeadlineExceeded) &&
+		!errors.Is(res.Err, context.Canceled) &&
+		res.ExitCode != 0 && res.ExitCode != -1 {
+		return fmt.Sprintf("%s (exit %d)", op, res.ExitCode)
+	}
+	if detail := strings.TrimSpace(RedactRemoteURLs(res.Err.Error())); detail != "" && detail != redactedMsg {
+		return fmt.Sprintf("%s (%s)", op, detail)
+	}
+	return op
 }
 
 func normalizeRepoPath(p string) string {
