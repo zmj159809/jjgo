@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 )
 
 // ConflictHead 将不可变提交 ID 与当前编辑的逻辑变更配对。
@@ -78,6 +77,6 @@ func (c *Client) ResolveConflictFile(ctx context.Context, id, path, tool string)
 		return fmt.Errorf("unknown conflict tool")
 	}
 	args = append(args, "--", filesetPath(path))
-	r := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args, Timeout: 2 * time.Hour})
+	r := c.Runner.Run(ctx, RunRequest{Dir: c.RepoPath, Args: args, Timeout: externalToolTimeout})
 	return resultError("jj resolve", r)
 }

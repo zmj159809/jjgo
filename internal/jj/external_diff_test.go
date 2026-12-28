@@ -1,6 +1,7 @@
 package jj
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -32,5 +33,35 @@ func TestExternalDiffArgs(t *testing.T) {
 	}
 	if !slices.Equal(gotCmd, wantCmd) {
 		t.Fatalf("command array args = %v, want %v", gotCmd, wantCmd)
+	}
+}
+
+type externalDiffTestRunner func(context.Context, RunRequest) RunResult
+
+func (fn externalDiffTestRunner) Run(ctx context.Context, req RunRequest) RunResult {
+	return fn(ctx, req)
+}
+
+func TestOpenExternalDiffUsesExternalToolTimeout(t *testing.T) {
+	t.Parallel()
+	var captured RunRequest
+	runner := externalDiffTestRunner(func(_ context.Context, req RunRequest) RunResult {
+		if len(req.Args) >= 2 && req.Args[0] == "config" && req.Args[1] == "list" {
+			if slices.Contains(req.Args, "--repo") {
+				return RunResult{Stdout: `{"name":"ui.diff-editor","value":["zed","--diff","$left","$right","--wait"]}` + "\n"}
+			}
+			return RunResult{}
+		}
+		if len(req.Args) > 0 && req.Args[0] == "diff" {
+			captured = req
+		}
+		return RunResult{}
+	})
+	client := NewClient(t.TempDir(), runner)
+	if err := client.OpenExternalDiff(context.Background(), "op1", "", "", "commit1", "a.go", false); err != nil {
+		t.Fatalf("OpenExternalDiff failed: %v", err)
+	}
+	if captured.Timeout != externalToolTimeout {
+		t.Fatalf("OpenExternalDiff Timeout = %v, want %v", captured.Timeout, externalToolTimeout)
 	}
 }

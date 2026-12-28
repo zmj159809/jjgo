@@ -80,8 +80,9 @@ func (c *Client) OpenExternalDiff(ctx context.Context, opID, fromRev, toRev, com
 		return err
 	}
 	res := c.Runner.Run(ctx, RunRequest{
-		Dir:  c.RepoPath,
-		Args: args,
+		Dir:     c.RepoPath,
+		Args:    args,
+		Timeout: externalToolTimeout,
 	})
 	return resultError("jj diff --tool", res)
 }

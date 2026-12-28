@@ -17,6 +17,7 @@ import (
 const (
 	defaultCmdTimeout     = 30 * time.Second
 	defaultRemoteTimeout  = 120 * time.Second
+	externalToolTimeout   = 2 * time.Hour
 	cmdWaitDelay          = 2 * time.Second
 	// MaxLogHistory 限制控制台命令日志的最大保留条数。
 	MaxLogHistory         = 200
