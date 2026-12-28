@@ -1869,8 +1869,12 @@ func (a *App) runWriteOp(p *ProjectUIState, toastKey string, fn func(context.Con
 }
 
 func (a *App) runWriteOpInternal(p *ProjectUIState, toastKey string, clearWCDesc bool, fn func(context.Context, *jj.Client) error) {
+	a.runWriteOpPost(p, toastKey, clearWCDesc, fn, nil)
+}
+
+func (a *App) runWriteOpPost(p *ProjectUIState, toastKey string, clearWCDesc bool, fn func(context.Context, *jj.Client) error, onDone func(error)) {
 	if p.deferAfterChunkRevert(a.tr.T("status.loading"), func() {
-		a.runWriteOpInternal(p, toastKey, clearWCDesc, fn)
+		a.runWriteOpPost(p, toastKey, clearWCDesc, fn, onDone)
 	}) {
 		return
 	}
@@ -1886,6 +1890,9 @@ func (a *App) runWriteOpInternal(p *ProjectUIState, toastKey string, clearWCDesc
 			p.endWrite()
 			if a.isProjectClosed(p) {
 				return
+			}
+			if onDone != nil {
+				onDone(err)
 			}
 			if err != nil {
 				p.StatusErr = a.localizeRemoteError(err)
@@ -2161,6 +2168,7 @@ func (a *App) execUndoRedo(p *ProjectUIState, isRedo bool) {
 				a.clearPartialSelections(p.ID)
 			}
 			p.OpID = syncRes.OpID
+			p.clearOpsAbandonBackupIfStale()
 			p.WorkingCopy = syncRes.WorkingCopy
 			for i := range p.Revisions {
 				if p.Revisions[i].CurrentWorkingCopy || p.Revisions[i].CommitID == prevWC.CommitID {
@@ -2588,9 +2596,175 @@ func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
 	}
 }
 
+func (a *App) promptOpAbandon(p *ProjectUIState, op jj.Operation) {
+	if p == nil || p.Project == nil || p.Loading || p.OpID == "" || op.ID == "" || op.Current || op.Root {
+		return
+	}
+	targetID := op.ID
+	affected := []string{fmt.Sprintf("%s — %s", op.ShortID(), strings.TrimSpace(op.Description))}
+	a.promptOpAbandonTarget(
+		p,
+		jj.OpAbandonArgs(targetID),
+		"ops.abandon_title",
+		"ops.abandon_msg",
+		affected,
+		"ops.abandoned",
+		"ops.abandoned_gc",
+		op.ShortID(),
+		false,
+		func(ctx context.Context, client *jj.Client) error {
+			return client.OpAbandon(ctx, targetID)
+		},
+	)
+}
+
+func (a *App) promptOpAbandonAll(p *ProjectUIState) {
+	if !hasAbandonableOperations(p) || p.Project == nil || p.Loading {
+		return
+	}
+	a.promptOpAbandonTarget(
+		p,
+		jj.OpAbandonArgs("..@-"),
+		"ops.abandon_all_title",
+		"ops.abandon_all_msg",
+		[]string{a.tr.T("ops.abandon_all_affected")},
+		"ops.abandoned_all",
+		"ops.abandoned_all_gc",
+		"",
+		true,
+		func(ctx context.Context, client *jj.Client) error {
+			return client.OpAbandonAll(ctx)
+		},
+	)
+}
+
+func (a *App) promptOpAbandonTarget(
+	p *ProjectUIState,
+	previewArgs []string,
+	titleKey, msgKey string,
+	affected []string,
+	toastKey, toastGCKey string,
+	backupLabel string,
+	isAll bool,
+	apply func(context.Context, *jj.Client) error,
+) {
+	if p == nil || p.Project == nil || p.Loading || p.OpID == "" || apply == nil {
+		return
+	}
+	if p.WCDescDirty || hasNodeActionDraft(p) {
+		p.StatusErr = a.tr.T("ops.dirty")
+		return
+	}
+	expected := p.OpID
+	stale := a.tr.T("ops.stale")
+	a.confirmDlg = ConfirmDialogState{
+		Open:           true,
+		ProjectID:      p.ID,
+		Title:          a.tr.T(titleKey),
+		Message:        a.tr.T(msgKey),
+		DangerWarning:  a.tr.T("ops.abandon.warning"),
+		Affected:       affected,
+		CommandPreview: jj.FormatCommandPreview(previewArgs...),
+		OptionLabel:    a.tr.T("ops.abandon.gc_option"),
+		OptionNote:     a.tr.T("ops.abandon.gc_note"),
+		OptionChecked:  false,
+		OptionCommand:  jj.FormatCommandPreview(jj.UtilGCArgs(true)...),
+		OnConfirmOpt: func(runGC bool) {
+			if a.activeProject() != p || p.OpID != expected || p.Loading {
+				a.setError(stale)
+				return
+			}
+			if p.WCDescDirty || hasNodeActionDraft(p) {
+				p.StatusErr = a.tr.T("ops.dirty")
+				return
+			}
+			toast := toastKey
+			if runGC {
+				toast = toastGCKey
+			}
+			var abandoned bool
+			var afterOpID string
+			a.runWriteOpPost(p, toast, false, func(ctx context.Context, client *jj.Client) error {
+				current, err := client.CurrentOpID(ctx, true)
+				if err != nil {
+					return err
+				}
+				if current != expected {
+					return fmt.Errorf("%s", stale)
+				}
+				if err := apply(ctx, client); err != nil {
+					return err
+				}
+				abandoned = true
+				if runGC {
+					if err := client.UtilGC(ctx, true); err != nil {
+						return errors.New(a.tr.Tf("ops.abandon_gc_err", err.Error()))
+					}
+					return nil
+				}
+				afterOpID, _ = client.CurrentOpID(ctx, true)
+				return nil
+			}, func(err error) {
+				if !abandoned {
+					return
+				}
+				if runGC || err != nil || p.ActiveView != ViewOperations || afterOpID == "" {
+					p.OpsAbandonBackup = nil
+					return
+				}
+				p.OpsAbandonBackup = &opsAbandonBackup{
+					OldOpID:         expected,
+					AfterOpID:       afterOpID,
+					Label:           backupLabel,
+					IsAll:           isAll,
+					AwaitingRefresh: true,
+				}
+			})
+		},
+	}
+}
+
+func (a *App) execOpRollback(p *ProjectUIState) {
+	if p == nil || p.Project == nil || p.Loading {
+		return
+	}
+	p.clearOpsAbandonBackupIfStale()
+	backup := p.OpsAbandonBackup
+	if backup == nil {
+		p.StatusErr = a.tr.T("ops.abandon.rollback_stale")
+		return
+	}
+	if p.WCDescDirty || hasNodeActionDraft(p) {
+		p.StatusErr = a.tr.T("ops.dirty")
+		return
+	}
+	expected := backup.AfterOpID
+	oldOpID := backup.OldOpID
+	staleMsg := a.tr.T("ops.abandon.rollback_stale")
+	a.runWriteOpPost(p, "ops.abandon.rolled_back", false, func(ctx context.Context, client *jj.Client) error {
+		current, err := client.CurrentOpID(ctx, true)
+		if err != nil {
+			return err
+		}
+		if current != expected {
+			return errors.New(staleMsg)
+		}
+		return client.OpIntegrate(ctx, oldOpID)
+	}, func(err error) {
+		if err == nil ||
+			strings.Contains(err.Error(), staleMsg) ||
+			strings.Contains(err.Error(), "No operation ID matching") {
+			p.OpsAbandonBackup = nil
+		}
+	})
+}
+
 func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	if p == nil {
 		return
+	}
+	if p.ActiveView == ViewOperations && v != ViewOperations {
+		p.OpsAbandonBackup = nil
 	}
 	p.ActiveView = v
 	if v != ViewLog && v != ViewWorkingCopy && v != ViewCompare {

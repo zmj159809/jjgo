@@ -115,6 +115,7 @@ func TestPositionalDoubleDashSeparatorArgs(t *testing.T) {
 	must(err)
 	must(c.OpRestore(ctx, "--help"))
 	must(c.OpRevert(ctx, "--help"))
+	must(c.OpIntegrate(ctx, "--help"))
 
 	wantArgs := [][]string{
 		{"bookmark", "create", "-r", "@", "--", `"--config=user.name=pwned"`},
@@ -137,6 +138,7 @@ func TestPositionalDoubleDashSeparatorArgs(t *testing.T) {
 		{"op", "show", "--at-op=op1", "--no-graph", "--", "--help"},
 		{"op", "restore", "--", "--help"},
 		{"op", "revert", "--", "--help"},
+		{"op", "integrate", "--", "--help"},
 	}
 
 	if len(rec.reqs) != len(wantArgs) {
@@ -356,6 +358,7 @@ func TestLeadingDashArgsCannotInjectOptionsWithRealJJ_Slow(t *testing.T) {
 		{"Duplicate --help", func() error { return client.Duplicate(ctx, "--help", "", "") }},
 		{"OpRestore --help", func() error { return client.OpRestore(ctx, "--help") }},
 		{"OpRevert --help", func() error { return client.OpRevert(ctx, "--help") }},
+		{"OpIntegrate --help", func() error { return client.OpIntegrate(ctx, "--help") }},
 		{"OpShow --help", func() error { _, err := client.OpShow(ctx, opBefore, "--help"); return err }},
 	}
 	for _, tc := range checks {

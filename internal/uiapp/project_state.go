@@ -178,6 +178,7 @@ type ProjectUIState struct {
 	OpsShowSnapshots bool
 	OpsPagination    opsPaginationState
 	opsPageCache     opsPageViewCache
+	OpsAbandonBackup *opsAbandonBackup
 
 	DiffAnnotations      diffAnnotationState
 	DiffState            editor.DiffState
@@ -1032,12 +1033,36 @@ func (p *ProjectUIState) tryPrependFullOperations(opID string, incoming []jj.Ope
 	return true
 }
 
+type opsAbandonBackup struct {
+	OldOpID         string
+	AfterOpID       string
+	Label           string
+	IsAll           bool
+	AwaitingRefresh bool
+}
+
+func (p *ProjectUIState) clearOpsAbandonBackupIfStale() {
+	if p == nil || p.OpsAbandonBackup == nil {
+		return
+	}
+	if p.OpsAbandonBackup.AwaitingRefresh {
+		return
+	}
+	if p.OpID == "" || p.OpID != p.OpsAbandonBackup.AfterOpID {
+		p.OpsAbandonBackup = nil
+	}
+}
+
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	prevOpID := p.OpID
 	if p.OpID != "" && p.OpID != snap.OpID {
 		a.clearPartialSelections(p.ID)
 	}
 	p.OpID = snap.OpID
+	if p.OpsAbandonBackup != nil {
+		p.OpsAbandonBackup.AwaitingRefresh = false
+	}
+	p.clearOpsAbandonBackupIfStale()
 	p.OpenIssue = openRepoIssue{}
 	p.OpenErrorDialogOnFailure = false
 	p.Divergent = snap.Divergent

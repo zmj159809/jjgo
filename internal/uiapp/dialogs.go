@@ -12,11 +12,17 @@ type ConfirmDialogState struct {
 	ProjectID      string
 	Title          string
 	Message        string
+	DangerWarning  string
 	Affected       []string
 	CommandPreview string
+	OptionLabel    string
+	OptionNote     string
+	OptionChecked  bool
+	OptionCommand  string
 	DontAskLabel   string
 	DontAskChecked bool
 	OnConfirm      func()
+	OnConfirmOpt   func(optionChecked bool)
 }
 
 // DescribeDialogState 保存编辑修订描述的状态。
@@ -73,6 +79,13 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 		if a.confirmDlg.Message != "" {
 			components.Text(c, a.confirmDlg.Message).TextColor(t.TextMuted)
 		}
+		if a.confirmDlg.DangerWarning != "" {
+			ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Start).
+				Background(t.Danger.Alpha(0.10)).Border(1, t.Danger.Alpha(0.45)).Radius(t.Radius).Children(func() {
+				components.Icon(c, lucide.TriangleAlert()).Size(14, 14).TextColor(t.Danger)
+				components.Text(c, a.confirmDlg.DangerWarning).FontSize(12).Bold().TextColor(t.Danger).Grow(1).MinWidth(0)
+			})
+		}
 		if len(a.confirmDlg.Affected) > 0 {
 			ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1)).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 				components.Text(c, a.tr.T("dialog.danger.affected")).Bold().FontSize(12)
@@ -81,10 +94,26 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 				}
 			})
 		}
-		if a.confirmDlg.CommandPreview != "" {
+		preview := a.confirmDlg.CommandPreview
+		if a.confirmDlg.OptionChecked && a.confirmDlg.OptionCommand != "" {
+			if preview != "" {
+				preview += "\n" + a.confirmDlg.OptionCommand
+			} else {
+				preview = a.confirmDlg.OptionCommand
+			}
+		}
+		if preview != "" {
 			ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 				components.Text(c, a.tr.T("dialog.danger.command_preview")).Bold().FontSize(12).TextColor(t.TextMuted)
-				components.Text(c, a.confirmDlg.CommandPreview).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+				components.Text(c, preview).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+			})
+		}
+		if a.confirmDlg.OptionLabel != "" {
+			ui.Column(c).FillWidth().Gap(t.Space(1)).Children(func() {
+				components.Checkbox(c.Key("danger-confirm-option"), &a.confirmDlg.OptionChecked, a.confirmDlg.OptionLabel)
+				if a.confirmDlg.OptionChecked && a.confirmDlg.OptionNote != "" {
+					components.Text(c, a.confirmDlg.OptionNote).FontSize(12).TextColor(t.Danger)
+				}
 			})
 		}
 		if a.confirmDlg.DontAskLabel != "" {
@@ -100,8 +129,12 @@ func (a *App) renderDangerConfirmDialog(c *ui.Context) {
 				Background(t.Danger).TextColor(t.AccentText).Disabled(blocked)
 			if confirmBtn.Clicked() && !blocked {
 				fn := a.confirmDlg.OnConfirm
+				fnOpt := a.confirmDlg.OnConfirmOpt
+				optChecked := a.confirmDlg.OptionChecked
 				a.confirmDlg.Open = false
-				if fn != nil {
+				if fnOpt != nil {
+					fnOpt(optChecked)
+				} else if fn != nil {
 					fn()
 				}
 			}

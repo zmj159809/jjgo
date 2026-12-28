@@ -1025,6 +1025,7 @@ func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopyS
 	}
 
 	p.OpID = res.OpID
+	p.clearOpsAbandonBackupIfStale()
 	q.nextOpID = res.OpID
 	p.WorkingCopy = res.WorkingCopy
 	if res.WorkingCopy != nil {

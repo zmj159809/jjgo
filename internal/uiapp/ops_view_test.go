@@ -855,3 +855,240 @@ func TestOperationsViewLoadsRecentThenAllOnDemand_Slow(t *testing.T) {
 	})
 }
 
+func TestOperationsViewAbandonConfirmAndOptionalGC(t *testing.T) {
+	t.Parallel()
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+
+	ops := []jj.Operation{
+		{ID: "op-333333333333", Description: "head op", User: "tester", Time: "2026-12-08 03:00:00 +0800", Current: true},
+		{ID: "op-222222222222", Description: "middle op", User: "tester", Time: "2026-12-08 02:00:00 +0800"},
+		{ID: "op-111111111111", Description: "root op", User: "tester", Time: "1970-01-01 00:00:00 +0000", Root: true},
+	}
+	var ranArgs [][]string
+	runner := opsMockRunner(func(_ context.Context, req jj.RunRequest) jj.RunResult {
+		ranArgs = append(ranArgs, append([]string(nil), req.Args...))
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" && len(req.Args) >= 4 && strings.Contains(req.Args[len(req.Args)-1], "parents.map") {
+			return jj.RunResult{Stdout: "222222222222\n"}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" && len(req.Args) >= 4 && strings.Contains(req.Args[len(req.Args)-1], "id") && !strings.Contains(req.Args[len(req.Args)-1], "json") {
+			return jj.RunResult{Stdout: "op-333333333333\n"}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "op" && req.Args[1] == "log" {
+			var sb strings.Builder
+			for _, op := range ops {
+				b, _ := json.Marshal(op)
+				sb.Write(b)
+				sb.WriteByte('\n')
+			}
+			return jj.RunResult{Stdout: sb.String()}
+		}
+		if len(req.Args) >= 2 && req.Args[0] == "log" {
+			return jj.RunResult{Stdout: ""}
+		}
+		return jj.RunResult{}
+	})
+
+	p := attachTestProject(app, "p-ops-abandon", "ops-abandon", "/tmp/ops-abandon", nil)
+	p.Project.Client = jj.NewClient(p.Path, runner)
+	p.ActiveView = ViewOperations
+	p.OpID = "op-333333333333"
+	p.Operations = ops
+
+	// Current and root operations must never open delete dialog.
+	app.promptOpAbandon(p, ops[0])
+	app.promptOpAbandon(p, ops[2])
+	if app.confirmDlg.Open {
+		t.Fatal("must not allow abandoning current or root operation")
+	}
+
+	// Single delete dialog: mandatory warning, no DontAskLabel, GC unchecked by default.
+	app.promptOpAbandon(p, ops[1])
+	tt.Frame()
+	if !app.confirmDlg.Open || app.confirmDlg.DontAskLabel != "" || app.confirmDlg.OptionChecked ||
+		!strings.Contains(app.confirmDlg.DangerWarning, "only the latest deletion can be rolled back") ||
+		!strings.Contains(app.confirmDlg.DangerWarning, "cannot be recovered") ||
+		app.confirmDlg.CommandPreview != "jj op abandon -- op-222222222222" {
+		t.Fatalf("unexpected single abandon dialog state: %+v", app.confirmDlg)
+	}
+	if !tt.HasText("Delete operation log entry?") || !tt.HasText(app.confirmDlg.DangerWarning) {
+		t.Fatalf("missing warning text in dialog, texts=%q", tt.Texts())
+	}
+	if err := tt.Click(app.tr.T("dialog.cancel")); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	tt.Frame()
+	if app.confirmDlg.Open {
+		t.Fatal("expected dialog closed after Cancel")
+	}
+
+	// Clear All Logs button opens dialog with ..@- and optional GC checkbox.
+	if err := tt.Click("Clear All Logs"); err != nil {
+		t.Fatalf("click Clear All Logs: %v", err)
+	}
+	tt.Frame()
+	if !app.confirmDlg.Open || app.confirmDlg.DontAskLabel != "" || app.confirmDlg.CommandPreview != "jj op abandon -- ..@-" {
+		t.Fatalf("unexpected clear-all dialog state: %+v", app.confirmDlg)
+	}
+	if err := tt.Click(app.tr.T("ops.abandon.gc_option")); err != nil {
+		t.Fatalf("toggle GC checkbox: %v", err)
+	}
+	tt.Frame()
+	if !app.confirmDlg.OptionChecked || !tt.HasText("jj util gc --expire=now") {
+		t.Fatalf("expected GC checkbox enabled and command preview updated, checked=%v texts=%q", app.confirmDlg.OptionChecked, tt.Texts())
+	}
+
+	// Seed an existing rollback backup and ensure GC clears it.
+	p.OpsAbandonBackup = &opsAbandonBackup{
+		OldOpID:   "op-000000000000",
+		AfterOpID: p.OpID,
+		Label:     "op-prev",
+	}
+
+	ranArgs = nil
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("click Confirm: %v", err)
+	}
+	waitUntil(t, tt, q, "abandon + gc finishes", func() bool {
+		return !p.Loading && len(ranArgs) >= 3
+	})
+	if p.OpsAbandonBackup != nil {
+		t.Fatal("expected GC delete to clear in-page rollback backup")
+	}
+	sawAbandon, sawGC := false, false
+	for _, args := range ranArgs {
+		joined := strings.Join(args, " ")
+		if joined == "op abandon -- ..@-" {
+			sawAbandon = true
+		}
+		if joined == "util gc --expire=now" {
+			sawGC = true
+		}
+	}
+	if !sawAbandon || !sawGC {
+		t.Fatalf("expected op abandon and util gc calls, got %v", ranArgs)
+	}
+
+	// Backup clears when OpID changes or when leaving ViewOperations.
+	p.OpsAbandonBackup = &opsAbandonBackup{OldOpID: "op-old", AfterOpID: p.OpID, Label: "op-222"}
+	tt.Frame()
+	if !tt.HasText(app.tr.T("ops.abandon.rollback_btn")) {
+		t.Fatalf("expected rollback banner button, texts=%q", tt.Texts())
+	}
+	if err := tt.Click(app.tr.T("ops.abandon.dismiss_btn")); err != nil {
+		t.Fatalf("click Dismiss: %v", err)
+	}
+	tt.Frame()
+	if p.OpsAbandonBackup != nil {
+		t.Fatal("expected Dismiss to clear rollback backup")
+	}
+
+	p.OpsAbandonBackup = &opsAbandonBackup{OldOpID: "op-old", AfterOpID: "op-other", Label: "op-222"}
+	p.clearOpsAbandonBackupIfStale()
+	if p.OpsAbandonBackup != nil {
+		t.Fatal("expected stale AfterOpID to clear rollback backup")
+	}
+
+	p.OpsAbandonBackup = &opsAbandonBackup{OldOpID: "op-old", AfterOpID: p.OpID, Label: "op-222"}
+	app.setActiveView(p, ViewLog)
+	if p.OpsAbandonBackup != nil {
+		t.Fatal("expected leaving ViewOperations to clear rollback backup")
+	}
+	app.setActiveView(p, ViewOperations)
+
+	// hasAbandonableOperations returns false when only current + root remain.
+	p.Operations = []jj.Operation{ops[0], ops[2]}
+	p.OpsPagination.HasMore = false
+	if hasAbandonableOperations(p) {
+		t.Fatal("expected hasAbandonableOperations false when only current and root remain")
+	}
+}
+
+func TestOperationsViewAbandonAndClearAll_Slow(t *testing.T) {
+	markSlowTest(t)
+	t.Parallel()
+	dir := createRealTestRepo(t)
+	runner := jj.NewExecRunner("jj")
+	for i := 1; i <= 3; i++ {
+		if r := runner.Run(t.Context(), jj.RunRequest{
+			Dir:  dir,
+			Args: []string{"describe", "-m", fmt.Sprintf("abandon test step %d", i)},
+		}); r.Err != nil {
+			t.Fatalf("jj describe step %d: %v (%s)", i, r.Err, r.Stderr)
+		}
+	}
+
+	app, tt, q := newTestApp(t, i18n.LocaleEn)
+	app.OpenDirectory(dir)
+	waitUntil(t, tt, q, "initial repo loaded", func() bool {
+		p := app.activeProject()
+		return p != nil && !p.Loading && p.OpID != ""
+	})
+	p := app.activeProject()
+	if err := tt.Click("Operations"); err != nil {
+		t.Fatalf("click Operations: %v", err)
+	}
+	waitUntil(t, tt, q, "ops loaded", func() bool {
+		return !p.OpsPagination.LoadingAll && len(p.Operations) >= 4
+	})
+
+	// 1. Abandon a single middle operation (without GC) and verify in-page rollback restores it.
+	beforeCount := len(p.Operations)
+	oldHeadBeforeSingle := p.OpID
+	target := p.Operations[1]
+	app.promptOpAbandon(p, target)
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm single abandon: %v", err)
+	}
+	waitUntil(t, tt, q, "single abandon refreshes op log", func() bool {
+		return !p.Loading && len(p.Operations) == beforeCount-1 && p.OpsAbandonBackup != nil
+	})
+	if p.OpsAbandonBackup.OldOpID != oldHeadBeforeSingle || p.OpsAbandonBackup.AfterOpID != p.OpID {
+		t.Fatalf("unexpected single backup metadata: backup=%+v headBefore=%s opID=%s", p.OpsAbandonBackup, oldHeadBeforeSingle, p.OpID)
+	}
+	if err := tt.Click(app.tr.T("ops.abandon.rollback_btn")); err != nil {
+		t.Fatalf("click Roll Back after single abandon: %v", err)
+	}
+	waitUntil(t, tt, q, "rollback restores abandoned operation chain", func() bool {
+		return !p.Loading && p.OpsAbandonBackup == nil && len(p.Operations) > beforeCount
+	})
+
+	// 2. Clear all historical operations on the 2-parent reconcile merge op (without GC).
+	if err := tt.Click("Clear All Logs"); err != nil {
+		t.Fatalf("click Clear All Logs: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm clear all: %v", err)
+	}
+	waitUntil(t, tt, q, "clear all on merge op leaves only current and root", func() bool {
+		return !p.Loading && len(p.Operations) == 2 && p.Operations[0].Current && p.Operations[1].Root && p.OpsAbandonBackup != nil
+	})
+
+	// 3. Roll back Clear All Logs, then clear all again and verify leaving view clears backup.
+	if err := tt.Click(app.tr.T("ops.abandon.rollback_btn")); err != nil {
+		t.Fatalf("click Roll Back after clear all: %v", err)
+	}
+	waitUntil(t, tt, q, "rollback restores history after clear all", func() bool {
+		return !p.Loading && p.OpsAbandonBackup == nil && len(p.Operations) > 2
+	})
+	if err := tt.Click("Clear All Logs"); err != nil {
+		t.Fatalf("click Clear All Logs second time: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(app.tr.T("dialog.confirm")); err != nil {
+		t.Fatalf("confirm clear all second time: %v", err)
+	}
+	waitUntil(t, tt, q, "second clear all finishes", func() bool {
+		return !p.Loading && len(p.Operations) == 2 && p.OpsAbandonBackup != nil
+	})
+	app.setActiveView(p, ViewLog)
+	if p.OpsAbandonBackup != nil {
+		t.Fatal("expected leaving ViewOperations to clear rollback backup")
+	}
+	app.setActiveView(p, ViewOperations)
+	if hasAbandonableOperations(p) {
+		t.Fatal("expected Clear All Logs disabled after leaving only current and root")
+	}
+}
+

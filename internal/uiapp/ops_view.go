@@ -79,7 +79,23 @@ func (a *App) cachedOpsPageView(p *ProjectUIState) opsPageView {
 	return view
 }
 
+func hasAbandonableOperations(p *ProjectUIState) bool {
+	if p == nil || p.OpID == "" {
+		return false
+	}
+	if p.OpsPagination.HasMore {
+		return true
+	}
+	for _, op := range p.Operations {
+		if !op.Current && !op.Root {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
+	p.clearOpsAbandonBackupIfStale()
 	t := c.Theme()
 	if len(p.Operations) == 0 {
 		ui.Column(c).Key("ops-view-empty").Fill().Center().Gap(t.Space(2)).Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
@@ -142,10 +158,17 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 					Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
 					a.execRedo(p)
 				}
+				if components.Button(c.Key("ops-abandon-all"), a.tr.T("ops.abandon_all_btn"), components.ButtonOutline).
+					Padding(t.Space(0.5), t.Space(2)).
+					TextColor(t.Danger).
+					Disabled(p.Loading || !hasAbandonableOperations(p)).Clicked() {
+					a.promptOpAbandonAll(p)
+				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 			view = a.renderOpsTimeToolbar(c, p, view)
+			a.renderOpsAbandonBackupBar(c, p)
 
 			if len(view.PageOps) == 0 {
 				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
@@ -185,6 +208,10 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 				}
 				if m.Item(a.tr.T("ops.revert_btn")).Disabled(disabled || op.Root).Chosen() {
 					a.promptOpAction(p, op, true)
+				}
+				m.Separator()
+				if m.Item(a.tr.T("ops.abandon_btn")).Disabled(disabled || op.Current || op.Root).Chosen() {
+					a.promptOpAbandon(p, op)
 				}
 			}
 			cols := []ui.TableColumn{
@@ -367,6 +394,40 @@ func (a *App) renderOpsTimeToolbar(c *ui.Context, p *ProjectUIState, view opsPag
 	})
 	ui.Box(c).FillWidth().Height(1).Background(t.Border)
 	return view
+}
+
+func (a *App) renderOpsAbandonBackupBar(c *ui.Context, p *ProjectUIState) {
+	backup := p.OpsAbandonBackup
+	if backup == nil {
+		return
+	}
+	t := c.Theme()
+	label := backup.Label
+	if backup.IsAll || label == "" {
+		label = a.tr.T("ops.abandon.backup_all_label")
+	}
+	shortOld := (jj.Operation{ID: backup.OldOpID}).ShortID()
+	msg := a.tr.Tf("ops.abandon.backup_banner", label, shortOld)
+	ui.Row(c.Key("ops-abandon-backup-bar")).FillWidth().
+		Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(1.5)).
+		AlignItems(ui.Center).
+		Background(a.theme.SelectedAccent.Alpha(0.10)).
+		Children(func() {
+			components.Icon(c, lucide.RotateCcwClock()).Size(13, 13).TextColor(a.theme.SelectedAccent).Shrink(0)
+			components.Text(c, msg).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
+			if components.Button(c.Key("ops-abandon-rollback"), a.tr.T("ops.abandon.rollback_btn"), components.ButtonSecondary).
+				Padding(t.Space(0.5), t.Space(1.75)).
+				Tooltip(a.tr.T("ops.abandon.rollback_tip")).
+				Disabled(p.Loading).Clicked() {
+				a.execOpRollback(p)
+			}
+			if components.Button(c.Key("ops-abandon-dismiss"), a.tr.T("ops.abandon.dismiss_btn"), components.ButtonOutline).
+				Padding(t.Space(0.5), t.Space(1.75)).
+				Disabled(p.Loading).Clicked() {
+				p.OpsAbandonBackup = nil
+			}
+		})
+	ui.Box(c).FillWidth().Height(1).Background(t.Border)
 }
 
 func (a *App) renderOpsPaginationBar(c *ui.Context, p *ProjectUIState, view opsPageView) {
