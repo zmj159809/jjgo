@@ -610,7 +610,7 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 			a.execSimplifyParents(p, r.CommitID)
 		}
 		if m.Item(a.tr.T("action.duplicate")).Disabled(p.Loading || r.Root).Chosen() {
-			a.execDuplicate(p, r.CommitID)
+			a.openDuplicateDialog(p, r)
 		}
 		if m.Item(a.tr.T("action.absorb")).Disabled(p.Loading || r.Immutable || r.Root).Chosen() {
 			a.execAbsorb(p, r.CommitID)

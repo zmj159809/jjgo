@@ -161,6 +161,30 @@ func readWorkspaceTextFile(root, rel string) (string, string, error) {
 	return string(b), note, err
 }
 
+func openValidatedWorkspaceText(r *os.Root, localRel string) (fs.FileInfo, string, error) {
+	last, err := validateWorkspaceRegularFile(r, localRel)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := r.Open(localRel)
+	if err != nil {
+		return nil, "", err
+	}
+	info, statErr := f.Stat()
+	b, note, readErr := readWorkspaceBytes(f)
+	closeErr := f.Close()
+	if statErr != nil || !os.SameFile(info, last) {
+		return nil, "", errors.New("file changed while opening")
+	}
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return nil, "", err
+	}
+	if note != "" {
+		return nil, "", errors.New(note)
+	}
+	return last, string(b), nil
+}
+
 func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) error {
 	if int64(len(text)) > maxEditableFileBytes || !utf8.ValidString(text) || strings.IndexByte(text, 0) >= 0 {
 		return errors.New("content exceeds the limit or is not UTF-8 text")
@@ -174,31 +198,15 @@ func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) error {
 		return err
 	}
 	defer r.Close()
-	last, err := validateWorkspaceRegularFile(r, localRel)
+	last, content, err := openValidatedWorkspaceText(r, localRel)
 	if err != nil {
 		return err
 	}
-	f, err := r.Open(localRel)
-	if err != nil {
-		return err
-	}
-	info, statErr := f.Stat()
-	b, note, readErr := readWorkspaceBytes(f)
-	closeErr := f.Close()
-	if statErr != nil || !os.SameFile(info, last) {
-		return errors.New("file changed while opening")
-	}
-	if err := errors.Join(readErr, closeErr); err != nil {
-		return err
-	}
-	if note != "" {
-		return errors.New(note)
-	}
-	if string(b) != expectedOriginal {
+	if content != expectedOriginal {
 		return errors.New("file changed on disk; unsaved edits were kept")
 	}
 
-	tmpRel, tmp, err := createRootTempFile(r, filepath.Dir(localRel), info.Mode().Perm())
+	tmpRel, tmp, err := createRootTempFile(r, filepath.Dir(localRel), last.Mode().Perm())
 	if err != nil {
 		return err
 	}
@@ -228,4 +236,28 @@ func writeWorkspaceTextFile(root, rel, text, expectedOriginal string) error {
 	}
 	cleanupTmp = false
 	return nil
+}
+
+func removeWorkspaceFile(root, rel, expectedOriginal string) error {
+	localRel, err := filepath.Localize(rel)
+	if err != nil || localRel == "." {
+		return errors.New("invalid workspace-relative file path")
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	last, content, err := openValidatedWorkspaceText(r, localRel)
+	if err != nil {
+		return err
+	}
+	if content != expectedOriginal {
+		return errors.New("file changed on disk; delete cancelled")
+	}
+	cur, err := r.Lstat(localRel)
+	if err != nil || !os.SameFile(cur, last) {
+		return errors.New("file changed while deleting; delete cancelled")
+	}
+	return r.Remove(localRel)
 }

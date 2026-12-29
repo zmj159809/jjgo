@@ -13,10 +13,14 @@ import (
 )
 
 type conflictSidebarItem struct {
-	path      string
-	fileIndex int // >= 0 for unresolved entries in s.files; -1 for session-resolved entries
-	manual    bool
-	resolved  bool
+	path            string
+	fileIndex       int // >= 0 for unresolved entries in s.files; -1 for session-resolved entries
+	manual          bool
+	resolved        bool
+	kind            jj.ConflictKind
+	hasExecMismatch bool
+	addedCount      int
+	detail          string
 }
 
 type conflictSidebarCounts struct {
@@ -74,6 +78,36 @@ func (s *conflictUIState) pruneResolvedConflicts() {
 	s.sidebarCache.valid = false
 }
 
+func conflictEntriesEqual(a, b []jj.ConflictEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Path != b[i].Path ||
+			a[i].Manual != b[i].Manual ||
+			a[i].Kind != b[i].Kind ||
+			a[i].HasExecMismatch != b[i].HasExecMismatch ||
+			!slices.Equal(a[i].Added, b[i].Added) ||
+			!slices.Equal(a[i].Removed, b[i].Removed) {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneConflictEntries(src []jj.ConflictEntry) []jj.ConflictEntry {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make([]jj.ConflictEntry, len(src))
+	for i := range src {
+		dst[i] = src[i]
+		dst[i].Added = slices.Clone(src[i].Added)
+		dst[i].Removed = slices.Clone(src[i].Removed)
+	}
+	return dst
+}
+
 func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 	// 1. 归一化查询词并校验缓存是否命中。
 	query := strings.ToLower(strings.TrimSpace(s.fileFilter))
@@ -81,7 +115,7 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 	if cache.valid &&
 		cache.query == query &&
 		cache.status == s.fileStatusFilter &&
-		slices.Equal(cache.files, s.files) &&
+		conflictEntriesEqual(cache.files, s.files) &&
 		slices.Equal(cache.resolved, s.resolvedFiles) {
 		return cache
 	}
@@ -106,7 +140,7 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 	// 5. 写入缓存副本并标记侧栏需要重新同步选中行。
 	*cache = conflictSidebarCache{
 		valid:     true,
-		files:     slices.Clone(s.files),
+		files:     cloneConflictEntries(s.files),
 		resolved:  slices.Clone(s.resolvedFiles),
 		query:     query,
 		status:    s.fileStatusFilter,
@@ -156,10 +190,14 @@ func filterConflictSidebarItems(
 				continue
 			}
 			it := conflictSidebarItem{
-				path:      f.Path,
-				fileIndex: i,
-				manual:    f.Manual,
-				resolved:  false,
+				path:            f.Path,
+				fileIndex:       i,
+				manual:          f.Manual,
+				resolved:        false,
+				kind:            f.Kind,
+				hasExecMismatch: f.HasExecMismatch,
+				addedCount:      len(f.Added),
+				detail:          f.DescribeConflict(),
 			}
 			items = append(items, it)
 			byPath[strings.TrimPrefix(f.Path, "/")] = it
@@ -446,7 +484,8 @@ func (a *App) renderConflictFileTree(
 		}
 		isActive := !info.resolved && strings.TrimPrefix(info.path, "/") == selectedPath
 		isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
-		a.renderConflictSidebarFileRow(c, info, false, isActive, isPendingSave)
+		noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
+		a.renderConflictSidebarFileRow(c, info, false, isActive, isPendingSave, noEOL)
 	}).FillWidth().Grow(1).MinHeight(0)
 
 	if out.Changed() && s.fileTreeRow >= 0 && s.fileTreeRow < s.fileTree.Rows() {
@@ -497,7 +536,8 @@ func (a *App) renderConflictFileFlat(
 			info := items[row.Index]
 			isActive := !info.resolved && strings.TrimPrefix(info.path, "/") == selectedPath
 			isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
-			a.renderConflictSidebarFileRow(c, info, true, isActive, isPendingSave)
+			noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
+			a.renderConflictSidebarFileRow(c, info, true, isActive, isPendingSave, noEOL)
 		})
 	list.OnChange(func() {
 		if s.fileFlatRow >= 0 && s.fileFlatRow < len(items) {
@@ -506,12 +546,27 @@ func (a *App) renderConflictFileFlat(
 	})
 }
 
+func renderConflictTagPill(c *ui.Context, key, label string, fg, bg, border ui.Color) {
+	ui.Row(c.Key(key)).Padding(1, 5).Radius(4).Background(bg).Border(1, border).
+		AlignItems(ui.Center).Shrink(0).Children(func() {
+		components.Text(c, label).FontSize(10).Bold().TextColor(fg).SingleLine()
+	})
+}
+
+func (a *App) conflictMultiSidedColor(t *ui.Theme) ui.Color {
+	if t.Dark {
+		return ui.RGB(186, 134, 252)
+	}
+	return ui.RGB(124, 58, 237)
+}
+
 func (a *App) renderConflictSidebarFileRow(
 	c *ui.Context,
 	info conflictSidebarItem,
 	showDir bool,
 	isActive bool,
 	pendingSave bool,
+	noEOL bool,
 ) {
 	t := c.Theme()
 	norm := strings.TrimPrefix(info.path, "/")
@@ -519,25 +574,40 @@ func (a *App) renderConflictSidebarFileRow(
 	dir := path.Dir(norm)
 
 	tip := info.path
-	if !info.resolved && !info.manual {
-		tip = info.path + " — " + a.tr.T("conflict.unsupportedTip")
-	} else if info.resolved {
+	switch {
+	case info.resolved:
 		tip = a.tr.Tf("conflict.resolvedNotice", info.path)
+	case !info.manual:
+		if info.detail != "" {
+			tip = info.path + " — " + a.tr.Tf("conflict.unsupportedDetail", info.detail)
+		} else {
+			tip = info.path + " — " + a.tr.T("conflict.unsupportedTip")
+		}
+	case info.detail != "":
+		tip = info.path + " — " + info.detail
 	}
 
-	row := ui.Row(c).FillWidth().Gap(t.Space(1)).Padding(0, 6, 0, 2).AlignItems(ui.Center).Tooltip(tip)
+	row := ui.Row(c).FillWidth().Gap(t.Space(0.75)).Padding(0, 6, 0, 2).AlignItems(ui.Center).Tooltip(tip)
 	row.Children(func() {
 		ui.Row(c).Width(14).Center().Shrink(0).Children(func() {
 			switch {
 			case info.resolved:
 				components.Icon(c, lucide.Check()).Size(12, 12).TextColor(a.theme.Added)
-			case !info.manual:
+			case !info.manual || info.kind == jj.ConflictUnsupported:
 				components.Icon(c, lucide.TriangleAlert()).Size(12, 12).TextColor(t.Warning)
+			case info.kind == jj.ConflictModifyDelete:
+				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
+			case info.kind == jj.ConflictMultiSided:
+				ui.Box(c).Size(7, 7).Radius(4).Background(a.conflictMultiSidedColor(t))
+			case info.kind == jj.ConflictAddAdd:
+				ui.Box(c).Size(7, 7).Radius(4).Background(t.Accent)
+			case info.kind == jj.ConflictExecutableMode:
+				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
 			default:
 				ui.Box(c).Size(7, 7).Radius(4).Background(a.theme.Conflict)
 			}
 		})
-		name := components.Text(c, base).SingleLine().Ellipsis("…").MinWidth(0)
+		name := components.Text(c, base).SingleLine().Ellipsis("…").MinWidth(48)
 		if isActive {
 			name.Bold()
 		}
@@ -551,9 +621,43 @@ func (a *App) renderConflictSidebarFileRow(
 		} else {
 			name.Grow(1)
 		}
+		if !info.resolved {
+			a.renderConflictSidebarBadges(c, info, noEOL && !pendingSave, pendingSave)
+		}
 		if pendingSave {
 			components.Text(c, a.tr.T("conflict.pendingSave")).
 				FontSize(10.5).TextColor(t.Warning).SingleLine().Shrink(0)
 		}
 	})
+}
+
+func (a *App) renderConflictSidebarBadges(c *ui.Context, info conflictSidebarItem, noEOL, pendingSave bool) {
+	t := c.Theme()
+	prefix := "conflict-sb-badge-" + info.path
+	primaryShown := true
+	switch {
+	case !info.manual || info.kind == jj.ConflictUnsupported:
+		renderConflictTagPill(c, prefix+"-unsup", a.tr.T("conflict.badgeUnsupported"), t.Danger, t.Danger.Alpha(0.14), t.Danger.Alpha(0.4))
+	case info.kind == jj.ConflictModifyDelete:
+		renderConflictTagPill(c, prefix+"-moddel", a.tr.T("conflict.badgeModDel"), t.Warning, t.Warning.Alpha(0.16), t.Warning.Alpha(0.45))
+	case info.kind == jj.ConflictAddAdd:
+		renderConflictTagPill(c, prefix+"-addadd", a.tr.T("conflict.badgeAddAdd"), t.Accent, t.Accent.Alpha(0.14), t.Accent.Alpha(0.4))
+	case info.kind == jj.ConflictMultiSided:
+		n := info.addedCount
+		if n < 3 {
+			n = 3
+		}
+		col := a.conflictMultiSidedColor(t)
+		renderConflictTagPill(c, prefix+"-multi", a.tr.Tf("conflict.badgeMultiSided", n), col, col.Alpha(0.15), col.Alpha(0.45))
+	case info.kind == jj.ConflictExecutableMode:
+		renderConflictTagPill(c, prefix+"-exec", a.tr.T("conflict.badgeExec"), t.Warning, t.Warning.Alpha(0.16), t.Warning.Alpha(0.45))
+	default:
+		primaryShown = false
+	}
+	if !pendingSave && info.hasExecMismatch && info.kind != jj.ConflictExecutableMode && info.manual {
+		renderConflictTagPill(c, prefix+"-execm", a.tr.T("conflict.badgeExec"), t.Warning, t.Warning.Alpha(0.12), t.Warning.Alpha(0.35))
+	}
+	if noEOL && !(primaryShown && info.hasExecMismatch) {
+		renderConflictTagPill(c, prefix+"-noeol", a.tr.T("conflict.badgeNoEOL"), t.TextMuted, t.TextMuted.Alpha(0.14), t.TextMuted.Alpha(0.35))
+	}
 }

@@ -20,6 +20,11 @@ const (
 	conflictUndoText
 )
 
+type conflictSideSnapshot struct {
+	applied  bool
+	selected []bool
+}
+
 type conflictBlockSnapshot struct {
 	resultText     string
 	resultModified bool
@@ -28,6 +33,9 @@ type conflictBlockSnapshot struct {
 	rightApplied   bool
 	leftSelected   []bool
 	rightSelected  []bool
+	leftSideIdx    int
+	rightSideIdx   int
+	addedSides     []conflictSideSnapshot
 }
 
 type conflictUndoSnapshot struct {
@@ -68,6 +76,26 @@ func (ms *conflictMergeState) captureSnapshot(d *conflictDocument, activeBlock i
 			resText = bufferText(b.result.Buffer)
 			resMod = b.result.Buffer.Modified()
 		}
+		addedSnaps := make([]conflictSideSnapshot, len(b.addedSides))
+		for si := range b.addedSides {
+			addedSnaps[si] = conflictSideSnapshot{
+				applied:  b.addedSides[si].Applied,
+				selected: slices.Clone(b.addedSides[si].Selected),
+			}
+		}
+		// 保持当前视图侧的勾选/应用状态与快照一致，但不修改原 block。
+		if b.leftSideIdx >= 0 && b.leftSideIdx < len(addedSnaps) {
+			addedSnaps[b.leftSideIdx] = conflictSideSnapshot{
+				applied:  b.leftApplied,
+				selected: slices.Clone(b.leftSelected),
+			}
+		}
+		if b.rightSideIdx >= 0 && b.rightSideIdx < len(addedSnaps) && b.rightSideIdx != b.leftSideIdx {
+			addedSnaps[b.rightSideIdx] = conflictSideSnapshot{
+				applied:  b.rightApplied,
+				selected: slices.Clone(b.rightSelected),
+			}
+		}
 		blocks[i] = conflictBlockSnapshot{
 			resultText:     resText,
 			resultModified: resMod,
@@ -76,6 +104,9 @@ func (ms *conflictMergeState) captureSnapshot(d *conflictDocument, activeBlock i
 			rightApplied:   b.rightApplied,
 			leftSelected:   slices.Clone(b.leftSelected),
 			rightSelected:  slices.Clone(b.rightSelected),
+			leftSideIdx:    b.leftSideIdx,
+			rightSideIdx:   b.rightSideIdx,
+			addedSides:     addedSnaps,
 		}
 	}
 	var fullText string
@@ -143,9 +174,24 @@ func (ms *conflictMergeState) applySnapshot(d *conflictDocument, s *conflictUISt
 	if len(ms.lastBlockVersions) < len(d.blocks) {
 		ms.lastBlockVersions = make([]uint64, len(d.blocks))
 	}
+	sidesChanged := false
 	for i := range d.blocks {
 		b := &d.blocks[i]
 		bs := snap.blocks[i]
+		if len(bs.addedSides) == len(b.addedSides) {
+			for si := range b.addedSides {
+				b.addedSides[si].Applied = bs.addedSides[si].applied
+				b.addedSides[si].Selected = slices.Clone(bs.addedSides[si].selected)
+			}
+		}
+		if len(b.addedSides) > 0 && bs.leftSideIdx >= 0 && bs.leftSideIdx < len(b.addedSides) && bs.rightSideIdx >= 0 && bs.rightSideIdx < len(b.addedSides) {
+			if b.leftSideIdx != bs.leftSideIdx || b.rightSideIdx != bs.rightSideIdx {
+				b.leftSideIdx = bs.leftSideIdx
+				b.rightSideIdx = bs.rightSideIdx
+				b.refreshViewSides()
+				sidesChanged = true
+			}
+		}
 		b.done = bs.done
 		b.leftApplied = bs.leftApplied
 		b.rightApplied = bs.rightApplied
@@ -186,6 +232,9 @@ func (ms *conflictMergeState) applySnapshot(d *conflictDocument, s *conflictUISt
 		}
 	}
 
+	if sidesChanged && ms.ready {
+		ms.sidePanesDirty = true
+	}
 	ms.highlightsDirty = true
 	ms.foldsDirty = true
 	s.block = clampConflictBlock(snap.activeBlock, len(d.blocks))

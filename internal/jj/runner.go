@@ -224,7 +224,7 @@ func (r *ExecRunner) run(ctx context.Context, req *RunRequest, rawStdout bool) (
 	dur := time.Since(start)
 
 	// 4. 归一化退出码与超时/取消错误。
-	exitCode, err := normalizeExecError(runCtx, timeout, err)
+	exitCode, err := normalizeExecError(runCtx, timeout, cmd.ProcessState, err)
 
 	// 5. 组装运行结果，并按需写入脱敏后的控制台命令日志。
 	var rawOut []byte
@@ -373,14 +373,21 @@ func buildCLIArgs(req *RunRequest) []string {
 	return args
 }
 
-func normalizeExecError(runCtx context.Context, timeout time.Duration, err error) (int, error) {
+func normalizeExecError(runCtx context.Context, timeout time.Duration, state *os.ProcessState, err error) (int, error) {
 	if err == nil {
+		return 0, nil
+	}
+	// 子进程已正常退出（exit 0）但后代进程继承了 stdout/stderr 句柄时，
+	// Go 的 WaitDelay 到期会返回 exec.ErrWaitDelay；未超时且未取消时应视为成功。
+	if runCtx.Err() == nil && errors.Is(err, exec.ErrWaitDelay) && state != nil && state.Exited() && state.ExitCode() == 0 {
 		return 0, nil
 	}
 	exitCode := -1
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		exitCode = exitErr.ExitCode()
+	} else if state != nil && state.Exited() {
+		exitCode = state.ExitCode()
 	}
 	if runCtx.Err() == context.DeadlineExceeded {
 		if errors.Is(err, context.DeadlineExceeded) {

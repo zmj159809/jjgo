@@ -54,6 +54,16 @@ type RebaseDialogState struct {
 	SimplifyParents bool
 }
 
+// DuplicateDialogState 保存 jj duplicate 目标选择弹窗的状态。
+type DuplicateDialogState struct {
+	Open        bool
+	ProjectID   string
+	CommitID    string
+	SourceLabel string
+	DestMode    string // "onto"、"after"、"before"
+	DestRev     string
+}
+
 // MergeDialogState 保存创建多父合并修订（jj new <p1> <p2> ...）的状态。
 type MergeDialogState struct {
 	Open         bool
@@ -573,6 +583,137 @@ func (a *App) renderMergeExtraSources(c *ui.Context, p *ProjectUIState) {
 	if removeIdx >= 0 && removeIdx < len(a.mergeDlg.ExtraSources) {
 		a.mergeDlg.ExtraSources = slices.Delete(a.mergeDlg.ExtraSources, removeIdx, removeIdx+1)
 	}
+}
+
+func (a *App) openDuplicateDialog(p *ProjectUIState, rev jj.Revision) {
+	if p == nil || rev.CommitID == "" {
+		return
+	}
+	a.duplicateDlg = DuplicateDialogState{
+		Open:        true,
+		ProjectID:   p.ID,
+		CommitID:    rev.CommitID,
+		SourceLabel: p.revisionLabel(rev.CommitID),
+		DestMode:    "onto",
+		DestRev:     "@-",
+	}
+}
+
+func (a *App) renderDuplicateDialog(c *ui.Context) {
+	t := c.Theme()
+	title := a.tr.T("dialog.duplicate.title")
+	components.Dialog(c.Key("duplicate-dialog"), &a.duplicateDlg.Open, components.DialogOptions{
+		Label: title,
+	}, func(panel ui.Element) {
+		panel.Width(540)
+		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
+			components.Icon(c, lucide.Copy()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			components.Text(c, title).Bold().FontSize(15)
+		})
+
+		components.Text(c, a.tr.T("dialog.duplicate.source_label")).FontSize(12).TextColor(t.TextMuted)
+		ui.Column(c).FillWidth().Padding(t.Space(1.25), t.Space(2)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, a.duplicateDlg.SourceLabel).Font(a.theme.MonoFont.Family).FontSize(12.5).SingleLine().Ellipsis("…")
+		})
+
+		a.renderDuplicateDestModeSelector(c)
+
+		components.Text(c, a.tr.T("dialog.duplicate.dest_label")).FontSize(12).TextColor(t.TextMuted)
+		p := a.dialogProject(a.duplicateDlg.ProjectID, &a.duplicateDlg.Open)
+		if p == nil {
+			return
+		}
+		submitted := false
+		ui.Column(c).Key("duplicate-dest-wrap").FillWidth().Children(func() {
+			inp := components.TextBox(c, &a.duplicateDlg.DestRev, components.TextBoxOptions{}).
+				Placeholder(a.tr.T("dialog.duplicate.dest_placeholder")).
+				FillWidth().AutoFocus()
+			if inp.Submitted() {
+				submitted = true
+			}
+		})
+
+		a.renderDuplicateQuickChips(c, p)
+		components.Text(c, a.tr.T("dialog.duplicate.dest_hint")).FontSize(11.5).TextColor(t.TextMuted)
+
+		target := p.changeTarget(a.duplicateDlg.CommitID)
+		previewArgs := jj.DuplicateArgs(target, a.duplicateDlg.DestMode, a.duplicateDlg.DestRev)
+		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+			components.Text(c, jj.FormatCommandPreview(previewArgs...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		})
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
+			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+				a.duplicateDlg.Open = false
+			}
+			valid := !p.Loading && a.duplicateDlg.CommitID != ""
+			confirmClicked := components.Button(c, a.tr.T("dialog.duplicate.confirm"), components.ButtonPrimary).
+				Disabled(!valid).Clicked()
+			if (confirmClicked || submitted) && valid {
+				commitID := a.duplicateDlg.CommitID
+				destMode := a.duplicateDlg.DestMode
+				destRev := strings.TrimSpace(a.duplicateDlg.DestRev)
+				a.duplicateDlg.Open = false
+				a.execDuplicate(p, commitID, destMode, destRev)
+			}
+		})
+	})
+}
+
+func (a *App) renderDuplicateDestModeSelector(c *ui.Context) {
+	t := c.Theme()
+	components.Text(c, a.tr.T("dialog.duplicate.dest_mode_label")).FontSize(12).TextColor(t.TextMuted)
+	destModeSel := components.Select(c.Key("duplicate-destmode-select"), &a.duplicateDlg.DestMode)
+	destModeLabel := func(m string) string {
+		switch m {
+		case "after":
+			return a.tr.T("dialog.duplicate.dest_after")
+		case "before":
+			return a.tr.T("dialog.duplicate.dest_before")
+		default:
+			return a.tr.T("dialog.duplicate.dest_onto")
+		}
+	}
+	destModeSel.Trigger.FillWidth().Children(func() {
+		components.Text(c, destModeLabel(a.duplicateDlg.DestMode)).SingleLine()
+	})
+	destModeSel.Popup(func(_ ui.Element) {
+		for _, m := range []string{"onto", "after", "before"} {
+			item := destModeSel.Item(m)
+			item.Children(func() { components.Text(c, destModeLabel(m)).SingleLine() })
+		}
+	})
+}
+
+func (a *App) renderDuplicateQuickChips(c *ui.Context, p *ProjectUIState) {
+	t := c.Theme()
+	cur := strings.TrimSpace(a.duplicateDlg.DestRev)
+	ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
+		for _, rev := range []string{"@-", "@"} {
+			variant := components.ButtonOutline
+			if cur == rev {
+				variant = components.ButtonSecondary
+			}
+			if components.Button(c.Key("duplicate-pick-"+rev), rev, variant).
+				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
+				a.duplicateDlg.DestRev = rev
+			}
+		}
+		for i, bm := range p.localBookmarks() {
+			if i >= 6 {
+				break
+			}
+			name := bm.Name
+			variant := components.ButtonOutline
+			if cur == name {
+				variant = components.ButtonSecondary
+			}
+			if components.Button(c.Key("duplicate-pick-bm-"+name), name, variant).
+				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
+				a.duplicateDlg.DestRev = name
+			}
+		}
+	})
 }
 
 func (a *App) renderQuickBookmarkChips(c *ui.Context, p *ProjectUIState, keyPrefix string, maxCount int, onPick func(string)) {

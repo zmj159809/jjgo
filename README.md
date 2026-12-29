@@ -94,7 +94,7 @@ go run -tags mygo_nowebview .
 ### 构建与打包
 
 ```powershell
-# 标准二进制：build-<os>/jjgo(.exe)（如 build-windows/jjgo.exe、build-linux/jjgo、build-darwin/jjgo）
+# 标准二进制：build-<os>/jjgo(.exe)（Windows 输出到 build-win/jjgo.exe 并复制到 build/jjgo.exe；Linux/macOS 为 build-linux/jjgo、build-darwin/jjgo）
 make build
 
 # Windows 无控制台 GUI 二进制
@@ -155,7 +155,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 
 ### 3. 工作副本与局部变更
 
-- 编辑提交说明并执行 `describe`、`commit`、`new`、`edit`、`squash`、`split`、`rebase`、`duplicate`、`absorb`、`restore` 和 `abandon`。
+- 编辑提交说明并执行 `describe`、`commit`、`new`、`edit`、`squash`、`split`、`rebase`、`duplicate`（弹窗可选 `-o`/`-A`/`-B`，默认预填 `@-`）、`absorb`、`restore` 和 `abandon`。
 - 工作副本文件列表支持全选、**三态目录/文件勾选**（全选 / 部分选中 / 未选）、单文件还原、全部还原，以及在同一提交中混合整文件与部分选中行提交。
 - 在双栏平滑 Diff 中支持**双侧行级部分选择**（与左侧三态文件树双向同步）和变更块内联还原按钮（`>>`，默认弹出确认框，可勾选「不再询问」并在设置页恢复）；在全文模式下单块还原采用原地乐观更新，后台按 FIFO 队列调用 `jj restore`（`--jjgo-partial-editor`）生成真实操作记录并即时同步操作历史，支持逐块 `Ctrl+Z` / `jj undo` 撤销。
 - 也可以打开局部操作对话框按 hunk 或具体代码行批量 **Split、Squash 或 Restore**。
@@ -217,7 +217,8 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 
 ### 10. 冲突、诊断与桌面集成
 
-- 整文件三栏冲突编辑器（Ours / Result / Theirs）：可伸缩/收起的左侧冲突文件侧栏（支持文件树与平铺切换、路径搜索、全部/待解决/已解决状态筛选及目录级冲突计数）、GoLand 风格双贝塞尔飘带、可折叠未冲突上下文、按行勾选合并、逐块 `»`/`«` 接受、`:ours`、`:theirs`、`:editor`、外部合并工具和文件切换。
+- 整文件三栏冲突编辑器（Ours / Result / Theirs）：可伸缩/收起的左侧冲突文件侧栏（支持文件树与平铺切换、路径搜索、全部/待解决/已解决状态筛选及类型徽标与目录级冲突计数）、GoLand 风格双贝塞尔飘带、可折叠未冲突上下文、按行勾选合并、逐块 `»`/`«` 接受、`:ours`、`:theirs`、`:editor`、外部合并工具和文件切换。
+- 对齐 GoLand 的非二进制文本冲突处理：支持 `Add/Add`、`Mod/Del`（含空文件冲突，默认展示决策卡片并支持与三栏视图互切；有未保存草稿时返回卡片会弹出丢弃确认框）、`(no terminating newline)`（`No EOL`）、3+ 侧冲突（侧选择器切换对比并保留显式「直接保留基线」/「整文件：直接保留基线」）以及 `+x` 可执行位差异切换；不支持的冲突类型提供详情提示与外部合并工具兜底按钮。
 - 冲突文件未保存时切换、关闭或丢弃会明确保护草稿。
 - JJ Doctor 检查作者姓名、邮箱和远端，并支持添加、修改 URL、重命名和删除远端。
 - 原生 `WindowShell` 材质窗口壳层集成 Windows 融合标题栏（应用菜单、偏好快捷按钮、多项目标签与拖拽/双击最大化）及 macOS 透明材质适配。

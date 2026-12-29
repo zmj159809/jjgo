@@ -474,13 +474,13 @@ func (a *App) execSimplifyParents(p *ProjectUIState, commitID string) {
 	})
 }
 
-func (a *App) execDuplicate(p *ProjectUIState, commitID string) {
+func (a *App) execDuplicate(p *ProjectUIState, commitID, destMode, destRev string) {
 	if commitID == "" {
 		return
 	}
 	revision := p.changeTarget(commitID)
 	a.runWriteOp(p, "toast.duplicated", func(ctx context.Context, client *jj.Client) error {
-		return client.Duplicate(ctx, revision, "", "")
+		return client.Duplicate(ctx, revision, destMode, destRev)
 	})
 }
 

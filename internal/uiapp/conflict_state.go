@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -249,7 +250,11 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 		s.selected = index
 		s.block = 0
 		s.doc = nil
-		s.err = a.tr.T("conflict.unsupported")
+		if detail := f.DescribeConflict(); detail != "" {
+			s.err = a.tr.Tf("conflict.unsupportedDetail", detail)
+		} else {
+			s.err = a.tr.T("conflict.unsupported")
+		}
 		s.sidebarSyncPending = true
 		return
 	}
@@ -272,17 +277,17 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 
 	// 4. 命中缓存时先解析并静默二次校验工作副本身份；未命中时并发校验并拉取快照后回填缓存。
 	if cacheHit {
-		a.loadConflictFileFromCache(p, index, f.Path, cachedText, s.head)
+		a.loadConflictFileFromCache(p, index, f, cachedText, s.head)
 		return
 	}
-	a.loadConflictFileFromRepo(p, index, f.Path, s.head)
+	a.loadConflictFileFromRepo(p, index, f, s.head)
 }
 
-func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, filePath, cachedText string, head jj.ConflictHead) {
+func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, entry jj.ConflictEntry, cachedText string, head jj.ConflictHead) {
 	s := &p.ConflictUI
 	c, root, id, ctx := p.Project.Client, p.Path, p.ID, p.bgContext()
 	a.goBG(func() {
-		d, err := buildConflictDocumentFromSnapshot(root, filePath, cachedText)
+		d, err := buildConflictDocumentFromSnapshotForEntry(root, entry, cachedText)
 		a.postUI(func() {
 			s.busy = false
 			s.fileLoading = false
@@ -320,11 +325,12 @@ func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, filePath, 
 	})
 }
 
-func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, filePath string, head jj.ConflictHead) {
+func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, entry jj.ConflictEntry, head jj.ConflictHead) {
 	s := &p.ConflictUI
+	filePath := entry.Path
 	c, root, id, ctx := p.Project.Client, p.Path, p.ID, p.bgContext()
 	a.goBG(func() {
-		d, rawText, err := loadConflictDocumentWithSnapshot(ctx, c, root, head, filePath)
+		d, rawText, err := loadConflictDocumentWithSnapshotForEntry(ctx, c, root, head, entry)
 		a.postUI(func() {
 			s.busy = false
 			s.fileLoading = false
@@ -354,23 +360,32 @@ func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, filePath st
 }
 
 func buildConflictDocumentFromSnapshot(root, path, text string) (*conflictDocument, error) {
-	original, note, err := readWorkspaceTextFile(root, path)
+	return buildConflictDocumentFromSnapshotForEntry(root, jj.ConflictEntry{Path: path}, text)
+}
+
+func buildConflictDocumentFromSnapshotForEntry(root string, entry jj.ConflictEntry, text string) (*conflictDocument, error) {
+	original, note, err := readWorkspaceTextFile(root, entry.Path)
 	if err != nil {
 		return nil, err
 	}
 	if note != "" {
 		return nil, fmt.Errorf("%s", note)
 	}
-	d, err := parseConflictDocument(text)
+	d, err := parseConflictDocumentForEntry(text, entry)
 	if err != nil {
 		return nil, err
 	}
 	d.original = original
-	d.filePath = path
+	d.filePath = entry.Path
 	return d, nil
 }
 
 func loadConflictDocumentWithSnapshot(ctx context.Context, c *jj.Client, root string, head jj.ConflictHead, path string) (*conflictDocument, string, error) {
+	return loadConflictDocumentWithSnapshotForEntry(ctx, c, root, head, jj.ConflictEntry{Path: path})
+}
+
+func loadConflictDocumentWithSnapshotForEntry(ctx context.Context, c *jj.Client, root string, head jj.ConflictHead, entry jj.ConflictEntry) (*conflictDocument, string, error) {
+	path := entry.Path
 	original, note, err := readWorkspaceTextFile(root, path)
 	if err != nil {
 		return nil, "", err
@@ -400,7 +415,7 @@ func loadConflictDocumentWithSnapshot(ctx context.Context, c *jj.Client, root st
 	if snapErr != nil {
 		return nil, "", snapErr
 	}
-	d, err := parseConflictDocument(text)
+	d, err := parseConflictDocumentForEntry(text, entry)
 	if err != nil {
 		return nil, "", err
 	}
@@ -473,13 +488,43 @@ func verifyConflictResolved(ctx context.Context, c *jj.Client, head jj.ConflictH
 	}
 	return h, nil
 }
+
+// conflictSideResultText 组装指定侧在整文件中的文本内容，不修改文档或脏状态。
+func conflictSideResultText(d *conflictDocument, sideIdx int) string {
+	if d == nil {
+		return ""
+	}
+	var b strings.Builder
+	for j := range d.blocks {
+		if j < len(d.common) {
+			b.WriteString(d.common[j])
+		}
+		if sideIdx >= 0 && sideIdx < len(d.blocks[j].addedSides) {
+			b.WriteString(d.blocks[j].addedSides[sideIdx].Text)
+		}
+	}
+	if len(d.common) > len(d.blocks) {
+		b.WriteString(d.common[len(d.blocks)])
+	}
+	return b.String()
+}
+
+// finishConflictText 在不修改 d 的前提下将显式文本写入磁盘并交由 JJ 校验（用于 Modify/Delete 保留现存侧）。
+func (a *App) finishConflictText(p *ProjectUIState, text string) {
+	s := &p.ConflictUI
+	if s.busy || s.selected < 0 || s.head.Commit != s.rev.CommitID || s.doc == nil {
+		return
+	}
+	a.runConflictFinish(p, "manual", text, s.doc.original, s.doc.hasExecMismatch, s.doc.targetExecutable)
+}
+
 func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 	s := &p.ConflictUI
 	if s.busy || s.selected < 0 || s.head.Commit != s.rev.CommitID {
 		return
 	}
-	f := s.files[s.selected]
 	var text, original string
+	var hasExecMismatch, targetExec bool
 	if tool == "manual" {
 		if s.doc == nil {
 			return
@@ -491,16 +536,25 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 			return
 		}
 		original = s.doc.original
+		hasExecMismatch = s.doc.hasExecMismatch
+		targetExec = s.doc.targetExecutable
 	} else if s.doc.dirty() {
 		s.err = a.tr.T("conflict.draft")
 		return
 	}
+	a.runConflictFinish(p, tool, text, original, hasExecMismatch, targetExec)
+}
+
+func (a *App) runConflictFinish(p *ProjectUIState, tool, text, original string, hasExecMismatch, targetExec bool) {
+	s := &p.ConflictUI
+	f := s.files[s.selected]
 	if !p.beginConflictWrite(a.tr.T("status.loading")) {
 		return
 	}
 	c, root, head, id := p.Project.Client, p.Path, s.head, p.ID
 	rev := s.rev
-	ctx, cancel := context.WithCancel(p.bgContext())
+	bgCtx := p.bgContext()
+	ctx, cancel := context.WithCancel(bgCtx)
 	s.busy = true
 	s.cancel = cancel
 	s.err = ""
@@ -513,6 +567,9 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 				err = writeWorkspaceTextFile(root, f.Path, text, original)
 				if err == nil {
 					wroteManual = true
+					if hasExecMismatch {
+						err = c.SetFileExecutable(ctx, f.Path, targetExec)
+					}
 				}
 			} else {
 				err = c.ResolveConflictFile(ctx, head.Commit, f.Path, tool)
@@ -521,6 +578,11 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 		var next jj.ConflictHead
 		if err == nil {
 			next, err = verifyConflictResolved(ctx, c, head, f.Path)
+		} else if wroteManual {
+			// 文件已写盘但后续 chmod 失败时，尽力刷新工作副本身份，防止重试误报磁盘变更。
+			if h, hErr := c.ConflictHead(bgCtx); hErr == nil {
+				next = h
+			}
 		}
 		a.postUI(func() {
 			s.busy = false
@@ -537,6 +599,76 @@ func (a *App) finishConflictFile(p *ProjectUIState, tool string) {
 					if s.doc != nil {
 						s.doc.original = text
 					}
+				}
+				s.err = err.Error()
+				return
+			}
+			rev.CommitID = next.Commit
+			if next.Change != "" {
+				rev.ChangeID = next.Change
+			}
+			s.recordResolvedConflict(next.Change, f.Path)
+			s.doc = nil
+			a.openConflictView(p, rev)
+			s.notice = a.tr.Tf("conflict.verified", f.Path)
+		})
+	})
+}
+
+// finishConflictDelete 用于 Modify/Delete 冲突中选择“删除文件”，经工作副本身份与 os.Root 校验后移除文件并由 JJ 复核。
+func (a *App) finishConflictDelete(p *ProjectUIState) {
+	s := &p.ConflictUI
+	if s.busy || s.selected < 0 || s.head.Commit != s.rev.CommitID || s.doc == nil {
+		return
+	}
+	f := s.files[s.selected]
+	original := s.doc.original
+	if !p.beginConflictWrite(a.tr.T("status.loading")) {
+		return
+	}
+	c, root, head, id := p.Project.Client, p.Path, s.head, p.ID
+	rev := s.rev
+	bgCtx := p.bgContext()
+	ctx, cancel := context.WithCancel(bgCtx)
+	s.busy = true
+	s.cancel = cancel
+	s.err = ""
+	a.goBG(func() {
+		defer cancel()
+		removed := false
+		err := sameConflictHead(ctx, c, head)
+		if err == nil {
+			err = removeWorkspaceFile(root, f.Path, original)
+			if err == nil {
+				removed = true
+			}
+		}
+		var next jj.ConflictHead
+		if err == nil {
+			next, err = verifyConflictResolved(ctx, c, head, f.Path)
+		}
+		if err != nil && removed && (next.Commit == "" || next.Change != head.Change) {
+			// 文件已删除但校验失败或中途取消时，尽力刷新工作副本身份，避免界面卡在过期文档上。
+			if h, hErr := c.ConflictHead(bgCtx); hErr == nil {
+				next = h
+			}
+		}
+		a.postUI(func() {
+			s.busy = false
+			s.cancel = nil
+			p.endWrite()
+			if a.projects[id] != p {
+				return
+			}
+			a.RefreshProject(p, true)
+			if err != nil {
+				if removed {
+					if next.Commit != "" && next.Change == head.Change {
+						s.head = next
+						s.rev.CommitID = next.Commit
+					}
+					s.doc = nil
+					s.sidebarSyncPending = true
 				}
 				s.err = err.Error()
 				return

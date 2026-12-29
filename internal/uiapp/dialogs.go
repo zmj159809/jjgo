@@ -48,6 +48,7 @@ func (a *App) renderDialogs(c *ui.Context) {
 	a.renderSquashDialog(c)
 	a.renderSplitDialog(c)
 	a.renderRebaseDialog(c)
+	a.renderDuplicateDialog(c)
 	a.renderPushDialog(c)
 	a.renderRemotesDialog(c)
 	a.renderRevsetFavoriteDialog(c)

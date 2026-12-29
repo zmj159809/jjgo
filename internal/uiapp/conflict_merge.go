@@ -69,6 +69,7 @@ type conflictMergePalette struct {
 // 不存储任何 ui.Element 或 *ui.Context，遵守 MyGo 生命周期约束。
 type conflictMergeState struct {
 	ready              bool
+	sidePanesDirty     bool
 	leftEd             editor.State
 	resultEd           editor.State
 	rightEd            editor.State
@@ -242,9 +243,16 @@ func chunkLineSpan(start int, text string) (conflictLineRange, int) {
 }
 
 func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) {
-	if ms.ready || d == nil {
+	if d == nil {
 		return
 	}
+	if ms.ready {
+		if ms.sidePanesDirty {
+			ms.rebuildSidePanes(d, initialBlock)
+		}
+		return
+	}
+	ms.sidePanesDirty = false
 	// 1. 拼接三栏全文，记录冲突块行范围、块版本与可折叠公共区间。
 	leftText, resText, rightText := ms.buildMergeBuffers(d)
 
@@ -256,7 +264,118 @@ func (ms *conflictMergeState) ensureInit(d *conflictDocument, initialBlock int) 
 
 	// 3. 初始化三栏只读/可编辑编辑器状态并同步撤销基线。
 	ms.initMergeEditors(leftBuf, resBuf, rightBuf, initialBlock)
+	ms.syncMultiSideLabels(d, initialBlock)
 	ms.syncBaseline(d, initialBlock)
+}
+
+func (ms *conflictMergeState) syncMultiSideLabels(d *conflictDocument, activeBlock int) {
+	if !d.isMultiSided() || len(d.blocks) == 0 {
+		return
+	}
+	bi := clampConflictBlock(activeBlock, len(d.blocks))
+	if li := d.blocks[bi].leftSideIdx; li >= 0 && li < len(d.sideLabels) && d.sideLabels[li] != "" {
+		ms.leftEd.Label = d.sideLabels[li]
+	}
+	if ri := d.blocks[bi].rightSideIdx; ri >= 0 && ri < len(d.sideLabels) && d.sideLabels[ri] != "" {
+		ms.rightEd.Label = d.sideLabels[ri]
+	}
+}
+
+// rebuildSidePanes 在切换多侧视图来源时仅重建左右只读栏及其行范围，
+// 完整保留中间 resultEd、resultRanges、gaps 与 d.fullResultEdited。
+func (ms *conflictMergeState) rebuildSidePanes(d *conflictDocument, activeBlock int) {
+	nBlocks := len(d.blocks)
+	nCommon := len(d.common)
+	var leftB, rightB strings.Builder
+	ms.leftRanges = make([]conflictLineRange, nBlocks)
+	ms.rightRanges = make([]conflictLineRange, nBlocks)
+	leftCommons := make([]conflictLineRange, nCommon)
+	rightCommons := make([]conflictLineRange, nCommon)
+
+	leftLine, rightLine := 0, 0
+	for i := 0; i < nBlocks; i++ {
+		common := diffmodel.NormalizeEOL(d.common[i])
+		leftCommons[i], leftLine = chunkLineSpan(leftLine, common)
+		rightCommons[i], rightLine = chunkLineSpan(rightLine, common)
+		leftB.WriteString(common)
+		rightB.WriteString(common)
+
+		lt := diffmodel.NormalizeEOL(d.blocks[i].leftText)
+		rt := diffmodel.NormalizeEOL(d.blocks[i].rightText)
+		ms.leftRanges[i], leftLine = chunkLineSpan(leftLine, lt)
+		ms.rightRanges[i], rightLine = chunkLineSpan(rightLine, rt)
+		leftB.WriteString(lt)
+		rightB.WriteString(rt)
+	}
+	if nCommon > nBlocks {
+		tail := diffmodel.NormalizeEOL(d.common[nBlocks])
+		leftCommons[nBlocks], _ = chunkLineSpan(leftLine, tail)
+		rightCommons[nBlocks], _ = chunkLineSpan(rightLine, tail)
+		leftB.WriteString(tail)
+		rightB.WriteString(tail)
+	}
+
+	// 更新公共折叠区间在左右新栏中的行号，不改动 result 区间与 expanded 状态。
+	for gi := range ms.gaps {
+		ci := ms.gaps[gi].commonIdx
+		if ci < 0 || ci >= nCommon {
+			continue
+		}
+		keepTop := conflictFoldContextLines
+		keepBot := conflictFoldContextLines
+		if ci == 0 {
+			keepTop = 0
+		}
+		if ci == nCommon-1 {
+			keepBot = 1
+		}
+		ms.gaps[gi].left = conflictLineRange{
+			start: leftCommons[ci].start + keepTop,
+			end:   leftCommons[ci].end - keepBot,
+		}
+		ms.gaps[gi].right = conflictLineRange{
+			start: rightCommons[ci].start + keepTop,
+			end:   rightCommons[ci].end - keepBot,
+		}
+	}
+
+	leftBuf := editor.NewBuffer(leftB.String())
+	rightBuf := editor.NewBuffer(rightB.String())
+	if d.filePath != "" {
+		if lang := editor.LanguageFor(d.filePath); lang != nil {
+			leftBuf.SetLanguage(lang)
+			rightBuf.SetLanguage(lang)
+		}
+	}
+	ms.leftEd = editor.State{
+		Buffer:          leftBuf,
+		ReadOnly:        true,
+		LineNumbers:     editor.LineNumbersOff,
+		NoFolding:       true,
+		NoActiveLine:    true,
+		NoScrollbars:    true,
+		NoScrollPastEnd: true,
+		CursorShape:     editor.CursorNone,
+		Label:           "Ours (left)",
+	}
+	ms.rightEd = editor.State{
+		Buffer:          rightBuf,
+		ReadOnly:        true,
+		LineNumbers:     editor.LineNumbersOff,
+		NoFolding:       true,
+		NoActiveLine:    true,
+		KeepScrollbars:  true,
+		NoScrollPastEnd: true,
+		CursorShape:     editor.CursorNone,
+		Label:           "Theirs (right)",
+	}
+	ms.syncMultiSideLabels(d, activeBlock)
+	ms.lastLeftScrollY = 0
+	ms.lastRightScrollY = 0
+	ms.sidePanesDirty = false
+	ms.highlightsDirty = true
+	ms.foldsDirty = true
+	ms.syncBaseline(d, activeBlock)
 }
 
 func (ms *conflictMergeState) buildMergeBuffers(d *conflictDocument) (leftText, resText, rightText string) {
@@ -1379,6 +1498,14 @@ func (a *App) renderConflictGutterControls(
 				if text, ok := b.applySelectedLines(isRight); ok {
 					ms.replaceResultBlock(d, blockIdx, text)
 				}
+			} else if d.isMultiSided() {
+				sideIdx := b.leftSideIdx
+				if isRight {
+					sideIdx = b.rightSideIdx
+				}
+				ms.recordUndo(d, blockIdx)
+				b.acceptSide(sideIdx)
+				ms.replaceResultBlock(d, blockIdx, bufferText(b.result.Buffer))
 			} else {
 				src := &b.left
 				if isRight {

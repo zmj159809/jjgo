@@ -158,6 +158,7 @@ type App struct {
 	squashDlg         SquashDialogState
 	splitDlg          SplitDialogState
 	rebaseDlg         RebaseDialogState
+	duplicateDlg      DuplicateDialogState
 	pushDlg           PushDialogState
 	remotesDlg        RemotesDialogState
 	settingsDlg       SettingsDialogState
@@ -691,6 +692,9 @@ func (a *App) closeProjectDialogs(id string) {
 	}
 	if a.rebaseDlg.ProjectID == id {
 		a.rebaseDlg.Open = false
+	}
+	if a.duplicateDlg.ProjectID == id {
+		a.duplicateDlg.Open = false
 	}
 	if a.pushDlg.ProjectID == id {
 		a.pushDlg.Open = false

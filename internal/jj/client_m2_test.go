@@ -254,10 +254,13 @@ func TestConsoleFormatting(t *testing.T) {
 	if got := shortenConsoleChangeIDs(changeID, map[string]string{changeID: "kzk"}, false); got != "kzk" {
 		t.Fatalf("console did not use the resolved prefix: %q", got)
 	}
-	for _, args := range [][]string{{"op", "show"}, {"file", "show"}, {"diff"}, {"resolve", "--list"}, {"git", "push", "--dry-run"}, {"git", "remote", "list"}} {
+	for _, args := range [][]string{{"op", "show"}, {"file", "list"}, {"file", "show"}, {"file", "annotate"}, {"file", "chmod", "--help"}, {"diff"}, {"resolve", "--list"}, {"git", "push", "--dry-run"}, {"git", "remote", "list"}} {
 		if logOperation(args) {
 			t.Errorf("recorded query: %v", args)
 		}
+	}
+	if !logOperation([]string{"file", "chmod", "x", "--", `root-file:"run.sh"`}) {
+		t.Errorf("did not record file chmod mutation")
 	}
 }
 

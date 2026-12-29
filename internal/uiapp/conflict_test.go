@@ -167,10 +167,19 @@ func TestConflictExternalHelper(t *testing.T) {
 func TestConflictDocumentRejectsAmbiguousForms(t *testing.T) {
 	t.Parallel()
 	good := "prefix\r\n<<<<<<< conflict 1 of 1\r\n+++++++ left\r\nleft\r\n------- base\r\nbase\r\n+++++++ right\r\nright\r\n>>>>>>> conflict 1 of 1 ends\r\nsuffix"
-	for _, bad := range []string{strings.Replace(good, "of 1", "of 2", 1), strings.Replace(good, "+++++++ right", "+++++++ extra\nfoo\n+++++++ right", 1), strings.Replace(good, "left\r\n", "left (no terminating newline)\r\n", 1), strings.Replace(good, "------- base", "||||||| base", 1), good + "\x00", strings.Replace(good, "prefix", "<<<<<<< conflict", 1)} {
+	for _, bad := range []string{strings.Replace(good, "of 1", "of 2", 1), strings.Replace(good, "+++++++ right", "+++++++ extra\nfoo\n+++++++ right", 1), strings.Replace(good, "------- base", "||||||| base", 1), good + "\x00", strings.Replace(good, "prefix", "<<<<<<< conflict", 1)} {
 		if _, err := parseConflictDocument(bad); err == nil {
 			t.Fatalf("accepted ambiguous input %q", bad)
 		}
+	}
+	noEOLInput := strings.Replace(good, "left\r\n", "left (no terminating newline)\r\n", 1)
+	nd, err := parseConflictDocument(noEOLInput)
+	if err != nil {
+		t.Fatalf("rejected no-terminating-newline header: %v", err)
+	}
+	nd.blocks[0].acceptSide(0)
+	if got, _ := nd.resultText(); got != "prefix\r\nleftsuffix" {
+		t.Fatalf("no-EOL resultText=%q, want %q", got, "prefix\r\nleftsuffix")
 	}
 	d, err := parseConflictDocument(good)
 	if err != nil {

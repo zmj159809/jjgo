@@ -355,8 +355,8 @@
       titleEn: "Working Copy and Change Grooming",
       descZh: "从说明、提交、创建、编辑到拆分、压合、吸收和放弃，所有写操作都可配合评审保护与命令预览。",
       descEn: "Describe, commit, create, edit, split, squash, absorb, and abandon with review guards and command previews.",
-      bulletsZh: ["describe、commit、new、edit、duplicate、fix、revert", "三态目录/文件勾选，支持整文件与部分选中行混合提交", "双栏 Diff 双侧行级选择与 >> 块级乐观还原，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
-      bulletsEn: ["describe, commit, new, edit, duplicate, fix, and revert", "Tri-state file/folder checks supporting mixed full-file and partial-line commits", "Dual-side line selection and >> optimistic chunk revert; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
+      bulletsZh: ["describe、commit、new、edit、duplicate（支持 -o/-A/-B 目标弹窗）、fix、revert", "三态目录/文件勾选，支持整文件与部分选中行混合提交", "双栏 Diff 双侧行级选择与 >> 块级乐观还原，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
+      bulletsEn: ["describe, commit, new, edit, duplicate (target dialog with -o/-A/-B), fix, and revert", "Tri-state file/folder checks supporting mixed full-file and partial-line commits", "Dual-side line selection and >> optimistic chunk revert; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
       tags: ["Split", "Squash", "Absorb"]
     },
     {
@@ -458,7 +458,7 @@
     { image: "images/dialog-command-palette.png", titleZh: "全局命令面板", titleEn: "Global Command Palette", descZh: "模糊搜索视图、仓库、书签、主题与 JJ 操作。", descEn: "Fuzzy search views, repositories, bookmarks, themes, and jj actions." },
     { image: "images/welcome-recent.png", titleZh: "欢迎页与最近历史", titleEn: "Welcome and Recent History", descZh: "打开本地仓库、GitHub 导入、初始化仓库与可删除历史。", descEn: "Open local repos, import GitHub, initialize repos, and remove history." },
     { image: "images/view-code-review.png", titleZh: "代码评审", titleEn: "Code Review", descZh: "三态评审、过期对比、文件进度和 Git-ref 同步。", descEn: "Three review states, stale comparison, file progress, and Git-ref sync." },
-    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "可伸缩冲突文件侧栏（树/平铺、搜索与状态筛选）、整文件三栏双贝塞尔飘带、折叠上下文、按行勾选合并与 :ours / :theirs / 外部合并工具。", descEn: "Collapsible conflict sidebar (tree/flat, search, status filter), full-file three-pane merge with dual Bezier ribbons, collapsible context, line selection, and :ours / :theirs / external merge tools." }
+    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "可伸缩冲突文件侧栏（树/平铺、搜索、状态筛选与类型徽标）、整文件三栏双贝塞尔飘带，支持 Add/Add、Mod/Del（决策卡片与三栏互切及草稿确认）、No EOL、多侧冲突（侧选择器与「直接保留基线」）、+x 可执行位以及外部合并工具兜底。", descEn: "Collapsible conflict sidebar (tree/flat, search, status filter, type badges) and full-file three-pane merge with dual Bezier ribbons supporting Add/Add, Mod/Del (card/3-way toggle with draft confirmation), No EOL, multi-sided conflicts (side tabs and Use Base), +x executable toggle, and external merge-tool fallback." }
   ];
 
   const WORKFLOWS = [
