@@ -27,6 +27,20 @@ import (
 
 const docsCaptureEnv = "JJGO_CAPTURE_DOCS"
 
+type docsVariant struct {
+	name    string
+	locale  string
+	themeID string
+	dark    bool
+}
+
+var docsVariants = []docsVariant{
+	{name: "en-dark", locale: i18n.LocaleEn, themeID: theme.ThemeJetBrainsDark, dark: true},
+	{name: "en-light", locale: i18n.LocaleEn, themeID: theme.ThemeJetBrainsLight, dark: false},
+	{name: "zh-dark", locale: i18n.LocaleZhHans, themeID: theme.ThemeJetBrainsDark, dark: true},
+	{name: "zh-light", locale: i18n.LocaleZhHans, themeID: theme.ThemeJetBrainsLight, dark: false},
+}
+
 func TestCaptureWorkspaceTracking(t *testing.T) {
 	if os.Getenv(docsCaptureEnv) != "1" {
 		t.Skip("set JJGO_CAPTURE_DOCS=1 to generate the workspace preview")
@@ -124,20 +138,32 @@ func docsDrawPointer(img *image.RGBA, x, y int) {
 }
 
 func docsImagePath(name string) string {
-	return filepath.Join("..", "..", "docs", "images", name)
+	return docsVariantImagePath("en-dark", name)
 }
 
-func docsEnsureDir(t *testing.T) {
+func docsVariantImagePath(variant, name string) string {
+	if variant == "" || variant == "en-dark" {
+		return filepath.Join("..", "..", "docs", "images", name)
+	}
+	return filepath.Join("..", "..", "docs", "images", variant, name)
+}
+
+func docsEnsureDir(t *testing.T, variant string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(docsImagePath("placeholder")), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(docsVariantImagePath(variant, "placeholder")), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func docsSavePNG(t *testing.T, name string, img image.Image) {
 	t.Helper()
-	docsEnsureDir(t)
-	file, err := os.Create(docsImagePath(name))
+	docsSaveVariantPNG(t, "en-dark", name, img)
+}
+
+func docsSaveVariantPNG(t *testing.T, variant, name string, img image.Image) {
+	t.Helper()
+	docsEnsureDir(t, variant)
+	file, err := os.Create(docsVariantImagePath(variant, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +175,12 @@ func docsSavePNG(t *testing.T, name string, img image.Image) {
 
 func docsSaveGIF(t *testing.T, name string, capture docsCapture) {
 	t.Helper()
-	docsEnsureDir(t)
+	docsSaveVariantGIF(t, "en-dark", name, capture)
+}
+
+func docsSaveVariantGIF(t *testing.T, variant, name string, capture docsCapture) {
+	t.Helper()
+	docsEnsureDir(t, variant)
 	width := 1000
 	height := 625
 	anim := &gif.GIF{LoopCount: 0}
@@ -163,7 +194,7 @@ func docsSaveGIF(t *testing.T, name string, capture docsCapture) {
 	}
 	anim.Delay = capture.delays
 	anim.Disposal = make([]byte, len(anim.Image))
-	file, err := os.Create(docsImagePath(name))
+	file, err := os.Create(docsVariantImagePath(variant, name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,9 +344,21 @@ func TestGenerateDocsAssets(t *testing.T) {
 	if os.Getenv(docsCaptureEnv) != "1" {
 		t.Skip("set " + docsCaptureEnv + "=1 to regenerate docs screenshots and demos")
 	}
+	for _, v := range docsVariants {
+		t.Run(v.name, func(t *testing.T) {
+			generateDocsAssetsForVariant(t, v)
+			captureDocsConflictViewForVariant(t, v)
+		})
+	}
+}
+
+func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
+	t.Helper()
 	repo := prepareDocsRepo(t)
-	app, tt, queue := newTestApp(t, i18n.LocaleEn)
-	app.cfg.ThemeID = theme.ThemeJetBrainsDark
+	app, tt, queue := newTestApp(t, v.locale)
+	app.cfg.ThemeID = v.themeID
+	app.theme = theme.Resolve(v.themeID, v.dark)
+	tt.SetDark(v.dark)
 	app.OpenDirectory(repo)
 	p := waitDocsLoaded(t, app, tt, queue)
 	for i, rev := range p.Revisions {
@@ -329,8 +372,27 @@ func TestGenerateDocsAssets(t *testing.T) {
 	}
 
 	tt.Frame()
-	docsSavePNG(t, "screenshot-main.png", tt.Image())
-	docsSavePNG(t, "hero-main.png", tt.Image())
+	if v.name == "en-dark" {
+		docsSaveVariantPNG(t, v.name, "screenshot-main.png", tt.Image())
+	}
+	docsSaveVariantPNG(t, v.name, "hero-main.png", tt.Image())
+
+	reviewNote := "Check API error handling and fallback paths."
+	favs := []config.RevsetFavorite{
+		{Name: "Review queue", Expression: "mine() | conflicts()"},
+		{Name: "Root only", Expression: "root()"},
+		{Name: "Current history", Expression: "::@"},
+	}
+	paletteQuery := "Files"
+	if v.locale == i18n.LocaleZhHans {
+		reviewNote = "检查 API 错误处理与回退路径。"
+		favs = []config.RevsetFavorite{
+			{Name: "待评审队列", Expression: "mine() | conflicts()"},
+			{Name: "仅根提交", Expression: "root()"},
+			{Name: "当前历史", Expression: "::@"},
+		}
+		paletteQuery = "文件"
+	}
 
 	for i := range p.Revisions {
 		if p.Revisions[i].Summary() != "docs: refresh onboarding" {
@@ -348,14 +410,14 @@ func TestGenerateDocsAssets(t *testing.T) {
 		})
 		if p.ReviewStore != nil {
 			_ = p.ReviewStore.SetStatus(rev, review.StatusPending, "tester@example.com")
-			_ = p.ReviewStore.SetNote(rev, "检查 API 错误处理与回退路径。", "tester@example.com")
+			_ = p.ReviewStore.SetNote(rev, reviewNote, "tester@example.com")
 			_ = p.ReviewStore.SetFileReviewed(rev, p.Files[0].Path, "tester@example.com", true)
 		}
 		p.syncReviewNoteFromStore(&rev)
 		tt.Frame()
 		tt.Advance(220 * time.Millisecond)
 		tt.Frame()
-		docsSavePNG(t, "view-code-review.png", tt.Image())
+		docsSaveVariantPNG(t, v.name, "view-code-review.png", tt.Image())
 		break
 	}
 
@@ -370,14 +432,10 @@ func TestGenerateDocsAssets(t *testing.T) {
 		return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1
 	})
 	revsetCapture.add(tt, 1900*time.Millisecond)
-	docsSaveGIF(t, "demo-revset.gif", revsetCapture)
+	docsSaveVariantGIF(t, v.name, "demo-revset.gif", revsetCapture)
 
 	app.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
-		entry.RevsetFavorites = []config.RevsetFavorite{
-			{Name: "Review queue", Expression: "mine() | conflicts()"},
-			{Name: "Root only", Expression: "root()"},
-			{Name: "Current history", Expression: "::@"},
-		}
+		entry.RevsetFavorites = favs
 	})
 	p.RevsetQuery = "root()"
 	p.LogSearchText = "root()"
@@ -390,8 +448,8 @@ func TestGenerateDocsAssets(t *testing.T) {
 	tt.Advance(260 * time.Millisecond)
 	tt.Frame()
 	favoritesCapture.addMarked(tt, 2400*time.Millisecond, x, y)
-	docsSaveGIF(t, "demo-revset-favorites.gif", favoritesCapture)
-	docsSavePNG(t, "dialog-revset-favorites.png", tt.Image())
+	docsSaveVariantGIF(t, v.name, "demo-revset-favorites.gif", favoritesCapture)
+	docsSaveVariantPNG(t, v.name, "dialog-revset-favorites.png", tt.Image())
 	app.revsetFavDlg.Open = false
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -420,10 +478,10 @@ func TestGenerateDocsAssets(t *testing.T) {
 				return p.FileActivePath == "hello.txt" && doc != nil && !p.FileEditorBusy
 			})
 		}
-		docsSavePNG(t, view.name, tt.Image())
+		docsSaveVariantPNG(t, v.name, view.name, tt.Image())
 		viewCapture.add(tt, 1500*time.Millisecond)
 	}
-	docsSaveGIF(t, "demo-views.gif", viewCapture)
+	docsSaveVariantGIF(t, v.name, "demo-views.gif", viewCapture)
 
 	loadDocsView(t, app, tt, queue, p, ViewLog)
 	paletteCapture := docsCapture{}
@@ -433,11 +491,11 @@ func TestGenerateDocsAssets(t *testing.T) {
 	tt.Advance(220 * time.Millisecond)
 	tt.Frame()
 	paletteCapture.add(tt, 1200*time.Millisecond)
-	tt.Type("Files")
+	tt.Type(paletteQuery)
 	tt.Frame()
 	paletteCapture.add(tt, 2000*time.Millisecond)
-	docsSavePNG(t, "dialog-command-palette.png", tt.Image())
-	docsSaveGIF(t, "demo-command-palette.gif", paletteCapture)
+	docsSaveVariantPNG(t, v.name, "dialog-command-palette.png", tt.Image())
+	docsSaveVariantGIF(t, v.name, "demo-command-palette.gif", paletteCapture)
 	app.cmdPaletteOpen = false
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -454,11 +512,218 @@ func TestGenerateDocsAssets(t *testing.T) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
-	docsSavePNG(t, "welcome-recent.png", tt.Image())
+	docsSaveVariantPNG(t, v.name, "welcome-recent.png", tt.Image())
 	recentCapture := docsCapture{}
 	recentCapture.add(tt, 1500*time.Millisecond)
 	removeLabel := app.tr.Tf("welcome.remove_recent_named", "desktop-widget")
 	x, y = docsClickAccessible(t, tt, removeLabel)
 	recentCapture.addMarked(tt, 2200*time.Millisecond, x, y)
-	docsSaveGIF(t, "demo-recent-history.gif", recentCapture)
+	docsSaveVariantGIF(t, v.name, "demo-recent-history.gif", recentCapture)
+}
+
+func TestCaptureConflictDocsAsset(t *testing.T) {
+	if os.Getenv(docsCaptureEnv) != "1" {
+		t.Skip("set " + docsCaptureEnv + "=1 to capture conflict view docs screenshot")
+	}
+	for _, v := range docsVariants {
+		t.Run(v.name, func(t *testing.T) {
+			captureDocsConflictViewForVariant(t, v)
+		})
+	}
+}
+
+func prepareDocsConflictRepo(t *testing.T) string {
+	t.Helper()
+	source := createRealTestRepo(t)
+	buildDir, err := filepath.Abs(filepath.Join("..", "..", "build"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(buildDir, "docs-conflict-demo")
+	rel, err := filepath.Rel(buildDir, dst)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		t.Fatalf("unsafe docs conflict capture path %q", dst)
+	}
+	if err := os.RemoveAll(dst); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dst) })
+	copyTestDir(t, source, dst)
+
+	runner := jj.NewExecRunner("jj")
+	client := jj.NewClient(dst, runner)
+	ctx := context.Background()
+	run := func(args ...string) string {
+		t.Helper()
+		res := runner.Run(ctx, jj.RunRequest{Dir: dst, Args: args})
+		if res.Err != nil || res.ExitCode != 0 {
+			t.Fatalf("jj %v failed (exit %d): %v %s", args, res.ExitCode, res.Err, res.Stderr)
+		}
+		return strings.TrimSpace(res.Stdout)
+	}
+	write := func(name, content string) {
+		t.Helper()
+		full := filepath.Join(dst, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 基线提交：提供公共上下文、Mod/Del 源文件和可冲突脚本。
+	write("src/config.go", strings.Join([]string{
+		"package config",
+		"",
+		"type Options struct {",
+		"\tTimeout int",
+		"\tRetries int",
+		"\tMode    string",
+		"}",
+		"",
+		"func Default() Options {",
+		"\treturn Options{",
+		"\t\tTimeout: 30,",
+		"\t\tRetries: 2,",
+		"\t\tMode:    \"auto\",",
+		"\t}",
+		"}",
+		"",
+	}, "\n"))
+	write("src/legacy.go", "package legacy\n\nfunc OldHelper() string { return \"v1\" }\n")
+	write("scripts/deploy.sh", "#!/bin/sh\necho deploy v1\n")
+	write("noeol.txt", "alpha")
+	run("describe", "-m", "chore: conflict demo base")
+	baseID := run("log", "-r", "@", "--no-graph", "-T", "commit_id")
+
+	// 分支 1（feat/retry）：3-sided 改写、Mod/Del 保留修改、Add/Add 新增、+x 脚本、No EOL。
+	run("new", baseID, "-m", "feat: retry and deploy hardening")
+	write("src/config.go", strings.Join([]string{
+		"package config",
+		"",
+		"type Options struct {",
+		"\tTimeout int",
+		"\tRetries int",
+		"\tMode    string",
+		"}",
+		"",
+		"func Default() Options {",
+		"\treturn Options{",
+		"\t\tTimeout: 45,",
+		"\t\tRetries: 5,",
+		"\t\tMode:    \"strict\",",
+		"\t}",
+		"}",
+		"",
+	}, "\n"))
+	write("src/legacy.go", "package legacy\n\nfunc OldHelper() string { return \"v2-kept\" }\n")
+	write("src/notes.md", "# Release Notes\n\nAdded adaptive retries.\n")
+	write("scripts/deploy.sh", "#!/bin/sh\nset -e\necho deploy prod\n")
+	if err := client.SetFileExecutable(ctx, "scripts/deploy.sh", true); err != nil {
+		t.Fatal(err)
+	}
+	write("noeol.txt", "alpha-left")
+	sideA := run("log", "-r", "@", "--no-graph", "-T", "commit_id")
+
+	// 分支 2（cleanup/fast）：3-sided 改写、Mod/Del 删除文件、Add/Add 同名新增、No EOL。
+	run("new", baseID, "-m", "refactor: fast timeout and cleanup")
+	write("src/config.go", strings.Join([]string{
+		"package config",
+		"",
+		"type Options struct {",
+		"\tTimeout int",
+		"\tRetries int",
+		"\tMode    string",
+		"}",
+		"",
+		"func Default() Options {",
+		"\treturn Options{",
+		"\t\tTimeout: 10,",
+		"\t\tRetries: 1,",
+		"\t\tMode:    \"fast\",",
+		"\t}",
+		"}",
+		"",
+	}, "\n"))
+	if err := os.Remove(filepath.Join(dst, "src", "legacy.go")); err != nil {
+		t.Fatal(err)
+	}
+	write("src/notes.md", "# Release Notes\n\nSimplified config defaults.\n")
+	write("scripts/deploy.sh", "#!/bin/sh\necho deploy staging\n")
+	write("noeol.txt", "alpha-right")
+	sideB := run("log", "-r", "@", "--no-graph", "-T", "commit_id")
+
+	// 分支 3（chore/balanced）：形成真实三侧冲突。
+	run("new", baseID, "-m", "chore: balanced defaults")
+	write("src/config.go", strings.Join([]string{
+		"package config",
+		"",
+		"type Options struct {",
+		"\tTimeout int",
+		"\tRetries int",
+		"\tMode    string",
+		"}",
+		"",
+		"func Default() Options {",
+		"\treturn Options{",
+		"\t\tTimeout: 20,",
+		"\t\tRetries: 3,",
+		"\t\tMode:    \"balanced\",",
+		"\t}",
+		"}",
+		"",
+	}, "\n"))
+	sideC := run("log", "-r", "@", "--no-graph", "-T", "commit_id")
+
+	run("new", sideA, sideB, sideC, "-m", "merge: showcase multi-sided conflicts")
+	return dst
+}
+
+func captureDocsConflictViewForVariant(t *testing.T, v docsVariant) {
+	t.Helper()
+	repo := prepareDocsConflictRepo(t)
+	app, tt, queue := newTestApp(t, v.locale)
+	app.cfg.ThemeID = v.themeID
+	app.theme = theme.Resolve(v.themeID, v.dark)
+	tt.SetDark(v.dark)
+	app.OpenDirectory(repo)
+	p := waitDocsLoaded(t, app, tt, queue)
+
+	var conflictRev jj.Revision
+	found := false
+	for _, rev := range p.Revisions {
+		if rev.Conflict {
+			conflictRev = rev
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("docs conflict capture: no conflicted revision in %+v", p.Revisions)
+	}
+
+	app.openConflictView(p, conflictRev)
+	waitUntil(t, tt, queue, "docs conflict view loaded", func() bool {
+		return p.ActiveView == ViewConflict && p.ConflictUI.loaded && !p.ConflictUI.busy && len(p.ConflictUI.files) >= 4
+	})
+
+	// 优先选中 3-sided 的 src/config.go 以展示侧选择器、直接保留基线按钮与双飘带。
+	targetIdx := 0
+	for i, f := range p.ConflictUI.files {
+		if f.Path == "src/config.go" {
+			targetIdx = i
+			break
+		}
+	}
+	if p.ConflictUI.selected != targetIdx {
+		app.loadConflictFile(p, targetIdx)
+		waitUntil(t, tt, queue, "docs conflict file loaded", func() bool {
+			return !p.ConflictUI.busy && !p.ConflictUI.fileLoading && p.ConflictUI.selected == targetIdx && p.ConflictUI.doc != nil
+		})
+	}
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	docsSaveVariantPNG(t, v.name, "view-conflict.png", tt.Image())
 }

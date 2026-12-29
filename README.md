@@ -14,6 +14,10 @@
 </p>
 
 <p align="center">
+  <strong>中文</strong> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/zmj159809/jjgo">GitHub</a> ·
   <a href="https://zmj159809.github.io/jjgo/">官网文档</a> ·
   <a href="#快速开始">快速开始</a> ·
@@ -24,7 +28,10 @@
 
 <p align="center">
   <a href="https://zmj159809.github.io/jjgo/" title="jjgo 官网">
-    <img src="docs/images/hero-main.png" width="720" alt="jjgo 主界面">
+    <picture>
+      <source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/hero-main.png">
+      <img src="docs/images/zh-dark/hero-main.png" width="720" alt="jjgo 主界面">
+    </picture>
   </a>
 </p>
 
@@ -42,15 +49,15 @@
 
 | Revset 即时筛选 | 六个主视图连续切换 |
 | --- | --- |
-| ![Revset 动图](docs/images/demo-revset.gif) | ![视图切换动图](docs/images/demo-views.gif) |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/demo-revset.gif"><img src="docs/images/zh-dark/demo-revset.gif" alt="Revset 动图"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/demo-views.gif"><img src="docs/images/zh-dark/demo-views.gif" alt="视图切换动图"></picture> |
 
 | 命名 Revset 收藏 | 全局命令面板 |
 | --- | --- |
-| ![Revset 收藏动图](docs/images/demo-revset-favorites.gif) | ![命令面板动图](docs/images/demo-command-palette.gif) |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/demo-revset-favorites.gif"><img src="docs/images/zh-dark/demo-revset-favorites.gif" alt="Revset 收藏动图"></picture> | <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/demo-command-palette.gif"><img src="docs/images/zh-dark/demo-command-palette.gif" alt="命令面板动图"></picture> |
 
 | 最近仓库历史删除 |
 | --- |
-| ![最近仓库删除动图](docs/images/demo-recent-history.gif) |
+| <picture><source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/demo-recent-history.gif"><img src="docs/images/zh-dark/demo-recent-history.gif" alt="最近仓库删除动图"></picture> |
 
 ## 目录
 
@@ -276,7 +283,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 
 ## 界面与动图素材
 
-真实界面截图和动图保存在 [docs/images](docs/images)：
+真实界面截图和动图保存在 [docs/images](docs/images)（`en-dark` 位于根目录以兼容外部链接，其余三套位于 `en-light/`、`zh-dark/`、`zh-light/`，网页会随语言与深浅色主题自动切换）：
 
 | 素材 | 说明 |
 | --- | --- |
@@ -286,8 +293,9 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 | `demo-revset-favorites.gif` | Revset 收藏菜单与管理对话框 |
 | `demo-command-palette.gif` | 全局模糊命令面板 |
 | `demo-recent-history.gif` | 欢迎页删除最近仓库历史 |
-| `view-*.png` | 四个核心视图静态截图 |
+| `view-*.png` | 核心视图静态截图（含 `view-conflict.png` 冲突解决） |
 | `view-code-review.png` | 代码评审状态、备注与文件进度 |
+| `dialog-*.png` / `welcome-recent.png` | 弹窗与欢迎页静态截图 |
 | `workspace-tracking.png` | 工作区文件树浅/深色状态徽章（`TestCaptureWorkspaceTracking`） |
 
 素材由 [docs_assets_test.go](internal/uiapp/docs_assets_test.go) 从真实 `ui.Tester` 输出。重新生成：

@@ -458,7 +458,7 @@
     { image: "images/dialog-command-palette.png", titleZh: "全局命令面板", titleEn: "Global Command Palette", descZh: "模糊搜索视图、仓库、书签、主题与 JJ 操作。", descEn: "Fuzzy search views, repositories, bookmarks, themes, and jj actions." },
     { image: "images/welcome-recent.png", titleZh: "欢迎页与最近历史", titleEn: "Welcome and Recent History", descZh: "打开本地仓库、GitHub 导入、初始化仓库与可删除历史。", descEn: "Open local repos, import GitHub, initialize repos, and remove history." },
     { image: "images/view-code-review.png", titleZh: "代码评审", titleEn: "Code Review", descZh: "三态评审、过期对比、文件进度和 Git-ref 同步。", descEn: "Three review states, stale comparison, file progress, and Git-ref sync." },
-    { image: "images/usage-conflict-palette.svg", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "可伸缩冲突文件侧栏（树/平铺、搜索、状态筛选与类型徽标）、整文件三栏双贝塞尔飘带，支持 Add/Add、Mod/Del（决策卡片与三栏互切及草稿确认）、No EOL、多侧冲突（侧选择器与「直接保留基线」）、+x 可执行位以及外部合并工具兜底。", descEn: "Collapsible conflict sidebar (tree/flat, search, status filter, type badges) and full-file three-pane merge with dual Bezier ribbons supporting Add/Add, Mod/Del (card/3-way toggle with draft confirmation), No EOL, multi-sided conflicts (side tabs and Use Base), +x executable toggle, and external merge-tool fallback." }
+    { image: "images/view-conflict.png", titleZh: "冲突解决", titleEn: "Conflict Resolution", descZh: "可伸缩冲突文件侧栏（树/平铺、搜索、状态筛选与类型徽标）、整文件三栏双贝塞尔飘带，支持 Add/Add、Mod/Del（决策卡片与三栏互切及草稿确认）、No EOL、多侧冲突（侧选择器与「直接保留基线」）、+x 可执行位以及外部合并工具兜底。", descEn: "Collapsible conflict sidebar (tree/flat, search, status filter, type badges) and full-file three-pane merge with dual Bezier ribbons supporting Add/Add, Mod/Del (card/3-way toggle with draft confirmation), No EOL, multi-sided conflicts (side tabs and Use Base), +x executable toggle, and external merge-tool fallback." }
   ];
 
   const WORKFLOWS = [
@@ -653,6 +653,22 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     } catch (_) {}
   }
 
+  function isLightTheme(theme = state.theme) {
+    const resolved = resolvedTheme(theme);
+    return resolved === THEMES["jetbrains-light"] || resolved === THEMES["liquid-glass-light"];
+  }
+
+  function mediaVariant() {
+    return `${currentLocale()}-${isLightTheme() ? "light" : "dark"}`;
+  }
+
+  function resolveMediaPath(path) {
+    if (!path || !path.startsWith("images/")) return path;
+    const variant = mediaVariant();
+    if (variant === "en-dark") return path;
+    return path.replace(/^images\//, `images/${variant}/`);
+  }
+
   function applyTheme(theme) {
     if (!THEMES[theme]) return;
     state.theme = theme;
@@ -660,6 +676,10 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     $("themeSelect").value = theme;
     saveTheme(theme);
     renderThemeSection();
+    renderHero();
+    renderDemos();
+    renderGallery();
+    if (state.lightbox) updateLightbox();
   }
 
   function applyLanguage(lang) {
@@ -676,6 +696,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
   }
 
   function renderAll() {
+    renderHero();
     renderProof();
     renderCurrent();
     renderHotspot(state.hotspot);
@@ -690,6 +711,14 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     renderRequirements();
     renderBuild();
     renderDataSteps();
+  }
+
+  function renderHero() {
+    const hero = $("heroImage");
+    if (!hero) return;
+    hero.src = resolveMediaPath("images/hero-main.png");
+    hero.alt = state.lang === "zh" ? "jjgo 主界面" : "jjgo main window";
+    hero.setAttribute("aria-label", state.lang === "zh" ? "放大查看 jjgo 主界面" : "Zoom jjgo main window");
   }
 
   function renderProof() {
@@ -748,7 +777,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
       root.appendChild(button);
     });
     const demo = DEMOS[state.demo];
-    $("demoImage").src = demo.image;
+    $("demoImage").src = resolveMediaPath(demo.image);
     $("demoImage").alt = state.lang === "zh" ? demo.titleZh : demo.titleEn;
     $("demoFormat").textContent = demo.image.endsWith(".gif") ? "GIF" : "PNG";
     $("demoKind").textContent = state.lang === "zh" ? demo.kindZh : demo.kindEn;
@@ -816,7 +845,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
       media.className = "gallery-media";
       media.setAttribute("aria-label", `${state.lang === "zh" ? "放大查看" : "Zoom"}: ${state.lang === "zh" ? item.titleZh : item.titleEn}`);
       const image = document.createElement("img");
-      image.src = item.image;
+      image.src = resolveMediaPath(item.image);
       image.alt = state.lang === "zh" ? item.titleZh : item.titleEn;
       image.loading = "lazy";
       media.addEventListener("click", () => openLightbox(GALLERY, index));
@@ -983,7 +1012,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     const item = state.lightbox[state.lightboxIndex];
     const title = item.title || item.titleZh || item.alt || "";
     const titleText = typeof title === "object" ? (state.lang === "zh" ? title.zh : title.en) : title;
-    const image = item.image || item.src || "";
+    const image = resolveMediaPath(item.image || item.src || "");
     const caption = item.caption || item.descZh || "";
     const captionText = item.caption
       ? (state.lang === "zh" ? item.caption.zh : item.caption.en)
@@ -1076,7 +1105,13 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     const systemTheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
     if (systemTheme && systemTheme.addEventListener) {
       systemTheme.addEventListener("change", () => {
-        if (state.theme === "system" || state.theme === "liquid-glass") renderThemeSection();
+        if (state.theme === "system" || state.theme === "liquid-glass") {
+          renderThemeSection();
+          renderHero();
+          renderDemos();
+          renderGallery();
+          if (state.lightbox) updateLightbox();
+        }
       });
     }
   }

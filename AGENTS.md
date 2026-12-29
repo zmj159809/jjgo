@@ -23,7 +23,7 @@ Update `ARCHITECTURE.md` **in the same task and commit** whenever a change affec
 
 ## User-Facing Features & Docs Sync (Mandatory)
 
-Update `README.md` and `docs/` (`docs/index.html`, `docs/app.js`, and `docs/styles.css` if needed) **in the same task and commit** for user-visible changes.
+Update `README.md`, `README.en.md`, and `docs/` (`docs/index.html`, `docs/app.js`, and `docs/styles.css` if needed) **in the same task and commit** for user-visible changes.
 
 - **Trigger:**
   1. Features/UX: add, remove, or significantly change main views, Diff/preview modes, partial selection/commit flows, read-only/editable boundaries, command palette, shortcuts, or major dialogs.
@@ -32,8 +32,8 @@ Update `README.md` and `docs/` (`docs/index.html`, `docs/app.js`, and `docs/styl
 - **Skip:** Internal refactors, bug fixes, perf optimizations without new user flows, tests, or minor style/copy tweaks.
 - **Accuracy:**
   1. Verify against `internal/theme/theme.go`, `internal/i18n/`, `internal/config/config.go`, `Makefile`, and `mygo.json`.
-  2. Keep `zh` and `en` in sync in `docs/app.js`; for theme presets, also update `docs/index.html` options and `docs/styles.css` `[data-theme="..."]` variables.
-  3. Re-record visual assets via `make docs-assets` (or `JJGO_CAPTURE_DOCS=1`) when needed; never hand-edit or fabricate screenshots.
+  2. Keep `zh` and `en` in sync across `docs/app.js`, `README.md`, and `README.en.md` (matching sections, anchors, versions, requirements, commands, shortcuts, and top language links). Keep `<picture>` theme tags aligned (`README.md`: `docs/images/zh-dark/` and `docs/images/zh-light/`; `README.en.md`: root `docs/images/` for dark and `docs/images/en-light/` for light), and verify every referenced image path exists on disk. For theme presets, also update `docs/index.html` options and `docs/styles.css` `[data-theme="..."]` variables.
+  3. Re-record all four locale/theme asset sets (`en-dark` at `docs/images/`, plus `en-light/`, `zh-dark/`, `zh-light/`) via `make docs-assets` (or `JJGO_CAPTURE_DOCS=1`) when needed, keeping `docs/app.js` `resolveMediaPath` and `docs/index.html` initial `src` aligned with the layout. Never hand-edit or fabricate screenshots.
 
 ## UI Change Visual Confirmation (Mandatory)
 
