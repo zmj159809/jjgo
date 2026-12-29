@@ -156,7 +156,7 @@ echo 'build output'`)
 echo "$*" >> "$HOME/signatures"
 echo 'Signature=adhoc' >&2`)
 	stub("ditto", `if [[ $1 == -x ]]; then mkdir "$4/jjgo.app"; else mkdir "$2"; fi`)
-	stub("hdiutil", "exit 0")
+	stub("diskutil", "exit 0")
 	if err := os.Mkdir(filepath.Join(dir, "tmp"), 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -12,12 +12,20 @@ ifeq ($(OS),Windows_NT)
 	SHELL       := cmd.exe
 	EXE         := .exe
 	GUI_LDFLAGS := -H=windowsgui -s -w
+	BUILD_OS    := windows
 else
 	EXE         :=
 	GUI_LDFLAGS := -s -w
+	UNAME_S     := $(shell uname -s)
+	ifeq ($(UNAME_S),Darwin)
+		BUILD_OS := darwin
+	else
+		BUILD_OS := linux
+	endif
 endif
 
-BINARY := $(BUILD_DIR)/jjgo$(EXE)
+NATIVE_BUILD_DIR := build-$(BUILD_OS)
+BINARY           := $(NATIVE_BUILD_DIR)/jjgo$(EXE)
 
 .PHONY: help build build-gui release release-signed release-all release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui docs-assets vet check clean
 
@@ -28,7 +36,7 @@ Available targets:
   make release           Build GitHub Release artifacts in $(RELEASE_DIR) (installer + portable archive + SHA256SUMS)
   make release-signed    Build signed GitHub Release artifacts using $(RELEASE_ENV_FILE) or env key (fails if unsigned)
                          MACOS_RELEASE_DIR= imports native macOS artifacts for selected darwin targets
-  make release-all       Build and sign all desktop releases on Linux via SSH (MACOS_SSH=user@mac or alias mac)
+  make release-all       Build and sign all desktop releases on Linux or Windows via SSH (MACOS_SSH=user@mac or alias mac)
                          Mac Go caches are reused by default. Set MACOS_KEEP_CACHE=0 to use temporary caches.
   make release-portable  Build GitHub Release portable archive + SHA256SUMS without Windows NSIS installer
   make package           Package raw platform outputs via go tool mygo build (supports VERSION= / PLATFORM=)
@@ -55,7 +63,7 @@ define HELP_TEXT_ZH
   make release           在 $(RELEASE_DIR) 生成 GitHub Release 产物（安装包 + 便携压缩包 + SHA256SUMS）
   make release-signed    使用 $(RELEASE_ENV_FILE) 或环境变量私钥生成带签名更新清单的 Release 产物（未签名时报错）
                          MACOS_RELEASE_DIR= 指定要合并签名的 macOS 原生产物目录（需在 PLATFORM 中选择 darwin 目标）
-  make release-all       在 Linux 上通过 SSH 构建并签名三端发布包（MACOS_SSH=用户@Mac 或默认别名 mac）
+  make release-all       在 Linux 或 Windows 上通过 SSH 构建并签名三端发布包（MACOS_SSH=用户@Mac 或默认别名 mac）
                          默认复用 Mac 上的 Go 编译和模块缓存。设置 MACOS_KEEP_CACHE=0 使用临时缓存。
   make release-portable  生成不含 Windows NSIS 安装包的便携压缩包与 SHA256SUMS
   make package           通过 go tool mygo build 打包各平台原始产物（支持 VERSION= / PLATFORM=）
@@ -152,6 +160,7 @@ check: vet test build
 clean:
 ifeq ($(OS),Windows_NT)
 	@if exist "$(BUILD_DIR)" rmdir /s /q "$(BUILD_DIR)"
+	@if exist "$(NATIVE_BUILD_DIR)" rmdir /s /q "$(NATIVE_BUILD_DIR)"
 else
-	rm -rf -- "$(BUILD_DIR)"
+	rm -rf -- "$(BUILD_DIR)" "$(NATIVE_BUILD_DIR)"
 endif

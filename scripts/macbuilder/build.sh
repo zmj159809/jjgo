@@ -46,10 +46,10 @@ verify_bundle "$work/update/jjgo.app"
 # Keep the mount point outside the source tree, even if detaching fails.
 mount=$(mktemp -d "${scratch%/}/jjgo-dmg.XXXXXXXX")
 trap 'rmdir "$mount" 2>/dev/null || true' EXIT
-hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$base.dmg"
-trap 'hdiutil detach "$mount" && rmdir "$mount" || true' EXIT
+diskutil image attach --readOnly --mountOptions nobrowse --mountPoint "$mount" "$base.dmg"
+trap 'diskutil eject "$mount" && rmdir "$mount" || true' EXIT
 ditto "$mount/jjgo.app" "$work/jjgo.app"
-hdiutil detach "$mount"
+diskutil eject "$mount"
 trap - EXIT
 rmdir "$mount" 2>/dev/null || true
 verify_bundle "$work/jjgo.app"

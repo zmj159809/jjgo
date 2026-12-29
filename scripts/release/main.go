@@ -224,10 +224,10 @@ func validateReleaseTargets(opts releaseOptions) error {
 		return fmt.Errorf("at least one release platform is required")
 	}
 	if opts.macOSSSH {
-		if runtime.GOOS != "linux" || opts.macOSReleaseDir != "" || !opts.requireSigning || opts.packageOnly ||
+		if (runtime.GOOS != "linux" && runtime.GOOS != "windows") || opts.macOSReleaseDir != "" || !opts.requireSigning || opts.packageOnly ||
 			!darwin ||
 			opts.version != resolveVersion("", opts.manifest.Version) {
-			return errors.New("-macos-ssh requires Linux, signed darwin/arm64 releases at the mygo.json version and no -macos-release-dir")
+			return errors.New("-macos-ssh requires Linux or Windows, signed darwin/arm64 releases at the mygo.json version and no -macos-release-dir")
 		}
 	}
 	if opts.macOSReleaseDir != "" && (!darwin || !opts.requireSigning || opts.packageOnly) {

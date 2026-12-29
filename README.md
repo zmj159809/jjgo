@@ -94,7 +94,7 @@ go run -tags mygo_nowebview .
 ### 构建与打包
 
 ```powershell
-# 标准二进制：build/jjgo(.exe)
+# 标准二进制：build-<os>/jjgo(.exe)（如 build-windows/jjgo.exe、build-linux/jjgo、build-darwin/jjgo）
 make build
 
 # Windows 无控制台 GUI 二进制
@@ -112,14 +112,14 @@ make release-signed
 
 ### 维护者合并三端发布包
 
-**使用自己的 Apple Silicon Mac**。打开 Mac 的远程登录，使用现有 SSH 账号。Mac 准备命令行工具和 Go，Linux 准备 `makensis` 和本地更新签名密钥。默认使用 SSH 别名 `mac`，详见[局域网构建指南](scripts/macbuilder/README.md)。
+**使用自己的 Apple Silicon Mac**。打开 Mac 的远程登录，使用现有 SSH 账号。Mac 准备命令行工具和 Go，Linux 或 Windows 准备 `makensis` 和本地更新签名密钥。默认使用 SSH 别名 `mac`，详见[局域网构建指南](scripts/macbuilder/README.md)。
 
 ```sh
 make release-all
 (cd build/release && sha256sum -c SHA256SUMS)
 ```
 
-Linux 自动发送当前 `jj @` 快照，包含已跟踪的工作副本改动。Mac 在临时目录打包并验签，回传产物后清理。更新签名在 Linux 完成。Mac 默认复用 Go 编译和模块缓存。运行 `make release-all MACOS_KEEP_CACHE=0` 可改用临时缓存。使用其他地址时运行 `make release-all MACOS_SSH=user@mac.local`。
+宿主机（Linux 或 Windows）自动发送当前 `jj @` 快照，包含已跟踪的工作副本改动。Mac 在临时目录打包并验签，回传产物后清理。更新签名在宿主机完成。Mac 默认复用 Go 编译和模块缓存。运行 `make release-all MACOS_KEEP_CACHE=0` 可改用临时缓存。使用其他地址时运行 `make release-all MACOS_SSH=user@mac.local`。
 
 **手动导入已有的 macOS 产物**。也可以将同一提交和版本构建的 macOS DMG、ZIP、更新归档和 `SHA256SUMS` 一起解压到单独目录，然后运行：
 

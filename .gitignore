@@ -1,5 +1,7 @@
 /build/
 /build-linux/
+/build-windows/
+/build-darwin/
 /data/
 /.mygo/
 /.idea/

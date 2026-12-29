@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-var commitID = regexp.MustCompile("^[0-9a-f]{40}\n$")
+var commitID = regexp.MustCompile("^[0-9a-f]{40}\r?\n$")
 
 // Use the current jj snapshot, including tracked edits, without copying local
 // build output, ignored credentials or repository metadata to the Mac.
@@ -69,8 +69,8 @@ func exportMacSource(ctx context.Context, dir, revision string) (*os.File, error
 	if err != nil {
 		return nil, err
 	}
-	cmd := releaseCommand(ctx, "git", "--git-dir="+strings.TrimSuffix(string(root), "\n"),
-		"--no-replace-objects", "archive", "--format=tar", revision)
+	cmd := releaseCommand(ctx, "git", "--git-dir="+strings.TrimRight(string(root), "\r\n"),
+		"-c", "core.autocrlf=false", "--no-replace-objects", "archive", "--format=tar", revision)
 	cmd.Stdout = src
 	if err := cmd.Run(); err != nil {
 		src.Close()
@@ -98,7 +98,7 @@ tar -xf source.tar -C src
 /bin/bash src/scripts/macbuilder/build.sh`
 
 func fetchMacOS(opts releaseOptions, revision string) error {
-	remote := fmt.Sprintf(macBuild, revision)
+	remote := strings.ReplaceAll(fmt.Sprintf(macBuild, revision), "\r\n", "\n")
 	switch os.Getenv("MACOS_KEEP_CACHE") {
 	case "0":
 	case "", "1":
