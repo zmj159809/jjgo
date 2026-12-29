@@ -217,7 +217,7 @@ func NewApp(opts Options) *App {
 
 	appVer := strings.TrimSpace(opts.AppVersion)
 	if appVer == "" {
-		appVer = "0.6.1"
+		appVer = "0.7.0-beta.1"
 	}
 	var appIcon ui.ImageSource
 	if img, err := ui.DecodeBitmapScaled(resources.AppIconPNG, 192); err == nil {
@@ -448,14 +448,30 @@ func (a *App) installShortcuts(c *ui.Context) {
 	a.installProjectActionShortcuts(c, p)
 }
 
+type desktopShortcuts struct {
+	primary, alternate string
+	mergeMods          ui.Modifiers
+	mergeLabel         string
+}
+
+func shortcutsFor(primary ui.Modifiers) desktopShortcuts {
+	if primary == ui.Super {
+		// macOS reserves Cmd+M for minimizing the window.
+		return desktopShortcuts{"Cmd", "Option", primary | ui.Shift, "Cmd+Shift+M"}
+	}
+	return desktopShortcuts{"Ctrl", "Alt", primary, "Ctrl+M"}
+}
+
+var shortcuts = shortcutsFor(ui.Cmd)
+
 func (a *App) installGlobalShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyComma, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
 		a.openSettingsDialog(SettingsTabAppearance)
 	})
-	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyA, func() {
+	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyA, func() {
 		a.openCommandPalette()
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyP, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyP, func() {
 		a.openCommandPalette()
 	})
 }
@@ -466,8 +482,8 @@ func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
 	c.OnWindowShortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
 	c.OnWindowShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
 	c.OnWindowShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyF, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
+	c.OnWindowShortcut(ui.Cmd, ui.KeyF, func() {
 		switch p.ActiveView {
 		case ViewLog:
 			a.logSearchHandle.Focus(c)
@@ -477,7 +493,7 @@ func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
 			a.compareFilterHandle.SelectAll(c)
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyS, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyS, func() {
 		if p.ActiveView == ViewFiles && p.FileActivePath != "" && !p.FileEditorBusy {
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil && !doc.Editor.ReadOnly && doc.Editor.Buffer.Modified() {
 				a.saveWorkspaceFile(p, p.FileActivePath, func() {
@@ -489,7 +505,7 @@ func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
 }
 
 func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyM, func() {
+	c.OnWindowShortcut(shortcuts.mergeMods, ui.KeyM, func() {
 		if p.ActiveView == ViewLog && !p.Loading {
 			if chosen := p.selectedRevisionsOldestFirst(); len(chosen) >= 2 {
 				ids := make([]string, len(chosen))
@@ -500,7 +516,7 @@ func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
 			}
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyD, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyD, func() {
 		if fromRev, toRev, ok := p.selectedCompareRevisions(); ok {
 			p.LogSelection.Clear()
 			a.openCompare(p, fromRev.CommitID, toRev.CommitID)
@@ -508,33 +524,33 @@ func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
 			a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyT, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyT, func() {
 		if !p.Loading {
 			a.execFetch(p, "", true)
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyK, func() {
+	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyK, func() {
 		if !p.Loading {
 			a.openPushDialog(p, "")
 		}
 	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyN, func() {
+	c.OnWindowShortcut(ui.Cmd, ui.KeyN, func() {
 		if !p.Loading {
 			a.execNew(p, p.SelectedCommitID)
 		}
 	})
 	if p.ActiveView != ViewConflict {
-		c.OnWindowShortcut(ui.Ctrl, ui.KeyZ, func() {
+		c.OnWindowShortcut(ui.Cmd, ui.KeyZ, func() {
 			if !p.Loading {
 				a.execUndo(p)
 			}
 		})
-		c.OnWindowShortcut(ui.Ctrl, ui.KeyY, func() {
+		c.OnWindowShortcut(ui.Cmd, ui.KeyY, func() {
 			if !p.Loading {
 				a.execRedo(p)
 			}
 		})
-		c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
+		c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
 			if !p.Loading {
 				a.execRedo(p)
 			}

@@ -8,6 +8,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/egoist/mygo v0.11.0
 	github.com/oneo-me/onevra/source v0.2026.19
+	golang.org/x/mod v0.42.0
 	golang.org/x/sys v0.50.0
 )
 

@@ -52,7 +52,7 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	}
 
 	// 通过 Ctrl+, 快捷键打开偏好设置。
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if !app.settingsDlg.Open {
 		t.Fatal("Ctrl+, did not open Preferences dialog")
@@ -92,11 +92,15 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 	if err := tt.Click("Settings"); err != nil {
 		t.Fatalf("click Settings: %v", err)
 	}
+	wantKeys := "Ctrl + Shift + A / Ctrl + P"
+	if ui.Cmd == ui.Super {
+		wantKeys = "Cmd + Shift + A / Cmd + P"
+	}
 	for _, tab := range []string{"Jujutsu", "Integrations", "Shortcuts", "About", "Fonts"} {
 		if err := tt.Click(tab); err != nil {
 			t.Fatalf("click %s tab: %v", tab, err)
 		}
-		if tab == "Shortcuts" && !tt.HasText("Ctrl + Shift + A / Ctrl + P") {
+		if tab == "Shortcuts" && !tt.HasText(wantKeys) {
 			t.Fatalf("Shortcuts tab missing command palette shortcut, texts=%q", tt.Texts())
 		}
 		if tab == "About" && !tt.HasText("Environment & Diagnostics") {
@@ -174,7 +178,7 @@ func TestCommandPaletteFilterAndExecute(t *testing.T) {
 	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyA)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
 	tt.Frame()
 	if !app.cmdPaletteOpen {
 		t.Fatal("Ctrl+Shift+A did not open Command Palette")
@@ -209,7 +213,7 @@ func TestCtrlDCompareAndCtrlSSaveFile_Slow(t *testing.T) {
 	p.LogSelection.Add(p.Revisions[0].CommitID)
 	p.LogSelection.Add(p.Revisions[1].CommitID)
 	tt.Frame()
-	tt.Key(ui.Ctrl, ui.KeyD)
+	tt.Key(ui.Cmd, ui.KeyD)
 	waitUntil(t, tt, q, "Ctrl+D opens Compare view", func() bool {
 		return p.ActiveView == ViewCompare && !p.CompareLoading
 	})
@@ -233,7 +237,7 @@ func TestCtrlDCompareAndCtrlSSaveFile_Slow(t *testing.T) {
 	doc := p.FileDocuments["hello.txt"]
 	doc.Editor.Buffer.Edit(editor.Edit{Start: 0, End: doc.Editor.Buffer.Len(), Text: "saved via ctrl+s\n"})
 	tt.Frame()
-	tt.Key(ui.Ctrl, ui.KeyS)
+	tt.Key(ui.Cmd, ui.KeyS)
 	waitUntil(t, tt, q, "Ctrl+S saved file", func() bool {
 		return !doc.Editor.Buffer.Modified() && !p.Loading
 	})
@@ -280,7 +284,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 	}
 
 	// 打开 Settings -> Jujutsu，取消勾选隐藏本地 @git 跟踪引用，验证实时预览，取消后回滚。
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
 		t.Fatalf("click Jujutsu tab: %v", err)
@@ -306,7 +310,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 	}
 
 	// 重新打开、取消勾选并保存 -> 持久化为 false 并保持 main@git 可见。
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
 		t.Fatalf("click Jujutsu tab: %v", err)
@@ -377,7 +381,7 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 		t.Fatal("expected all 3 annotation fields enabled by default")
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
 		t.Fatalf("click Jujutsu tab: %v", err)
@@ -404,7 +408,7 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 		t.Fatalf("expected Cancel to roll back annotation fields")
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Jujutsu"); err != nil {
 		t.Fatalf("click Jujutsu tab: %v", err)

@@ -55,6 +55,8 @@ type PortablePaths struct {
 	LogsDir    string
 	ReviewsDir string
 	ConfigPath string
+
+	legacyAppDir string // 仅 Linux 的 MyGo 用户安装目录可能留有旧版便携数据。
 }
 
 // RevsetFavorite 表示为单个仓库保存的自定义命名 Revset 表达式。
@@ -200,6 +202,10 @@ func Marshal(cfg Config) ([]byte, error) {
 // WriteAtomic 将预先序列化的 JSON 字节原子写入 path。
 // 先写入同目录临时文件并 fsync，再通过 os.Rename 替换目标文件（非 Windows 平台同时同步父目录）。
 func WriteAtomic(path string, data []byte) error {
+	return writeAtomic(path, data, true)
+}
+
+func writeAtomic(path string, data []byte, replace bool) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create config dir %q: %w", dir, err)
@@ -227,10 +233,18 @@ func WriteAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp config: %w", err)
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return fmt.Errorf("replace config %q: %w", path, err)
+	if replace {
+		if err := os.Rename(tmpPath, path); err != nil {
+			return fmt.Errorf("replace config %q: %w", path, err)
+		}
+		cleanup = false
+	} else if err := os.Link(tmpPath, path); err != nil {
+		// 并发启动或保存时，以已经发布的配置为准。
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		return fmt.Errorf("migrate config %q: %w", path, err)
 	}
-	cleanup = false
 	if runtime.GOOS != "windows" {
 		d, err := os.Open(dir)
 		if err != nil {
@@ -548,8 +562,12 @@ func resolvePortablePathsWith(
 	exeDir := filepath.Dir(resolvedExe)
 	if !isGoBuildTempDir(exeDir) {
 		uninstallerPresent := goos == "windows" && hasUninstaller != nil && hasUninstaller(exeDir)
-		if isInstalledExecutablePath(resolvedExe, goos, uninstallerPresent) {
+		userInstall := goos == "linux" && isMyGoUserInstall(exeDir)
+		if userInstall || isInstalledExecutablePath(resolvedExe, goos, uninstallerPresent) {
 			paths, err := fallback()
+			if userInstall {
+				paths.legacyAppDir = exeDir
+			}
 			return paths, true, err
 		}
 	}
@@ -582,6 +600,9 @@ func ensurePortablePathsWith(
 		return fbPaths, nil
 	}
 	if err := ensureWritable(paths); err == nil {
+		if paths.legacyAppDir != "" {
+			return paths, migrateUserInstall(paths)
+		}
 		return paths, nil
 	} else if usedFallback {
 		return PortablePaths{}, err

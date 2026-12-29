@@ -22,7 +22,7 @@
       <a class="brand" href="#top" aria-label="jjgo home">
         <img src="images/icon.svg" alt="">
         <span class="brand-name">jjgo</span>
-        <span class="version-pill">v0.6.1</span>
+        <span class="version-pill">v0.7.0-beta.1</span>
       </a>
 
       <nav class="nav-links" aria-label="Main navigation">
@@ -242,7 +242,7 @@
             <span class="section-kicker" data-i18n="shortcuts.kicker">KEYBOARD FIRST</span>
             <h2 data-i18n="shortcuts.title">快捷键与命令面板</h2>
           </div>
-          <p data-i18n="shortcuts.description">在应用内按 Ctrl+Shift+A 或 Ctrl+P 打开模糊命令面板，也可以在下表即时搜索。</p>
+          <p data-i18n="shortcuts.description">按 Ctrl+Shift+A 或 Ctrl+P 打开命令面板。macOS 上用 Cmd 代替 Ctrl、Option 代替 Alt，创建合并用 Cmd+Shift+M。</p>
         </div>
         <div class="shortcut-shell">
           <div class="shortcut-toolbar">
@@ -269,17 +269,17 @@
         <pre class="architecture-tree mono"><code>main.go / mygo.json / ARCHITECTURE.md
 resources/      embedded PNG and SVG icons
 scripts/
-  release/      packaging, NSIS installer, SHA256SUMS
+  release/      native packages, update signing, SHA256SUMS
 internal/
-  config/       portable config + project history
+  config/       installed and portable data, migration, history
   jj/           CLI commands, graph, refs, conflicts
   workspace/    projects, snapshots, op_heads watcher
   review/       Git-ref review store + MergeGuard
   github/       OAuth/PAT, repo import, PRs, checks
   preview/      file type detection and renderers
-  procutil/     cross-platform subprocess tree cleanup
+  procutil/     desktop PATH and subprocess tree cleanup
   theme/        9 presets (glass + classic), materials, typography
-  updater/      mirror benchmark source and GitHub direct fallback
+  updater/      stable and beta feeds, mirrors, GitHub fallback
   i18n/         Chinese / English catalogs
   uiapp/        WindowShell, Glass, Split Diff, views and dialogs</code></pre>
       </div>
@@ -292,7 +292,7 @@ internal/
             <span class="section-kicker" data-i18n="quickstart.kicker">BUILD &amp; TEST</span>
             <h2 data-i18n="quickstart.title">源码运行、桌面打包与无头回归测试</h2>
           </div>
-          <p data-i18n="quickstart.description">配置和缓存默认保存在程序旁边的 data/，仓库测试使用隔离的临时 jj 配置。</p>
+          <p data-i18n="quickstart.description">公测支持 Linux x86-64（GTK 3）、Windows x64 和 macOS Apple Silicon。便携版使用程序旁的 data/，安装版使用系统用户目录。重装前请备份旧版 ~/.local/jjgo.app/data/，新版启动时会从这里补齐缺失的配置和评审。</p>
         </div>
 
         <div class="requirements-row" id="requirementsRow"></div>

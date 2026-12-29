@@ -269,7 +269,15 @@ func TestMultiSelectionThreeParentMerge_Slow(t *testing.T) {
 		t.Fatalf("expected 3-selection merge banner, texts=%q", tt.Texts())
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyM)
+	if ui.Cmd == ui.Super {
+		tt.Key(ui.Cmd, ui.KeyM)
+		if app.mergeDlg.Open {
+			t.Fatal("Cmd+M should be reserved for Minimize")
+		}
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyM)
+	} else {
+		tt.Key(ui.Ctrl, ui.KeyM)
+	}
 	tt.Frame()
 	if !app.mergeDlg.Open {
 		t.Fatal("expected Ctrl+M to open merge dialog for 3 selected revisions")

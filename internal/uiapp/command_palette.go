@@ -63,11 +63,11 @@ func (a *App) appendPaletteNavItems(items []command.Item, p *ProjectUIState) []c
 	navGroup := a.tr.T("palette.group.nav")
 	if p != nil {
 		items = append(items,
-			command.Item{ID: "view:log", Title: a.tr.T("sc.view_log"), Group: navGroup, Shortcut: "Alt+1", Icon: lucide.GitBranch(), Keywords: []string{"log", "graph", "dag"}},
-			command.Item{ID: "view:wc", Title: a.tr.T("sc.view_wc"), Group: navGroup, Shortcut: "Alt+2", Icon: lucide.SquarePen(), Keywords: []string{"working", "copy", "commit", "@"}},
-			command.Item{ID: "view:cmp", Title: a.tr.T("sc.view_cmp"), Group: navGroup, Shortcut: "Alt+3", Icon: lucide.ArrowLeftRight(), Keywords: []string{"compare", "diff"}},
-			command.Item{ID: "view:ops", Title: a.tr.T("sc.view_ops"), Group: navGroup, Shortcut: "Alt+4", Icon: lucide.RotateCcwClock(), Keywords: []string{"operations", "op", "restore"}},
-			command.Item{ID: "view:files", Title: a.tr.T("sc.view_files"), Group: navGroup, Shortcut: "Alt+5", Icon: lucide.FolderTree(), Keywords: []string{"files", "editor", "tree"}},
+			command.Item{ID: "view:log", Title: a.tr.T("sc.view_log"), Group: navGroup, Shortcut: shortcuts.alternate + "+1", Icon: lucide.GitBranch(), Keywords: []string{"log", "graph", "dag"}},
+			command.Item{ID: "view:wc", Title: a.tr.T("sc.view_wc"), Group: navGroup, Shortcut: shortcuts.alternate + "+2", Icon: lucide.SquarePen(), Keywords: []string{"working", "copy", "commit", "@"}},
+			command.Item{ID: "view:cmp", Title: a.tr.T("sc.view_cmp"), Group: navGroup, Shortcut: shortcuts.alternate + "+3", Icon: lucide.ArrowLeftRight(), Keywords: []string{"compare", "diff"}},
+			command.Item{ID: "view:ops", Title: a.tr.T("sc.view_ops"), Group: navGroup, Shortcut: shortcuts.alternate + "+4", Icon: lucide.RotateCcwClock(), Keywords: []string{"operations", "op", "restore"}},
+			command.Item{ID: "view:files", Title: a.tr.T("sc.view_files"), Group: navGroup, Shortcut: shortcuts.alternate + "+5", Icon: lucide.FolderTree(), Keywords: []string{"files", "editor", "tree"}},
 		)
 	}
 	return append(items, command.Item{
@@ -115,13 +115,13 @@ func (a *App) appendPaletteJJItems(items []command.Item, p *ProjectUIState) []co
 	jjGroup := a.tr.T("palette.group.jj")
 	bmGroup := a.tr.T("palette.group.bookmarks")
 	items = append(items,
-		command.Item{ID: "jj:new", Title: a.tr.T("sc.new_change"), Group: jjGroup, Shortcut: "Ctrl+N", Icon: lucide.Plus(), Disabled: p.Loading, Keywords: []string{"new", "change"}},
-		command.Item{ID: "jj:fetch", Title: a.tr.T("sc.fetch"), Group: jjGroup, Shortcut: "Ctrl+T", Icon: lucide.CloudDownload(), Disabled: p.Loading, Keywords: []string{"fetch", "remote", "git"}},
-		command.Item{ID: "jj:push", Title: a.tr.T("sc.push"), Group: jjGroup, Shortcut: "Ctrl+Shift+K", Icon: lucide.CloudUpload(), Disabled: p.Loading, Keywords: []string{"push", "remote", "git"}},
+		command.Item{ID: "jj:new", Title: a.tr.T("sc.new_change"), Group: jjGroup, Shortcut: shortcuts.primary + "+N", Icon: lucide.Plus(), Disabled: p.Loading, Keywords: []string{"new", "change"}},
+		command.Item{ID: "jj:fetch", Title: a.tr.T("sc.fetch"), Group: jjGroup, Shortcut: shortcuts.primary + "+T", Icon: lucide.CloudDownload(), Disabled: p.Loading, Keywords: []string{"fetch", "remote", "git"}},
+		command.Item{ID: "jj:push", Title: a.tr.T("sc.push"), Group: jjGroup, Shortcut: shortcuts.primary + "+Shift+K", Icon: lucide.CloudUpload(), Disabled: p.Loading, Keywords: []string{"push", "remote", "git"}},
 		command.Item{ID: "jj:push-tags", Title: a.tr.T("refs.tag_push_all"), Group: jjGroup, Icon: lucide.Tag(), Disabled: p.Loading || len(p.Remotes) == 0 || len(p.localTags()) == 0, Keywords: []string{"tag", "tags", "push", "sync", "remote"}},
 		command.Item{ID: "jj:ws-add", Title: a.tr.T("refs.workspace_create"), Group: jjGroup, Icon: lucide.Layers(), Disabled: p.Loading, Keywords: []string{"workspace", "worktree", "add", "create", "new"}},
-		command.Item{ID: "jj:undo", Title: a.tr.T("sc.undo"), Group: jjGroup, Shortcut: "Ctrl+Z", Icon: lucide.Undo2(), Disabled: p.Loading, Keywords: []string{"undo"}},
-		command.Item{ID: "jj:redo", Title: a.tr.T("sc.redo"), Group: jjGroup, Shortcut: "Ctrl+Y", Icon: lucide.Redo2(), Disabled: p.Loading, Keywords: []string{"redo"}},
+		command.Item{ID: "jj:undo", Title: a.tr.T("sc.undo"), Group: jjGroup, Shortcut: shortcuts.primary + "+Z", Icon: lucide.Undo2(), Disabled: p.Loading, Keywords: []string{"undo"}},
+		command.Item{ID: "jj:redo", Title: a.tr.T("sc.redo"), Group: jjGroup, Shortcut: shortcuts.primary + "+Y", Icon: lucide.Redo2(), Disabled: p.Loading, Keywords: []string{"redo"}},
 		command.Item{ID: "jj:refresh", Title: a.tr.T("sc.refresh"), Group: jjGroup, Shortcut: "F5", Icon: lucide.RefreshCw(), Disabled: p.Loading, Keywords: []string{"refresh", "reload"}},
 		command.Item{ID: "jj:doctor", Title: a.tr.T("doctor.title"), Group: jjGroup, Icon: lucide.ShieldCheck(), Keywords: []string{"doctor", "identity", "remote"}},
 		command.Item{ID: "jj:remotes", Title: a.tr.T("remotes.title"), Group: jjGroup, Icon: lucide.Link(), Keywords: []string{"remote", "remotes", "url", "origin", "upstream", "git", "link"}},
@@ -145,7 +145,7 @@ func (a *App) appendPaletteJJItems(items []command.Item, p *ProjectUIState) []co
 func (a *App) appendPalettePrefItems(items []command.Item) []command.Item {
 	prefGroup := a.tr.T("palette.group.prefs")
 	items = append(items,
-		command.Item{ID: "settings:appearance", Title: a.tr.T("toolbar.settings"), Group: prefGroup, Shortcut: "Ctrl+,", Icon: lucide.Settings(), Keywords: []string{"settings", "preferences"}},
+		command.Item{ID: "settings:appearance", Title: a.tr.T("toolbar.settings"), Group: prefGroup, Shortcut: shortcuts.primary + "+,", Icon: lucide.Settings(), Keywords: []string{"settings", "preferences"}},
 		command.Item{ID: "settings:fonts", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.fonts")), Group: prefGroup, Icon: lucide.Type(), Keywords: []string{"font", "size", "typography"}},
 		command.Item{ID: "settings:jujutsu", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.jujutsu")), Group: prefGroup, Icon: lucide.GitBranch(), Keywords: []string{"jj", "config", "user.name", "email"}},
 		command.Item{ID: "settings:shortcuts", Title: a.tr.Tf("palette.cmd.settings_tab", a.tr.T("settings.tab.shortcuts")), Group: prefGroup, Icon: lucide.Keyboard(), Keywords: []string{"shortcuts", "keys"}},

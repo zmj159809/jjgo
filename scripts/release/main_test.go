@@ -303,22 +303,6 @@ func TestResolveSigningKey(t *testing.T) {
 	}
 }
 
-func TestValidateSignedManifests(t *testing.T) {
-	t.Parallel()
-	targets := []string{"windows/amd64", "linux/amd64"}
-	if err := validateSignedManifests(targets, []string{
-		filepath.Join("out", "update-windows-amd64.json"),
-		filepath.Join("out", "update-linux-amd64.json"),
-	}); err != nil {
-		t.Fatalf("expected manifests valid, got %v", err)
-	}
-	if err := validateSignedManifests(targets, []string{
-		filepath.Join("out", "update-windows-amd64.json"),
-	}); err == nil || !strings.Contains(err.Error(), "update-linux-amd64.json") {
-		t.Fatalf("expected missing update-linux-amd64.json error, got %v", err)
-	}
-}
-
 func mustReadFile(t *testing.T, p string) []byte {
 	t.Helper()
 	b, err := os.ReadFile(p)

@@ -57,6 +57,9 @@ func (a *App) installConflictUndoShortcuts(c *ui.Context, p *ProjectUIState) {
 		a.redoConflictStep(p)
 	})
 	if ui.Cmd != ui.Ctrl {
+		c.OnWindowShortcut(ui.Cmd, ui.KeyY, func() {
+			a.redoConflictStep(p)
+		})
 		c.OnWindowShortcut(ui.Cmd, ui.KeyZ, func() {
 			a.undoConflictStep(p)
 		})

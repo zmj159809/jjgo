@@ -40,7 +40,7 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	}, 1280, 800)
 	tt.Frame()
 
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	if !a.settingsDlg.Open {
 		t.Fatalf("Ctrl+, did not open settings when focus is empty inside nested shell layout")
 	}
@@ -60,7 +60,7 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 		t.Fatalf("Alt+3 ActiveView = %v, want ViewCompare when focus is on header tab", p.ActiveView)
 	}
 
-	tt.Key(ui.Ctrl, ui.KeyP)
+	tt.Key(ui.Cmd, ui.KeyP)
 	if !a.cmdPaletteOpen {
 		t.Fatalf("Ctrl+P did not open command palette when focus is on header tab")
 	}
@@ -68,5 +68,28 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	tt.Key(ui.Alt, ui.Key1)
 	if p.ActiveView != ViewCompare {
 		t.Fatalf("Alt+1 fired behind open command palette modal: ActiveView = %v, want ViewCompare", p.ActiveView)
+	}
+}
+
+func TestHeaderShortcutAccountsForWindowControlsAndScale(t *testing.T) {
+	t.Parallel()
+	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Fill().Children(func() { app.ViewHeaderActions(c) })
+	}, 1024, 80)
+	hint := "Ctrl+Shift+A"
+	if ui.Cmd == ui.Super {
+		hint = "Cmd+Shift+A"
+	}
+	for _, scale := range []float32{1, 1.25, 2} {
+		tt.SetScale(scale)
+		tt.SetTitleBar(ui.TitleBar{Height: 36, Left: 80, Right: 100})
+		if tt.HasText(hint) {
+			t.Fatalf("scale %v: hint crowds window controls", scale)
+		}
+		tt.SetTitleBar(ui.TitleBar{})
+		if !tt.HasText(hint) {
+			t.Fatalf("scale %v: missing shortcut %q after returning to full width", scale, hint)
+		}
 	}
 }

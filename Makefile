@@ -4,6 +4,7 @@ BUILD_DIR   := build
 RELEASE_DIR := $(BUILD_DIR)/release
 BUILD_TAGS  := mygo_nowebview
 RELEASE_ENV_FILE ?= .env.release.local
+MACOS_RELEASE_DIR ?=
 VERSION     ?=
 PLATFORM    ?=
 
@@ -26,6 +27,7 @@ Available targets:
   make build-gui         Build Windows GUI binary without console window
   make release           Build GitHub Release artifacts in $(RELEASE_DIR) (installer + portable archive + SHA256SUMS)
   make release-signed    Build signed GitHub Release artifacts using $(RELEASE_ENV_FILE) or env key (fails if unsigned)
+                         MACOS_RELEASE_DIR= imports native macOS artifacts for selected darwin targets
   make release-portable  Build GitHub Release portable archive + SHA256SUMS without Windows NSIS installer
   make package           Package raw platform outputs via go tool mygo build (supports VERSION= / PLATFORM=)
   make run               Run app in development mode
@@ -50,6 +52,7 @@ define HELP_TEXT_ZH
   make build-gui         构建无控制台窗口的 Windows GUI 二进制
   make release           在 $(RELEASE_DIR) 生成 GitHub Release 产物（安装包 + 便携压缩包 + SHA256SUMS）
   make release-signed    使用 $(RELEASE_ENV_FILE) 或环境变量私钥生成带签名更新清单的 Release 产物（未签名时报错）
+                         MACOS_RELEASE_DIR= 指定要合并签名的 macOS 原生产物目录（需在 PLATFORM 中选择 darwin 目标）
   make release-portable  生成不含 Windows NSIS 安装包的便携压缩包与 SHA256SUMS
   make package           通过 go tool mygo build 打包各平台原始产物（支持 VERSION= / PLATFORM=）
   make run               以开发模式运行应用
@@ -89,7 +92,7 @@ release:
 	go run ./scripts/release -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
 
 release-signed:
-	go run ./scripts/release -env-file "$(RELEASE_ENV_FILE)" -require-signing -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
+	go run ./scripts/release -env-file "$(RELEASE_ENV_FILE)" -require-signing $(if $(MACOS_RELEASE_DIR),-macos-release-dir "$(MACOS_RELEASE_DIR)") -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
 
 release-portable:
 	go run ./scripts/release -skip-installer -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")

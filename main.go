@@ -15,6 +15,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/procutil"
 	"jjgo/internal/theme"
 	"jjgo/internal/uiapp"
 	updaterpkg "jjgo/internal/updater"
@@ -38,6 +39,7 @@ func main() {
 	}
 
 	// 2. 解析启动仓库路径，初始化存储目录、用户配置与多语言翻译器。
+	procutil.EnsureDesktopPath()
 	startupPath := startupRepoPath(os.Args[1:])
 	cfgPath, cfg, cfgErr, tr := initAppConfig()
 
@@ -60,22 +62,28 @@ func main() {
 // initAppConfig 初始化便携/安装存储路径、语言环境、用户配置与翻译器。
 func initAppConfig() (string, config.Config, error, *i18n.Translator) {
 	var cfgPath string
-	if paths, err := config.EnsurePortablePaths(); err == nil {
+	var cfgErr error
+	paths, err := config.EnsurePortablePaths()
+	if paths.ConfigPath != "" {
 		mygo.App.SetPath(mygo.PathUserData, paths.DataDir)
 		mygo.App.SetPath(mygo.PathCache, paths.CacheDir)
 		mygo.App.SetPath(mygo.PathLogs, paths.LogsDir)
 		cfgPath = paths.ConfigPath
+		// 旧安装数据迁移失败时仍可读取已迁移的配置，本次会话禁止覆盖。
+		cfgErr = err
 	} else {
-		log.Printf("jjgo: initialize storage paths: %v", err)
 		if fallbackPath, pathErr := config.DefaultPath(); pathErr == nil {
 			cfgPath = fallbackPath
 		}
 	}
 
+	if err != nil {
+		log.Printf("jjgo: initialize storage paths: %v", err)
+	}
+
 	mygo.App.SetLanguages("en", "zh-Hans")
 
 	cfg := config.DefaultConfig()
-	var cfgErr error
 	if cfgPath != "" {
 		if loaded, err := config.Load(cfgPath); err == nil {
 			cfg = loaded
@@ -102,12 +110,15 @@ func initUpdateSource(cfg config.Config) *updaterpkg.MirrorSource {
 			URL:  p.URL,
 		})
 	}
+	version := mygo.App.Version()
 	updateSource := updaterpkg.NewMirrorSource(updaterpkg.Options{
+		CurrentVersion: version,
 		Repo:           updaterpkg.DefaultRepo,
 		Mirrors:        mirrorPresets,
 		Mirror:         cfg.UpdateMirror,
 		FallbackDirect: cfg.UpdateFallbackDirect,
 	})
+	mygo.Updater.SetPrereleases(updaterpkg.IsPrerelease(version))
 	mygo.Updater.SetSource(updateSource)
 	mygo.Use(updaternative.New(mygoUpdater.Options{
 		Icon: resources.AppIconPNG,

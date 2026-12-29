@@ -1277,44 +1277,45 @@ func (a *App) renderSettingsShortcutsTab(c *ui.Context) {
 		}
 		groups := []scGroup{
 			{"settings.shortcuts.grp.nav", [][2]string{
-				{"sc.view_log", "Alt + 1"},
-				{"sc.view_wc", "Alt + 2"},
-				{"sc.view_cmp", "Alt + 3"},
-				{"sc.view_ops", "Alt + 4"},
-				{"sc.view_files", "Alt + 5"},
-				{"sc.palette", "Ctrl + Shift + A / Ctrl + P"},
-				{"sc.settings", "Ctrl + ,"},
+				{"sc.view_log", shortcuts.alternate + " + 1"},
+				{"sc.view_wc", shortcuts.alternate + " + 2"},
+				{"sc.view_cmp", shortcuts.alternate + " + 3"},
+				{"sc.view_ops", shortcuts.alternate + " + 4"},
+				{"sc.view_files", shortcuts.alternate + " + 5"},
+				{"sc.palette", shortcuts.primary + " + Shift + A / " + shortcuts.primary + " + P"},
+				{"sc.settings", shortcuts.primary + " + ,"},
 			}},
 			{"settings.shortcuts.grp.log", [][2]string{
-				{"sc.log_search", "Ctrl + F"},
-				{"sc.prev_hunk", "Alt + Up"},
-				{"sc.next_hunk", "Alt + Down"},
-				{"sc.compare_sel", "Ctrl + D"},
-				{"sc.merge_sel", "Ctrl + M"},
+				{"sc.log_search", shortcuts.primary + " + F"},
+				{"sc.prev_hunk", shortcuts.alternate + " + Up"},
+				{"sc.next_hunk", shortcuts.alternate + " + Down"},
+				{"sc.compare_sel", shortcuts.primary + " + D"},
+				{"sc.merge_sel", strings.ReplaceAll(shortcuts.mergeLabel, "+", " + ")},
 			}},
 			{"settings.shortcuts.grp.jj", [][2]string{
-				{"sc.focus_wc", "Ctrl + K"},
-				{"sc.new_change", "Ctrl + N"},
-				{"sc.undo", "Ctrl + Z"},
-				{"sc.redo", "Ctrl + Y / Ctrl + Shift + Z"},
+				{"sc.focus_wc", shortcuts.primary + " + K"},
+				{"sc.new_change", shortcuts.primary + " + N"},
+				{"sc.undo", shortcuts.primary + " + Z"},
+				{"sc.redo", shortcuts.primary + " + Y / " + shortcuts.primary + " + Shift + Z"},
 			}},
 			{"settings.shortcuts.grp.remote", [][2]string{
-				{"sc.fetch", "Ctrl + T"},
-				{"sc.push", "Ctrl + Shift + K"},
+				{"sc.fetch", shortcuts.primary + " + T"},
+				{"sc.push", shortcuts.primary + " + Shift + K"},
 			}},
 			{"settings.shortcuts.grp.files", [][2]string{
-				{"sc.save_file", "Ctrl + S"},
+				{"sc.save_file", shortcuts.primary + " + S"},
 				{"sc.refresh", "F5"},
 			}},
 		}
 
 		query := strings.ToLower(strings.TrimSpace(a.settingsDlg.ShortcutQuery))
+		keyQuery := strings.ReplaceAll(query, " ", "")
 		matchedAny := false
 		for _, grp := range groups {
 			var filtered [][2]string
 			for _, it := range grp.items {
 				label := a.tr.T(it[0])
-				if query == "" || strings.Contains(strings.ToLower(label), query) || strings.Contains(strings.ToLower(it[1]), query) {
+				if query == "" || strings.Contains(strings.ToLower(label), query) || strings.Contains(strings.ReplaceAll(strings.ToLower(it[1]), " ", ""), keyQuery) {
 					filtered = append(filtered, it)
 				}
 			}

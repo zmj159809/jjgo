@@ -65,11 +65,23 @@
 
 ## 快速开始
 
+### 0.7.0-beta.1 桌面公测
+
+| 平台 | 安装方式 |
+| --- | --- |
+| Linux x86-64 | 需要 GTK 3。用包管理器安装 `.deb` 或 `.rpm`，也可将 `.tar.gz` 解压到可写目录后运行 `./jjgo`。Arch 用户将 `PKGBUILD.zip` 解压到同版本 `.tar.gz` 所在目录，在 `PKGBUILD` 旁运行 `makepkg -si`。 |
+| Windows x64 | 运行 `-setup.exe` 安装，或解压 `-portable.zip` 后启动 `jjgo.exe`。公测版尚无 Authenticode 发布者签名。 |
+| macOS Apple Silicon | 打开 `.dmg`，将 `jjgo.app` 拖入“应用程序”，或解压 `.zip`。公测版使用 ad-hoc 签名，尚未公证，系统可能拦截首次启动。 |
+
+安装前可使用随版本发布的 `SHA256SUMS` 核对下载文件。Linux arm64、Windows arm64 和 macOS Intel 目前只做交叉编译检查。
+
 ### 环境要求
 
-- **Go**：`1.27+`，以 [go.mod](go.mod) 为准。
+- **Go** 仅源码构建需要 `1.27.3+`，以 [go.mod](go.mod) 为准。
 - **Jujutsu**：`jj 0.47+`，需要位于 `PATH`，或在「偏好设置 → Jujutsu」中指定路径。
-- **Git**：用于远端操作、纯 Git 仓库检测和评审 ref 存储。
+- **Git** 用于远端操作、纯 Git 仓库检测和评审 ref 存储。
+
+从桌面图标启动时，jjgo 优先沿用已有 `PATH`，再查找 Cargo、Homebrew、Linuxbrew、WinGet、Git for Windows 和 GitHub CLI 等常见安装目录。
 
 ### 开发运行
 
@@ -98,7 +110,18 @@ make release
 make release-signed
 ```
 
-配置、缓存和日志默认保存在程序旁 `data/`；安装版使用 `jjgo` 用户配置目录。欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
+### 维护者合并三端发布包
+
+1. 从同一提交和版本的 Desktop 工作流下载 `jjgo-darwin-arm64-<提交 SHA>`，将其中的 DMG、ZIP、更新归档和 `SHA256SUMS` 一起解压到单独目录。macOS 任务负责原生构建和 `codesign` 验证。
+2. 在 Linux 上准备 NSIS 的 `makensis`，在被忽略的 `.env.release.local` 中设置 `MYGO_UPDATER_PRIVATE_KEY_FILE`，指向仓库外与 `mygo.json` 公钥配对的 Ed25519 私钥。私钥只在本地使用。
+3. 在同一提交执行以下命令，将 `MACOS_RELEASE_DIR` 替换为解压目录。
+
+```sh
+make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEASE_DIR=/path/to/extracted-macos
+(cd build/release && sha256sum -c SHA256SUMS)
+```
+
+核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0-beta.1`，勾选预发布（Pre-release）。
 
 ## 完整功能
 
@@ -120,7 +143,7 @@ make release-signed
   - 插入目标之前：`jj rebase -r <source> -B <target>`
   - 压缩进目标：`jj squash --from <source> --into <target>`
   - 与目标创建多父合并：`jj new <target> <source…>`
-- 多选 2 条提交显示对比与合并横幅；多选 3 条及以上显示 N 父合并，也可使用 `Ctrl+M`。
+- 多选 2 条提交显示对比与合并横幅；多选 3 条及以上显示 N 父合并，也可使用 `Ctrl+M`（macOS 用 `Cmd+Shift+M`）。
 - 拖放支持自动滚动、`Esc` 取消、不可变/根提交源保护、会话内记住上次动作和评审守卫生效。
 
 ### 3. 工作副本与局部变更
@@ -206,7 +229,7 @@ make release-signed
 - UI 字体与等宽字体独立配置，支持自定义字体栈和字号。
 - 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
 - 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
-- **应用自更新**：基于 MyGo 原生 `plugins/updater/native`（无 WebView 依赖），默认并发测速国内镜像池（`ghfast.top`、`gh-proxy.com`、`ghproxy.net`）优选最快可用节点并支持手动替换与保底回退 GitHub 直连；所有更新包强制通过 `mygo.json` 内置 Ed25519 公钥验签与 SHA-256 校验。发布由维护者手动控制，构建时通过 `MYGO_UPDATER_PRIVATE_KEY`（或在被 `.gitignore` 忽略的 `.env.release.local` 中配置 `MYGO_UPDATER_PRIVATE_KEY_FILE` 后执行 `make release-signed`）注入仓库外私钥，也可直接执行 `go tool mygo build -upload` 产出并上传签名更新包。
+- **应用自更新** 支持镜像测速、自定义 HTTPS 镜像和 GitHub 直连回退。公测版按语义版本查找包含当前平台更新清单的更高预发布版或稳定版。升级到稳定版后只接收稳定版。所有更新包和增量补丁都通过 Ed25519 签名和 SHA-256 校验。应用内安装需要可写的安装目录，通过系统包管理器安装到 `/opt` 的用户请用包管理器升级。
 - 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
 - Revset 收藏、最近项目、视图、Diff 布局、9 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
 - 单提交与区间 `diff --summary` / `diff --stat` 并发读取；切换回相同 Diff 跳过重复加载；引用侧栏、未评审计数与操作历史分页均带缓存。
@@ -269,6 +292,8 @@ make docs-assets
 
 ## 快捷键
 
+下表使用 Windows 和 Linux 键位。macOS 将 `Ctrl` 换成 `Cmd`、`Alt` 换成 `Option`，创建合并使用 `Cmd+Shift+M`，保留系统的 `Cmd+M` 最小化操作。
+
 | 快捷键 | 功能 |
 | --- | --- |
 | `Alt+1` / `Alt+2` / `Alt+3` / `Alt+4` / `Alt+5` | 日志 / 工作副本 / 对比 / 操作历史 / 工作区文件 |
@@ -290,7 +315,10 @@ make docs-assets
 ## 数据、评审与安全
 
 - 便携模式把配置、缓存和日志放在可执行文件旁 `data/`；`go run` / `go test` 使用当前工作目录或临时目录。
-- 配置原子写入；损坏的配置不会被静默覆盖。
+- 受管安装版和不可写目录使用系统用户配置与缓存目录下的 `jjgo`。Linux 的 `~/.local/jjgo.app` 也按安装版处理。
+- **Linux 旧版用户重装前请备份 `~/.local/jjgo.app/data/`**。MyGo 的 `install.sh` 会替换整个应用目录。若启动新版时旧数据仍在，jjgo 会将缺失的 `config.json` 和 `reviews/*.json` 复制到用户配置目录，保留原件并跳过已有配置和已迁移的评审。若已重装，可先将备份恢复到原位置再启动。
+- 配置原子写入，损坏的配置不会被静默覆盖。迁移失败时本次会话的配置只读，下次启动重试。
+- 欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
 - 旧版 `data/reviews/<repo_hash>.json` 会在打开仓库时迁移到 Git ref，并保留 `.migrated` 备份。
 - `refs/jjgo/review` 以 Git 对象存储，不会出现在工作区，也不产生代码改动。
 - **不要在工作副本执行 `git checkout refs/jjgo/review`**，否则可能清空工作区并触发误删快照。

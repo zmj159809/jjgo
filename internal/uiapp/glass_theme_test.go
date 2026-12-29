@@ -574,7 +574,7 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	})
 
 	// Open Settings via Ctrl+, and advance past the dialog open animation before inspecting pixels.
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -676,7 +676,7 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		saveLabel, saveValue, saveBackdrop = "In-Window Glass", "in-window", theme.BackdropInWindow
 	}
-	tt.Key(ui.Ctrl, ui.KeyComma)
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Frame()
 	if err := tt.Click("Liquid Glass Dark"); err != nil {
 		t.Fatalf("click Liquid Glass Dark: %v", err)

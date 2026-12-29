@@ -46,7 +46,7 @@ func isConflictUndoInput(ev ui.InputEvent) bool {
 }
 
 func isConflictRedoInput(ev ui.InputEvent) bool {
-	return (ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyY && ev.Mods == ui.Ctrl) ||
+	return (ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyY && (ev.Mods == ui.Ctrl || ev.Mods == ui.Cmd)) ||
 		(ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyZ && (ev.Mods == ui.Ctrl|ui.Shift || ev.Mods == ui.Cmd|ui.Shift)) ||
 		(ev.Kind == ui.InputCommand && ev.Text == "redo")
 }

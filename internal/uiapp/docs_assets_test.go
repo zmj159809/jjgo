@@ -361,7 +361,7 @@ func TestGenerateDocsAssets(t *testing.T) {
 
 	revsetCapture := docsCapture{}
 	revsetCapture.add(tt, 1600*time.Millisecond)
-	tt.Key(ui.Ctrl, ui.KeyF)
+	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("root()")
 	tt.Frame()
 	revsetCapture.add(tt, 900*time.Millisecond)
@@ -428,7 +428,7 @@ func TestGenerateDocsAssets(t *testing.T) {
 	loadDocsView(t, app, tt, queue, p, ViewLog)
 	paletteCapture := docsCapture{}
 	paletteCapture.add(tt, 1200*time.Millisecond)
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyA)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
 	tt.Frame()
 	tt.Advance(220 * time.Millisecond)
 	tt.Frame()

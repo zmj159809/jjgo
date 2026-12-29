@@ -42,10 +42,10 @@ const (
 var errRedirect = errors.New("refusing the redirect")
 
 var defaultGitHubHosts = map[string]bool{
-	"github.com":                         true,
-	"objects.githubusercontent.com":      true,
+	"github.com":                           true,
+	"objects.githubusercontent.com":        true,
 	"release-assets.githubusercontent.com": true,
-	"codeload.github.com":                true,
+	"codeload.github.com":                  true,
 }
 
 var defaultRetries = []time.Duration{time.Second, 3 * time.Second}
@@ -68,6 +68,7 @@ type MirrorProbeResult struct {
 
 // Options 配置 MirrorSource。
 type Options struct {
+	CurrentVersion      string // 首次手动测速时，公测版使用随本版发布的清单。
 	Repo                string
 	Target              string
 	Mirrors             []MirrorPreset
@@ -110,6 +111,7 @@ type MirrorSource struct {
 	activeMirror   string
 	probeResults   []MirrorProbeResult
 	probeAt        time.Time
+	probeFeed      manifestFeed
 }
 
 type stalledBody struct {
@@ -180,6 +182,10 @@ func NewMirrorSource(opts Options) *MirrorSource {
 		stallTimeout:        stallTimeout,
 		now:                 nowFn,
 		retries:             retries,
+	}
+	s.probeFeed = s.feedForTag("latest")
+	if IsPrerelease(opts.CurrentVersion) {
+		s.probeFeed = s.feedForTag("v" + strings.TrimPrefix(opts.CurrentVersion, "v"))
 	}
 	s.SetMirror(opts.Mirror, opts.FallbackDirect)
 	return s
@@ -253,6 +259,13 @@ func (s *MirrorSource) LastProbeResults() []MirrorProbeResult {
 // ProbeMirrors 并发探测内置镜像池的真实清单地址并校验返回包含非空 version 的 JSON。
 // 健康节点按耗时升序排列，失败节点排在末尾；上下文取消时不会污染缓存。
 func (s *MirrorSource) ProbeMirrors(ctx context.Context) []MirrorProbeResult {
+	s.mu.RLock()
+	feed := s.probeFeed
+	s.mu.RUnlock()
+	return s.probeMirrors(ctx, feed)
+}
+
+func (s *MirrorSource) probeMirrors(ctx context.Context, feed manifestFeed) []MirrorProbeResult {
 	s.probeMu.Lock()
 	defer s.probeMu.Unlock()
 
@@ -272,7 +285,7 @@ func (s *MirrorSource) ProbeMirrors(ctx context.Context) []MirrorProbeResult {
 		wg.Add(1)
 		go func(idx int, preset MirrorPreset) {
 			defer wg.Done()
-			results[idx] = s.probeSingleMirror(ctx, preset)
+			results[idx] = s.probeSingleMirror(ctx, preset, feed)
 		}(i, m)
 	}
 	wg.Wait()
@@ -302,6 +315,7 @@ func (s *MirrorSource) ProbeMirrors(ctx context.Context) []MirrorProbeResult {
 		s.mu.Lock()
 		s.probeResults = slices.Clone(results)
 		s.probeAt = s.now()
+		s.probeFeed = feed
 		if s.configGen == gen && mode == MirrorAuto && s.mode == MirrorAuto {
 			s.activeMirror = fastestHealthyMirror(results)
 		}
@@ -312,14 +326,19 @@ func (s *MirrorSource) ProbeMirrors(ctx context.Context) []MirrorProbeResult {
 
 // Manifest 实现 mygo.UpdateSource，按当前策略获取 update-<target>.json。
 func (s *MirrorSource) Manifest(ctx context.Context, prereleases bool) (io.ReadCloser, error) {
+	feed := s.feedForTag("latest")
 	if prereleases {
-		return nil, errors.New("prerelease update channel is not supported by mirror source")
+		var err error
+		feed, err = s.prereleaseManifest(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
-	candidates, err := s.resolveCandidates(ctx)
+	candidates, err := s.resolveCandidates(ctx, feed)
 	if err != nil {
 		return nil, err
 	}
-	body, used, err := s.fetchWithCandidates(ctx, s.manifestURL, candidates, true)
+	body, used, err := s.fetchWithCandidates(ctx, feed.url, candidates, feed.tag)
 	if err != nil {
 		return nil, err
 	}
@@ -332,11 +351,11 @@ func (s *MirrorSource) Open(ctx context.Context, rawURL string) (io.ReadCloser, 
 	if !s.shouldRewrite(rawURL) {
 		return s.httpGetWithRetry(ctx, rawURL, false)
 	}
-	candidates, err := s.resolveCandidates(ctx)
+	candidates, err := s.resolveCandidates(ctx, manifestFeed{})
 	if err != nil {
 		return nil, err
 	}
-	body, used, err := s.fetchWithCandidates(ctx, rawURL, candidates, false)
+	body, used, err := s.fetchWithCandidates(ctx, rawURL, candidates, "")
 	if err != nil {
 		return nil, err
 	}
@@ -350,13 +369,13 @@ func (s *MirrorSource) probeCacheValidLocked(now time.Time) bool {
 	return !s.probeAt.IsZero() && now.Sub(s.probeAt) < s.probeCacheTTL
 }
 
-func (s *MirrorSource) probeSingleMirror(ctx context.Context, preset MirrorPreset) MirrorProbeResult {
+func (s *MirrorSource) probeSingleMirror(ctx context.Context, preset MirrorPreset, feed manifestFeed) MirrorProbeResult {
 	res := MirrorProbeResult{
 		ID:   preset.ID,
 		Name: preset.Name,
 		URL:  preset.URL,
 	}
-	target := rewriteURLWithHosts(s.manifestURL, preset.URL, s.rewriteHosts)
+	target := rewriteURLWithHosts(feed.url, preset.URL, s.rewriteHosts)
 	probeCtx, cancel := context.WithTimeout(ctx, s.probeTimeout)
 	defer cancel()
 
@@ -368,28 +387,32 @@ func (s *MirrorSource) probeSingleMirror(ctx context.Context, preset MirrorPrese
 	}
 	defer body.Close()
 
-	data, err := io.ReadAll(io.LimitReader(body, MaxManifestBytes+1))
-	if err != nil {
+	if _, err := readManifest(body, feed.tag); err != nil {
 		res.Err = err
-		return res
-	}
-	if len(data) > MaxManifestBytes {
-		res.Err = errors.New("manifest exceeds 1 MiB")
-		return res
-	}
-	var payload struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(data, &payload); err != nil {
-		res.Err = fmt.Errorf("invalid manifest JSON: %w", err)
-		return res
-	}
-	if strings.TrimSpace(payload.Version) == "" {
-		res.Err = errors.New("manifest missing version")
 		return res
 	}
 	res.Latency = max(s.now().Sub(start), 0)
 	return res
+}
+
+func readManifest(body io.Reader, tag string) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(body, MaxManifestBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxManifestBytes {
+		return nil, errors.New("manifest exceeds 1 MiB")
+	}
+	var payload struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil || strings.TrimSpace(payload.Version) == "" {
+		return nil, errors.New("invalid manifest JSON")
+	}
+	if (tag == "latest" && IsPrerelease(payload.Version)) || (tag != "latest" && "v"+payload.Version != tag) {
+		return nil, fmt.Errorf("manifest version %q does not match %s", payload.Version, tag)
+	}
+	return data, nil
 }
 
 func (s *MirrorSource) shouldRewrite(rawURL string) bool {
@@ -404,12 +427,15 @@ func (s *MirrorSource) shouldRewrite(rawURL string) bool {
 	return hosts[strings.ToLower(u.Hostname())]
 }
 
-func (s *MirrorSource) resolveCandidates(ctx context.Context) ([]string, error) {
+func (s *MirrorSource) resolveCandidates(ctx context.Context, feed manifestFeed) ([]string, error) {
 	s.mu.RLock()
 	mode := s.mode
 	fixed := s.fixedMirror
 	fallbackDirect := s.fallbackDirect
-	cacheValid := s.probeCacheValidLocked(s.now())
+	if feed.url == "" {
+		feed = s.probeFeed
+	}
+	cacheValid := s.probeCacheValidLocked(s.now()) && feed == s.probeFeed
 	cached := slices.Clone(s.probeResults)
 	hasMirrors := len(s.mirrors) > 0
 	s.mu.RUnlock()
@@ -427,7 +453,7 @@ func (s *MirrorSource) resolveCandidates(ctx context.Context) ([]string, error) 
 
 	// auto 模式：缓存失效或尚未测速时先并发探测内置镜像池。
 	if !cacheValid && hasMirrors {
-		cached = s.ProbeMirrors(ctx)
+		cached = s.probeMirrors(ctx, feed)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -453,7 +479,7 @@ func (s *MirrorSource) resolveCandidates(ctx context.Context) ([]string, error) 
 	return out, nil
 }
 
-func (s *MirrorSource) fetchWithCandidates(ctx context.Context, rawURL string, candidates []string, validateManifest bool) (io.ReadCloser, string, error) {
+func (s *MirrorSource) fetchWithCandidates(ctx context.Context, rawURL string, candidates []string, tag string) (io.ReadCloser, string, error) {
 	var errs []error
 	for i, mirror := range candidates {
 		if err := ctx.Err(); err != nil {
@@ -470,22 +496,11 @@ func (s *MirrorSource) fetchWithCandidates(ctx context.Context, rawURL string, c
 			errs = append(errs, fmt.Errorf("%s: %w", label, err))
 			continue
 		}
-		if validateManifest {
-			data, readErr := io.ReadAll(io.LimitReader(body, MaxManifestBytes+1))
+		if tag != "" {
+			data, readErr := readManifest(body, tag)
 			_ = body.Close()
 			if readErr != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", candidateLabel(mirror), readErr))
-				continue
-			}
-			if len(data) > MaxManifestBytes {
-				errs = append(errs, fmt.Errorf("%s: manifest exceeds 1 MiB", candidateLabel(mirror)))
-				continue
-			}
-			var payload struct {
-				Version string `json:"version"`
-			}
-			if err := json.Unmarshal(data, &payload); err != nil || strings.TrimSpace(payload.Version) == "" {
-				errs = append(errs, fmt.Errorf("%s: invalid manifest JSON", candidateLabel(mirror)))
 				continue
 			}
 			return io.NopCloser(bytes.NewReader(data)), candidateLabel(mirror), nil

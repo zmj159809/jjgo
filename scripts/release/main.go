@@ -24,10 +24,17 @@ const (
 )
 
 type mygoManifest struct {
-	Name    string `json:"name"`
-	Slug    string `json:"slug"`
-	Version string `json:"version"`
-	Out     string `json:"out"`
+	Name       string `json:"name"`
+	Slug       string `json:"slug"`
+	Version    string `json:"version"`
+	Out        string `json:"out"`
+	Identifier string `json:"identifier"`
+	Updates    struct {
+		PublicKey string `json:"publicKey"`
+		GitHub    string `json:"github"`
+		TagPrefix string `json:"tagPrefix"`
+		URL       string `json:"url"`
+	} `json:"updates"`
 }
 
 type releaseArtifact struct {
@@ -38,17 +45,17 @@ type releaseArtifact struct {
 }
 
 type releaseOptions struct {
-	manifest       mygoManifest
-	version        string
-	platforms      string
-	targets        []string
-	buildDir       string
-	outDir         string
-	tags           string
-	skipInstaller  bool
-	packageOnly    bool
-	envFile        string
-	requireSigning bool
+	manifest        mygoManifest
+	version         string
+	macOSReleaseDir string
+	targets         []string
+	buildDir        string
+	outDir          string
+	tags            string
+	skipInstaller   bool
+	packageOnly     bool
+	envFile         string
+	requireSigning  bool
 }
 
 type goFlag struct{ raw, value string }
@@ -72,7 +79,12 @@ func run(args []string) error {
 		return err
 	}
 
-	// 2. 校验目标平台、外部工具及发布输出目录边界。
+	// 2. 环境变量也能启用签名，必须先解析，再校验本机构建和签名边界。
+	signingKey, err := resolveSigningKey(opts.envFile, os.Getenv, opts.requireSigning)
+	if err != nil {
+		return err
+	}
+	opts.requireSigning = signingKey != ""
 	if err := validateReleaseTargets(opts); err != nil {
 		return err
 	}
@@ -82,17 +94,21 @@ func run(args []string) error {
 		}
 	}
 
-	// 3. 解析签名私钥并执行 mygo build（package-only 模式在此结束）。
-	signingKey, err := resolveSigningKey(opts.envFile, os.Getenv, opts.requireSigning)
-	if err != nil {
-		return err
+	// 3. 仅对本地构建的目标执行 mygo build。
+	localTargets := opts.targets
+	if opts.macOSReleaseDir != "" {
+		localTargets = slices.DeleteFunc(slices.Clone(opts.targets), func(target string) bool {
+			return strings.HasPrefix(target, "darwin/")
+		})
 	}
-	if err := runMyGoBuild(opts.version, opts.platforms, opts.buildDir, opts.tags, opts.skipInstaller, signingKey); err != nil || opts.packageOnly {
-		return err
+	if len(localTargets) > 0 {
+		if err := runMyGoBuild(opts.version, strings.Join(localTargets, ","), opts.buildDir, opts.tags, opts.skipInstaller, signingKey); err != nil || opts.packageOnly {
+			return err
+		}
 	}
 
 	// 4. 二次校验输出目录，收集产物、生成 SHA256SUMS 并原子发布。
-	entries, sumsName, err := packageAndPublishRelease(opts)
+	entries, sumsName, err := packageAndPublishRelease(opts, signingKey)
 	if err != nil {
 		return err
 	}
@@ -112,6 +128,7 @@ func parseReleaseOptions(args []string) (releaseOptions, error) {
 	skipInstaller := fsFlags.Bool("skip-installer", false, "skip building the Windows NSIS installer")
 	packageOnly := fsFlags.Bool("package-only", false, "run go tool mygo build only without creating release archives or SHA256SUMS")
 	envFileFlag := fsFlags.String("env-file", "", "optional local env file providing MYGO_UPDATER_PRIVATE_KEY or MYGO_UPDATER_PRIVATE_KEY_FILE")
+	macOSReleaseDir := fsFlags.String("macos-release-dir", "", "import a native macOS release for darwin targets and sign its update locally (requires -require-signing)")
 	requireSigning := fsFlags.Bool("require-signing", false, "fail if no signing key is configured or update manifests are not produced")
 	if err := fsFlags.Parse(args); err != nil {
 		return releaseOptions{}, err
@@ -146,22 +163,22 @@ func parseReleaseOptions(args []string) (releaseOptions, error) {
 	}
 
 	return releaseOptions{
-		manifest:       manifest,
-		version:        ver,
-		platforms:      platforms,
-		targets:        splitPlatforms(platforms),
-		buildDir:       buildDir,
-		outDir:         outDir,
-		tags:           strings.TrimSpace(*tagsFlag),
-		skipInstaller:  *skipInstaller,
-		packageOnly:    *packageOnly,
-		envFile:        strings.TrimSpace(*envFileFlag),
-		requireSigning: *requireSigning,
+		manifest:        manifest,
+		version:         ver,
+		macOSReleaseDir: strings.TrimSpace(*macOSReleaseDir),
+		targets:         splitPlatforms(platforms),
+		buildDir:        buildDir,
+		outDir:          outDir,
+		tags:            strings.TrimSpace(*tagsFlag),
+		skipInstaller:   *skipInstaller,
+		packageOnly:     *packageOnly,
+		envFile:         strings.TrimSpace(*envFileFlag),
+		requireSigning:  *requireSigning,
 	}, nil
 }
 
 func validateReleaseTargets(opts releaseOptions) error {
-	windows := false
+	windows, darwin := false, false
 	for _, target := range opts.targets {
 		goos, arch, ok := strings.Cut(target, "/")
 		if !ok || goos == "" || arch == "" || strings.ContainsAny(goos+arch, `/\\:.`) ||
@@ -169,9 +186,16 @@ func validateReleaseTargets(opts releaseOptions) error {
 			return fmt.Errorf("invalid release platform %q", target)
 		}
 		windows = windows || goos == "windows"
+		darwin = darwin || goos == "darwin"
 	}
 	if len(opts.targets) == 0 {
 		return fmt.Errorf("at least one release platform is required")
+	}
+	if opts.macOSReleaseDir != "" && (!darwin || !opts.requireSigning || opts.packageOnly) {
+		return errors.New("-macos-release-dir needs a darwin target and -require-signing, without -package-only")
+	}
+	if darwin && opts.requireSigning && runtime.GOOS != "darwin" && opts.macOSReleaseDir == "" {
+		return errors.New("signed macOS releases require a native macOS build: provide -macos-release-dir")
 	}
 	if windows && !opts.skipInstaller && runtime.GOOS != "windows" {
 		if _, err := exec.LookPath("makensis"); err != nil {
@@ -181,7 +205,7 @@ func validateReleaseTargets(opts releaseOptions) error {
 	return nil
 }
 
-func packageAndPublishRelease(opts releaseOptions) ([]releaseArtifact, string, error) {
+func packageAndPublishRelease(opts releaseOptions, signingKey string) ([]releaseArtifact, string, error) {
 	if err := validateOutputDir(opts.outDir, opts.buildDir, opts.targets); err != nil {
 		return nil, "", err
 	}
@@ -201,6 +225,14 @@ func packageAndPublishRelease(opts releaseOptions) ([]releaseArtifact, string, e
 	var artifacts []string
 	for _, target := range opts.targets {
 		goos, goarch, _ := strings.Cut(target, "/")
+		if goos == "darwin" && opts.macOSReleaseDir != "" {
+			files, err := importMacOSRelease(opts, goarch, staging, signingKey)
+			if err != nil {
+				return nil, "", err
+			}
+			artifacts = append(artifacts, files...)
+			continue
+		}
 		stageDir := filepath.Join(opts.buildDir, goos+"-"+goarch)
 		targetArtifacts, err := collectTargetArtifacts(opts.manifest.Name, slug, opts.version, goos, goarch, stageDir, staging, opts.skipInstaller)
 		if err != nil {
@@ -214,10 +246,8 @@ func packageAndPublishRelease(opts releaseOptions) ([]releaseArtifact, string, e
 
 	slices.Sort(artifacts)
 	artifacts = slices.Compact(artifacts)
-	if opts.requireSigning {
-		if err := validateSignedManifests(opts.targets, artifacts); err != nil {
-			return nil, "", err
-		}
+	if err := verifyUpdates(opts, staging); err != nil {
+		return nil, "", err
 	}
 	sumsPath, entries, err := writeSHA256SUMS(staging, artifacts)
 	if err != nil {
@@ -470,21 +500,6 @@ func readSigningKeyFile(path string) (string, error) {
 	return key, nil
 }
 
-func validateSignedManifests(targets, artifacts []string) error {
-	names := make(map[string]struct{}, len(artifacts))
-	for _, a := range artifacts {
-		names[filepath.Base(a)] = struct{}{}
-	}
-	for _, target := range targets {
-		goos, goarch, _ := strings.Cut(target, "/")
-		manifestName := fmt.Sprintf("update-%s-%s.json", goos, goarch)
-		if _, ok := names[manifestName]; !ok {
-			return fmt.Errorf("missing signed update manifest %s (ensure signing key matches mygo.json)", manifestName)
-		}
-	}
-	return nil
-}
-
 func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir string, skipInstaller bool) ([]string, error) {
 	var out []string
 	switch goos {
@@ -517,6 +532,18 @@ func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir s
 		out = append(out, portableZip)
 
 	case "darwin":
+		// A keyless MyGo build on macOS omits the update tarball. Archive
+		// the signed bundle before Actions can strip modes and symlinks.
+		archive := fmt.Sprintf("%s-%s-darwin-%s.tar.gz", slug, ver, goarch)
+		if runtime.GOOS == "darwin" && !fileExists(filepath.Join(stageDir, archive)) {
+			dst := filepath.Join(outDir, archive)
+			cmd := exec.Command("/usr/bin/tar", "-czf", dst, "-C", stageDir, appName+".app")
+			cmd.Env = append(os.Environ(), "COPYFILE_DISABLE=1")
+			if output, err := cmd.CombinedOutput(); err != nil {
+				return nil, fmt.Errorf("archive macOS bundle: %w: %s", err, output)
+			}
+			out = append(out, dst)
+		}
 		dmgs, _ := filepath.Glob(filepath.Join(stageDir, "*.dmg"))
 		for _, dmg := range dmgs {
 			dst := filepath.Join(outDir, fmt.Sprintf("%s-%s-darwin-%s.dmg", slug, ver, goarch))
@@ -535,7 +562,23 @@ func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir s
 		}
 
 	case "linux":
-		for _, pattern := range []string{"*.deb", "*.rpm", "*.tar.gz"} {
+		if pkg := filepath.Join(stageDir, "PKGBUILD"); fileExists(pkg) {
+			// MyGo's recipe needs the icons next to the separately published tarball.
+			sources := []zipSource{{Src: pkg, Name: "PKGBUILD"}}
+			icons, err := filepath.Glob(filepath.Join(stageDir, slug+"-*[0-9]x[0-9]*.png"))
+			if err != nil {
+				return nil, err
+			}
+			for _, icon := range icons {
+				sources = append(sources, zipSource{Src: icon, Name: filepath.Base(icon)})
+			}
+			recipe := filepath.Join(outDir, fmt.Sprintf("%s-%s-linux-%s-PKGBUILD.zip", slug, ver, goarch))
+			if err := writePortableZip(recipe, sources); err != nil {
+				return nil, err
+			}
+			out = append(out, recipe)
+		}
+		for _, pattern := range []string{"*.deb", "*.rpm"} {
 			matches, _ := filepath.Glob(filepath.Join(stageDir, pattern))
 			for _, src := range matches {
 				dst := filepath.Join(outDir, filepath.Base(src))
@@ -555,8 +598,7 @@ func collectTargetArtifacts(appName, slug, ver, goos, goarch, stageDir, outDir s
 	return out, nil
 }
 
-// collectUpdateArtifacts 收集 mygo build 在签名模式下生成的自更新清单、归档与增量补丁。
-// 未配置签名私钥的本地构建不生成这些文件，因此缺省时静默跳过。
+// collectUpdateArtifacts 收集 MyGo 生成的归档、签名更新清单与增量补丁。
 func collectUpdateArtifacts(goos, goarch, stageDir, outDir string) ([]string, error) {
 	patterns := []string{
 		fmt.Sprintf("update-%s-%s.json", goos, goarch),
@@ -680,7 +722,7 @@ func writeSHA256SUMS(outDir string, paths []string) (string, []releaseArtifact, 
 		if err != nil {
 			return "", nil, err
 		}
-		entries = append(entries, releaseArtifact{Name: name, Path: p, Size: size, SHA256: sum})
+		entries = append(entries, releaseArtifact{Name: name, Path: p, Size: size, SHA256: hex.EncodeToString(sum)})
 	}
 	slices.SortFunc(entries, func(a, b releaseArtifact) int {
 		return strings.Compare(a.Name, b.Name)
@@ -810,18 +852,18 @@ func expandUserPath(path string) (string, error) {
 	return path, nil
 }
 
-func fileSHA256AndSize(path string) (string, int64, error) {
+func fileSHA256AndSize(path string) ([]byte, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", 0, err
+		return nil, 0, err
 	}
 	defer f.Close()
 	h := sha256.New()
 	n, err := io.Copy(h, f)
 	if err != nil {
-		return "", 0, err
+		return nil, 0, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), n, nil
+	return h.Sum(nil), n, nil
 }
 
 func copyFile(src, dst string, mode os.FileMode) error {

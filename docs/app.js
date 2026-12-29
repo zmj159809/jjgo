@@ -140,7 +140,7 @@
       "themes.opt.density": "紧凑 / 标准 / 宽松",
       "shortcuts.kicker": "KEYBOARD FIRST",
       "shortcuts.title": "快捷键与命令面板",
-      "shortcuts.description": "在应用内按 Ctrl+Shift+A 或 Ctrl+P 打开模糊命令面板，也可以在下表即时搜索。",
+      "shortcuts.description": "按 Ctrl+Shift+A 或 Ctrl+P 打开命令面板。macOS 上用 Cmd 代替 Ctrl、Option 代替 Alt，创建合并用 Cmd+Shift+M。",
       "shortcuts.title.table": "完整快捷键索引",
       "architecture.kicker": "NATIVE ARCHITECTURE",
       "architecture.title": "Go 逻辑、原生 GPU 界面与清晰的模块边界",
@@ -148,7 +148,7 @@
       "architecture.link": "查看完整 ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "源码运行、桌面打包与无头回归测试",
-      "quickstart.description": "配置和缓存默认保存在程序旁边的 data/，仓库测试使用隔离的临时 jj 配置。",
+      "quickstart.description": "公测支持 Linux x86-64（GTK 3）、Windows x64 和 macOS Apple Silicon。便携版使用程序旁的 data/，安装版使用系统用户目录。重装前请备份旧版 ~/.local/jjgo.app/data/，新版启动时会从这里补齐缺失的配置和评审。",
       "data.kicker": "DATA & SAFETY",
       "data.title": "评审记录零工作区污染",
       "data.description": "评审数据存储在 refs/jjgo/review 的 Git 对象中，不会检出到工作区，也不会产生代码改动。",
@@ -208,7 +208,7 @@
       "themes.opt.density": "Compact / Comfortable / Spacious",
       "shortcuts.kicker": "KEYBOARD FIRST",
       "shortcuts.title": "Shortcuts and command palette",
-      "shortcuts.description": "Press Ctrl+Shift+A or Ctrl+P inside jjgo for the fuzzy command palette, or filter the complete index below.",
+      "shortcuts.description": "Press Ctrl+Shift+A or Ctrl+P to open the command palette. On macOS use Cmd for Ctrl and Option for Alt. Use Cmd+Shift+M to merge.",
       "shortcuts.title.table": "Complete shortcut index",
       "architecture.kicker": "NATIVE ARCHITECTURE",
       "architecture.title": "Go logic, native GPU UI, and clear module boundaries",
@@ -216,7 +216,7 @@
       "architecture.link": "Read the full ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "Run from source, package the desktop app, and run headless regressions",
-      "quickstart.description": "Configuration and cache live beside the binary in data/ by default; repository tests use isolated temporary jj configuration.",
+      "quickstart.description": "The beta targets Linux x86-64 (GTK 3), Windows x64 and Apple silicon Macs. Portable builds use data/ beside the executable. Installed builds use system user directories. Back up ~/.local/jjgo.app/data/ before reinstalling. On launch, jjgo copies missing settings and reviews from there.",
       "data.kicker": "DATA & SAFETY",
       "data.title": "Zero-pollution review storage",
       "data.description": "Review records live as Git objects under refs/jjgo/review and are never checked out into the working copy.",
@@ -260,7 +260,7 @@
     { titleZh: "双侧行级选择与三态文件树", titleEn: "Dual-Side Line Select & Tri-State Tree", descZh: "双栏 Diff 支持双侧逐行勾选并与左侧三态文件树双向同步，支持整文件与部分选中行混合提交。", descEn: "Split Diff supports dual-side line selection synced with a tri-state WC tree, enabling mixed full-file and partial-line commits." },
     { titleZh: "对比筛选、重命名历史与 fix/revert", titleEn: "Compare Filters, History & fix/revert", descZh: "对比视图支持路径/状态筛选；文件历史沿 R/C 追踪并分页；日志右键新增带命令预览的 jj fix 与 jj revert。", descEn: "Compare adds path/status filters; file history follows R/C renames with paging; Log adds previewed jj fix and jj revert actions." },
     { titleZh: "分栏持久化与按需操作历史", titleEn: "Split Persistence & Lazy Op Log", descZh: "9 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Nine split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." },
-    { titleZh: "签名自更新与国内镜像测速", titleEn: "Signed Self-Updates & Mirror Probing", descZh: "内置 MyGo 原生更新弹窗（零 WebView 依赖），默认并发测速国内镜像池并支持手动替换与回退 GitHub 直连，全程强制 Ed25519 验签。", descEn: "Uses MyGo's native updater window (no WebView) with concurrent domestic mirror probing, custom HTTPS mirror override, default-on GitHub fallback, and Ed25519 signature verification." }
+    { titleZh: "签名自更新与国内镜像测速", titleEn: "Signed Self-Updates & Mirror Probing", descZh: "公测版可升级到更新的预发布版或稳定版，稳定版只接收稳定版。支持镜像测速和直连回退，更新包强制通过 Ed25519 验签。系统包请用包管理器升级。", descEn: "Beta builds discover newer prereleases and stable versions. Stable builds follow stable releases only. Updates use mirror probing, direct fallback and Ed25519 verification. Upgrade system packages with your package manager." }
   ];
 
   const DEMOS = [
@@ -344,8 +344,8 @@
       titleEn: "Commit Graph, Change IDs & Revsets",
       descZh: "多泳道 DAG、当前工作区高亮、最短唯一 Change ID、不可变与分歧状态，以及搜索/预设/收藏三类筛选。",
       descEn: "Multi-lane DAG, Current Workspace highlight, shortest unique Change IDs, immutable/divergent states, and search/preset/favorite filters.",
-      bulletsZh: ["all()、mine()、conflicts()、::@ 预设与 diff_contains() 内容搜索", "命名保存、编辑和复用 Revset 收藏，点击或回车触发", "节点拖放执行 rebase、插入、squash、合并", "多选 2 个及以上按 Ctrl+M 创建 N 父合并"],
-      bulletsEn: ["all(), mine(), conflicts(), ::@ presets, and diff_contains() search", "Named, editable Revset favorites applied on click or Enter", "Drag nodes for rebase, insert, squash, or merge", "Select 2+ revisions and press Ctrl+M for an N-parent merge"],
+      bulletsZh: ["all()、mine()、conflicts()、::@ 预设与 diff_contains() 内容搜索", "命名保存、编辑和复用 Revset 收藏，点击或回车触发", "节点拖放执行 rebase、插入、squash、合并", "选择至少两条提交后按 Ctrl+M 创建合并，macOS 使用 Cmd+Shift+M"],
+      bulletsEn: ["all(), mine(), conflicts(), ::@ presets, and diff_contains() search", "Named, editable Revset favorites applied on click or Enter", "Drag nodes for rebase, insert, squash, or merge", "Select 2+ revisions and press Ctrl+M to merge (Cmd+Shift+M on macOS)"],
       tags: ["DAG", "Revset", "Ctrl+M"]
     },
     {
@@ -561,8 +561,13 @@ make package
 # GitHub release artifacts
 make release
 
-# Signed GitHub release artifacts (local gitignored .env.release.local or env key)
-make release-signed`
+# Linux: .deb, .rpm, tar.gz or PKGBUILD.zip with the matching tar.gz
+# Windows: NSIS installer or ZIP, without Authenticode
+# macOS: DMG or ZIP, ad-hoc signed, without notarization
+
+# On Linux with makensis and MYGO_UPDATER_PRIVATE_KEY_FILE in .env.release.local
+# Extract the matching Desktop workflow artifact to a separate directory
+make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEASE_DIR=/path/to/extracted-macos`
     },
     {
       id: "test",
@@ -595,8 +600,8 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
   ];
 
   const REQUIREMENTS = [
-    { name: "Go", detailZh: "1.27+，版本以 go.mod 为准", detailEn: "1.27+, as declared in go.mod" },
-    { name: "Jujutsu", detailZh: "jj 0.47+，位于 PATH 或在设置中指定", detailEn: "jj 0.47+ in PATH or configured in Preferences" },
+    { name: "Go", detailZh: "源码构建需要 1.27.3+", detailEn: "1.27.3+ for source builds" },
+    { name: "Jujutsu", detailZh: "jj 0.47+，自动查找常用安装目录，也可在设置中指定", detailEn: "jj 0.47+ in PATH or common install directories, or set the path in Preferences" },
     { name: "Git", detailZh: "远端操作、Git-only 检测与评审 ref 存储", detailEn: "Remotes, Git-only detection, and review-ref storage" }
   ];
 
@@ -888,7 +893,8 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
     root.innerHTML = "";
     SHORTCUTS.forEach((shortcut) => {
       const desc = state.lang === "zh" ? shortcut.zh : shortcut.en;
-      const matches = !query || shortcut.keys.toLowerCase().includes(query) || desc.toLowerCase().includes(query);
+      const macKeys = shortcut.keys === "Ctrl+M" ? "Cmd+Shift+M" : shortcut.keys.replaceAll("Ctrl", "Cmd").replaceAll("Alt", "Option");
+      const matches = !query || shortcut.keys.toLowerCase().includes(query) || macKeys.toLowerCase().includes(query) || desc.toLowerCase().includes(query);
       const row = document.createElement("div");
       row.className = "shortcut-row" + (matches ? "" : " hidden");
       row.innerHTML = `<span>${desc}</span><kbd>${shortcut.keys}</kbd>`;

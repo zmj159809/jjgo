@@ -1,12 +1,19 @@
 {
   "name": "jjgo",
   "identifier": "io.github.zmj159809.jjgo",
-  "version": "0.6.1",
+  "version": "0.7.0-beta.1",
   "icon": "resources/icon.png",
   "out": "build",
   "updates": {
     "publicKey": "0oi7VkI3/cqWiwSojgziLH0tzPiuVbhQBr5FCyCIXMs=",
     "github": "zmj159809/jjgo"
+  },
+  "linux": {
+    "webview": false,
+    "command": "jjgo",
+    "categories": ["Development", "RevisionControl"],
+    "comment": "Desktop client for Jujutsu",
+    "depends": {"deb": ["git"], "rpm": ["git"], "arch": ["git"]}
   },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }

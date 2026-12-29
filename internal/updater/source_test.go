@@ -176,7 +176,7 @@ func TestAutoFallbackToDirectAndDisabledFallbackErrors(t *testing.T) {
 	}
 }
 
-func TestManifestRejectsPrereleaseAndRefusesInsecureRedirect(t *testing.T) {
+func TestManifestRejectsUnknownReleaseFeedAndInsecureRedirect(t *testing.T) {
 	t.Parallel()
 	src := NewMirrorSource(Options{
 		ManifestURL: "https://example.invalid/update-windows-amd64.json",
@@ -184,7 +184,7 @@ func TestManifestRejectsPrereleaseAndRefusesInsecureRedirect(t *testing.T) {
 		Retries:     []time.Duration{},
 	})
 	if _, err := src.Manifest(context.Background(), true); err == nil {
-		t.Fatal("expected prerelease=true to fail")
+		t.Fatal("expected a non-GitHub feed to reject prerelease discovery")
 	}
 
 	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -179,7 +179,7 @@ func TestRemotesDialogEntryFromPushAndPalette(t *testing.T) {
 	tt.Frame()
 
 	// 通过命令面板打开。
-	tt.Key(ui.Ctrl|ui.Shift, ui.KeyA)
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
 	tt.Frame()
 	if !app.cmdPaletteOpen {
 		t.Fatal("Command Palette did not open")

@@ -65,10 +65,10 @@ func (a *App) ViewHeaderLeading(c *ui.Context) {
 			}
 			a.renderRecentReposMenuSection(m)
 			m.Separator()
-			if m.Item(a.tr.T("toolbar.settings") + "  (Ctrl+,)").Chosen() {
+			if m.Item(a.tr.T("toolbar.settings") + "  (" + shortcuts.primary + "+,)").Chosen() {
 				a.openSettingsDialog(SettingsTabAppearance)
 			}
-			if m.Item(a.tr.T("toolbar.commands") + "  (Ctrl+Shift+A)").Chosen() {
+			if m.Item(a.tr.T("toolbar.commands") + "  (" + shortcuts.primary + "+Shift+A)").Chosen() {
 				a.openCommandPalette()
 			}
 			if m.Item(a.tr.T("settings.tab.shortcuts")).Chosen() {
@@ -126,13 +126,14 @@ func (a *App) ViewHeaderActions(c *ui.Context) {
 	cmdBtn := components.Button(c.Key("header-cmd-palette"), "", components.ButtonGhost).
 		Height(28).Padding(0, t.Space(1.75)).
 		Label(a.tr.T("toolbar.commands")).
-		Tooltip(a.tr.T("toolbar.commands") + " (Ctrl+Shift+A)")
+		Tooltip(a.tr.T("toolbar.commands") + " (" + shortcuts.primary + "+Shift+A)")
 	a.styleCapsule(c, cmdBtn, pillRadius, t.Surface, true).Children(func() {
 		ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
 			components.Icon(c, lucide.Search()).Size(13, 13).TextColor(t.TextMuted)
-			if width >= 960 {
+			bar := c.TitleBar()
+			if width-bar.Left-bar.Right >= 960 {
 				components.Text(c, a.tr.T("toolbar.commands")).FontSize(12).TextColor(t.TextMuted).SingleLine()
-				components.Text(c, "Ctrl+Shift+A").Font(a.theme.MonoFont.Family).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
+				components.Text(c, shortcuts.primary+"+Shift+A").Font(a.theme.MonoFont.Family).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
 			}
 		})
 	})
@@ -327,7 +328,7 @@ func (a *App) toolbarIcon(c *ui.Context, name string, icon *ui.SVG, disabled boo
 	label := a.tr.T("toolbar." + name)
 	tooltip := label
 	if name == "settings" {
-		tooltip += " (Ctrl+,)"
+		tooltip += " (" + shortcuts.primary + "+,)"
 	}
 	components.Button(c.Key("btn-"+name), "", components.ButtonGhost).
 		Size(28, 28).Padding(0).Center().Radius(pillRadius).Disabled(disabled).Label(label).Tooltip(tooltip).
