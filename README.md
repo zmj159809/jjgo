@@ -6,7 +6,7 @@
 <h1 align="center">jjgo</h1>
 
 <p align="center">
-  <strong>基于 Go、MyGo 与 Onevra 构建的原生 Jujutsu 桌面客户端</strong>
+  <strong>基于 Go、MyGo 与 Onevra 构建的跨平台原生 Jujutsu 桌面客户端（Windows / macOS / Linux 三端通用）</strong>
 </p>
 
 <p align="center">
@@ -65,13 +65,13 @@
 
 ## 快速开始
 
-### 0.7.0-beta.2 桌面公测
+### 0.7.0 正式版
 
 | 平台 | 安装方式 |
 | --- | --- |
 | Linux x86-64 | 需要 GTK 3。用包管理器安装 `.deb` 或 `.rpm`，也可将 `.tar.gz` 解压到可写目录后运行 `./jjgo`。Arch 用户将 `PKGBUILD.zip` 解压到同版本 `.tar.gz` 所在目录，在 `PKGBUILD` 旁运行 `makepkg -si`。 |
-| Windows x64 | 运行 `-setup.exe` 安装，或解压 `-portable.zip` 后启动 `jjgo.exe`。公测版尚无 Authenticode 发布者签名。 |
-| macOS Apple Silicon | 打开 `.dmg`，将 `jjgo.app` 拖入“应用程序”，或解压 `.zip`。公测版使用 ad-hoc 签名，尚未公证，系统可能拦截首次启动。 |
+| Windows x64 | 运行 `-setup.exe` 安装，或解压 `-portable.zip` 后启动 `jjgo.exe`。当前版本尚无 Authenticode 发布者签名。 |
+| macOS Apple Silicon | 打开 `.dmg`，将 `jjgo.app` 拖入“应用程序”，或解压 `.zip`。当前版本使用 ad-hoc 签名，尚未公证，系统可能拦截首次启动。 |
 
 安装前可使用随版本发布的 `SHA256SUMS` 核对下载文件。Linux arm64、Windows arm64 和 macOS Intel 目前只做交叉编译检查。
 
@@ -128,7 +128,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 (cd build/release && sha256sum -c SHA256SUMS)
 ```
 
-核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0-beta.2`，勾选预发布（Pre-release）。
+核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0`。
 
 ## 完整功能
 
