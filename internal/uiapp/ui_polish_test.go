@@ -113,18 +113,17 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 				newDiffPopoutTestProject(t, app)
 				app.pushToast(components.ToastInfo, "Background status notification message")
 				shell := newWindowShell(WindowShellOptions{
-					Title:         "jjgo",
-					Width:         tc.w,
-					Height:        tc.h,
-					Translator:    app.tr,
-					Theme:         app.ResolveFrameTheme,
-					UseBackdrop:   app.UsesWindowBackdrop,
-					InWindowGlass: app.InWindowGlass,
-					HeaderLeading: app.ViewHeaderLeading,
-					HeaderActions: app.ViewHeaderActions,
-					Content:       app.ViewContent,
-					Toasts:        components.ToastOptions{Placement: components.ToastTopEnd},
-					ToastInset:    app.ViewToastInset,
+					Title:           "jjgo",
+					Width:           tc.w,
+					Height:          tc.h,
+					Translator:      app.tr,
+					Theme:           app.ResolveFrameTheme,
+					PaintBackground: app.PaintWindowBackground,
+					HeaderLeading:   app.ViewHeaderLeading,
+					HeaderActions:   app.ViewHeaderActions,
+					Content:         app.ViewContent,
+					Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+					ToastInset:      app.ViewToastInset,
 				})
 				shell.host = &stubWindowShellHost{title: "jjgo"}
 				tt := ui.NewTester(shell.View, tc.w, tc.h)
@@ -281,18 +280,17 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 		newDiffPopoutTestProject(t, app)
 		app.openDiffPopout()
 		shell := newWindowShell(WindowShellOptions{
-			Title:         "jjgo",
-			Width:         1280,
-			Height:        820,
-			Translator:    app.tr,
-			Theme:         app.ResolveFrameTheme,
-			UseBackdrop:   app.UsesWindowBackdrop,
-			InWindowGlass: app.InWindowGlass,
-			HeaderLeading: app.ViewHeaderLeading,
-			HeaderActions: app.ViewHeaderActions,
-			Content:       app.ViewContent,
-			Toasts:        components.ToastOptions{Placement: components.ToastTopEnd},
-			ToastInset:    app.ViewToastInset,
+			Title:           "jjgo",
+			Width:           1280,
+			Height:          820,
+			Translator:      app.tr,
+			Theme:           app.ResolveFrameTheme,
+			PaintBackground: app.PaintWindowBackground,
+			HeaderLeading:   app.ViewHeaderLeading,
+			HeaderActions:   app.ViewHeaderActions,
+			Content:         app.ViewContent,
+			Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+			ToastInset:      app.ViewToastInset,
 		})
 		shell.host = &stubWindowShellHost{title: "jjgo"}
 		tt := ui.NewTester(shell.View, 1280, 820)

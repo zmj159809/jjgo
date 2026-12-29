@@ -14,67 +14,104 @@ const (
 	barRadius   = float32(17)
 )
 
-func (a *App) isLiquidGlass() bool {
-	return a.theme.Chrome == theme.ChromeLiquidGlass
+// backdropPreference 将旧配置映射到当前平台的选项，预览和保存前保留原配置值。
+func backdropPreference(value string) string {
+	if runtime.GOOS == "darwin" {
+		switch value {
+		case "", string(theme.BackdropSystem), string(theme.BackdropInWindow):
+			return string(theme.BackdropTabbed)
+		}
+	} else {
+		switch value {
+		case string(theme.BackdropTabbed):
+			return ""
+		case string(theme.BackdropSystem):
+			return string(theme.BackdropAcrylic)
+		}
+	}
+	return value
 }
 
 func (a *App) effectiveWindowBackdrop() theme.WindowBackdrop {
 	if a.reduceTransparency {
 		return theme.BackdropNone
 	}
-	mode := theme.Resolve(a.cfg.ThemeID, true).EffectiveBackdrop(a.cfg.WindowBackdrop)
-	// Linux 的材质偏好在其他平台使用默认系统材质。
-	if !inWindowGlassSupported() && (mode == theme.BackdropSystem || mode == theme.BackdropInWindow) {
-		return theme.BackdropTabbed
-	}
-	return mode
+	return theme.Resolve(a.cfg.ThemeID, true).EffectiveBackdrop(backdropPreference(a.cfg.WindowBackdrop))
 }
 
-// Wayland 和 X11 只负责模糊，应用按主题加底色以保持文字对比度。
-func windowBackdropTint(c *ui.Context) ui.Color {
-	if c.Vibrancy() {
+// frameBackdrop 只使用当前帧的主题和实际可用的材质。系统能力变化时保留用户的选择。
+func (a *App) frameBackdrop(c *ui.Context) theme.WindowBackdrop {
+	mode := a.theme.WindowBackdrop
+	if mode == theme.BackdropNone || mode == theme.BackdropInWindow || c.Vibrancy() || a.desktopBlurActive {
+		return mode
+	}
+	if runtime.GOOS == "darwin" {
+		return theme.BackdropNone
+	}
+	return theme.BackdropInWindow
+}
+
+func (a *App) glassChrome(c *ui.Context) bool {
+	return a.frameBackdrop(c) != theme.BackdropNone
+}
+
+// macOS 的「仅窗口内玻璃」保留玻璃控件，Windows 和 Linux 的「不透明」使用纯色控件。
+func (a *App) glassControls(c *ui.Context) bool {
+	if runtime.GOOS == "darwin" {
+		return a.theme.Chrome == theme.ChromeLiquidGlass && !a.reduceTransparency
+	}
+	return a.glassChrome(c)
+}
+
+func (a *App) UsesWindowBackdrop(c *ui.Context) bool {
+	mode := a.frameBackdrop(c)
+	return mode != theme.BackdropNone && mode != theme.BackdropInWindow
+}
+
+// PaintWindowBackground 在原生窗口和独立视图中使用相同的底色和透光层次。
+func (a *App) PaintWindowBackground(c *ui.Context) {
+	mode := a.frameBackdrop(c)
+	switch mode {
+	case theme.BackdropNone:
+		c.Root().Background(c.Theme().Background)
+	case theme.BackdropInWindow:
+		c.Root().Background(ui.Transparent)
+		paintInWindowGlassWallpaper(c)
+	default:
+		c.Root().Background(windowBackdropTint(c.Theme(), mode))
+	}
+}
+
+func windowBackdropTint(t *ui.Theme, mode theme.WindowBackdrop) ui.Color {
+	if runtime.GOOS == "darwin" {
 		return ui.Transparent
 	}
-	return c.Theme().Background.Alpha(0.64)
-}
-
-func inWindowGlassSupported() bool {
-	return runtime.GOOS != "windows" && runtime.GOOS != "darwin"
-}
-
-// glassChrome 报告当前帧 chrome 是否处于液态玻璃态（面板不再画不透明底色）：液态玻璃主题、
-// 窗口背景材质未设为关闭、用户未开启降低透明度，且当前环境画得出玻璃（有系统材质，或可自绘窗口内玻璃）。
-func (a *App) glassChrome(c *ui.Context) bool {
-	if !a.isLiquidGlass() ||
-		a.effectiveWindowBackdrop() == theme.BackdropNone ||
-		c.Preferences().ReduceTransparency {
-		return false
+	// 自动档介于云母与毛玻璃之间。浅色底略厚，避免深色壁纸降低文字对比度。
+	opacity := float32(0.72)
+	switch mode {
+	case theme.BackdropMica:
+		opacity = 0.86
+	case theme.BackdropAcrylic:
+		opacity = 0.59
 	}
-	return c.Vibrancy() || inWindowGlassSupported()
-}
-
-// UsesWindowBackdrop 表示窗口背景由桌面合成器或系统原生材质提供。
-func (a *App) UsesWindowBackdrop(c *ui.Context) bool {
-	return a.glassChrome(c) && (c.Vibrancy() || a.desktopBlurActive)
-}
-
-// InWindowGlass 在显式选择窗口内玻璃或桌面无法提供模糊时使用自绘壁纸。
-func (a *App) InWindowGlass(c *ui.Context) bool {
-	return a.glassChrome(c) && !c.Vibrancy() && !a.desktopBlurActive
+	if !t.Dark {
+		opacity += 0.06
+	}
+	return t.Background.Alpha(opacity)
 }
 
 func (a *App) applyGlassPanel(c *ui.Context, el ui.Element, opaque ui.Color) ui.Element {
-	switch {
-	case a.UsesWindowBackdrop(c):
-		return el
-	case a.InWindowGlass(c):
+	switch a.frameBackdrop(c) {
+	case theme.BackdropNone:
+		return el.Background(opaque)
+	case theme.BackdropInWindow:
 		return el.Background(ui.Transparent).Material(glass.Glass{
 			Style:   glass.Regular,
 			Tint:    a.glassTint(false),
 			Clarity: a.theme.GlassClarity,
 		})
 	default:
-		return el.Background(opaque)
+		return el
 	}
 }
 
@@ -148,15 +185,14 @@ func (a *App) glassTint(backdropActive bool) ui.Color {
 		return ui.RGBA(56, 56, 60, 0.40)
 	}
 	if backdropActive {
-		// Over transparent DWM/AppKit regions the swap-chain pixel beneath glass is (0,0,0,0),
-		// so Light mode uses a stronger white frost tint to keep capsules luminous and legible.
+		// 浅色胶囊使用较强的白色染色，保持标题栏按钮清晰。
 		return ui.RGBA(255, 255, 255, 0.78)
 	}
 	return ui.RGBA(255, 255, 255, 0.32)
 }
 
 func (a *App) styleCapsule(c *ui.Context, el ui.Element, radius float32, bg ui.Color, interactive bool) ui.Element {
-	if a.isLiquidGlass() {
+	if a.glassControls(c) {
 		return el.Background(ui.Transparent).Border(0, ui.Transparent).Radius(radius).Material(glass.Glass{
 			Style:       glass.Regular,
 			Tint:        a.glassTint(a.UsesWindowBackdrop(c)),

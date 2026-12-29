@@ -215,20 +215,19 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		},
 	})
 	shell := newWindowShell(WindowShellOptions{
-		Title:         "jjgo",
-		Width:         1280,
-		Height:        820,
-		MinWidth:      960,
-		MinHeight:     640,
-		StateKey:      "main",
-		Translator:    tr,
-		Theme:         app.ResolveFrameTheme,
-		UseBackdrop:   app.UsesWindowBackdrop,
-		InWindowGlass: app.InWindowGlass,
-		HeaderLeading: app.ViewHeaderLeading,
-		HeaderActions: app.ViewHeaderActions,
-		Content:       app.ViewContent,
-		Toasts:        components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
+		Title:           "jjgo",
+		Width:           1280,
+		Height:          820,
+		MinWidth:        960,
+		MinHeight:       640,
+		StateKey:        "main",
+		Translator:      tr,
+		Theme:           app.ResolveFrameTheme,
+		PaintBackground: app.PaintWindowBackground,
+		HeaderLeading:   app.ViewHeaderLeading,
+		HeaderActions:   app.ViewHeaderActions,
+		Content:         app.ViewContent,
+		Toasts:          components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
 	})
 	host := &stubWindowShellHost{title: "jjgo"}
 	shell.host = host
@@ -259,14 +258,15 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		t.Fatalf("classic ThemeSystem titlebar pixel = %v, want opaque A=255", px)
 	}
 
-	// Transition 2: switch to ThemeLiquidGlass -> BackdropTabbed, transparent titlebar root pixel.
+	// Transition 2: switch to ThemeLiquidGlass -> BackdropTabbed, tinted titlebar.
 	app.setTheme(theme.ThemeLiquidGlass)
 	tt.Frame()
 	if len(synced) != 2 || synced[1] != theme.BackdropTabbed {
 		t.Fatalf("after ThemeLiquidGlass sync = %v, want [none tabbed]", synced)
 	}
-	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
-		t.Fatalf("Liquid Glass + Vibrancy titlebar pixel = %v, want transparent A=0", px)
+	autoAlpha := tt.Image().RGBAAt(640, 2).A
+	if runtime.GOOS != "darwin" && (autoAlpha == 0 || autoAlpha == 255) {
+		t.Fatalf("automatic desktop tint alpha = %d, want translucent", autoAlpha)
 	}
 	// Welcome card center remains opaque even while surrounding backdrop is transparent.
 	if px := tt.Image().RGBAAt(640, 410); px.A != 255 {
@@ -284,12 +284,12 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		},
 	})
 	tt.Frame()
-	if px := tt.Image().RGBAAt(40, 740); px.A != 0 {
-		t.Fatalf("refs-sidebar empty area pixel under Vibrancy = %v, want transparent A=0", px)
+	if px := tt.Image().RGBAAt(40, 740); px.A != autoAlpha {
+		t.Fatalf("sidebar alpha = %d, want titlebar alpha %d", px.A, autoAlpha)
 	}
 	// Seamless transition below the 48-DIP titlebar without an opaque scroll-edge seam.
-	if px := tt.Image().RGBAAt(4, 52); px.A != 0 {
-		t.Fatalf("top toolbar margin pixel under Vibrancy = %v, want transparent A=0", px)
+	if px := tt.Image().RGBAAt(4, 52); px.A != autoAlpha {
+		t.Fatalf("toolbar margin alpha = %d, want titlebar alpha %d", px.A, autoAlpha)
 	}
 	if px := tt.Image().RGBAAt(640, 410); px.A != 255 {
 		t.Fatalf("log content card pixel under Vibrancy = %v, want opaque A=255", px)
@@ -318,8 +318,9 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 	if synced[len(synced)-1] != theme.BackdropAcrylic {
 		t.Fatalf("after Acrylic sync = %v, want last=acrylic", synced)
 	}
-	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
-		t.Fatalf("Liquid Glass Dark + Acrylic titlebar pixel = %v, want transparent A=0", px)
+	acrylicAlpha := tt.Image().RGBAAt(640, 2).A
+	if runtime.GOOS != "darwin" && (acrylicAlpha == 0 || acrylicAlpha >= autoAlpha) {
+		t.Fatalf("Acrylic alpha %d must be below Auto %d", acrylicAlpha, autoAlpha)
 	}
 
 	// Accessibility fallback: ReduceTransparency must force opaque titlebar & sidebar surfaces.
@@ -331,17 +332,16 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		t.Fatalf("ReduceTransparency refs-sidebar pixel = %v, want opaque A=255", px)
 	}
 	tt.SetPreferences(ui.Preferences{ReduceTransparency: false})
-	if px := tt.Image().RGBAAt(640, 2); px.A != 0 {
-		t.Fatalf("restored vibrancy titlebar pixel = %v, want transparent A=0", px)
+	if px := tt.Image().RGBAAt(640, 2); px.A != acrylicAlpha {
+		t.Fatalf("restored titlebar alpha = %d, want %d", px.A, acrylicAlpha)
 	}
-	if px := tt.Image().RGBAAt(40, 740); px.A != 0 {
-		t.Fatalf("restored vibrancy refs-sidebar pixel = %v, want transparent A=0", px)
+	if px := tt.Image().RGBAAt(40, 740); px.A != acrylicAlpha {
+		t.Fatalf("restored sidebar alpha = %d, want %d", px.A, acrylicAlpha)
 	}
 
-	// Compositor fallback: 有系统材质的平台回退为不透明主题背景；
-	// 未连接桌面合成器时，Linux 自动回退到自绘壁纸和玻璃面板。
+	// Windows 和 Linux 在原生材质不可用时回退到窗口内玻璃。
 	tt.SetVibrancy(false)
-	if inWindowGlassSupported() {
+	if runtime.GOOS != "darwin" {
 		img := tt.Image()
 		titlebar, corner := img.RGBAAt(640, 2), img.RGBAAt(10, 10)
 		if titlebar.A != 255 {
@@ -360,7 +360,7 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 	}
 	tt.SetVibrancy(true)
 
-	// Transition 4: WindowBackdrop="none" (In-Window Only) -> BackdropNone and opaque titlebar.
+	// Transition 4: WindowBackdrop="none" -> BackdropNone and opaque titlebar.
 	app.cfg.WindowBackdrop = "none"
 	app.SyncWindowBackdrop()
 	tt.Frame()
@@ -395,9 +395,46 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 	}
 }
 
+func TestDesktopBackdropTintsAndLegacyPreferences(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("macOS uses native materials without the shared tint")
+	}
+	t.Parallel()
+	for _, id := range []string{theme.ThemeLiquidGlassDark, theme.ThemeLiquidGlassLight} {
+		t.Run(id, func(t *testing.T) {
+			cfg := config.DefaultConfig()
+			cfg.ThemeID = id
+			app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
+			t.Cleanup(app.Close)
+			tt := ui.NewTester(app.View, 1280, 820)
+			tt.SetVibrancy(true)
+			sample := func(value string) color.RGBA {
+				app.cfg.WindowBackdrop = value
+				tt.Frame()
+				return tt.Image().RGBAAt(640, 2)
+			}
+			auto, mica, acrylic := sample(""), sample("mica"), sample("acrylic")
+			if !(0 < acrylic.A && acrylic.A < auto.A && auto.A < mica.A && mica.A < 255) {
+				t.Fatalf("unexpected alpha order: acrylic=%d auto=%d mica=%d", acrylic.A, auto.A, mica.A)
+			}
+			if sample("tabbed") != auto || sample("system") != acrylic {
+				t.Fatal("legacy backdrop preferences must match Auto and Acrylic")
+			}
+			wallpaper := sample("in-window")
+			if wallpaper.A != 255 || wallpaper == sample("none") {
+				t.Fatal("explicit in-window glass should draw its own wallpaper even when vibrancy is available")
+			}
+			tt.SetVibrancy(false)
+			if sample("") != wallpaper || sample("mica") != wallpaper {
+				t.Fatal("Auto and Mica should fall back to the in-window wallpaper")
+			}
+		})
+	}
+}
+
 func TestInWindowGlassBackdrop(t *testing.T) {
 	t.Parallel()
-	if !inWindowGlassSupported() {
+	if runtime.GOOS == "darwin" {
 		t.Skip("in-window glass fallback is unavailable on this platform")
 	}
 
@@ -593,13 +630,17 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	}
 
 	altLabel, altValue, altBackdrop := "Acrylic", string(theme.BackdropAcrylic), theme.BackdropAcrylic
-	if inWindowGlassSupported() {
-		altLabel, altValue, altBackdrop = "Opaque", "none", theme.BackdropNone
-	}
 
 	// Click Liquid Glass Auto and verify Window Backdrop picker appears.
 	if err := tt.Click("Liquid Glass Auto"); err != nil {
 		t.Fatalf("click Liquid Glass Auto: %v", err)
+	}
+	if runtime.GOOS != "darwin" {
+		for _, name := range []string{"Auto (Recommended)", "Mica", "Acrylic", "In-Window Glass", "Opaque"} {
+			if !tt.HasText(name) {
+				t.Fatalf("missing backdrop choice %q", name)
+			}
+		}
 	}
 	if !tt.HasText("Window Backdrop") || !tt.HasText(altLabel) {
 		t.Fatalf("expected Window Backdrop and %s controls after selecting Liquid Glass Auto, texts=%q", altLabel, tt.Texts())
@@ -632,7 +673,7 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 
 	// Re-open, select Liquid Glass Dark + 另一种材质，点击 Save，并验证持久化配置。
 	saveLabel, saveValue, saveBackdrop := "Mica", string(theme.BackdropMica), theme.BackdropMica
-	if inWindowGlassSupported() {
+	if runtime.GOOS != "darwin" {
 		saveLabel, saveValue, saveBackdrop = "In-Window Glass", "in-window", theme.BackdropInWindow
 	}
 	tt.Key(ui.Ctrl, ui.KeyComma)

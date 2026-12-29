@@ -295,7 +295,7 @@ func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
 		a.toolbarIcon(c, "redo", lucide.Redo2(), p.Loading, func() { a.execRedo(p) })
 		a.toolbarIcon(c, "refresh", lucide.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
 	}
-	if a.isLiquidGlass() && !c.Preferences().ReduceTransparency {
+	if a.glassControls(c) {
 		g := glass.NewGroup(c)
 		g.Radius = barRadius
 		g.Merge = 20

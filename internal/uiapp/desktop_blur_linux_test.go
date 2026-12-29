@@ -15,7 +15,7 @@ import (
 func TestDesktopBlurPreviewAndCapabilityChanges(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.ThemeID = theme.ThemeLiquidGlassDark
-	cfg.WindowBackdrop = "mica" // 从其他平台载入，默认按自动模式处理。
+	cfg.WindowBackdrop = "mica"
 	app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn), EmbeddedHeader: true})
 	t.Cleanup(app.Close)
 	advertised := false
@@ -23,8 +23,7 @@ func TestDesktopBlurPreviewAndCapabilityChanges(t *testing.T) {
 		return wantsDesktopBlur(mode, advertised)
 	}
 	shell := newWindowShell(WindowShellOptions{
-		Theme: app.ResolveFrameTheme, UseBackdrop: app.UsesWindowBackdrop,
-		InWindowGlass: app.InWindowGlass, Content: app.ViewContent,
+		Theme: app.ResolveFrameTheme, PaintBackground: app.PaintWindowBackground, Content: app.ViewContent,
 	})
 	if !shell.nativeOptions().Transparent {
 		t.Fatal("Linux window must have an alpha channel")
@@ -54,15 +53,15 @@ func TestDesktopBlurPreviewAndCapabilityChanges(t *testing.T) {
 	tt.Key(ui.Ctrl, ui.KeyComma)
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
-	if !app.backdropOptionActive("") {
-		t.Fatal("imported Mica preference should select Auto")
+	if backdropPreference(app.settingsDlg.WindowBackdrop) != "mica" {
+		t.Fatal("Mica selection should survive a compositor fallback")
 	}
 	for _, step := range []struct {
 		label  string
 		active bool
 	}{
-		{"System Blur", true}, {"In-Window Glass", false}, {"Opaque", false},
-		{"Auto (Recommended)", false}, {"System Blur", true}, {"Cancel", false},
+		{"Acrylic", true}, {"In-Window Glass", false}, {"Opaque", false},
+		{"Auto (Recommended)", false}, {"Mica", false}, {"Acrylic", true}, {"Cancel", false},
 	} {
 		if err := tt.Click(step.label); err != nil {
 			t.Fatal(err)
@@ -91,7 +90,7 @@ func TestWaylandBlurLifecycle(t *testing.T) {
 		}
 		return 0
 	}
-	if !w.apply(theme.BackdropTabbed) || !w.apply(theme.BackdropSystem) || w.effect != 5 || len(requests) != 5 {
+	if !w.apply(theme.BackdropTabbed) || !w.apply(theme.BackdropAcrylic) || w.effect != 5 || len(requests) != 5 {
 		t.Fatalf("expected one shared effect, got %v, effect %d", requests, w.effect)
 	}
 	if w.apply(theme.BackdropInWindow) || w.effect != 0 || len(requests) != 6 || requests[5] != 5 {

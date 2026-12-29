@@ -176,21 +176,20 @@ func mountMainWindow(refs *runtimeRefs, tr *i18n.Translator, updateSource *updat
 	mygo.App.WhenReady(func() {
 		app := refs.app
 		shell := uiapp.NewWindowShell(uiapp.WindowShellOptions{
-			Title:         "jjgo",
-			Width:         1280,
-			Height:        820,
-			MinWidth:      960,
-			MinHeight:     640,
-			StateKey:      "main",
-			Translator:    tr,
-			Theme:         app.ResolveFrameTheme,
-			UseBackdrop:   app.UsesWindowBackdrop,
-			InWindowGlass: app.InWindowGlass,
-			HeaderLeading: app.ViewHeaderLeading,
-			HeaderActions: app.ViewHeaderActions,
-			Content:       app.ViewContent,
-			Toasts:        components.ToastOptions{Placement: components.ToastTopEnd},
-			ToastInset:    app.ViewToastInset,
+			Title:           "jjgo",
+			Width:           1280,
+			Height:          820,
+			MinWidth:        960,
+			MinHeight:       640,
+			StateKey:        "main",
+			Translator:      tr,
+			Theme:           app.ResolveFrameTheme,
+			PaintBackground: app.PaintWindowBackground,
+			HeaderLeading:   app.ViewHeaderLeading,
+			HeaderActions:   app.ViewHeaderActions,
+			Content:         app.ViewContent,
+			Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+			ToastInset:      app.ViewToastInset,
 		})
 		win := shell.Window()
 		refs.win = win

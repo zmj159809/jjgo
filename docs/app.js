@@ -12,8 +12,8 @@
     },
     "liquid-glass": {
       name: "Liquid Glass Auto",
-      descZh: "跟随系统深浅色切换。Windows / macOS 使用系统窗口材质。Linux 自动检测 Wayland 或 X11 桌面模糊，检测不到时使用窗口内玻璃。",
-      descEn: "Follows the system appearance. Windows and macOS use native backdrops. Linux detects Wayland or X11 blur and falls back to in-window glass.",
+      descZh: "跟随系统深浅色切换。背景选「自动」时，优先使用 Windows 的 Mica Alt 或 Linux 桌面模糊，系统材质不可用时切换到窗口内玻璃。",
+      descEn: "Follows the system appearance. Auto uses Mica Alt on Windows or desktop blur on Linux, falling back to In-Window Glass when unavailable.",
       bg: "#1c1c1e",
       surface: "#2c2c2e",
       accent: "#0068d0",
@@ -22,8 +22,8 @@
     },
     "liquid-glass-light": {
       name: "Liquid Glass Light",
-      descZh: "浅色半透明工具栏与高对比内容卡片。Linux 可手动选择系统毛玻璃，部分桌面需要配置模糊规则。",
-      descEn: "A light translucent toolbar with crisp opaque content cards. On Linux, System Blur may require a compositor rule.",
+      descZh: "浅色工具栏搭配不透明内容卡片。云母减弱壁纸颜色，毛玻璃更通透。部分 Linux 桌面需要配置模糊规则。",
+      descEn: "A light toolbar with opaque content cards. Mica softens wallpaper colors. Acrylic lets more of the background through and may require a compositor rule on Linux.",
       bg: "#f5f5f7",
       surface: "#ffffff",
       accent: "#0066d4",
@@ -131,7 +131,7 @@
       "workflow.description": "每个流程都保留 jj 命令预览、冲突保护和可撤销边界，适合真实仓库使用。",
       "themes.kicker": "DESKTOP APPEARANCE",
       "themes.title": "跟随系统、液态玻璃或 5 套经典配色",
-      "themes.description": "窗口背景材质、字体、字号、缩放和行高均支持实时预览和取消还原。Linux 可自动检测桌面模糊。",
+      "themes.description": "Windows 和 Linux 共用五档窗口背景材质。材质、字体、字号、缩放和行高均可实时预览，取消即可还原。",
       "themes.live": "LIVE ON THIS SITE",
       "themes.opt.system": "系统跟随",
       "themes.opt.backdrop": "窗口背景材质",
@@ -199,7 +199,7 @@
       "workflow.description": "Each flow includes jj command previews, conflict protection, and clear undo boundaries for real repositories.",
       "themes.kicker": "DESKTOP APPEARANCE",
       "themes.title": "System, Liquid Glass, or five classic palettes",
-      "themes.description": "Preview and revert changes to the window backdrop, fonts, sizes, zoom and row density. Linux can detect desktop blur automatically.",
+      "themes.description": "Windows and Linux share five window backdrops. Preview changes to the backdrop, fonts, sizes, zoom and row density, or cancel to revert.",
       "themes.live": "LIVE ON THIS SITE",
       "themes.opt.system": "System aware",
       "themes.opt.backdrop": "Window backdrop",
@@ -254,7 +254,7 @@
   ];
 
   const CURRENT = [
-    { titleZh: "液态玻璃主题与 WindowShell 壳层", titleEn: "Liquid Glass & WindowShell", descZh: "新增 3 套液态玻璃主题共 9 项预设，支持 Mica Alt / Acrylic / Mica / 仅窗口内玻璃切换及 Windows 10 自动回退。", descEn: "Adds three Liquid Glass themes (9 presets total) with Mica Alt, Acrylic, Mica, and in-window glass modes plus Windows 10 fallback." },
+    { titleZh: "液态玻璃主题与 WindowShell 壳层", titleEn: "Liquid Glass & WindowShell", descZh: "9 项预设包含 3 套液态玻璃主题。Windows 和 Linux 共用五档材质，窗口内玻璃在两端使用相同的渐变背景。", descEn: "Three of the nine presets use Liquid Glass. Windows and Linux share five backdrops, including the same built-in gradient for In-Window Glass." },
     { titleZh: "双栏平滑 Diff 与乐观单块还原", titleEn: "Smooth Split Diff & Inline Revert", descZh: "支持未修改代码折叠/展开、词级高亮、Blame 归属开关与 >> 单块还原（原地乐观更新 + FIFO jj restore 即时写入 op_log，支持逐块 Ctrl+Z 撤销与确认开关）。", descEn: "Adds unchanged-code folding, word-level highlights, Blame toggle, and >> chunk revert with optimistic UI updates, FIFO jj restore ops synced immediately to op_log for Ctrl+Z undo, and a confirm preference." },
     { titleZh: "日志只读 Diff 与工作副本跳转", titleEn: "Read-Only Log Diff & WC Jump", descZh: "日志视图差异改为只读并显示徽章；浏览 @ 时可一键跳转到工作副本操作并复用已加载 Diff。", descEn: "Log diffs stay read-only with a badge; viewing @ offers a one-click jump to Working Copy while reusing the loaded diff." },
     { titleZh: "双侧行级选择与三态文件树", titleEn: "Dual-Side Line Select & Tri-State Tree", descZh: "双栏 Diff 支持双侧逐行勾选并与左侧三态文件树双向同步，支持整文件与部分选中行混合提交。", descEn: "Split Diff supports dual-side line selection synced with a tri-state WC tree, enabling mixed full-file and partial-line commits." },
@@ -432,8 +432,8 @@
       titleEn: "Themes, Typography, Bilingual UX & Desktop Integration",
       descZh: "9 项主题预设（系统跟随、3 套液态玻璃与 5 套经典配色）、窗口背景材质、独立字体、缩放和行高，以及 WindowShell 原生融合标题栏。",
       descEn: "Nine theme presets (system, three Liquid Glass, five classic palettes), window backdrop modes, independent fonts, zoom and density, and the WindowShell fused chrome.",
-      bulletsZh: ["9 项主题预设实时预览，Windows / macOS 支持 Mica Alt / Acrylic / Mica / 仅窗口内玻璃，Linux 提供自动 / 系统毛玻璃 / 窗口内玻璃 / 不透明", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "9 个分栏比例按仓库防抖持久化，diff summary/stat 并发拉取", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
-      bulletsEn: ["Nine live-preview themes. Windows and macOS offer Mica Alt, Acrylic, Mica and In-Window Only. Linux offers Auto, System Blur, In-Window Glass and Opaque", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Nine split ratios persisted per repo; concurrent diff summary/stat", "Bilingual catalogs, removable recent history, and op_heads watching"],
+      bulletsZh: ["9 项主题预设实时预览。Windows 和 Linux 提供自动（推荐）、云母、毛玻璃、窗口内玻璃和不透明。macOS 提供 Mica Alt、Acrylic 亚克力、Mica 云母和仅窗口内玻璃", "80%–150% 缩放、字体与紧凑/标准/宽松行高", "9 个分栏比例按仓库防抖持久化，diff summary/stat 并发拉取", "中/英双语、可移除的最近仓库历史、op_heads 监听"],
+      bulletsEn: ["Nine live-preview themes. Windows and Linux offer Auto (Recommended), Mica, Acrylic, In-Window Glass and Opaque. macOS offers Mica Alt, Acrylic, Mica and In-Window Only", "80%–150% zoom, fonts, and compact/comfortable/spacious rows", "Nine split ratios persisted per repo; concurrent diff summary/stat", "Bilingual catalogs, removable recent history, and op_heads watching"],
       tags: ["Themes", "Bilingual", "Preferences"]
     }
   ];

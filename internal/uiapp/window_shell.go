@@ -12,20 +12,19 @@ import (
 
 // WindowShellOptions 配置支持系统级背景透传材质的无边框标题栏窗口。
 type WindowShellOptions struct {
-	Title         string
-	Width, Height int
-	MinWidth      int
-	MinHeight     int
-	StateKey      string
-	Translator    *i18n.Translator
-	Theme         func(*ui.Context) *ui.Theme
-	UseBackdrop   func(*ui.Context) bool
-	InWindowGlass func(*ui.Context) bool
-	HeaderLeading func(*ui.Context)
-	HeaderActions func(*ui.Context)
-	Content       func(*ui.Context)
-	Toasts        components.ToastOptions
-	ToastInset    func(*ui.Context) float32
+	Title           string
+	Width, Height   int
+	MinWidth        int
+	MinHeight       int
+	StateKey        string
+	Translator      *i18n.Translator
+	Theme           func(*ui.Context) *ui.Theme
+	PaintBackground func(*ui.Context)
+	HeaderLeading   func(*ui.Context)
+	HeaderActions   func(*ui.Context)
+	Content         func(*ui.Context)
+	Toasts          components.ToastOptions
+	ToastInset      func(*ui.Context) float32
 }
 
 type windowShellHost interface {
@@ -138,28 +137,16 @@ func (s *WindowShell) View(c *ui.Context) {
 	if s.options.Theme != nil {
 		c.SetTheme(s.options.Theme(c))
 	}
-	vibrant := c.Vibrancy() && !c.Preferences().ReduceTransparency
-	if s.options.UseBackdrop != nil {
-		vibrant = !c.Preferences().ReduceTransparency && s.options.UseBackdrop(c)
-	}
-	inWindow := !vibrant && s.options.InWindowGlass != nil && s.options.InWindowGlass(c)
-	bg := c.Theme().Background.Alpha(1)
-	switch {
-	case vibrant:
-		c.Root().Background(windowBackdropTint(c))
-	case inWindow:
+	if s.options.PaintBackground != nil {
+		s.options.PaintBackground(c)
+	} else if c.Vibrancy() && !c.Preferences().ReduceTransparency {
 		c.Root().Background(ui.Transparent)
-		paintInWindowGlassWallpaper(c)
-	default:
-		c.Root().Background(bg)
+	} else {
+		c.Root().Background(c.Theme().Background)
 	}
 	height := windowShellHeaderHeight(c)
 	components.WithDialogWindowDrag(c, height, func() {
-		root := ui.Column(c).Fill().Clip()
-		if !vibrant && !inWindow {
-			root.Background(bg)
-		}
-		root.Children(func() {
+		ui.Column(c).Fill().Clip().Children(func() {
 			ui.Column(c).Key("content").Fill().Padding(height, 0, 0, 0).Children(func() {
 				if s.options.Content != nil {
 					s.options.Content(c)

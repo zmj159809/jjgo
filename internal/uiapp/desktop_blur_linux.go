@@ -79,12 +79,12 @@ func newDesktopBlur(gtkWindow uintptr, refresh func()) desktopBlur {
 	return nil
 }
 
-// 自动模式仅信任合成器明确公布的模糊能力。手动模式允许用户通过桌面规则模糊透明窗口。
+// 自动和云母需要合成器公布模糊能力。毛玻璃也允许桌面规则处理透明窗口。
 func wantsDesktopBlur(mode theme.WindowBackdrop, advertised bool) bool {
 	switch mode {
 	case theme.BackdropNone, theme.BackdropInWindow:
 		return false
-	case theme.BackdropSystem:
+	case theme.BackdropAcrylic:
 		return true
 	default:
 		return advertised
@@ -123,7 +123,7 @@ func newX11Blur(window uintptr) desktopBlur {
 func (x *x11Blur) apply(mode theme.WindowBackdrop) bool {
 	// KWin 在根窗口发布同名属性。只探测属性是否存在，不读取其内容。
 	canComposite := wantsDesktopBlur(mode, true) && x.composited(x.screen) != 0
-	enable := canComposite && (mode == theme.BackdropSystem || x.getProperty(x.root, x.hint, 0, 0, 4, 0, 0, 0, 0, 0) != 0)
+	enable := canComposite && (mode == theme.BackdropAcrylic || x.getProperty(x.root, x.hint, 0, 0, 4, 0, 0, 0, 0, 0) != 0)
 	if enable != x.active {
 		if enable {
 			// 空的 CARDINAL 属性表示整个窗口，随窗口大小变化。

@@ -327,6 +327,7 @@ func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
 		MonoFontFamily: a.cfg.MonoFontFamily,
 		MonoFontSize:   a.cfg.MonoFontSize,
 	}).WithPreferences(prefs)
+	a.theme.WindowBackdrop = a.theme.EffectiveBackdrop(backdropPreference(a.cfg.WindowBackdrop))
 	if a.cfg.UIZoom > 0 {
 		c.SetZoom(a.cfg.UIZoom)
 	}
@@ -345,15 +346,7 @@ func (a *App) ViewToastInset(c *ui.Context) float32 {
 // View 为独立窗口或 Tester 宿主渲染完整的应用界面。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.ResolveFrameTheme(c))
-	switch {
-	case a.UsesWindowBackdrop(c):
-		c.Root().Background(windowBackdropTint(c))
-	case a.InWindowGlass(c):
-		c.Root().Background(ui.Transparent)
-		paintInWindowGlassWallpaper(c)
-	default:
-		c.Root().Background(c.Theme().Background.Alpha(1))
-	}
+	a.PaintWindowBackground(c)
 	components.WithDialogWindowDrag(c, 0, func() {
 		a.ViewContent(c)
 	})
@@ -414,7 +407,7 @@ func (a *App) ViewContent(c *ui.Context) {
 						})
 						a.syncProjectSplitRatios(p)
 					})
-					if a.isLiquidGlass() && !a.UsesWindowBackdrop(c) {
+					if a.glassControls(c) && !a.UsesWindowBackdrop(c) {
 						ui.Box(c.Key("glass-scroll-edge")).Absolute().Top(0).Left(0).Right(0).
 							Height(inset).PassThrough().
 							Material(glass.ScrollEdge{Background: c.Theme().Background})
