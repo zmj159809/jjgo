@@ -2,9 +2,9 @@ package uiapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -1115,13 +1115,21 @@ func (a *App) renderSettingsJJConfigCard(c *ui.Context) {
 					}}
 					return
 				}
-				if err := mygo.Shell.OpenPath(a.settingsDlg.JJConfigPath); err != nil {
-					if runtime.GOOS == "linux" {
-						err = exec.Command("xdg-open", a.settingsDlg.JJConfigPath).Run()
-					}
-					if err != nil {
-						a.pushToast(components.ToastError, err.Error())
-					}
+				cfgPath := strings.TrimSpace(a.settingsDlg.JJConfigPath)
+				if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
+					a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("settings.jj.create_config_title"), Message: a.tr.T("settings.jj.create_config_msg"), OnConfirm: func() {
+						if err := a.createJJConfigFile(); err != nil {
+							a.pushToast(components.ToastError, err.Error())
+							return
+						}
+						if err := a.execLaunchPath(cfgPath, false, true); err != nil {
+							a.pushToast(components.ToastError, err.Error())
+						}
+					}}
+					return
+				}
+				if err := a.execLaunchPath(cfgPath, false, true); err != nil {
+					a.pushToast(components.ToastError, err.Error())
 				}
 			}
 			if p := a.activeProject(); p != nil {
