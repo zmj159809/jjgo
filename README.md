@@ -65,7 +65,7 @@
 
 ## 快速开始
 
-### 0.7.0-beta.1 桌面公测
+### 0.7.0-beta.2 桌面公测
 
 | 平台 | 安装方式 |
 | --- | --- |
@@ -128,7 +128,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 (cd build/release && sha256sum -c SHA256SUMS)
 ```
 
-核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0-beta.1`，勾选预发布（Pre-release）。
+核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0-beta.2`，勾选预发布（Pre-release）。
 
 ## 完整功能
 

@@ -217,7 +217,7 @@ func NewApp(opts Options) *App {
 
 	appVer := strings.TrimSpace(opts.AppVersion)
 	if appVer == "" {
-		appVer = "0.7.0-beta.1"
+		appVer = "0.7.0-beta.2"
 	}
 	var appIcon ui.ImageSource
 	if img, err := ui.DecodeBitmapScaled(resources.AppIconPNG, 192); err == nil {
