@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -204,9 +205,10 @@ func assignIsolatedJJRepoConfig(t *testing.T, repoDir, configTOML string) {
 	if err := os.WriteFile(configIDPath, []byte(newID), 0o644); err != nil {
 		t.Fatalf("write isolated config-id: %v", err)
 	}
-	cfgRoot, err := os.UserConfigDir()
-	if err != nil {
-		t.Fatalf("os.UserConfigDir: %v", err)
+	// jj 在 macOS 和 Linux 都遵循 XDG_CONFIG_HOME，Go 的 macOS 默认目录不同。
+	cfgRoot := os.Getenv("XDG_CONFIG_HOME")
+	if runtime.GOOS == "windows" {
+		cfgRoot = os.Getenv("APPDATA")
 	}
 	repoCfgDir := filepath.Join(cfgRoot, "jj", "repos", newID)
 	if err := os.MkdirAll(repoCfgDir, 0o755); err != nil {
