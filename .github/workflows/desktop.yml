@@ -58,15 +58,36 @@ jobs:
           with open(os.environ["GITHUB_PATH"], "a", encoding="utf-8") as path:
               print(exe.parent, file=path)
           PY
-      - name: Check host and run native tests
+      - name: Check host and run MyGo vet
         shell: bash
         run: |
           test "$(go env GOOS)/$(go env GOARCH)" = "${{ matrix.target }}"
           jj --version
           git --version
           go tool mygo vet .
-          go test -short ./...
-          go test -run 'Test(ApplyPartialChangeWithJJ|MultiProjectTabsAndExternalWatcherRefresh|MultiSelectionThreeParentMerge|CtrlDCompareAndCtrlSSaveFile|SplitDiffFastUndoPreservesView)_Slow$' ./internal/jj ./internal/uiapp
+      - name: Run native tests
+        shell: bash
+        run: |
+          # Surface failing tests in the run summary, including on Git Bash.
+          run_tests() {
+            local log
+            log=$(mktemp)
+            if ! go test "$@" 2>&1 | tee "$log"; then
+              awk '
+                /^--- FAIL:|^panic:|^fatal error:|^# / { remaining = 6 }
+                remaining > 0 || /^FAIL/ {
+                  sub(/\r$/, "")
+                  gsub(/%/, "%25")
+                  report = report substr($0, 1, 400) "%0A"
+                  remaining--
+                }
+                END { if (report) print "::error title=Go tests::" substr(report, 1, 4000) }
+              ' "$log"
+              return 1
+            fi
+          }
+          run_tests -short ./...
+          run_tests -run 'Test(ApplyPartialChangeWithJJ|MultiProjectTabsAndExternalWatcherRefresh|MultiSelectionThreeParentMerge|CtrlDCompareAndCtrlSSaveFile|SplitDiffFastUndoPreservesView)_Slow$' ./internal/jj ./internal/uiapp
       - name: Compile secondary architecture
         shell: bash
         run: GOARCH=${{ matrix.cross }} go build -buildvcs=false -tags mygo_nowebview -o build/cross .
