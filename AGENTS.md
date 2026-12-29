@@ -45,7 +45,12 @@ For any **UI change**, share a **sketch before coding** and **real rendered imag
   3. Key states: empty, loading, disabled, error/conflict, selected/hovered, split/unified Diff, or partial-selection highlights.
 - **Skip:** Pure internal refactors, non-UI fixes, CLI/Git/review/config backend changes, tests, or edits with no visible pixel/visual interaction impact.
 - **Rules:**
-  1. **Sketch first:** Before editing UI code, present a wireframe/diagram/generated image labeled `「改动前草图」` (before-change sketch) to align on layout, hierarchy, and interaction; wait for user confirmation before coding.
+  1. **Sketch first.** Before editing UI code, generate a PNG sketch labeled `「改动前草图」`, display it directly in the conversation, and wait for user confirmation.
+     - Prefer Python with Pillow. Alternatively, render HTML/CSS in a browser and capture a PNG screenshot. Run the drawing script or browser capture to produce the image.
+     - Render at least at 2× the intended display resolution. Use a font that supports Chinese, such as Noto Sans CJK SC.
+     - Show the proposed colors, typography, corner radii, borders, control layout, spacing, visual hierarchy, interaction states, and relevant material effects.
+     - When proposing multiple designs, show them side by side at the same scale for comparison.
+     - ASCII art, text descriptions, Markdown tables, and source code alone cannot substitute for the rendered PNG.
   2. **Real renders after:** Export PNGs via `ui.Tester` headless rendering (see `internal/uiapp/docs_assets_test.go`) or real window screenshots; never hand-edit or fabricate images.
   3. **Cover key states:** Include comparisons/states when relevant (themes, light/dark, expanded/collapsed, before/after).
   4. **Keep repo clean:** Save temporary sketches/previews in the session scratch dir or OS temp dir, never in repo root or `docs/images/` (use `make docs-assets` for website assets).
