@@ -16,7 +16,7 @@
 ├── scripts/
 │   ├── macbuilder/            # 局域网 Mac 临时构建与原生验签
 │   └── release/               # 独立发布工具（跨端打包、导入 macOS 原生产物、更新验签与 SHA256SUMS）
-├── internal/
+└── internal/
 │   ├── config/                # 便携与安装路径解析、原子配置读写、项目历史与偏好
 │   ├── github/                # GitHub API、凭据解析（gh / Windows DPAPI）、克隆与 PR
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
@@ -31,7 +31,6 @@
 │   │   └── query/             # 日志搜索 revset 推断与转义、操作历史时间分桶/分页与时间格式辅助
 │   ├── updater/               # mygo.UpdateSource 实现：按版本选择更新通道，镜像并发测速与 GitHub 直连回退
 │   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
-└── test-repos/                # 本地隔离测试仓库目录（仅跟踪 go.mod）
 ```
 
 ## 模块分层与依赖图
