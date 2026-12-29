@@ -6,7 +6,6 @@
 
 ```text
 .
-├── .github/workflows/desktop.yml # 三端原生测试、安装启动检查与第二架构交叉编译
 ├── main.go                    # 双模式入口：桌面 GUI 启动与内部局部编辑器回调
 ├── mygo.json                  # MyGo 原生应用打包清单（含 Ed25519 更新公钥与 GitHub 发布仓库）
 ├── Makefile                   # 构建、分类测试、静态检查与发布入口
@@ -15,6 +14,7 @@
 ├── resources/                 # 内嵌应用图标资源（icon.png / icon.svg）
 ├── docs/                      # GitHub Pages 官网页面、样式、截图与动图素材
 ├── scripts/
+│   ├── macbuilder/            # 局域网 Mac 临时构建与原生验签
 │   └── release/               # 独立发布工具（跨端打包、导入 macOS 原生产物、更新验签与 SHA256SUMS）
 ├── internal/
 │   ├── config/                # 便携与安装路径解析、原子配置读写、项目历史与偏好
@@ -120,7 +120,8 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
 | `internal/updater` | 实现 `mygo.UpdateSource`（`MirrorSource`）：通过 `golang.org/x/mod/semver` 识别预发布版，按当前清单 URL 并发测速并按耗时排序（缓存 15 分钟），支持 `auto` / 固定镜像 / `direct` 与可选保底回退 GitHub 直连，通过 `mygo/netproxy` 复用代理配置 | 无 |
 | `resources` | 通过 `go:embed` 嵌入应用图标 PNG 与 SVG | 无 |
-| `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、NSIS、Linux 系统包与 Arch 配方、macOS 应用归档和 DMG。`-macos-release-dir` 导入原生包，`-env-file` 和 `-require-signing` 控制本地更新签名，发布前核验清单与产物并生成 `SHA256SUMS` | 无 |
+| `scripts/macbuilder` | `build.sh` 在 Mac 临时目录运行原生打包，验签后通过标准输出回传发布文件 | 无 |
+| `scripts/release` | 读取 `mygo.json`，编排 `go tool mygo build`、NSIS、Linux 系统包与 Arch 配方、macOS 应用归档和 DMG。`-macos-ssh` 请求局域网构建，`-macos-release-dir` 导入原生包，`-env-file` 和 `-require-signing` 控制本地更新签名，发布前核验清单与产物并生成 `SHA256SUMS` | 无 |
 
 ## 核心运行链路
 
@@ -153,7 +154,8 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 - **Linux 用户安装。** `~/.local/jjgo.app` 通过 `isMyGoUserInstall` 使用系统用户目录。`migrateUserInstall` 通过 `os.Root` 读取旧 `data/config.json` 和 `data/reviews/*.json`，跳过已归档的 `.migrated` 评审。`writeAtomic` 对迁移文件用同目录临时文件和 `os.Link` 发布，保留原件和并发创建的目标。失败时 `initAppConfig` 保留已解析的路径并传递 `cfgErr`，本次禁止覆盖配置，下次启动重试。
 - **更新通道。** `main.go` 根据 `mygo.App.Version()` 调用 `updaterpkg.IsPrerelease`，将结果传入 `mygo.Updater.SetPrereleases`。稳定版使用 `releases/latest/download` 并拒绝预发布清单。预发布版从 GitHub Releases API 最多读取 10 页，每页 100 条，在含当前平台已上传清单的非草稿版本中按 SemVer 选择最高标签，要求返回的版本与标签一致。允许直连时优先直查索引，关闭回退的镜像模式只通过镜像查询。预发布版首次手动测速使用当前版本的清单。`MirrorSource` 仅对相同清单 URL 和标签复用测速缓存，测速和下载共用 `readManifest` 校验。
 - **自更新与镜像安全。** `main.go` 将 `updater.MirrorSource` 注入 `mygo.Updater.SetSource` 并注册 `mygo/plugins/updater/native`（无 WebView 依赖，兼容 `mygo_nowebview`）；`uiapp` 仅通过回调（`OnCheckForUpdates`、`OnUpdateMirrorSync`、`OnUpdatePrefsSync`、`OnProbeUpdateMirrors`）与更新器解耦，保证无头 `ui.Tester` 可独立运行。自定义更新源独立强制 HTTPS（仅单元测试允许环回 HTTP）、最多 10 跳 HTTPS 重定向、纯 ASCII `User-Agent: mygo-updater`、剥离 `Authorization` 头、`netproxy.Transport().Clone()` 代理保留与停滞 body watchdog；镜像仅负责加速下载，最终字节数、SHA-256 与 Ed25519 签名仍由 `mygo.Updater` 使用 `mygo.json` 中的 `updates.publicKey` 强制校验。签名私钥保存在仓库外，发布工具从 `MYGO_UPDATER_PRIVATE_KEY_FILE` 或 `MYGO_UPDATER_PRIVATE_KEY` 读取。
-- **构建与发布。** `desktop.yml` 在 Linux amd64、Windows amd64、macOS arm64 运行原生测试和打包检查，各自交叉编译另一种架构。macOS 任务通过 `codesign` 验证 ad-hoc 签名，非 PR 构建导出 DMG、便携 ZIP、保留文件模式的 tar.gz 和校验表。CI 无更新私钥。在 Linux 合并发布时，`importMacOSRelease` 对照校验表，检查归档路径、应用标识、版本、可执行文件权限、Mach-O 架构和签名资源，再对归档 SHA-256 摘要做 Ed25519 签名。`verifyUpdates` 在发布前核验各目标清单版本、归档和增量补丁的 URL、大小及签名。
+- **构建与发布。** 本地通过 `make release-all` 或 `make release-signed` 打包三端产物并生成 `SHA256SUMS`。在 Linux 合并发布时，`importMacOSRelease` 对照校验表，检查归档路径、应用标识、版本、可执行文件权限、Mach-O 架构和签名资源，再对归档 SHA-256 摘要做 Ed25519 签名。`verifyUpdates` 在发布前核验各目标清单版本、归档和增量补丁的 URL、大小及签名。
+- **局域网 Mac 构建。** Linux 的 `make release-all` 通过 `-macos-ssh` 读取当前无冲突的 `jj @`，由 `jj git root` 定位 Git 存储，使用只读 `git archive` 导出该快照。SSH 使用 `MACOS_SSH` 指定的账号或别名（默认 `mac`），不继承更新私钥。Mac 校验归档提交 ID，在系统临时目录的独立 `jjgo-build.*` 子目录执行 `scripts/macbuilder/build.sh`，Go 编译临时文件也存放在该目录。`GOCACHE` 和 `GOMODCACHE` 默认指向 `~/Library/Caches/jjgo-macbuilder/` 下的 `go-build/` 和 `mod/`。设置 `MACOS_KEEP_CACHE=0` 时，两类缓存随本次构建目录清理。脚本验证原始应用与 ZIP、tar.gz、DMG 中应用的 ad-hoc 签名，通过同一连接回传三个包和 `SHA256SUMS`，退出时清理。Linux 仅接收对应版本的四个普通文件，检查本地快照未变，复用 `importMacOSRelease` 和 `verifyUpdates` 合并签名。
 - **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内；文本保存（`writeWorkspaceTextFile`）执行 `expectedOriginal` 磁盘内容比对（CAS）并采用同目录临时文件 `Sync` 后原子重命名。
 
 ## 架构不变量

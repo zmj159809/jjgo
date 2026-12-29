@@ -19,7 +19,7 @@ endif
 
 BINARY := $(BUILD_DIR)/jjgo$(EXE)
 
-.PHONY: help build build-gui release release-signed release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui docs-assets vet check clean
+.PHONY: help build build-gui release release-signed release-all release-portable package run test test-fast test-slow test-slow-core test-slow-jj test-slow-ui test-core test-jj test-ui docs-assets vet check clean
 
 define HELP_TEXT_EN
 Available targets:
@@ -28,6 +28,8 @@ Available targets:
   make release           Build GitHub Release artifacts in $(RELEASE_DIR) (installer + portable archive + SHA256SUMS)
   make release-signed    Build signed GitHub Release artifacts using $(RELEASE_ENV_FILE) or env key (fails if unsigned)
                          MACOS_RELEASE_DIR= imports native macOS artifacts for selected darwin targets
+  make release-all       Build and sign all desktop releases on Linux via SSH (MACOS_SSH=user@mac or alias mac)
+                         Mac Go caches are reused by default. Set MACOS_KEEP_CACHE=0 to use temporary caches.
   make release-portable  Build GitHub Release portable archive + SHA256SUMS without Windows NSIS installer
   make package           Package raw platform outputs via go tool mygo build (supports VERSION= / PLATFORM=)
   make run               Run app in development mode
@@ -53,6 +55,8 @@ define HELP_TEXT_ZH
   make release           在 $(RELEASE_DIR) 生成 GitHub Release 产物（安装包 + 便携压缩包 + SHA256SUMS）
   make release-signed    使用 $(RELEASE_ENV_FILE) 或环境变量私钥生成带签名更新清单的 Release 产物（未签名时报错）
                          MACOS_RELEASE_DIR= 指定要合并签名的 macOS 原生产物目录（需在 PLATFORM 中选择 darwin 目标）
+  make release-all       在 Linux 上通过 SSH 构建并签名三端发布包（MACOS_SSH=用户@Mac 或默认别名 mac）
+                         默认复用 Mac 上的 Go 编译和模块缓存。设置 MACOS_KEEP_CACHE=0 使用临时缓存。
   make release-portable  生成不含 Windows NSIS 安装包的便携压缩包与 SHA256SUMS
   make package           通过 go tool mygo build 打包各平台原始产物（支持 VERSION= / PLATFORM=）
   make run               以开发模式运行应用
@@ -93,6 +97,9 @@ release:
 
 release-signed:
 	go run ./scripts/release -env-file "$(RELEASE_ENV_FILE)" -require-signing $(if $(MACOS_RELEASE_DIR),-macos-release-dir "$(MACOS_RELEASE_DIR)") -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")
+
+release-all:
+	go run ./scripts/release -macos-ssh -env-file "$(RELEASE_ENV_FILE)" -require-signing -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" -platform linux/amd64,windows/amd64,darwin/arm64
 
 release-portable:
 	go run ./scripts/release -skip-installer -build-dir "$(BUILD_DIR)" -out "$(RELEASE_DIR)" -tags "$(BUILD_TAGS)" $(if $(VERSION),-version "$(VERSION)") $(if $(PLATFORM),-platform "$(PLATFORM)")

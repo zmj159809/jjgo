@@ -112,9 +112,16 @@ make release-signed
 
 ### 维护者合并三端发布包
 
-1. 从同一提交和版本的 Desktop 工作流下载 `jjgo-darwin-arm64-<提交 SHA>`，将其中的 DMG、ZIP、更新归档和 `SHA256SUMS` 一起解压到单独目录。macOS 任务负责原生构建和 `codesign` 验证。
-2. 在 Linux 上准备 NSIS 的 `makensis`，在被忽略的 `.env.release.local` 中设置 `MYGO_UPDATER_PRIVATE_KEY_FILE`，指向仓库外与 `mygo.json` 公钥配对的 Ed25519 私钥。私钥只在本地使用。
-3. 在同一提交执行以下命令，将 `MACOS_RELEASE_DIR` 替换为解压目录。
+**使用自己的 Apple Silicon Mac**。打开 Mac 的远程登录，使用现有 SSH 账号。Mac 准备命令行工具和 Go，Linux 准备 `makensis` 和本地更新签名密钥。默认使用 SSH 别名 `mac`，详见[局域网构建指南](scripts/macbuilder/README.md)。
+
+```sh
+make release-all
+(cd build/release && sha256sum -c SHA256SUMS)
+```
+
+Linux 自动发送当前 `jj @` 快照，包含已跟踪的工作副本改动。Mac 在临时目录打包并验签，回传产物后清理。更新签名在 Linux 完成。Mac 默认复用 Go 编译和模块缓存。运行 `make release-all MACOS_KEEP_CACHE=0` 可改用临时缓存。使用其他地址时运行 `make release-all MACOS_SSH=user@mac.local`。
+
+**手动导入已有的 macOS 产物**。也可以将同一提交和版本构建的 macOS DMG、ZIP、更新归档和 `SHA256SUMS` 一起解压到单独目录，然后运行：
 
 ```sh
 make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEASE_DIR=/path/to/extracted-macos

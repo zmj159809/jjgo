@@ -567,7 +567,12 @@ make release
 
 # On Linux with makensis and MYGO_UPDATER_PRIVATE_KEY_FILE in .env.release.local
 # Extract the matching Desktop workflow artifact to a separate directory
-make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEASE_DIR=/path/to/extracted-macos`
+make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEASE_DIR=/path/to/extracted-macos
+
+# Or send the current jj snapshot over SSH to an Apple silicon Mac
+# Uses ssh mac by default. Override with MACOS_SSH=user@mac.local
+# Mac Go caches are reused by default. Set MACOS_KEEP_CACHE=0 to use temporary caches.
+make release-all`
     },
     {
       id: "test",

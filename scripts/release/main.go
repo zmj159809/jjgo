@@ -48,6 +48,7 @@ type releaseOptions struct {
 	manifest        mygoManifest
 	version         string
 	macOSReleaseDir string
+	macOSSSH        bool
 	targets         []string
 	buildDir        string
 	outDir          string
@@ -94,6 +95,26 @@ func run(args []string) error {
 		}
 	}
 
+	var revision string
+	if opts.macOSSSH {
+		revision, err = releaseRevision()
+		if err != nil {
+			return err
+		}
+		dir, err := os.MkdirTemp("", "jjgo-mac-*")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		opts.macOSReleaseDir = dir
+		if err := fetchMacOS(opts, revision); err != nil {
+			return err
+		}
+		if err := checkRevision(revision); err != nil {
+			return err
+		}
+	}
+
 	// 3. 仅对本地构建的目标执行 mygo build。
 	localTargets := opts.targets
 	if opts.macOSReleaseDir != "" {
@@ -103,6 +124,12 @@ func run(args []string) error {
 	}
 	if len(localTargets) > 0 {
 		if err := runMyGoBuild(opts.version, strings.Join(localTargets, ","), opts.buildDir, opts.tags, opts.skipInstaller, signingKey); err != nil || opts.packageOnly {
+			return err
+		}
+	}
+
+	if opts.macOSSSH {
+		if err := checkRevision(revision); err != nil {
 			return err
 		}
 	}
@@ -129,6 +156,7 @@ func parseReleaseOptions(args []string) (releaseOptions, error) {
 	packageOnly := fsFlags.Bool("package-only", false, "run go tool mygo build only without creating release archives or SHA256SUMS")
 	envFileFlag := fsFlags.String("env-file", "", "optional local env file providing MYGO_UPDATER_PRIVATE_KEY or MYGO_UPDATER_PRIVATE_KEY_FILE")
 	macOSReleaseDir := fsFlags.String("macos-release-dir", "", "import a native macOS release for darwin targets and sign its update locally (requires -require-signing)")
+	macOSSSH := fsFlags.Bool("macos-ssh", false, "build the current jj snapshot over SSH on MACOS_SSH (default mac)")
 	requireSigning := fsFlags.Bool("require-signing", false, "fail if no signing key is configured or update manifests are not produced")
 	if err := fsFlags.Parse(args); err != nil {
 		return releaseOptions{}, err
@@ -166,6 +194,7 @@ func parseReleaseOptions(args []string) (releaseOptions, error) {
 		manifest:        manifest,
 		version:         ver,
 		macOSReleaseDir: strings.TrimSpace(*macOSReleaseDir),
+		macOSSSH:        *macOSSSH,
 		targets:         splitPlatforms(platforms),
 		buildDir:        buildDir,
 		outDir:          outDir,
@@ -185,16 +214,26 @@ func validateReleaseTargets(opts releaseOptions) error {
 			(!opts.packageOnly && goos != "windows" && goos != "darwin" && goos != "linux") {
 			return fmt.Errorf("invalid release platform %q", target)
 		}
+		if opts.macOSSSH && goos == "darwin" && arch != "arm64" {
+			return errors.New("-macos-ssh only supports darwin/arm64")
+		}
 		windows = windows || goos == "windows"
 		darwin = darwin || goos == "darwin"
 	}
 	if len(opts.targets) == 0 {
 		return fmt.Errorf("at least one release platform is required")
 	}
+	if opts.macOSSSH {
+		if runtime.GOOS != "linux" || opts.macOSReleaseDir != "" || !opts.requireSigning || opts.packageOnly ||
+			!darwin ||
+			opts.version != resolveVersion("", opts.manifest.Version) {
+			return errors.New("-macos-ssh requires Linux, signed darwin/arm64 releases at the mygo.json version and no -macos-release-dir")
+		}
+	}
 	if opts.macOSReleaseDir != "" && (!darwin || !opts.requireSigning || opts.packageOnly) {
 		return errors.New("-macos-release-dir needs a darwin target and -require-signing, without -package-only")
 	}
-	if darwin && opts.requireSigning && runtime.GOOS != "darwin" && opts.macOSReleaseDir == "" {
+	if darwin && opts.requireSigning && runtime.GOOS != "darwin" && opts.macOSReleaseDir == "" && !opts.macOSSSH {
 		return errors.New("signed macOS releases require a native macOS build: provide -macos-release-dir")
 	}
 	if windows && !opts.skipInstaller && runtime.GOOS != "windows" {
