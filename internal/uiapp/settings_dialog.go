@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
 	"github.com/oneo-me/onevra/source/icons/lucide"
@@ -102,9 +101,10 @@ type SettingsDialogState struct {
 	JJUserEmail   string
 	JJDiffEditor  string
 	JJMergeEditor string
-	JJLoaded      jj.JJConfigSnapshot
-	JJConfigPath  string
-	JJLoading     bool
+	JJLoaded       jj.JJConfigSnapshot
+	JJConfigPath   string
+	JJConfigExists bool
+	JJLoading      bool
 	JJStatusMsg   string
 	JJErr         string
 
@@ -206,12 +206,17 @@ func (a *App) loadSettingsDiagnostics() {
 	a.settingsDlg.GHLogin = ""
 	a.settingsDlg.GHErr = ""
 
+	scope := a.settingsDlg.JJConfigScope
 	runner := jj.NewExecRunner(bin)
 	a.goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		ver, verErr := jj.Version(ctx, runner)
-		snap, cfgErr := jj.ReadJJConfig(ctx, runner, repoDir, a.settingsDlg.JJConfigScope)
+		snap, cfgErr := jj.ReadJJConfig(ctx, runner, repoDir, scope)
+		cfgExists := false
+		if cfgErr == nil {
+			cfgExists = jjConfigFileExists(snap.ConfigPath)
+		}
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
 				return
@@ -229,6 +234,7 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJConfigPath = snap.ConfigPath
+				a.settingsDlg.JJConfigExists = cfgExists
 			} else if verErr == nil {
 				a.settingsDlg.JJErr = cfgErr.Error()
 			}
@@ -433,6 +439,15 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	a.pushToast(components.ToastSuccess, msg)
 }
 
+func jjConfigFileExists(path string) bool {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 func (a *App) createJJConfigFile() error {
 	path := strings.TrimSpace(a.settingsDlg.JJConfigPath)
 	if path == "" {
@@ -445,6 +460,7 @@ func (a *App) createJJConfigFile() error {
 		return err
 	}
 	a.settingsDlg.JJConfigPath = path
+	a.settingsDlg.JJConfigExists = true
 	return nil
 }
 
@@ -504,6 +520,10 @@ func (a *App) applyJJConfigFromSettings() {
 				snap = refreshed
 			}
 		}
+		cfgExists := false
+		if wroteAny {
+			cfgExists = jjConfigFileExists(snap.ConfigPath)
+		}
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
 				return
@@ -516,6 +536,7 @@ func (a *App) applyJJConfigFromSettings() {
 				a.settingsDlg.JJDiffEditor = snap.DiffEditor
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJConfigPath = snap.ConfigPath
+				a.settingsDlg.JJConfigExists = cfgExists
 			}
 			if err != nil {
 				a.settingsDlg.JJErr = err.Error()
@@ -1102,21 +1123,20 @@ func (a *App) renderSettingsJJConfigCard(c *ui.Context) {
 				Disabled(a.settingsDlg.JJLoading).Clicked() {
 				a.applyJJConfigFromSettings()
 			}
+			cfgPath := strings.TrimSpace(a.settingsDlg.JJConfigPath)
+			openDisabled := a.settingsDlg.JJLoading || cfgPath == ""
 			openLabel := a.tr.T("settings.jj.open_config")
-			if a.settingsDlg.JJConfigPath == "" {
+			if !openDisabled && !a.settingsDlg.JJConfigExists {
 				openLabel = a.tr.T("settings.jj.create_config")
 			}
-			if components.Button(c.Key("jj-cfg-open"), openLabel, components.ButtonOutline).Clicked() {
-				if a.settingsDlg.JJConfigPath == "" {
-					a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("settings.jj.create_config_title"), Message: a.tr.T("settings.jj.create_config_msg"), OnConfirm: func() {
-						if err := a.createJJConfigFile(); err != nil {
-							a.pushToast(components.ToastError, err.Error())
-						}
-					}}
+			if components.Button(c.Key("jj-cfg-open"), openLabel, components.ButtonOutline).
+				Disabled(openDisabled).Clicked() {
+				if cfgPath == "" {
+					a.pushToast(components.ToastError, "jj config path is unavailable")
 					return
 				}
-				cfgPath := strings.TrimSpace(a.settingsDlg.JJConfigPath)
 				if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
+					a.settingsDlg.JJConfigExists = false
 					a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("settings.jj.create_config_title"), Message: a.tr.T("settings.jj.create_config_msg"), OnConfirm: func() {
 						if err := a.createJJConfigFile(); err != nil {
 							a.pushToast(components.ToastError, err.Error())
@@ -1576,7 +1596,9 @@ func (a *App) renderSettingsAboutInfoCards(c *ui.Context, services ui.Services) 
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).Children(func() {
 			if dataDir != "" {
 				if components.Button(c.Key("about-open-data"), a.tr.T("settings.about.open_data"), components.ButtonOutline).Clicked() {
-					_ = mygo.Shell.OpenPath(dataDir)
+					if err := a.execLaunchPath(dataDir, true, false); err != nil {
+						a.pushToast(components.ToastError, err.Error())
+					}
 				}
 			}
 			if components.Button(c.Key("about-copy-diag"), a.tr.T("settings.about.copy_diag"), components.ButtonSecondary).Clicked() {
