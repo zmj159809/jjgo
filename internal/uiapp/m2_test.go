@@ -125,7 +125,8 @@ func TestMultiProjectTabsAndExternalWatcherRefresh_Slow(t *testing.T) {
 	if err := jj.NewClient(dirAlpha, runner).Describe(context.Background(), "@", "alpha external update"); err != nil {
 		t.Fatalf("external describe: %v", err)
 	}
-	opHeadsAlpha, err := jj.ResolveOpHeadsDir(dirAlpha)
+	// jj root 可能将临时目录的短路径或符号链接展开为实际路径。
+	opHeadsAlpha, err := jj.ResolveOpHeadsDir(alphaProj.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
