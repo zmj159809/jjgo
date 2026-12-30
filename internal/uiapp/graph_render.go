@@ -1,6 +1,7 @@
 package uiapp
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
@@ -29,7 +30,7 @@ func graphColumnWidth(rows []jj.GraphRow) float32 {
 	return w
 }
 
-func laneColor(th theme.AppTheme, idx int) ui.Color {
+func laneColor(th theme.AppTheme, idx int) s.Color {
 	if idx < 0 {
 		idx = -idx
 	}
@@ -87,7 +88,7 @@ func drawGraphCell(p *ui.Painter, bounds ui.Rect, row jj.GraphRow, th theme.AppT
 	drawGraphNode(p, nodeX, midY, row, th)
 }
 
-func drawBezierConnector(p *ui.Painter, x0, y0, x1, y1, width float32, c ui.Color) {
+func drawBezierConnector(p *ui.Painter, x0, y0, x1, y1, width float32, c s.Color) {
 	const steps = 10
 	pts := make([][2]float32, 0, steps+1)
 	cy := (y0 + y1) * 0.5
@@ -112,20 +113,20 @@ func drawGraphNode(p *ui.Painter, cx, cy float32, row jj.GraphRow, th theme.AppT
 		const rHalo float32 = 9.0
 		p.Fill(ui.Rect{X: cx - rHalo, Y: cy - rHalo, W: rHalo * 2, H: rHalo * 2}, th.WorkingCopy.Alpha(0.26), rHalo)
 		p.Fill(ui.Rect{X: cx - r - 1.5, Y: cy - r - 1.5, W: (r + 1.5) * 2, H: (r + 1.5) * 2}, bg, r+1.5)
-		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.WorkingCopy, r, 2.2)
+		p.Border(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.WorkingCopy, 2.2, r)
 		p.Fill(ui.Rect{X: cx - 3.0, Y: cy - 3.0, W: 6.0, H: 6.0}, th.WorkingCopy, 3.0)
 	case jj.NodeConflict:
 		const r float32 = 4.5
 		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Conflict, r)
-		p.Stroke(ui.Rect{X: cx - r - 1, Y: cy - r - 1, W: (r + 1) * 2, H: (r + 1) * 2}, bg, r+1, 1.2)
+		p.Border(ui.Rect{X: cx - r - 1, Y: cy - r - 1, W: (r + 1) * 2, H: (r + 1) * 2}, bg, 1.2, r+1)
 	case jj.NodeEmpty:
 		const r float32 = 4.2
 		p.Fill(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, bg, r)
-		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, c, r, 1.8)
+		p.Border(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, c, 1.8, r)
 	case jj.NodeRoot, jj.NodeImmutable:
 		const r float32 = 4.6
 		p.Fill(ui.Rect{X: cx - r - 1.2, Y: cy - r - 1.2, W: (r + 1.2) * 2, H: (r + 1.2) * 2}, bg, 2.5)
-		p.Stroke(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Immutable, 2.2, 1.5)
+		p.Border(ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}, th.Immutable, 1.5, 2.2)
 		p.Fill(ui.Rect{X: cx - 2.0, Y: cy - 2.0, W: 4.0, H: 4.0}, th.Immutable, 1.0)
 	default:
 		const r float32 = 4.2

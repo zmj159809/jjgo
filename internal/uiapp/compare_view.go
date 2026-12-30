@@ -5,12 +5,13 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
-	"jjgo/internal/uikit/command"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/query"
+	"jjgo/internal/uikit"
+	"jjgo/internal/uikit/command"
 )
 
 type comparePickerBuilder struct {
@@ -348,16 +349,20 @@ func (p *ProjectUIState) displayChangeIDForRev(expr string) string {
 	return ""
 }
 
-func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderCompareView(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	ui.Column(c).Key("compare-view").Fill().Gap(t.Space(2)).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("compare-view").Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(t.Space(2))).Children(func() {
 		// 1. 渲染源/目标修订对比控制栏。
-		a.renderCompareControlBar(c, p)
+		a.renderCompareControlBar(p)
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.CompareFromRev == "" || p.CompareToRev == "" {
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-				uikit.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(panelRadius)).Children(func() {
+				uikit.Text(a.tr.T("compare.select_prompt")).TextColor(s.Palette.TextMuted)
 			})
 			return
 		}
@@ -372,31 +377,39 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 			toMeta = p.findRevisionByExpr(p.CompareToRev)
 		}
 		if fromMeta != nil || toMeta != nil {
-			a.renderCompareRevisionBar(c, services, p.CompareFromRev, p.CompareToRev, fromMeta, toMeta)
+			a.renderCompareRevisionBar(services, p.CompareFromRev, p.CompareToRev, fromMeta, toMeta)
 		}
 
 		// 3. 渲染左侧文件筛选/树面板与右侧差异预览面板。
-		ui.SplitPercent(c.Key("compare-main-split"), &p.CompareSplitRatio, func() {
-			a.renderCompareFilesPane(c, p)
+		// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep p.CompareSplitRatio in a *ui.Signal and pass it
+		// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
+		ui.SplitPercent(&p.CompareSplitRatio, func() {
+			a.renderCompareFilesPane(p)
 		}, func() {
-			a.renderPreviewPane(c, p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, true)
-		}).SplitReset(34).FillWidth().Grow(1).MinHeight(0)
+			a.renderPreviewPane(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFile, true)
+		}).Key("compare-main-split").
+			SplitReset(34).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 	})
 }
 
-func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderCompareControlBar(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Wrap().
-		Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-		uikit.Icon(c, icons.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
-		uikit.Text(c, a.tr.T("compare.from")).Bold().FontSize(12)
-		a.renderCompareRevCombobox(c, p, "cmp-from-wrap", &p.CompareFromInput, a.tr.T("compare.from_placeholder"),
+	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true), s.Background(s.Palette.
+		Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border), s.Radius(panelRadius)).Children(func() {
+		uikit.Icon(icons.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
+		uikit.Text(a.tr.T("compare.from")).Bold().FontSize(12)
+		a.renderCompareRevCombobox(p, "cmp-from-wrap", &p.CompareFromInput, a.tr.T("compare.from_placeholder"),
 			"cmp-pick-from", a.tr.T("compare.pick_from"),
 			&p.CompareFromPickerOpen, &p.CompareToPickerOpen, &p.CompareFromPickerState, func(rev string) {
 				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
 				a.runCompare(p, rev, toTarget)
 			})
 
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("cmp-swap-btn"), a.tr.T("compare.swap"), uikit.ButtonOutline).
 			Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 			fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
@@ -404,8 +417,8 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 			a.runCompare(p, toTarget, fromTarget)
 		}
 
-		uikit.Text(c, a.tr.T("compare.to")).Bold().FontSize(12)
-		a.renderCompareRevCombobox(c, p, "cmp-to-wrap", &p.CompareToInput, a.tr.T("compare.to_placeholder"),
+		uikit.Text(a.tr.T("compare.to")).Bold().FontSize(12)
+		a.renderCompareRevCombobox(p, "cmp-to-wrap", &p.CompareToInput, a.tr.T("compare.to_placeholder"),
 			"cmp-pick-to", a.tr.T("compare.pick_to"),
 			&p.CompareToPickerOpen, &p.CompareFromPickerOpen, &p.CompareToPickerState, func(rev string) {
 				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
@@ -423,23 +436,30 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderCompareFilesPane(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c).Key("compare-files-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Clip().Children(func() {
+	ui.Column().Key("compare-files-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(panelRadius), s.Overflow(s.Clip)).Children(func() {
 		treeData, matchCount := p.filteredCompareFileTree()
 		headerLabel := a.tr.Tf("compare.files_header", len(p.CompareFiles))
 		if strings.TrimSpace(p.CompareFileFilter) != "" || p.CompareFileStatus != "" {
 			headerLabel = a.tr.Tf("compare.files_header_filtered", matchCount, len(p.CompareFiles))
 		}
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
-			uikit.Text(c, headerLabel).Bold().FontSize(12)
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2.5)), s.Background(s.Palette.Background), s.Align(s.Center)).Children(func() {
+			uikit.Text(headerLabel).Bold().FontSize(12)
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(p.CompareFiles) > 0 {
-			ui.Column(c.Key("compare-files-filter-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
+			// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key("compare-files-filter-bar").Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1)), s.Background(s.Palette.Background)).Children(func() {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				uikit.TextBox(c.Key("compare-file-filter-input"), &p.CompareFileFilter, uikit.TextBoxOptions{
 					LeadingIcon: icons.Search(),
 				}).Bind(&a.compareFilterHandle).Placeholder(a.tr.T("compare.filter_placeholder")).FillWidth()
-				ui.Row(c).FillWidth().Gap(t.Space(0.75)).Wrap().AlignItems(ui.Center).Children(func() {
+				// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(0.75)), s.Wrap(true), s.Align(s.Center)).Children(func() {
 					for _, st := range []struct {
 						code  string
 						label string
@@ -465,26 +485,28 @@ func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
 				})
 			})
 		}
-		ui.Box(c).FillWidth().Height(1).Background(t.Border)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		switch {
 		case p.CompareLoading:
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				uikit.Text(a.tr.T("status.loading")).TextColor(s.Palette.TextMuted)
 			})
 		case p.CompareErr != "":
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(3)).Children(func() {
-				uikit.Text(c, p.CompareErr).TextColor(t.Danger)
+			// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(3))).Children(func() {
+				uikit.Text(p.CompareErr).TextColor(s.Palette.Danger)
 			})
 		case len(p.CompareFiles) == 0:
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				uikit.Text(c, a.tr.T("compare.empty")).TextColor(t.TextMuted)
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				uikit.Text(a.tr.T("compare.empty")).TextColor(s.Palette.TextMuted)
 			})
 		case matchCount == 0:
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				uikit.Text(c, a.tr.T("compare.filter_empty")).TextColor(t.TextMuted)
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				uikit.Text(a.tr.T("compare.filter_empty")).TextColor(s.Palette.TextMuted)
 			})
 		default:
-			a.renderChangedFileTree(c, &p.CompareFileTree, &p.CompareFileSelectedRow, treeData, nil, func(path string) {
+			a.renderChangedFileTree(&p.CompareFileTree, &p.CompareFileSelectedRow, treeData, nil, func(path string) {
 				p.CompareSelectedFile = path
 				a.loadCompareFile(p, p.CompareFromRev, p.CompareToRev, path, false)
 			})
@@ -492,26 +514,35 @@ func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderCompareRevisionBar(c *ui.Context, services ui.Services, fromExpr, toExpr string, fromMeta, toMeta *jj.Revision) {
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+func (a *App) renderCompareRevisionBar(services ui.Services, fromExpr, toExpr string, fromMeta, toMeta *jj.Revision) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c.Key("compare-rev-summary")).FillWidth().Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(2)).
-		AlignItems(ui.Center).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
-		a.renderCompareRevBadge(c, services, "cmp-from-meta", a.tr.T("compare.from"), fromMeta, fromExpr)
-		uikit.Icon(c, icons.ArrowRight()).Size(14, 14).TextColor(t.TextMuted)
-		a.renderCompareRevBadge(c, services, "cmp-to-meta", a.tr.T("compare.to"), toMeta, toExpr)
+	// TODO(mygo 1.0): .Padding(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("compare-rev-summary").Style(s.Width(s.Fill), s.Padding(t.Space(1.25), t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.
+		Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius)).Children(func() {
+		a.renderCompareRevBadge(services, "cmp-from-meta", a.tr.T("compare.from"), fromMeta, fromExpr)
+		uikit.Icon(icons.ArrowRight()).Size(14, 14).TextColor(s.Palette.TextMuted)
+		a.renderCompareRevBadge(services, "cmp-to-meta", a.tr.T("compare.to"), toMeta, toExpr)
 	})
 }
 
-func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, roleLabel string, rev *jj.Revision, fallbackExpr string) {
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+func (a *App) renderCompareRevBadge(services ui.Services, key, roleLabel string, rev *jj.Revision, fallbackExpr string) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c.Key(key)).Grow(1).MinWidth(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		uikit.Text(c, roleLabel).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key(key).Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
+		uikit.Text(roleLabel).FontSize(11.5).TextColor(s.Palette.TextMuted).SingleLine()
 		if rev == nil {
-			uikit.Text(c, fallbackExpr).Font(a.theme.MonoFont.Family).FontSize(12).
-				TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(fallbackExpr).Font(a.theme.MonoFont.Family).FontSize(12).
+				TextColor(s.Palette.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			return
 		}
 		changeID := rev.DisplayChangeID()
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		uikit.Badge(c.Key(key+"-change"), changeID, uikit.BadgeOptions{
 			Tone: uikit.BadgeAccent,
 		})
@@ -520,7 +551,7 @@ func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, ro
 			Label(a.tr.T("detail.copy_change") + " " + roleLabel).
 			Tooltip(a.tr.T("detail.copy_change")).
 			Children(func() {
-				uikit.Icon(c, icons.Copy()).Size(11, 11).TextColor(t.TextMuted)
+				uikit.Icon(icons.Copy()).Size(11, 11).TextColor(s.Palette.TextMuted)
 			})
 		if copyBtn.Clicked() {
 			services.WriteClipboard(changeID)
@@ -534,26 +565,32 @@ func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, ro
 				summary = a.tr.T("log.no_description")
 			}
 		}
-		uikit.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		uikit.Text(summary).FontSize(12).TextColor(s.Palette.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
 }
 
-func (a *App) renderCompareRevCombobox(c *ui.Context, p *ProjectUIState, wrapKey string, value *string, placeholder, pickerKey, pickerLabel string, open, otherOpen *bool, state *command.State, onPick func(string)) {
+func (a *App) renderCompareRevCombobox(p *ProjectUIState, wrapKey string, value *string, placeholder, pickerKey, pickerLabel string, open, otherOpen *bool, state *command.State, onPick func(string)) {
+	c := ui.Current()
 	t := c.Theme()
 	var inp ui.Element
-	wrap := ui.Row(c.Key(wrapKey)).Width(228).AlignItems(ui.Center).
-		Padding(0, t.Space(1), 0, t.Space(2.5)).Gap(t.Space(1)).
-		Radius(t.Radius).Background(t.Background).Border(1, t.Border)
+	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	wrap := ui.Row().Key(wrapKey).Style(s.Width(228), s.Align(s.Center), s.Padding(0, t.Space(1), 0, t.Space(2.5)), s.Gap(t.Space(1)), s.Radius(t.Radius), s.Background(s.Palette.
+		Background), s.BorderWidth(1), s.BorderColor(s.Palette.
+		Border))
 	wrap.Children(func() {
-		inp = ui.TextInputBase(c.Key("input"), value).
-			Grow(1).MinWidth(0).Padding(t.Space(1.5), 0).
-			FocusRing(false).Placeholder(placeholder)
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		inp = ui.TextInputBase(value).
+			Placeholder(placeholder).Key("input").
+			Style(s.Grow(1), s.MinWidth(0), s.Padding(t.Space(1.5), 0)).
+			FocusRing(false)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		btn := uikit.Button(c.Key(pickerKey), "", uikit.ButtonGhost).
 			Size(24, 24).Padding(0).Center().Radius(max(t.Radius-4, 4)).
 			Label(pickerLabel).
 			Tooltip(pickerLabel).
 			Children(func() {
-				uikit.Icon(c, icons.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Icon(icons.ChevronDown()).Size(13, 13).TextColor(s.Palette.TextMuted)
 			})
 		if btn.Clicked() {
 			*open = !*open
@@ -568,14 +605,20 @@ func (a *App) renderCompareRevCombobox(c *ui.Context, p *ProjectUIState, wrapKey
 		}
 	})
 	if inp.Focused() || (open != nil && *open) {
-		wrap.Border(1.5, t.Focus)
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
+		wrap.Border(1.5, s.Palette.Focus)
 	}
-	if inp.Submitted() {
+	inp.OnSubmit(func() {
 		fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
 		toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
 		a.runCompare(p, fromTarget, toTarget)
-	}
+	})
 	uikit.Popover(c.Key(pickerKey+"-popover"), wrap, open, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(460).Height(380).Padding(0).Gap(0).Clip()
 		items, lookup := a.buildComparePickerItems(p)
 		command.CommandView(c.Key(pickerKey+"-cmd"), state, items, command.Options{

@@ -7,10 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	gh "jjgo/internal/github"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 type githubPullBackend interface {
@@ -255,10 +256,13 @@ func (a *App) createGitHubPull(p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderGitHubPullDialog(c *ui.Context) {
+func (a *App) renderGitHubPullDialog() {
+	c := ui.Current()
 	s := &a.pullDlg
 	t, tr := c.Theme(), a.tr.T
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("github-pull-dialog"), &s.open, uikit.DialogOptions{
 		Label: tr("pull.title"), DisableBackdropClose: s.busy && s.composing, DisableEscapeClose: s.busy && s.composing,
 	}, func(panel ui.Element) {
@@ -266,16 +270,20 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 		if p == nil {
 			return
 		}
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(680).Padding(t.Space(3)).Gap(t.Space(2))
 		remotes := githubPullRemotes(p.Remotes)
 		remoteValid := slices.Contains(remotes, s.remote)
-		ui.Row(c.Key("pull-header")).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-			uikit.Text(c, tr("pull.title")).Bold().Grow(1)
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("pull-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(1))).Children(func() {
+			uikit.Text(tr("pull.title")).Bold().Grow(1)
 			uikit.Button(c.Key("pull-close"), tr("dialog.close"), uikit.ButtonSecondary).
 				Disabled(s.busy && s.composing).OnClick(a.cancelGitHubPullDialog)
 		})
 		if len(remotes) == 0 {
-			uikit.Text(c, tr("pull.no_remote")).TextColor(t.TextMuted)
+			uikit.Text(tr("pull.no_remote")).TextColor(style.Palette.TextMuted)
 			return
 		}
 		remoteSelectTrigger, remoteSelect := uikit.Select(c.Key("pull-remote"), &s.remote)
@@ -284,11 +292,11 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 			if remoteValid {
 				label = s.remote.name + " · " + s.remote.source.Name
 			}
-			uikit.Text(c, label).SingleLine().Ellipsis("…")
+			uikit.Text(label).SingleLine().Ellipsis("…")
 		})
 		remoteSelect.Popup(func(_ ui.Element) {
 			for _, remote := range remotes {
-				remoteSelect.Item(remote).Children(func() { uikit.Text(c, remote.name+" · "+remote.source.Name) })
+				remoteSelect.Item(remote).Children(func() { uikit.Text(remote.name + " · " + remote.source.Name) })
 			}
 		})
 		if remoteSelectTrigger.Changed() && !s.busy {
@@ -300,21 +308,22 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 		if !remoteValid {
 			return
 		}
-		ui.TextInput(c.Key("pull-pat"), &s.pat).Label(tr("gh.pat")).Placeholder(tr("gh.pat")).Password().FillWidth().ReadOnly(s.busy)
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.pat in a *ui.Signal and pass it
+		ui.TextInput(&s.pat).Placeholder(tr("gh.pat")).Password(true).ReadOnly(s.busy).Key("pull-pat").Label(tr("gh.pat")).Style(style.Width(style.Fill))
 		if s.err != "" {
-			uikit.Text(c, s.err).TextColor(t.Danger)
+			uikit.Text(s.err).TextColor(style.Palette.Danger)
 		}
 		if s.busy {
-			uikit.Text(c, tr("gh.working")).TextColor(t.TextMuted)
+			uikit.Text(tr("gh.working")).TextColor(style.Palette.TextMuted)
 		}
 		if s.created.Number > 0 {
 			uikit.Button(c.Key("pull-created"), a.tr.Tf("pull.created", s.created.Number), uikit.ButtonSecondary).
 				OnClick(func() { services.OpenURL(s.created.URL(s.remote.source.Name)) })
 		}
 		if s.composing {
-			a.renderGitHubPullDraft(c, p, githubPullBranches(p.Bookmarks, remotes))
+			a.renderGitHubPullDraft(p, githubPullBranches(p.Bookmarks, remotes))
 		} else {
-			a.renderGitHubPullList(c, p)
+			a.renderGitHubPullList(p)
 		}
 	})
 	if !s.open && s.projectID != "" {
@@ -322,16 +331,20 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 	}
 }
 
-func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderGitHubPullList(p *ProjectUIState) {
+	c := ui.Current()
 	s := &a.pullDlg
 	t, tr := c.Theme(), a.tr.T
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
-	ui.Row(c.Key("pull-list-buttons")).FillWidth().Gap(t.Space(1)).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("pull-list-buttons").Style(style.Width(style.Fill), style.Gap(t.Space(1))).Children(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		filterTrigger, filter := uikit.Select(c.Key("pull-filter"), &s.filter)
-		filterTrigger.Label(tr("pull.filter")).Disabled(s.busy).Children(func() { uikit.Text(c, tr("pull."+s.filter)) })
+		filterTrigger.Label(tr("pull.filter")).Disabled(s.busy).Children(func() { uikit.Text(tr("pull." + s.filter)) })
 		filter.Popup(func(_ ui.Element) {
 			for _, state := range []string{"open", "closed", "all"} {
-				filter.Item(state).Children(func() { uikit.Text(c, tr("pull."+state)) })
+				filter.Item(state).Children(func() { uikit.Text(tr("pull." + state)) })
 			}
 		})
 		if filterTrigger.Changed() && !s.busy {
@@ -344,25 +357,30 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 			Disabled(s.busy).OnClick(func() { s.composing = true; s.err = ""; s.clearSelection() })
 	})
 	if s.page > 0 && len(s.rows) == 0 {
-		uikit.Text(c, tr("pull.empty")).TextColor(t.TextMuted)
+		uikit.Text(tr("pull.empty")).TextColor(style.Palette.TextMuted)
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(s.rows) > 0 {
 		height := min(224, float32(len(s.rows)*36))
-		ui.Scroll(c.Key("pull-list")).FillWidth().Height(height).Gap(t.Space(.5)).Children(func() {
+		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(t.Space(.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Key("pull-list").Style(style.Width(style.Fill), style.Height(height), style.Gap(t.Space(.5))).Children(func() {
 			for _, pull := range s.rows {
 				label := fmt.Sprintf("#%d %s", pull.Number, pull.Title)
 				button := uikit.Button(c.Key(pull.Number), "", uikit.ButtonSecondary).
 					FillWidth().MinWidth(0).Disabled(s.busy).Label(label).
-					Children(func() { uikit.Text(c, label).SingleLine().Ellipsis("…") })
+					Children(func() { uikit.Text(label).SingleLine().Ellipsis("…") })
 				if s.selected.Number == pull.Number {
-					button.Border(1, t.Accent)
+					button.Border(1, style.Palette.Accent)
 				}
 				button.OnClick(func() { a.selectGitHubPull(p, pull) })
 			}
 		})
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.page > 1 || s.next {
-		ui.Row(c.Key("pull-pagination")).Gap(t.Space(1)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("pull-pagination").Style(style.Gap(t.Space(1))).Children(func() {
 			uikit.Button(c.Key("pull-prev"), tr("pull.previous"), uikit.ButtonSecondary).
 				Disabled(s.busy || s.page < 2).OnClick(func() { a.loadGitHubPulls(p, s.page-1) })
 			uikit.Button(c.Key("pull-next"), tr("pull.next"), uikit.ButtonSecondary).
@@ -386,9 +404,10 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 	if pull.Head.Repo.FullName != "" {
 		head = pull.Head.Repo.FullName + " · " + head
 	}
-	uikit.Text(c, a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).SingleLine().Ellipsis("…")
-	uikit.Text(c, s.checks).TextColor(t.TextMuted)
-	ui.Row(c.Key("pull-actions")).Gap(t.Space(1)).Children(func() {
+	uikit.Text(a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).SingleLine().Ellipsis("…")
+	uikit.Text(s.checks).TextColor(style.Palette.TextMuted)
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("pull-actions").Style(style.Gap(t.Space(1))).Children(func() {
 		uikit.Button(c.Key("pull-browser"), tr("pull.browser"), uikit.ButtonSecondary).
 			OnClick(func() { services.OpenURL(pull.URL(s.remote.source.Name)) })
 		uikit.Button(c.Key("pull-checkout"), tr("pull.checkout"), uikit.ButtonPrimary).
@@ -396,34 +415,40 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderGitHubPullDraft(c *ui.Context, p *ProjectUIState, branches []githubPullBranch) {
+func (a *App) renderGitHubPullDraft(p *ProjectUIState, branches []githubPullBranch) {
+	c := ui.Current()
 	s := &a.pullDlg
 	t, tr := c.Theme(), a.tr.T
 	if len(branches) == 0 {
-		uikit.Text(c, tr("pull.no_branches")).TextColor(t.TextMuted)
+		uikit.Text(tr("pull.no_branches")).TextColor(style.Palette.TextMuted)
 	}
 	branchValid := slices.Contains(branches, s.head)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	branchSelectTrigger, branchSelect := uikit.Select(c.Key("pull-head"), &s.head)
 	branchSelectTrigger.FillWidth().Label(tr("pull.head")).Disabled(s.busy || len(branches) == 0).Children(func() {
 		label := tr("pull.head")
 		if branchValid {
 			label = s.head.name + " @ " + s.head.remote.name
 		}
-		uikit.Text(c, label).SingleLine().Ellipsis("…")
+		uikit.Text(label).SingleLine().Ellipsis("…")
 	})
 	branchSelect.Popup(func(panel ui.Element) {
+		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
 		panel.MaxHeight(240)
-		ui.Scroll(c.Key("pull-head-choices")).MaxHeight(224).Children(func() {
+		ui.ScrollView().Key("pull-head-choices").Style(style.MaxHeight(224)).Children(func() {
 			for _, branch := range branches {
-				branchSelect.Item(branch).Children(func() { uikit.Text(c, branch.name+" @ "+branch.remote.name) })
+				branchSelect.Item(branch).Children(func() { uikit.Text(branch.name + " @ " + branch.remote.name) })
 			}
 		})
 	})
-	ui.TextInput(c.Key("pull-base"), &s.base).Label(tr("pull.base")).Placeholder(tr("pull.base")).FillWidth().ReadOnly(s.busy)
-	ui.TextInput(c.Key("pull-title"), &s.title).Label(tr("pull.subject")).Placeholder(tr("pull.subject")).FillWidth().ReadOnly(s.busy)
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.base in a *ui.Signal and pass it
+	ui.TextInput(&s.base).Placeholder(tr("pull.base")).ReadOnly(s.busy).Key("pull-base").Label(tr("pull.base")).Style(style.Width(style.Fill))
+	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.title in a *ui.Signal and pass it
+	ui.TextInput(&s.title).Placeholder(tr("pull.subject")).ReadOnly(s.busy).Key("pull-title").Label(tr("pull.subject")).Style(style.Width(style.Fill))
 	uikit.TextBox(c.Key("pull-body"), &s.body, uikit.TextBoxOptions{Multiline: true}).
 		Label(tr("pull.body")).Placeholder(tr("pull.body")).FillWidth().Lines(3, 5).ReadOnly(s.busy)
-	ui.Row(c.Key("pull-draft-buttons")).Gap(t.Space(1)).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("pull-draft-buttons").Style(style.Gap(t.Space(1))).Children(func() {
 		uikit.Button(c.Key("pull-back"), tr("pull.back"), uikit.ButtonSecondary).
 			Disabled(s.busy).OnClick(func() { s.composing = false; s.err = "" })
 		uikit.Button(c.Key("pull-create"), tr("pull.create"), uikit.ButtonPrimary).

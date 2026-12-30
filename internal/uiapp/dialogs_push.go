@@ -4,10 +4,11 @@ import (
 	"context"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 type pushBookmarkItem struct {
@@ -150,16 +151,20 @@ func (a *App) runPushDryRun(p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderPushDialog(c *ui.Context) {
+func (a *App) renderPushDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("dialog.push.title")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("push-dialog"), &a.pushDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(560)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.CloudUpload()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(t.Space(2)), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icons.CloudUpload()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.pushDlg.ProjectID, &a.pushDlg.Open)
@@ -168,34 +173,36 @@ func (a *App) renderPushDialog(c *ui.Context) {
 		}
 
 		// 1. 渲染目标远端下拉框与“管理远端”入口。
-		a.renderPushRemoteSelector(c, p)
+		a.renderPushRemoteSelector(p)
 
 		// 2. 渲染推送范围下拉框。
-		a.renderPushScopeSelector(c, p)
+		a.renderPushScopeSelector(p)
 
 		// 3. 按当前范围渲染书签或标签多选列表。
 		if a.pushDlg.Scope == "bookmarks" {
-			a.renderPushBookmarksPicker(c, p)
+			a.renderPushBookmarksPicker(p)
 		} else if a.pushDlg.Scope == "tags" {
-			a.renderPushTagsPicker(c, p)
+			a.renderPushTagsPicker(p)
 		}
 
 		// 4. 渲染推送选项复选框、dry-run 输出与命令预览。
 		execOpts := a.currentPushOptions(false)
 		cmdPreview := jj.FormatCommandPreview(jj.GitPushArgs(execOpts)...)
 		needsReviewRemote := a.pushDlg.SyncReviews && strings.TrimSpace(a.pushDlg.Remote) == ""
-		a.renderPushOptionsAndPreview(c, p, cmdPreview, needsReviewRemote)
+		a.renderPushOptionsAndPreview(p, cmdPreview, needsReviewRemote)
 
 		// 5. 渲染取消与确认推送按钮（删除类操作触发二次确认）。
-		a.renderPushDialogFooter(c, p, execOpts, cmdPreview, needsReviewRemote)
+		a.renderPushDialogFooter(p, execOpts, cmdPreview, needsReviewRemote)
 	})
 }
 
-func (a *App) renderPushRemoteSelector(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderPushRemoteSelector(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		uikit.Text(c, a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(t.TextMuted)
-		ui.Spacer(c)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		uikit.Text(a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(style.Palette.TextMuted)
+		ui.Spacer()
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("push-manage-remotes"), a.tr.T("remotes.manage"), uikit.ButtonOutline).
 			Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
 			a.pushDlg.Open = false
@@ -208,15 +215,15 @@ func (a *App) renderPushRemoteSelector(c *ui.Context, p *ProjectUIState) {
 		remoteLabel = a.tr.T("dialog.push.remote_default")
 	}
 	remoteSelTrigger.FillWidth().Children(func() {
-		uikit.Text(c, remoteLabel).SingleLine()
+		uikit.Text(remoteLabel).SingleLine()
 	})
 	remoteSel.Popup(func(_ ui.Element) {
 		defItem := remoteSel.Item("")
-		defItem.Children(func() { uikit.Text(c, a.tr.T("dialog.push.remote_default")).SingleLine() })
+		defItem.Children(func() { uikit.Text(a.tr.T("dialog.push.remote_default")).SingleLine() })
 		for _, rm := range p.Remotes {
 			item := remoteSel.Item(rm.Name)
 			label := rm.Name + " (" + rm.URL + ")"
-			item.Children(func() { uikit.Text(c, label).SingleLine().Ellipsis("…") })
+			item.Children(func() { uikit.Text(label).SingleLine().Ellipsis("…") })
 		}
 	})
 	if remoteSelTrigger.Changed() {
@@ -224,9 +231,10 @@ func (a *App) renderPushRemoteSelector(c *ui.Context, p *ProjectUIState) {
 	}
 }
 
-func (a *App) renderPushScopeSelector(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
-	uikit.Text(c, a.tr.T("dialog.push.mode_label")).FontSize(12).TextColor(t.TextMuted)
+func (a *App) renderPushScopeSelector(p *ProjectUIState) {
+	c := ui.Current()
+	uikit.Text(a.tr.T("dialog.push.mode_label")).FontSize(12).TextColor(style.Palette.TextMuted)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	scopeSelTrigger, scopeSel := uikit.Select(c.Key("push-scope-select"), &a.pushDlg.Scope)
 	scopeLabel := func(s string) string {
 		switch s {
@@ -243,12 +251,12 @@ func (a *App) renderPushScopeSelector(c *ui.Context, p *ProjectUIState) {
 		}
 	}
 	scopeSelTrigger.FillWidth().Children(func() {
-		uikit.Text(c, scopeLabel(a.pushDlg.Scope)).SingleLine()
+		uikit.Text(scopeLabel(a.pushDlg.Scope)).SingleLine()
 	})
 	scopeSel.Popup(func(_ ui.Element) {
 		for _, sc := range []string{"tracked", "all", "bookmarks", "tags", "deleted"} {
 			item := scopeSel.Item(sc)
-			item.Children(func() { uikit.Text(c, scopeLabel(sc)).SingleLine() })
+			item.Children(func() { uikit.Text(scopeLabel(sc)).SingleLine() })
 		}
 	})
 	if scopeSelTrigger.Changed() {
@@ -256,17 +264,22 @@ func (a *App) renderPushScopeSelector(c *ui.Context, p *ProjectUIState) {
 	}
 }
 
-func (a *App) renderPushBookmarksPicker(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderPushBookmarksPicker(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	uikit.Text(c, a.tr.T("dialog.push.bookmarks_label")).FontSize(12).TextColor(t.TextMuted)
-	ui.Scroll(c).FillWidth().Height(96).Padding(t.Space(1.5)).Gap(t.Space(1)).
-		Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+	uikit.Text(a.tr.T("dialog.push.bookmarks_label")).FontSize(12).TextColor(style.Palette.TextMuted)
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(96), style.Padding(t.Space(1.5)), style.Gap(t.Space(1)), style.Background(style.Palette.
+		Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border), style.Radius(t.Radius)).Children(func() {
 		for i := range a.pushDlg.Bookmarks {
 			item := &a.pushDlg.Bookmarks[i]
 			label := item.Name
 			if item.Deleted {
 				label += " (" + a.tr.T("refs.deleted_local") + ")"
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if uikit.Checkbox(c.Key("push-bm-"+item.Name), &item.Checked, label).Changed() {
 				a.runPushDryRun(p)
 			}
@@ -274,11 +287,14 @@ func (a *App) renderPushBookmarksPicker(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderPushTagsPicker(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-		uikit.Text(c, a.tr.T("dialog.push.tags_label")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(1))).Children(func() {
+		uikit.Text(a.tr.T("dialog.push.tags_label")).FontSize(12).TextColor(style.Palette.TextMuted).Grow(1)
 		if len(a.pushDlg.Tags) > 1 {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if uikit.Button(c.Key("push-tags-sel-all"), a.tr.T("wc.select_all"), uikit.ButtonGhost).
 				Padding(t.Space(0.25), t.Space(1)).Clicked() {
 				for i := range a.pushDlg.Tags {
@@ -295,10 +311,13 @@ func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 			}
 		}
 	})
-	ui.Scroll(c).FillWidth().Height(96).Padding(t.Space(1.5)).Gap(t.Space(1)).
-		Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(96), style.Padding(t.Space(1.5)), style.Gap(t.Space(1)), style.Background(style.Palette.
+		Surface), style.BorderWidth(1), style.BorderColor(style.Palette.
+		Border), style.Radius(t.Radius)).Children(func() {
 		if len(a.pushDlg.Tags) == 0 {
-			uikit.Text(c, a.tr.T("dialog.push.tags_empty")).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(a.tr.T("dialog.push.tags_empty")).FontSize(12).TextColor(style.Palette.TextMuted)
 			return
 		}
 		for i := range a.pushDlg.Tags {
@@ -314,52 +333,61 @@ func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderPushOptionsAndPreview(c *ui.Context, p *ProjectUIState, cmdPreview string, needsReviewRemote bool) {
+func (a *App) renderPushOptionsAndPreview(p *ProjectUIState, cmdPreview string, needsReviewRemote bool) {
+	c := ui.Current()
 	t := c.Theme()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Checkbox(c.Key("push-allow-empty"), &a.pushDlg.AllowEmptyDescription, a.tr.T("dialog.push.allow_empty_desc"))
 	uikit.Checkbox(c.Key("push-allow-conflicts"), &a.pushDlg.AllowConflicts, a.tr.T("dialog.push.allow_conflicts"))
 	uikit.Checkbox(c.Key("push-allow-private"), &a.pushDlg.AllowPrivate, a.tr.T("dialog.push.allow_private"))
 	uikit.Checkbox(c.Key("push-sync-reviews"), &a.pushDlg.SyncReviews, a.tr.T("dialog.push.sync_reviews"))
 	if needsReviewRemote {
-		uikit.Text(c, a.tr.T("dialog.push.review_remote_required")).FontSize(12).TextColor(t.Warning).FillWidth()
+		uikit.Text(a.tr.T("dialog.push.review_remote_required")).FontSize(12).TextColor(style.Palette.Warning).FillWidth()
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		uikit.Text(c, a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
-		ui.Spacer(c)
+	ui.Row().Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
+		uikit.Text(a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
+		ui.Spacer()
 		if uikit.Button(c.Key("push-refresh-preview"), a.tr.T("dialog.push.refresh_preview"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(2)).Disabled(a.pushDlg.DryRunLoading).Clicked() {
 			a.runPushDryRun(p)
 		}
 	})
-	ui.Scroll(c).FillWidth().Height(120).Padding(t.Space(2)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
+	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.ScrollView().Style(style.Width(style.Fill), style.Height(120), style.Padding(t.Space(2)), style.Background(a.theme.ConsoleBg), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius)).Children(func() {
 		switch {
 		case a.pushDlg.DryRunLoading:
-			uikit.Text(c, a.tr.T("dialog.push.preview_loading")).TextColor(a.theme.SelectedAccent)
+			uikit.Text(a.tr.T("dialog.push.preview_loading")).TextColor(a.theme.SelectedAccent)
 		case a.pushDlg.DryRunErr != "":
-			uikit.Text(c, a.pushDlg.DryRunErr).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Danger)
+			uikit.Text(a.pushDlg.DryRunErr).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(style.Palette.Danger)
 		case strings.TrimSpace(a.pushDlg.DryRunOut) == "":
-			uikit.Text(c, a.tr.T("dialog.push.preview_empty")).TextColor(t.TextMuted)
+			uikit.Text(a.tr.T("dialog.push.preview_empty")).TextColor(style.Palette.TextMuted)
 		default:
-			uikit.Text(c, a.pushDlg.DryRunOut).Font(a.theme.MonoFont.Family).FontSize(12)
+			uikit.Text(a.pushDlg.DryRunOut).Font(a.theme.MonoFont.Family).FontSize(12)
 		}
 	})
 
-	ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-		uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Padding(t.Space(1.5)), style.Background(a.theme.ConsoleBg), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius)).Children(func() {
+		uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 	})
 }
 
-func (a *App) renderPushDialogFooter(c *ui.Context, p *ProjectUIState, execOpts jj.GitPushOptions, cmdPreview string, needsReviewRemote bool) {
+func (a *App) renderPushDialogFooter(p *ProjectUIState, execOpts jj.GitPushOptions, cmdPreview string, needsReviewRemote bool) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-		if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(2))).Children(func() {
+		if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 			a.pushDlg.Open = false
 			a.cancelPushDryRun()
 		}
 		canPush := !p.Loading && !p.ReviewBusy && !a.pushDlg.DryRunLoading && !needsReviewRemote &&
 			(a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0) &&
 			(a.pushDlg.Scope != "tags" || len(execOpts.Tags) > 0)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), uikit.ButtonPrimary).
 			Disabled(!canPush).Clicked() && canPush {
 			syncRev := a.pushDlg.SyncReviews

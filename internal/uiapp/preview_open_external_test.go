@@ -52,8 +52,8 @@ func TestPreviewOpenExternalRejectsUnsafePathsAndUsesEditLauncher(t *testing.T) 
 	clickExternal := func(selected string) {
 		t.Helper()
 		p.StatusErr = ""
-		tt := ui.NewTester(func(c *ui.Context) {
-			a.renderPreviewHeader(c, p, "", "", selected, PreviewDiff, false)
+		tt := ui.NewTester(func() {
+			a.renderPreviewHeader(p, "", "", selected, PreviewDiff, false)
 		}, 1280, 120)
 		if err := tt.Click(a.tr.T("preview.open_external")); err != nil {
 			t.Fatalf("click open external for %q: %v", selected, err)

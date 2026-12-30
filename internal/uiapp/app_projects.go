@@ -9,12 +9,13 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
+	"jjgo/internal/uikit"
 	"jjgo/internal/workspace"
 )
 
@@ -23,6 +24,17 @@ func (a *App) activeProject() *ProjectUIState {
 		return nil
 	}
 	return a.projects[a.activeProjectID]
+}
+
+func (a *App) activeProjectReactive() *ProjectUIState {
+	id := a.activeProjectID
+	if a.activeProjectIDSig != nil {
+		id = a.activeProjectIDSig.Get()
+	}
+	if id == "" {
+		return nil
+	}
+	return a.projects[id]
 }
 
 // ReopenLastProject 恢复上次打开的项目（为保持兼容性保留）。
@@ -123,7 +135,7 @@ func (a *App) openDirectoryInternal(dir string, restoring bool) {
 			}
 			if restoring && a.pendingOpens == 0 {
 				if a.restoreActive != "" && a.projects[a.restoreActive] != nil {
-					a.activeProjectID = a.restoreActive
+					a.setActiveProjectID(a.restoreActive)
 					a.wsMgr.SetActive(a.restoreActive)
 				}
 				a.restoreOrder = nil
@@ -139,7 +151,7 @@ func (a *App) insertRestoredProjectOrder(id string) {
 	}
 	wantPos := slices.Index(a.restoreOrder, id)
 	if wantPos < 0 {
-		a.projectOrder = append(a.projectOrder, id)
+		a.setProjectOrder(append(slices.Clone(a.projectOrder), id))
 		return
 	}
 	insertAt := len(a.projectOrder)
@@ -150,7 +162,7 @@ func (a *App) insertRestoredProjectOrder(id string) {
 			break
 		}
 	}
-	a.projectOrder = slices.Insert(a.projectOrder, insertAt, id)
+	a.setProjectOrder(slices.Insert(slices.Clone(a.projectOrder), insertAt, id))
 }
 
 func (a *App) activateRepo(root string) {
@@ -182,7 +194,7 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 
 	if existing, ok := a.projects[entry.ID]; ok && !added {
 		if !restoring {
-			a.activeProjectID = existing.ID
+			a.setActiveProjectID(existing.ID)
 			a.wsMgr.SetActive(existing.ID)
 		}
 		existing.OpenErrorDialogOnFailure = true
@@ -212,18 +224,18 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 	if restoring {
 		a.insertRestoredProjectOrder(p.ID)
 	} else if !slices.Contains(a.projectOrder, p.ID) {
-		a.projectOrder = append(a.projectOrder, p.ID)
+		a.setProjectOrder(append(slices.Clone(a.projectOrder), p.ID))
 	}
 	a.projects[p.ID] = p
 	a.initGitRefBackend(p)
 	a.checkDoctor(p)
 	if restoring {
 		if a.restoreActive == p.ID || a.activeProjectID == "" {
-			a.activeProjectID = p.ID
+			a.setActiveProjectID(p.ID)
 			a.wsMgr.SetActive(p.ID)
 		}
 	} else {
-		a.activeProjectID = p.ID
+		a.setActiveProjectID(p.ID)
 	}
 	a.RefreshProject(p, true)
 }
@@ -232,7 +244,7 @@ func (a *App) switchProject(id string) {
 	if _, ok := a.projects[id]; !ok {
 		return
 	}
-	a.activeProjectID = id
+	a.setActiveProjectID(id)
 	a.wsMgr.SetActive(id)
 	a.cfg.ActiveProjectID = id
 	a.saveConfigQuietly()
@@ -245,7 +257,7 @@ func (a *App) closeProject(id string) bool {
 	}
 	if p.ConflictUI.busy || p.ConflictUI.doc.dirty() {
 		a.switchProject(id)
-		p.ActiveView = ViewConflict
+		p.setActiveViewValue(ViewConflict)
 		if !p.ConflictUI.busy {
 			p.ConflictUI.err = a.tr.T("conflict.draft")
 		}
@@ -266,9 +278,10 @@ func (a *App) closeProject(id string) bool {
 	nextID := a.wsMgr.Close(id)
 	delete(a.projects, id)
 	if idx := slices.Index(a.projectOrder, id); idx >= 0 {
-		a.projectOrder = append(a.projectOrder[:idx], a.projectOrder[idx+1:]...)
+		order := slices.Clone(a.projectOrder)
+		a.setProjectOrder(append(order[:idx], order[idx+1:]...))
 	}
-	a.activeProjectID = nextID
+	a.setActiveProjectID(nextID)
 	if a.activeProject() == nil {
 		a.closeDiffPopout()
 	}
@@ -350,31 +363,44 @@ func (a *App) recordProjectOpenError(p *ProjectUIState, err error) {
 	if errors.Is(err, jj.ErrStaleWorkingCopy) {
 		kind = openRepoIssueStaleWorkspace
 	}
-	p.OpenIssue = openRepoIssue{Kind: kind, Message: err.Error(), Open: true}
+	p.setOpenIssue(openRepoIssue{Kind: kind, Message: err.Error(), Open: true})
 }
 
-func (a *App) renderWorkspaceOpenIssueDialog(c *ui.Context) {
-	p := a.activeProject()
-	if p == nil || !p.OpenIssue.Open {
-		return
-	}
-	t := c.Theme()
-	uikit.Dialog(c.Key("workspace-open-issue-dialog"), &p.OpenIssue.Open, uikit.DialogOptions{
-		Label: a.tr.T("workspace.open_issue.title"),
-	}, func(_ ui.Element) {
-		uikit.Text(c, a.tr.T("workspace.open_issue.message")).TextColor(t.TextMuted)
-		uikit.Text(c, p.OpenIssue.Message).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
-		if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
-			uikit.Text(c, a.tr.T("workspace.open_issue.stale_hint")).TextColor(t.TextMuted)
-			uikit.Text(c, "jj workspace update-stale").Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+func (a *App) renderWorkspaceOpenIssueDialog() {
+	c := ui.Current()
+	ui.DynamicOn(a.activeProjectIDSig.Get, func(id string) {
+		p := a.projects[id]
+		if p == nil || p.OpenIssueOpenSig == nil {
+			return
 		}
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
-			uikit.Button(c, a.tr.T("workspace.open_issue.close"), uikit.ButtonSecondary).
-				OnClick(func() { p.OpenIssue.Open = false })
-			if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
-				uikit.Button(c, a.tr.T("workspace.open_issue.repair"), uikit.ButtonPrimary).
-					Disabled(p.Loading).OnClick(func() { a.updateStaleWorkspace(p) })
-			}
+		uikit.Dialog(p.OpenIssueOpenSig, uikit.DialogOptions{
+			Label: a.tr.T("workspace.open_issue.title"),
+		}, func(panel ui.Element) {
+			panel.Key("workspace-open-issue-dialog")
+			issue := func() openRepoIssue { return p.OpenIssueSig.Get() }
+			mono := func() string { return a.currentTheme().MonoFont.Family }
+			uikit.Text(a.tr.T("workspace.open_issue.message")).Style(s.TextColor(s.Palette.TextMuted))
+			uikit.Text(func() string { return issue().Message }).Style(s.Font(mono), s.TextColor(s.Palette.Danger))
+			ui.Show(func() bool { return issue().Kind == openRepoIssueStaleWorkspace }, func() {
+				uikit.Text(a.tr.T("workspace.open_issue.stale_hint")).Style(s.TextColor(s.Palette.TextMuted))
+				uikit.Text("jj workspace update-stale").Style(s.Font(mono), s.TextColor(s.Palette.Warning))
+			})
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Justify(s.End),
+				s.Gap(func() float32 { return c.Theme().Space(1.5) }),
+			).Children(func() {
+				uikit.Button(a.tr.T("workspace.open_issue.close"), uikit.ButtonSecondary).
+					OnClick(func() {
+						cur := p.OpenIssue
+						cur.Open = false
+						p.setOpenIssue(cur)
+					})
+				ui.Show(func() bool { return issue().Kind == openRepoIssueStaleWorkspace }, func() {
+					uikit.Button(a.tr.T("workspace.open_issue.repair"), uikit.ButtonPrimary).
+						Disabled(p.LoadingSig).OnClick(func() { a.updateStaleWorkspace(p) })
+				})
+			})
 		})
 	})
 }
@@ -397,11 +423,13 @@ func (a *App) updateStaleWorkspace(p *ProjectUIState) {
 			}
 			if err != nil {
 				p.StatusErr = err.Error()
-				p.OpenIssue.Message = err.Error()
-				p.OpenIssue.Open = true
+				cur := p.OpenIssue
+				cur.Message = err.Error()
+				cur.Open = true
+				p.setOpenIssue(cur)
 				return
 			}
-			p.OpenIssue = openRepoIssue{}
+			p.setOpenIssue(openRepoIssue{})
 			a.RefreshProject(p, true)
 		})
 	})

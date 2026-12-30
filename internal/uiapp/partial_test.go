@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/i18n"
@@ -26,10 +27,10 @@ func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
 	}
 	project.DiffResult = &jj.DiffResult{Patch: "patch"}
 	project.DiffAnnotations.source = diffAnnotationSource{opID: project.OpID, afterRev: "child", patch: patches[0]}
-	view := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			app.renderPreviewPane(c, project, "parent", "child", "notes.txt", false)
-			app.renderPartialDialog(c)
+	view := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			app.renderPreviewPane(project, "parent", "child", "notes.txt", false)
+			app.renderPartialDialog()
 		})
 	}, 1280, 760)
 	if err := view.Click("Select Hunks or Lines…"); err != nil {
@@ -173,10 +174,10 @@ func TestPartialDualSideCrossHunkAndPerLineDialog(t *testing.T) {
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "wc1", patch: patch}
 	app.projects[p.ID] = p
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			app.renderPreviewPaneEx(c, p, "p0", "wc1", "notes.txt", false, false, false)
-			app.renderPartialDialog(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			app.renderPreviewPaneEx(p, "p0", "wc1", "notes.txt", false, false, false)
+			app.renderPartialDialog()
 		})
 	}, 1280, 760)
 	if err := tt.Click("Select Hunks or Lines…"); err != nil {
@@ -237,8 +238,8 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 		Selected: selected,
 	})
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderWorkingCopyView(c, p)
+	tt := ui.NewTester(func() {
+		app.renderWorkingCopyView(p)
 	}, 1100, 760)
 	if !tt.HasText("9 个中的 3 个发生更改") {
 		t.Fatalf("expected zh-Hans partial count label, texts=%v", tt.Texts())

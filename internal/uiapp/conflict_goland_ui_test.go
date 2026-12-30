@@ -190,9 +190,10 @@ func TestConflictModifyDeleteCardAndSwitchTo3Way(t *testing.T) {
 	files := sampleGoLandFiles()
 	a, p := newGolandConflictTestApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true, files, 0, d)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	tt.Frame()
 	tt.Frame()
@@ -237,9 +238,10 @@ func TestConflictMultiSidedSideTabsUseBaseAndExecToggle(t *testing.T) {
 	files := sampleGoLandFiles()
 	a, p := newGolandConflictTestApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true, files, 1, d)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	tt.Frame()
 	tt.Frame()
@@ -305,9 +307,10 @@ func TestConflictSidebarBadgesAndUnsupportedDetail(t *testing.T) {
 	a, p := newGolandConflictTestApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true, files, 3, d)
 	p.ConflictUI.doc = nil
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	tt.Frame()
 	tt.Frame()
@@ -514,9 +517,10 @@ func TestConflictUseBaseAllClearsEditedCommonLines(t *testing.T) {
 	files := sampleGoLandFiles()
 	a, p := newGolandConflictTestApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true, files, 1, d)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	tt.Frame()
 	tt.Frame()
@@ -557,9 +561,10 @@ func TestConflictMultiSidedTabClickSwapsInsteadOfSameSide(t *testing.T) {
 	files := sampleGoLandFiles()
 	a, p := newGolandConflictTestApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true, files, 1, d)
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	tt.Frame()
 	tt.Frame()
@@ -609,9 +614,10 @@ func TestConflictEmptyModDelFailureKeepsCardClean(t *testing.T) {
 		t.Fatalf("presentSideIdx = %d, want 1 for add=absent,file with empty present file", got)
 	}
 
-	view := ui.NewTester(func(c *ui.Context) {
+	view := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	view.Frame()
 	view.Frame()
@@ -645,9 +651,10 @@ func TestEmptyModifyDeleteSnapshotFallback(t *testing.T) {
 	}
 
 	a, p, _, _ := setupAsyncConflictProject(t, t.TempDir(), fakeConflictRunner{}, []jj.ConflictEntry{entry}, 0, d)
-	view := ui.NewTester(func(c *ui.Context) {
+	view := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 780)
 	view.Frame()
 	for _, key := range []string{"conflict.keepPresent", "conflict.acceptDelete", "conflict.openIn3Way", "conflict.external"} {
@@ -694,10 +701,11 @@ func TestConflictModDelBackToDecisionCard(t *testing.T) {
 	a, p, tt, q := setupAsyncConflictProject(t, root, runner, []jj.ConflictEntry{entry}, 0, d)
 	a.theme = theme.Resolve(theme.ThemeJetBrainsLight, false)
 
-	view := ui.NewTester(func(c *ui.Context) {
+	view := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
-		a.renderDialogs(c)
+		a.renderConflictView(p)
+		a.renderDialogs()
 	}, 1280, 780)
 	view.Frame()
 	view.Frame()

@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/preview"
+	"jjgo/internal/uikit"
 )
 
 // PreviewMode 在原始 diff、渲染预览与前后并排预览之间选择。
@@ -36,8 +37,8 @@ type PreviewState struct {
 	Gen            uint64
 	SideSplitRatio float32
 
-	BeforeContent *jj.FileContentResult
-	AfterContent  *jj.FileContentResult
+	BeforeContent     *jj.FileContentResult
+	AfterContent      *jj.FileContentResult
 	BeforeImage       ui.ImageSource
 	AfterImage        ui.ImageSource
 	BeforeBitmapW     int
@@ -312,15 +313,16 @@ func newRepoMarkdownImageLoader(client *jj.Client, opID, rev, mdFilePath string,
 	}
 }
 
-func (a *App) renderPreviewPane(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
-	a.renderPreviewPaneEx(c, p, beforeRev, afterRev, selectedFile, isRange, false, false)
+func (a *App) renderPreviewPane(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	a.renderPreviewPaneEx(p, beforeRev, afterRev, selectedFile, isRange, false, false)
 }
 
-func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout, readOnly bool) {
-	t := c.Theme()
+func (a *App) renderPreviewPaneEx(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout, readOnly bool) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.diffPopout.open && !inPopout {
-		ui.Column(c).Key("diff-pane").Fill().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
-			a.renderDockedOutPlaceholder(c)
+		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("diff-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius), s.Overflow(s.Clip)).Children(func() {
+			a.renderDockedOutPlaceholder()
 		})
 		return
 	}
@@ -329,59 +331,67 @@ func (a *App) renderPreviewPaneEx(c *ui.Context, p *ProjectUIState, beforeRev, a
 	if canRender && p.Preview.matches(beforeRev, afterRev, selectedFile) {
 		mode = p.Preview.Mode
 	}
-	pane := ui.Column(c).Key("diff-pane").Fill().Background(t.Surface)
+	pane := ui.Column().Key("diff-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface))
 	if !inPopout {
+		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
 		pane = pane.Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip()
 	}
 	pane.Children(func() {
-		a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout, readOnly)
-		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			a.renderPreviewBody(c, p, beforeRev, afterRev, selectedFile, isRange, mode, readOnly)
+		a.renderPreviewHeaderEx(p, beforeRev, afterRev, selectedFile, isRange, mode, canRender, inPopout, readOnly)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+			a.renderPreviewBody(p, beforeRev, afterRev, selectedFile, isRange, mode, readOnly)
 		})
 	})
 }
 
-func (a *App) renderPreviewHeader(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
-	a.renderPreviewHeaderEx(c, p, beforeRev, afterRev, selectedFile, false, mode, canRender, false, false)
+func (a *App) renderPreviewHeader(p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode, canRender bool) {
+	a.renderPreviewHeaderEx(p, beforeRev, afterRev, selectedFile, false, mode, canRender, false, false)
 }
 
-func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout, readOnly bool) {
+func (a *App) renderPreviewHeaderEx(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, canRender, inPopout, readOnly bool) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).Key("diff-header").FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Background(t.Background).Children(func() {
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("diff-header").Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2.5)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Wrap(true), s.Background(s.Palette.Background)).Children(func() {
 		// 1. 渲染文件标题、只读徽章与“在工作副本中打开”入口。
-		a.renderPreviewHeaderTitle(c, p, afterRev, selectedFile, readOnly)
+		a.renderPreviewHeaderTitle(p, afterRev, selectedFile, readOnly)
 
 		// 2. 支持渲染预览的文件显示 Diff/渲染/并排切换按钮。
 		if canRender {
-			a.renderPreviewModeToggle(c, p, beforeRev, afterRev, selectedFile, mode)
+			a.renderPreviewModeToggle(p, beforeRev, afterRev, selectedFile, mode)
 		}
 
 		// 3. Diff 模式下渲染增删统计、块导航、归属开关、折叠开关与部分暂存入口。
 		if mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
-			a.renderPreviewDiffMetaControls(c, p, afterRev, selectedFile, isRange, readOnly)
+			a.renderPreviewDiffMetaControls(p, afterRev, selectedFile, isRange, readOnly)
 		}
 
 		// 4. Diff 模式下渲染忽略空白与双栏/统一布局切换。
 		if mode == PreviewDiff {
-			a.renderPreviewDiffViewControls(c, p, beforeRev, afterRev, selectedFile, isRange)
+			a.renderPreviewDiffViewControls(p, beforeRev, afterRev, selectedFile, isRange)
 		}
 
 		// 5. 渲染外部 Diff、外部打开与浮窗弹出按钮。
-		a.renderPreviewExternalControls(c, p, beforeRev, afterRev, selectedFile, isRange, inPopout)
+		a.renderPreviewExternalControls(p, beforeRev, afterRev, selectedFile, isRange, inPopout)
 	})
 }
 
-func (a *App) renderPreviewHeaderTitle(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, readOnly bool) {
+func (a *App) renderPreviewHeaderTitle(p *ProjectUIState, afterRev, selectedFile string, readOnly bool) {
+	c := ui.Current()
 	t := c.Theme()
-	uikit.Icon(c, icons.FileText()).Size(14, 14).TextColor(t.TextMuted)
+	uikit.Icon(icons.FileText()).Size(14, 14).TextColor(s.Palette.TextMuted)
 	title := a.tr.T("diff.select_file")
 	if selectedFile != "" {
 		title = selectedFile
 	}
-	uikit.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(116)
+	uikit.Text(title).SingleLine().Ellipsis("…").Grow(1).MinWidth(116)
 
 	if readOnly && selectedFile != "" {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		uikit.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), uikit.BadgeOptions{})
 		if p.WorkingCopy != nil && afterRev == p.WorkingCopy.CommitID {
 			if uikit.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), uikit.ButtonOutline).
@@ -394,14 +404,17 @@ func (a *App) renderPreviewHeaderTitle(c *ui.Context, p *ProjectUIState, afterRe
 	}
 }
 
-func (a *App) renderPreviewModeToggle(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode) {
+func (a *App) renderPreviewModeToggle(p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("preview-mode-toggle").Style(s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
 		modeBtn := func(key string, m PreviewMode, label string) {
 			variant := uikit.ButtonOutline
 			if mode == m {
 				variant = uikit.ButtonSecondary
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			if uikit.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 				a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
 			}
@@ -412,16 +425,19 @@ func (a *App) renderPreviewModeToggle(c *ui.Context, p *ProjectUIState, beforeRe
 	})
 }
 
-func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, isRange, readOnly bool) {
+func (a *App) renderPreviewDiffMetaControls(p *ProjectUIState, afterRev, selectedFile string, isRange, readOnly bool) {
+	c := ui.Current()
 	t := c.Theme()
 	added, deleted := p.DiffState.Stats()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if added > 0 || deleted > 0 {
-		ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
 			if added > 0 {
-				uikit.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+				uikit.Text(fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
 			}
 			if deleted > 0 {
-				uikit.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+				uikit.Text(fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
 			}
 		})
 	}
@@ -433,16 +449,18 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 		badgeKey = "diff.chunk_count"
 	}
 	if chunkCount > 0 {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		uikit.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
-		if uikit.Button(c, a.tr.T("diff.prev_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(a.tr.T("diff.prev_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.stepDiffHunk(p, -1)
 		}
-		if uikit.Button(c, a.tr.T("diff.next_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(a.tr.T("diff.next_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.stepDiffHunk(p, 1)
 		}
 	}
 
 	// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(p.DiffAnnotations.source.patch.Hunks) > 0 {
 		blameVar := uikit.ButtonOutline
 		blameTip := a.tr.T("diff.annotate.show")
@@ -455,9 +473,10 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 			Label(a.tr.T("diff.blame")).
 			Tooltip(blameTip).
 			Children(func() {
-				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					uikit.Icon(c, icons.Clock3()).Size(13, 13)
-					uikit.Text(c, a.tr.T("diff.blame")).FontSize(12)
+				// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
+					uikit.Icon(icons.Clock3()).Size(13, 13)
+					uikit.Text(a.tr.T("diff.blame")).FontSize(12)
 				})
 			})
 		a.attachDiffAnnotationsMenu(blameBtn, p)
@@ -466,6 +485,7 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 		}
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.hasCollapsibleGaps() {
 		allExp := p.SplitDiff.allGapsExpanded()
 		foldLabel := a.tr.T("diff.expand_all")
@@ -479,9 +499,10 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 			Label(foldLabel).
 			Tooltip(foldLabel).
 			Children(func() {
-				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					uikit.Icon(c, foldIcon).Size(13, 13)
-					uikit.Text(c, foldLabel).FontSize(12)
+				// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
+					uikit.Icon(foldIcon).Size(13, 13)
+					uikit.Text(foldLabel).FontSize(12)
 				})
 			}).Clicked() {
 			p.SplitDiff.setAllGapsExpanded(!allExp)
@@ -504,12 +525,14 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 	}
 }
 
-func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+func (a *App) renderPreviewDiffViewControls(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	c := ui.Current()
 	t := c.Theme()
 	wsVar := uikit.ButtonOutline
 	if p.DiffIgnoreWhitespace {
 		wsVar = uikit.ButtonSecondary
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	if uikit.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
 		Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
 		Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
@@ -522,7 +545,8 @@ func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, be
 			}
 		}
 	}
-	ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("diff-layout-toggle").Style(s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
 		splitVar := uikit.ButtonOutline
 		unifiedVar := uikit.ButtonOutline
 		if p.DiffLayout == editor.DiffSplit {
@@ -530,18 +554,20 @@ func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, be
 		} else {
 			unifiedVar = uikit.ButtonSecondary
 		}
-		if uikit.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.setDiffLayout(p, editor.DiffSplit)
 		}
-		if uikit.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.setDiffLayout(p, editor.DiffUnified)
 		}
 	})
 }
 
-func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
+func (a *App) renderPreviewExternalControls(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
+	c := ui.Current()
 	t := c.Theme()
 	if selectedFile != "" {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), uikit.ButtonGhost).
 			Tooltip(a.tr.T("diff.open_external_tip")).
 			Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
@@ -553,6 +579,7 @@ func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, be
 		}
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !a.diffPopout.open && !inPopout {
 		popLabel := a.tr.T("diff.popout")
 		if uikit.Button(c.Key("diff-popout"), "", uikit.ButtonGhost).
@@ -560,9 +587,10 @@ func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, be
 			Label(popLabel).
 			Tooltip(popLabel).
 			Children(func() {
-				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					uikit.Icon(c, icons.PictureInPicture2()).Size(13, 13)
-					uikit.Text(c, popLabel).FontSize(12)
+				// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
+					uikit.Icon(icons.PictureInPicture2()).Size(13, 13)
+					uikit.Text(popLabel).FontSize(12)
 				})
 			}).Clicked() {
 			a.openDiffPopout()
@@ -628,66 +656,79 @@ func (a *App) openPreviewFileExternal(p *ProjectUIState, rel string) {
 	})
 }
 
-func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, readOnly bool) {
+func (a *App) renderPreviewBody(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool, mode PreviewMode, readOnly bool) {
+	c := ui.Current()
 	t := c.Theme()
 	if selectedFile == "" {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T("diff.select_file")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
 
 	if mode == PreviewDiff {
-		a.renderDiffBodyEx(c, p, beforeRev, afterRev, selectedFile, isRange, readOnly)
+		a.renderDiffBodyEx(p, beforeRev, afterRev, selectedFile, isRange, readOnly)
 		return
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Preview.Loading {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T("preview.loading")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T("preview.loading")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.Preview.Err != "" {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, p.Preview.Err).TextColor(t.Danger)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(p.Preview.Err).TextColor(s.Palette.Danger)
 		})
 		return
 	}
 
 	if mode == PreviewRender {
-		a.renderSingleFormatSide(c, p, false, selectedFile)
+		a.renderSingleFormatSide(p, false, selectedFile)
 		return
 	}
 
 	// 并排预览（Before | After）
-	ui.SplitPercent(c.Key("pv-side-split"), &p.Preview.SideSplitRatio, func() {
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				uikit.Text(c, a.tr.T("preview.before")).Bold().FontSize(12).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep p.Preview.SideSplitRatio in a *ui.Signal and pass it
+	// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
+	ui.SplitPercent(&p.Preview.SideSplitRatio, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(s.Palette.Background)).Children(func() {
+				uikit.Text(a.tr.T("preview.before")).Bold().FontSize(12).TextColor(s.Palette.TextMuted)
 				if id := p.displayChangeIDForRev(beforeRev); id != "" {
-					uikit.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					uikit.Text(id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(s.Palette.TextMuted).SingleLine()
 				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-				a.renderSingleFormatSide(c, p, true, selectedFile)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				a.renderSingleFormatSide(p, true, selectedFile)
 			})
 		})
 	}, func() {
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				uikit.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(a.theme.SelectedAccent)
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(s.Palette.Background)).Children(func() {
+				uikit.Text(a.tr.T("preview.after")).Bold().FontSize(12).TextColor(a.theme.SelectedAccent)
 				if id := p.displayChangeIDForRev(afterRev); id != "" {
-					uikit.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+					uikit.Text(id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
 				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
-				a.renderSingleFormatSide(c, p, false, selectedFile)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				a.renderSingleFormatSide(p, false, selectedFile)
 			})
 		})
-	}).SplitReset(50).Fill()
+	}).Key("pv-side-split").
+		SplitReset(50).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
 type previewSideView struct {
@@ -723,28 +764,34 @@ func pickPreviewSide(p *ProjectUIState, isBefore bool) previewSideView {
 	}
 }
 
-func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore bool, selectedFile string) {
+func (a *App) renderSingleFormatSide(p *ProjectUIState, isBefore bool, selectedFile string) {
+	c := ui.Current()
 	t := c.Theme()
 	// 1. 选取当前侧（Before/After）的内容、图像与编辑器状态。
 	side := pickPreviewSide(p, isBefore)
 
 	// 2. 处理缺失与截断占位状态。
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if side.content == nil || side.content.Missing {
 		msgKey := "preview.missing_after"
 		if isBefore {
 			msgKey = "preview.missing_before"
 		}
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T(msgKey)).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T(msgKey)).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
 
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if side.content.Truncated {
-		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(4))).Children(func() {
 			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
-			uikit.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
-			if uikit.Button(c, a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
+			uikit.Text(a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(s.Palette.TextMuted)
+			if uikit.Button(a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
 				a.loadPreviewContent(p, p.Preview.BeforeRev, p.Preview.AfterRev, selectedFile, true)
 			}
 		})
@@ -752,44 +799,53 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 	}
 
 	// 3. 按文件类型渲染 Markdown、位图（维护 0->1->2 像素释放状态机）、SVG、源码或二进制占位。
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch p.Preview.Kind {
 	case preview.KindMarkdown:
-		ui.Scroll(c).Fill().Padding(t.Space(3)).Children(func() {
-			markdown.View(c, side.mdText, side.mdOpts).FillWidth()
+		// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(t.Space(3))).Children(func() {
+			markdown.View(side.mdText, side.mdOpts).FillWidth()
 		})
 	case preview.KindImage:
-		a.renderPreviewBitmapSide(c, p, isBefore, side)
+		a.renderPreviewBitmapSide(p, isBefore, side)
 	case preview.KindSVG:
-		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(side.content.SizeBytes))).
-				FontSize(12).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(t.Space(3)), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			uikit.Text(a.tr.Tf("preview.svg_vector", preview.FormatByteSize(side.content.SizeBytes))).
+				FontSize(12).TextColor(s.Palette.TextMuted)
 			if side.img != nil {
-				ui.Image(c, side.img).Fit(ui.Contain).Fill().MinHeight(120)
+				ui.Image(side.img).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(120))
 			} else {
-				uikit.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+				uikit.Text(a.tr.T("preview.unsupported")).TextColor(s.Palette.TextMuted)
 			}
 		})
 	case preview.KindBinary:
-		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
-			uikit.Badge(c, "BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
-			uikit.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(side.content.SizeBytes))).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(2)), s.Padding(t.Space(4))).Children(func() {
+			uikit.Badge("BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+			uikit.Text(a.tr.Tf("preview.binary_meta", preview.FormatByteSize(side.content.SizeBytes))).TextColor(s.Palette.TextMuted)
 		})
 	default:
 		// 结构化文件与纯代码文件：显示只读高亮源码视图。
 		side.edState.Theme = a.theme.Editor
 		side.edState.Font = a.theme.MonoFont
 		side.edState.ReadOnly = true
-		editor.View(c, side.edState).Fill()
+		editor.View(side.edState).Fill()
 	}
 }
 
-func (a *App) renderPreviewBitmapSide(c *ui.Context, p *ProjectUIState, isBefore bool, side previewSideView) {
+func (a *App) renderPreviewBitmapSide(p *ProjectUIState, isBefore bool, side previewSideView) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-		uikit.Text(c, a.tr.Tf("preview.image_dims", side.imgW, side.imgH, preview.FormatByteSize(side.content.SizeBytes))).
-			FontSize(12).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(t.Space(3)), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+		uikit.Text(a.tr.Tf("preview.image_dims", side.imgW, side.imgH, preview.FormatByteSize(side.content.SizeBytes))).
+			FontSize(12).TextColor(s.Palette.TextMuted)
 		if side.img == nil {
-			uikit.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+			uikit.Text(a.tr.T("preview.unsupported")).TextColor(s.Palette.TextMuted)
 			return
 		}
 		if bmp, ok := side.img.(*ui.Bitmap); ok {
@@ -806,46 +862,59 @@ func (a *App) renderPreviewBitmapSide(c *ui.Context, p *ProjectUIState, isBefore
 				*state = 2
 			}
 		}
-		ui.Image(c, side.img).Fit(ui.Contain).Fill().MinHeight(120)
+		ui.Image(side.img).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinHeight(120))
 	})
 }
 
-func (a *App) renderDiffBody(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
-	a.renderDiffBodyEx(c, p, beforeRev, afterRev, selectedFile, isRange, false)
+func (a *App) renderDiffBody(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
+	a.renderDiffBodyEx(p, beforeRev, afterRev, selectedFile, isRange, false)
 }
 
-func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, readOnly bool) {
+func (a *App) renderDiffBodyEx(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, readOnly bool) {
+	c := ui.Current()
 	t := c.Theme()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffLoading {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T("diff.loading")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T("diff.loading")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffErr != "" {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, p.DiffErr).TextColor(t.Danger)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(p.DiffErr).TextColor(s.Palette.Danger)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffResult == nil {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T("diff.empty_patch")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffResult.Binary {
-		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
-			uikit.Badge(c, "BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
-			uikit.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(2)), s.Padding(t.Space(4))).Children(func() {
+			uikit.Badge("BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+			uikit.Text(a.tr.T("diff.binary_notice")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffResult.Truncated {
-		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(4))).Children(func() {
 			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
-			uikit.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
-			if uikit.Button(c, a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
+			uikit.Text(a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(s.Palette.TextMuted)
+			if uikit.Button(a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
 				if isRange {
 					a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, true)
 				} else {
@@ -855,9 +924,11 @@ func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afte
 		})
 		return
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffResult.Patch == "" {
-		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+			uikit.Text(a.tr.T("diff.empty_patch")).TextColor(s.Palette.TextMuted)
 		})
 		return
 	}
@@ -867,8 +938,8 @@ func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afte
 	p.DiffState.Font = a.theme.MonoFont
 	partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
 	p.DiffState.LineSelection = partialEnabled
-	a.renderDiffAnnotations(c, p)
-	a.renderAnnotatedDiffEx(c, p, afterRev, selectedFile, partialEnabled)
+	a.renderDiffAnnotations(p)
+	a.renderAnnotatedDiffEx(p, afterRev, selectedFile, partialEnabled)
 }
 
 func (a *App) stepDiffHunk(p *ProjectUIState, delta int) {

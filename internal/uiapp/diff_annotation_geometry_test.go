@@ -35,7 +35,7 @@ func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	p.DiffAnnotations.oldByLine = oldMap
 	p.DiffAnnotations.newByLine = newMap
 	p.DiffAnnotations.lines = diffLineAnnotations(patch, oldMap, newMap)
-	tt := ui.NewTester(func(c *ui.Context) { app.renderAnnotatedDiff(c, p) }, 960, 230)
+	tt := ui.NewTester(func() { app.renderAnnotatedDiff(p) }, 960, 230)
 
 	// Unified 模式仍使用原生 DiffView，归属列位于代码行左侧。
 	p.DiffLayout = editor.DiffUnified
@@ -79,7 +79,7 @@ func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	}
 }
 
-func assertDiffIDOnRow(t *testing.T, tt *ui.Tester, id, line string, role ui.Role) {
+func assertDiffIDOnRow(t *testing.T, tt *ui.Tester, id, line string, role ui.AccessRole) {
 	t.Helper()
 	row, ok := tt.AccessByRole(role, line)
 	if !ok || row.Bounds.H == 0 {

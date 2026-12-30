@@ -3,6 +3,7 @@ package uiapp
 import (
 	"slices"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/config"
 	"jjgo/internal/jj"
@@ -293,6 +294,7 @@ func (a *App) ensureWorkingCopyDiffSelected(p *ProjectUIState, wcCommitID string
 	}
 }
 
+// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 func (a *App) selectOutlinePath(state *ui.OutlineState[string], sel *int, target string) {
 	for i := 0; i < state.Rows(); i++ {
 		if state.Item(i) == target {
@@ -465,7 +467,7 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 			case query.OpsLoadIntentNextPage:
 				if p.OpsPagination.TimeUnit == prevTimeUnit && newView.ActiveBucket.Key == prevBucketKey && newView.TotalPages > prevTotalPages {
 					p.OpsPagination.Page = prevPage + 1
-					p.OpList.ScrollTo(0, ui.Start)
+					p.OpList.ScrollTo(0, s.Start)
 				}
 			case query.OpsLoadIntentNextPeriod:
 				if p.OpsPagination.TimeUnit == prevTimeUnit && prevTimeUnit != query.OpsTimeAll && p.OpsPagination.SelectedBucket == prevBucketKey {
@@ -473,7 +475,7 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 						if b.Key == prevBucketKey && i+1 < len(newView.Buckets) {
 							p.OpsPagination.SelectedBucket = newView.Buckets[i+1].Key
 							p.OpsPagination.Page = 1
-							p.OpList.ScrollTo(0, ui.Start)
+							p.OpList.ScrollTo(0, s.Start)
 							break
 						}
 					}

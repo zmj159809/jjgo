@@ -2,94 +2,131 @@ package uiapp
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
-func (a *App) renderStatusBar(c *ui.Context) {
-	t := c.Theme()
-	p := a.activeProject()
-
-	wrap := ui.Column(c.Key("status-bar-wrap")).FillWidth()
-	if !a.glassChrome(c) {
-		wrap.Background(a.theme.HeaderBg)
-	}
-	wrap.Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
-		ui.Row(c).Key("status-bar").FillWidth().Height(26).Padding(0, t.Space(2.5)).Gap(t.Space(2.5)).
-			AlignItems(ui.Center).Children(func() {
+func (a *App) renderStatusBar() {
+	c := ui.Current()
+	ui.Column().Key("status-bar-wrap").Style(
+		s.Width(s.Fill),
+		s.Dynamic(func() s.Attr {
+			if !a.glassChrome() {
+				return s.Background(a.currentTheme().HeaderBg)
+			}
+			return s.Background(s.Transparent)
+		}),
+	).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
+		ui.Row().Key("status-bar").Style(
+			s.Width(s.Fill),
+			s.Height(26),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(s.Padding(0, t.Space(2.5)), s.Gap(t.Space(2.5)))
+			}),
+		).Children(func() {
 			// 1. 渲染左侧项目路径与状态徽章（工作区、@、冲突与未审核数）。
-			a.renderStatusBarProjectInfo(c, p)
-			ui.Spacer(c)
+			ui.DynamicOn(a.activeProjectIDSig.Get, func(id string) {
+				a.renderStatusBarProjectInfo(a.projects[id])
+			})
+			ui.Spacer()
 			// 2. 渲染右侧加载、错误、同步或就绪提示。
-			a.renderStatusBarMessage(c, p)
+			ui.DynamicOn(a.activeProjectIDSig.Get, func(id string) {
+				a.renderStatusBarMessage(a.projects[id])
+			})
 			// 3. 渲染控制台抽屉开关按钮。
-			consoleLabel := fmt.Sprintf("%s (%d)", a.tr.T("toolbar.console"), len(a.commandLogs))
-			variant := uikit.ButtonGhost
-			if a.consoleOpen {
-				variant = uikit.ButtonSecondary
+			consoleLabel := func() string {
+				return fmt.Sprintf("%s (%d)", a.tr.T("toolbar.console"), len(a.commandLogsSig.Get()))
 			}
-			if b := uikit.Button(c.Key("status-console-btn"), consoleLabel, variant).Padding(t.Space(0.5), t.Space(2)); b.Clicked() {
-				a.consoleOpen = !a.consoleOpen
-			}
+			ui.DynamicOn(a.consoleOpenSig.Get, func(open bool) {
+				variant := uikit.ButtonGhost
+				if open {
+					variant = uikit.ButtonSecondary
+				}
+				uikit.Button(consoleLabel, variant).Key("status-console-btn").Style(
+					s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(2))
+					}),
+				).OnClick(func() {
+					a.setConsoleOpen(!a.consoleOpenSig.Peek())
+				})
+			})
 		})
 	})
 }
 
-func (a *App) renderStatusBarProjectInfo(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
+func (a *App) renderStatusBarProjectInfo(p *ProjectUIState) {
+	c := ui.Current()
 	if p == nil {
-		uikit.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
+		uikit.Text(a.tr.T("status.no_repo")).Style(s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 		return
 	}
-	uikit.Icon(c, icons.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
-	uikit.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
+	uikit.Icon(icons.FolderGit2()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+	uikit.Text(p.Path).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.TextMuted), s.MaxWidth(320))
 
 	if ws := p.currentWorkspace(); ws != nil {
-		uikit.Badge(c.Key("status-ws-badge"), ws.Name, uikit.BadgeOptions{
+		uikit.Badge(ws.Name, uikit.BadgeOptions{
 			Tone: uikit.BadgeNeutral,
 			Icon: icons.Layers(),
-		})
+		}).Key("status-ws-badge")
 	}
 	if p.WorkingCopy != nil {
-		uikit.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), uikit.BadgeOptions{
+		uikit.Badge("@ "+p.WorkingCopy.DisplayChangeID(), uikit.BadgeOptions{
 			Tone: uikit.BadgeAccent,
-		})
+		}).Key("status-wc-badge")
 	}
 	if n := p.conflictCount(); n > 0 {
-		uikit.Badge(c.Key("status-conflict-badge"), a.tr.Tf("status.conflicts", n), uikit.BadgeOptions{
+		uikit.Badge(a.tr.Tf("status.conflicts", n), uikit.BadgeOptions{
 			Tone: uikit.BadgeDanger,
-		})
+		}).Key("status-conflict-badge")
 	}
 	if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
 		label := a.tr.Tf("status.unreviewed", u)
-		unrevBtn := uikit.Button(c.Key("status-unreviewed-btn"), "", uikit.ButtonGhost).
-			Height(20).Padding(0, t.Space(1.5)).Radius(t.Radius).
-			Background(t.Surface).Border(1, a.theme.SubtleBorder).
+		uikit.Button("", uikit.ButtonGhost).Key("status-unreviewed-btn").
 			Label(label).
-			Children(func() {
-				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					uikit.Icon(c, icons.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
-					uikit.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
-				})
+			Style(
+				s.Height(20),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(s.Padding(0, t.Space(1.5)), s.Radius(t.Radius))
+				}),
+			).Children(func() {
+			ui.Row().Style(s.Gap(func() float32 { return c.Theme().Space(0.75) }), s.Align(s.Center)).Children(func() {
+				uikit.Icon(icons.ShieldAlert()).Style(
+					s.Width(11),
+					s.Height(11),
+					s.TextColor(func() s.Color { return a.currentTheme().ReviewPending }),
+				)
+				uikit.Text(label).Style(
+					s.FontSize(11.5),
+					s.TextColor(func() s.Color { return a.currentTheme().ReviewPending }),
+					s.SingleLine(true),
+				)
 			})
-		if unrevBtn.Clicked() {
-			if p.ActiveView == ViewLog && p.ReviewFilter == "unreviewed" {
+		}).OnClick(func() {
+			if p.activeViewValue() == ViewLog && p.ReviewFilter == "unreviewed" {
 				p.ReviewFilter = ""
 			} else {
 				p.ReviewFilter = "unreviewed"
 				a.setActiveView(p, ViewLog)
 			}
-		}
+		})
 	}
 }
 
-func (a *App) renderStatusBarMessage(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
+func (a *App) renderStatusBarMessage(p *ProjectUIState) {
 	loading := a.globalLoading
 	busyMsg := a.globalBusyMsg
 	statusErr := a.globalErr
@@ -119,133 +156,181 @@ func (a *App) renderStatusBarMessage(c *ui.Context, p *ProjectUIState) {
 		if msg == "" {
 			msg = a.tr.T("status.loading")
 		}
-		uikit.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
+		uikit.Text(msg).Style(s.SingleLine(true), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
 	case statusErr != "":
-		uikit.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+		uikit.Text(statusErr).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Danger), s.MaxWidth(420)).Tooltip(statusErr)
 	case p != nil && (p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0):
 		msg := a.tr.T("status.syncing_ops")
 		if n := len(p.chunkRevert.pending); n > 0 {
 			msg = a.tr.Tf("status.syncing_ops_queued", n)
 		}
-		uikit.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
+		uikit.Text(msg).Key("status-syncing-ops").Style(s.SingleLine(true), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
 	case p != nil && p.ReviewStoreErr != "":
-		uikit.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
+		uikit.Text(a.tr.T("err.review_store_unavailable")).Style(s.SingleLine(true), s.TextColor(s.Palette.Warning)).Tooltip(p.ReviewStoreErr)
 	case toastMsg != "":
-		uikit.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
+		uikit.Text(toastMsg).Style(s.SingleLine(true), s.Ellipsis("…"), s.TextColor(s.Palette.Success), s.MaxWidth(360))
 	default:
-		uikit.Text(c, a.tr.T("status.ready")).SingleLine().TextColor(t.TextMuted)
+		uikit.Text(a.tr.T("status.ready")).Style(s.SingleLine(true), s.TextColor(s.Palette.TextMuted))
 	}
 }
 
-func (a *App) renderConsoleDrawer(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Key("console-drawer").Fill().Background(a.theme.ConsoleBg).Border(1, t.Border).Children(func() {
-		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-			uikit.Icon(c, icons.Terminal()).Size(14, 14).TextColor(t.TextMuted)
-			uikit.Text(c, a.tr.T("console.title")).Bold().SingleLine()
-			ui.Spacer(c)
-			if uikit.Button(c, a.tr.T("console.clear"), uikit.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
+func (a *App) renderConsoleDrawer() {
+	c := ui.Current()
+	ui.Column().Key("console-drawer").Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(func() s.Color { return a.currentTheme().ConsoleBg }),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+	).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Background(s.Palette.Surface),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(s.Padding(t.Space(1.5), t.Space(2.5)), s.Gap(t.Space(2)))
+			}),
+		).Children(func() {
+			uikit.Icon(icons.Terminal()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			uikit.Text(a.tr.T("console.title")).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+			ui.Spacer()
+			uikit.Button(a.tr.T("console.clear"), uikit.ButtonGhost).Style(
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(0.5), t.Space(2))
+				}),
+			).OnClick(func() {
 				a.runner.ClearLogs()
-				a.commandLogs = nil
+				a.setCommandLogs(nil)
 				a.selectedLogID = 0
-			}
-			if uikit.Button(c, a.tr.T("console.close"), uikit.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
-				a.consoleOpen = false
-			}
-		})
-		ui.Box(c).FillWidth().Height(1).Background(t.Border)
-
-		if len(a.commandLogs) == 0 {
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				uikit.Text(c, a.tr.T("console.empty")).TextColor(t.TextMuted)
+				a.selectedLogIDSig.Set(0)
 			})
-			return
-		}
+			uikit.Button(a.tr.T("console.close"), uikit.ButtonGhost).Style(
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(0.5), t.Space(2))
+				}),
+			).OnClick(func() {
+				a.setConsoleOpen(false)
+			})
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
-		ui.SplitPercent(c, &a.consoleSplitRatio, func() {
-			a.renderConsoleList(c)
+		ui.Show(func() bool { return len(a.commandLogsSig.Get()) == 0 }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				uikit.Text(a.tr.T("console.empty")).Style(s.TextColor(s.Palette.TextMuted))
+			})
 		}, func() {
-			a.renderConsoleDetail(c)
-		}).FillWidth().Grow(1).MinHeight(0)
+			ui.SplitPercent(a.consoleSplitRatioSig, func() {
+				a.renderConsoleList()
+			}, func() {
+				a.renderConsoleDetail()
+			}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		})
 	})
 }
 
-func (a *App) renderConsoleList(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderConsoleList() {
 	// 最新条目显示在最前。
-	n := len(a.commandLogs)
-	a.consoleList.RowHeight = 24
-	a.consoleList.Selected = &a.consoleSelectedRow
-	a.consoleList.SelectionColor = t.Selection
-	a.consoleList.Key = func(row int) any {
-		return a.commandLogs[n-1-row].ID
-	}
+	items := ui.NewMemoFunc(func() []jj.CommandLogEntry {
+		logs := a.commandLogsSig.Get()
+		out := slices.Clone(logs)
+		slices.Reverse(out)
+		return out
+	}, nil)
 	cols := []ui.TableColumn{
 		{ID: "time", Title: "Time", Width: 72, Fixed: true},
 		{ID: "code", Title: "Exit", Width: 44, Fixed: true},
 		{ID: "cmd", Title: "Command"},
-		{ID: "dur", Title: "Dur", Width: 64, Fixed: true, Align: ui.End},
+		{ID: "dur", Title: "Dur", Width: 64, Fixed: true, Align: s.End},
 	}
-	tbl := ui.Table(c, &a.consoleList, cols, n, func(row, col int) {
-		entry := a.commandLogs[n-1-row]
-		mutedOrText := t.TextMuted
-		if row == a.consoleSelectedRow {
-			mutedOrText = t.Text
+	ui.Table(items, func(e jj.CommandLogEntry) uint64 { return e.ID }, cols, func(entry jj.CommandLogEntry, col int) {
+		mutedOrText := func() s.Color {
+			if a.selectedLogIDSig.Get() == entry.ID {
+				return cColorText()
+			}
+			return cColorMuted()
 		}
+		mono := func() string { return a.currentTheme().MonoFont.Family }
 		switch col {
 		case 0:
-			uikit.Text(c, entry.Timestamp.Format("15:04:05")).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
+			uikit.Text(entry.Timestamp.Format("15:04:05")).Style(s.Font(mono), s.TextColor(mutedOrText), s.SingleLine(true))
 		case 1:
-			clr := t.Success
+			clr := s.Palette.Success
 			if entry.ExitCode != 0 {
-				clr = t.Danger
+				clr = s.Palette.Danger
 			}
-			uikit.Text(c, fmt.Sprintf("%d", entry.ExitCode)).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
+			uikit.Text(fmt.Sprintf("%d", entry.ExitCode)).Style(s.Font(mono), s.TextColor(clr), s.SingleLine(true))
 		case 2:
-			command := entry.Command
+			cmdText := entry.Command
 			if entry.TargetChanges != "" {
-				command = "[Change ID: " + entry.TargetChanges + "] " + command
+				cmdText = "[Change ID: " + entry.TargetChanges + "] " + cmdText
 			}
-			uikit.Text(c, command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(cmdText).Style(s.Font(mono), s.SingleLine(true), s.Ellipsis("…"))
 		case 3:
-			uikit.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
+			uikit.Text(fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Style(s.Font(mono), s.TextColor(mutedOrText), s.SingleLine(true))
 		}
-	}).Fill()
-	if tbl.Changed() && a.consoleSelectedRow >= 0 && a.consoleSelectedRow < n {
-		a.selectedLogID = a.commandLogs[n-1-a.consoleSelectedRow].ID
-	}
+	}).Select(a.selectedLogIDSig).RowHeight(24).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
-func (a *App) renderConsoleDetail(c *ui.Context) {
-	t := c.Theme()
-	var selected *jj.CommandLogEntry
-	for i := range a.commandLogs {
-		if a.commandLogs[i].ID == a.selectedLogID {
-			selected = &a.commandLogs[i]
-			break
-		}
-	}
-	if selected == nil && len(a.commandLogs) > 0 {
-		selected = &a.commandLogs[len(a.commandLogs)-1]
-	}
+func cColorText() s.Color  { return ui.Current().Theme().Text }
+func cColorMuted() s.Color { return ui.Current().Theme().TextMuted }
 
-	ui.Scroll(c).Fill().Padding(t.Space(2)).Gap(t.Space(1)).Children(func() {
-		if selected == nil {
-			uikit.Text(c, a.tr.T("console.select_hint")).TextColor(t.TextMuted)
-			return
+func (a *App) renderConsoleDetail() {
+	c := ui.Current()
+	selected := ui.NewMemoFunc(func() *jj.CommandLogEntry {
+		logs := a.commandLogsSig.Get()
+		id := a.selectedLogIDSig.Get()
+		for i := range logs {
+			if logs[i].ID == id {
+				entry := logs[i]
+				return &entry
+			}
 		}
-		if selected.TargetChanges != "" {
-			uikit.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent)
+		if len(logs) > 0 {
+			entry := logs[len(logs)-1]
+			return &entry
 		}
-		uikit.Text(c, selected.Command).Font(a.theme.MonoFont.Family).Bold()
-		if selected.Err != "" {
-			uikit.Text(c, selected.Err).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
-		}
-		if strings.TrimSpace(selected.Stderr) != "" {
-			uikit.Text(c, strings.TrimSpace(selected.Stderr)).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
-		}
-		if strings.TrimSpace(selected.Stdout) != "" {
-			uikit.Text(c, strings.TrimSpace(selected.Stdout)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
-		}
+		return nil
+	}, nil)
+
+	ui.ScrollView().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Padding(t.Space(2)), s.Gap(t.Space(1)))
+		}),
+	).Children(func() {
+		ui.DynamicOn(func() uint64 {
+			if sel := selected.Get(); sel != nil {
+				return sel.ID
+			}
+			return 0
+		}, func(_ uint64) {
+			sel := selected.Peek()
+			if sel == nil {
+				uikit.Text(a.tr.T("console.select_hint")).Style(s.TextColor(s.Palette.TextMuted))
+				return
+			}
+			mono := func() string { return a.currentTheme().MonoFont.Family }
+			if sel.TargetChanges != "" {
+				uikit.Text("Change ID: " + sel.TargetChanges).Style(
+					s.Font(mono),
+					s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }),
+				)
+			}
+			uikit.Text(sel.Command).Style(s.Font(mono), s.FontWeight(s.Bold))
+			if sel.Err != "" {
+				uikit.Text(sel.Err).Style(s.Font(mono), s.TextColor(s.Palette.Danger))
+			}
+			if strings.TrimSpace(sel.Stderr) != "" {
+				uikit.Text(strings.TrimSpace(sel.Stderr)).Style(s.Font(mono), s.TextColor(s.Palette.Warning))
+			}
+			if strings.TrimSpace(sel.Stdout) != "" {
+				uikit.Text(strings.TrimSpace(sel.Stdout)).Style(s.Font(mono), s.TextColor(s.Palette.TextMuted))
+			}
+		})
 	})
 }

@@ -10,15 +10,16 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"jjgo/internal/uikit"
-	"jjgo/internal/uikit/command"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 	"jjgo/internal/uiapp/oslaunch"
+	"jjgo/internal/uikit"
+	"jjgo/internal/uikit/command"
 	"jjgo/internal/workspace"
 	"jjgo/resources"
 )
@@ -27,6 +28,28 @@ const (
 	defaultOpLogLimit           = 100
 	compactToolbarWidth float32 = 900
 )
+
+type appThemeKey struct {
+	themeID        string
+	windowBackdrop string
+	uiFontFamily   string
+	uiFontSize     float32
+	monoFontFamily string
+	monoFontSize   float32
+	uiZoom         float32
+}
+
+func themeKeyFromConfig(cfg config.Config) appThemeKey {
+	return appThemeKey{
+		themeID:        cfg.ThemeID,
+		windowBackdrop: cfg.WindowBackdrop,
+		uiFontFamily:   cfg.UIFontFamily,
+		uiFontSize:     cfg.UIFontSize,
+		monoFontFamily: cfg.MonoFontFamily,
+		monoFontSize:   cfg.MonoFontSize,
+		uiZoom:         cfg.UIZoom,
+	}
+}
 
 // UpdateMirrorProbe 描述单个国内镜像节点的测速结果（UI 解耦副本）。
 type UpdateMirrorProbe struct {
@@ -74,60 +97,70 @@ type Options struct {
 
 // App 持有应用状态、多项目工作区管理器以及原生 MyGo UI。
 type App struct {
-	importUI             githubImportState
-	cfgPath              string
-	dataDir              string
-	reviewsDir           string
-	cfg                  config.Config
-	tr                   *i18n.Translator
-	theme                theme.AppTheme
-	runner               *jj.ExecRunner
-	wsMgr                *workspace.Manager
-	postUI               func(func())
-	openDirDialog        func() (string, error)
-	launchPath           func(absolute string, directory, edit bool) error
-	launchTerminal       func(repoDir, configuredCmd string) error
-	onLocaleSync         func(locale string)
-	onThemeSync          func(dark, followSystem bool)
-	onBackdropSync       func(backdrop theme.WindowBackdrop)
-	onCheckForUpdates    func()
-	onUpdateMirrorSync   func(mirror string, fallbackDirect bool)
-	onUpdatePrefsSync    func(autoCheck, autoDownload bool)
-	onProbeUpdateMirrors func(ctx context.Context) (string, []UpdateMirrorProbe)
-	onExit               func()
-	updateStatus         UpdateStatus
-	updateProbing        bool
-	updateProbeGen       uint64
-	updateProbeCancel    context.CancelFunc
-	diffPopout           diffPopoutState
-	inShell              bool
-	appVersion           string
-	appIcon              ui.ImageSource
-	syncedThemeID        string
-	syncedBackdrop       theme.WindowBackdrop
-	setDesktopBlur       func(theme.WindowBackdrop) bool
-	desktopBlurActive    bool
-	backdropSynced       bool
-	reduceTransparency   bool
-	opLogLimit           int
+	importUI              githubImportState
+	cfgPath               string
+	dataDir               string
+	reviewsDir            string
+	cfg                   config.Config
+	tr                    *i18n.Translator
+	localeSig             *ui.Signal[string]
+	theme                 theme.AppTheme
+	themeConfigSig        *ui.Signal[appThemeKey]
+	appThemeSig           *ui.Signal[theme.AppTheme]
+	runner                *jj.ExecRunner
+	wsMgr                 *workspace.Manager
+	postUI                func(func())
+	openDirDialog         func() (string, error)
+	launchPath            func(absolute string, directory, edit bool) error
+	launchTerminal        func(repoDir, configuredCmd string) error
+	onLocaleSync          func(locale string)
+	onThemeSync           func(dark, followSystem bool)
+	onBackdropSync        func(backdrop theme.WindowBackdrop)
+	onCheckForUpdates     func()
+	onUpdateMirrorSync    func(mirror string, fallbackDirect bool)
+	onUpdatePrefsSync     func(autoCheck, autoDownload bool)
+	onProbeUpdateMirrors  func(ctx context.Context) (string, []UpdateMirrorProbe)
+	onExit                func()
+	updateStatus          UpdateStatus
+	updateProbing         bool
+	updateProbeGen        uint64
+	updateProbeCancel     context.CancelFunc
+	diffPopout            diffPopoutState
+	inShell               bool
+	appVersion            string
+	appIcon               ui.ImageSource
+	syncedThemeID         string
+	syncedBackdrop        theme.WindowBackdrop
+	setDesktopBlur        func(theme.WindowBackdrop) bool
+	desktopBlurActive     bool
+	desktopBlurActiveSig  *ui.Signal[bool]
+	backdropSynced        bool
+	reduceTransparency    bool
+	reduceTransparencySig *ui.Signal[bool]
+	opLogLimit            int
 
-	projects        map[string]*ProjectUIState
-	projectOrder    []string
-	activeProjectID string
-	pendingOpens    int
-	restoreOrder    []string
-	restoreActive   string
+	projects           map[string]*ProjectUIState
+	projectOrder       []string
+	projectOrderSig    *ui.Signal[[]string]
+	activeProjectID    string
+	activeProjectIDSig *ui.Signal[string]
+	pendingOpens       int
+	restoreOrder       []string
+	restoreActive      string
 
 	pushDryRunSeq    uint64
 	pushDryRunCancel context.CancelFunc
 
-	consoleSplitRatio  float32
-	consoleHeight      float32
-	consoleOpen        bool
-	commandLogs        []jj.CommandLogEntry
-	consoleList        ui.ListState
-	consoleSelectedRow int
-	selectedLogID      uint64
+	consoleSplitRatio    float32
+	consoleSplitRatioSig *ui.Signal[float32]
+	consoleHeight        float32
+	consoleHeightSig     *ui.Signal[float32]
+	consoleOpen          bool
+	consoleOpenSig       *ui.Signal[bool]
+	commandLogs          []jj.CommandLogEntry
+	commandLogsSig       *ui.Signal[[]jj.CommandLogEntry]
+	selectedLogID        uint64
+	selectedLogIDSig     *ui.Signal[uint64]
 
 	globalLoading   bool
 	globalBusyMsg   string
@@ -135,9 +168,10 @@ type App struct {
 	configLoadError string
 	globalToast     string
 	pendingToasts   []ui.Toast
+	toastSeqSig     *ui.Signal[uint64]
 
-	logSearchHandle     ui.Handle
-	compareFilterHandle ui.Handle
+	logSearchEl     ui.Element
+	compareFilterEl ui.Element
 
 	cmdPaletteOpen  bool
 	cmdPaletteState command.State
@@ -225,33 +259,53 @@ func NewApp(opts Options) *App {
 		appIcon = img
 	}
 
+	initialTheme := theme.ResolveWithOptions(cfg.ThemeID, true, theme.TypographyOptions{
+		UIFontFamily:   cfg.UIFontFamily,
+		UIFontSize:     cfg.UIFontSize,
+		MonoFontFamily: cfg.MonoFontFamily,
+		MonoFontSize:   cfg.MonoFontSize,
+	})
+
 	a := &App{
-		cfgPath:              opts.ConfigPath,
-		dataDir:              dataDir,
-		reviewsDir:           reviewsDir,
-		cfg:                  cfg,
-		tr:                   tr,
-		theme:                theme.ResolveWithOptions(cfg.ThemeID, true, theme.TypographyOptions{UIFontFamily: cfg.UIFontFamily, UIFontSize: cfg.UIFontSize, MonoFontFamily: cfg.MonoFontFamily, MonoFontSize: cfg.MonoFontSize}),
-		runner:               runner,
-		wsMgr:                workspace.NewManager(opts.WatcherFactory),
-		postUI:               postUI,
-		openDirDialog:        openDlg,
-		launchTerminal:       opts.LaunchTerminal,
-		onLocaleSync:         opts.OnLocaleSync,
-		onThemeSync:          opts.OnThemeSync,
-		onBackdropSync:       opts.OnBackdropSync,
-		onCheckForUpdates:    opts.OnCheckForUpdates,
-		onUpdateMirrorSync:   opts.OnUpdateMirrorSync,
-		onUpdatePrefsSync:    opts.OnUpdatePrefsSync,
-		onProbeUpdateMirrors: opts.OnProbeUpdateMirrors,
-		onExit:               opts.OnExit,
-		inShell:              opts.EmbeddedHeader,
-		appVersion:           appVer,
-		appIcon:              appIcon,
-		projects:             make(map[string]*ProjectUIState),
-		consoleSelectedRow:   -1,
-		consoleSplitRatio:    55,
-		consoleHeight:        180,
+		cfgPath:               opts.ConfigPath,
+		dataDir:               dataDir,
+		reviewsDir:            reviewsDir,
+		cfg:                   cfg,
+		tr:                    tr,
+		localeSig:             ui.NewSignal(tr.Locale()),
+		theme:                 initialTheme,
+		themeConfigSig:        ui.NewSignal(themeKeyFromConfig(cfg)),
+		appThemeSig:           ui.NewSignalFunc(initialTheme, nil),
+		runner:                runner,
+		wsMgr:                 workspace.NewManager(opts.WatcherFactory),
+		postUI:                postUI,
+		openDirDialog:         openDlg,
+		launchTerminal:        opts.LaunchTerminal,
+		onLocaleSync:          opts.OnLocaleSync,
+		onThemeSync:           opts.OnThemeSync,
+		onBackdropSync:        opts.OnBackdropSync,
+		onCheckForUpdates:     opts.OnCheckForUpdates,
+		onUpdateMirrorSync:    opts.OnUpdateMirrorSync,
+		onUpdatePrefsSync:     opts.OnUpdatePrefsSync,
+		onProbeUpdateMirrors:  opts.OnProbeUpdateMirrors,
+		onExit:                opts.OnExit,
+		inShell:               opts.EmbeddedHeader,
+		appVersion:            appVer,
+		appIcon:               appIcon,
+		desktopBlurActiveSig:  ui.NewSignal(false),
+		reduceTransparencySig: ui.NewSignal(false),
+		projects:              make(map[string]*ProjectUIState),
+		projectOrderSig:       ui.NewSignalFunc([]string(nil), slices.Equal),
+		activeProjectIDSig:    ui.NewSignal(""),
+		consoleSplitRatio:     55,
+		consoleSplitRatioSig:  ui.NewSignal[float32](55),
+		consoleHeight:         180,
+		consoleHeightSig:      ui.NewSignal[float32](180),
+		consoleOpenSig:        ui.NewSignal(false),
+		commandLogsSig:        ui.NewSignalFunc([]jj.CommandLogEntry(nil), nil),
+		selectedLogIDSig:      ui.NewSignal[uint64](0),
+		toastSeqSig:           ui.NewSignal[uint64](0),
+		cmdPaletteState:       *command.NewState(),
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
@@ -266,6 +320,92 @@ func NewApp(opts Options) *App {
 		a.pushToast(uikit.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
 	}
 	return a
+}
+
+func (a *App) currentTheme() theme.AppTheme {
+	c := ui.Current()
+	if c != nil {
+		if appT, ok := theme.FromUI(c.Theme()); ok && appT != nil {
+			return *appT
+		}
+	}
+	if a.appThemeSig != nil {
+		return a.appThemeSig.Get()
+	}
+	return a.theme
+}
+
+func (a *App) isReduceTransparency() bool {
+	if a.reduceTransparencySig != nil {
+		return a.reduceTransparencySig.Get()
+	}
+	return a.reduceTransparency
+}
+
+func (a *App) setReduceTransparency(v bool) {
+	a.reduceTransparency = v
+	if a.reduceTransparencySig != nil {
+		a.reduceTransparencySig.Set(v)
+	}
+}
+
+func (a *App) isDesktopBlurActive() bool {
+	if a.desktopBlurActiveSig != nil {
+		return a.desktopBlurActiveSig.Get()
+	}
+	return a.desktopBlurActive
+}
+
+func (a *App) setDesktopBlurActive(v bool) {
+	a.desktopBlurActive = v
+	if a.desktopBlurActiveSig != nil {
+		a.desktopBlurActiveSig.Set(v)
+	}
+}
+
+func (a *App) setConsoleOpen(open bool) {
+	a.consoleOpen = open
+	if a.consoleOpenSig != nil {
+		a.consoleOpenSig.Set(open)
+	}
+}
+
+func (a *App) setCommandLogs(logs []jj.CommandLogEntry) {
+	a.commandLogs = logs
+	if a.commandLogsSig != nil {
+		a.commandLogsSig.Set(slices.Clone(logs))
+	}
+}
+
+func (a *App) setActiveProjectID(id string) {
+	a.activeProjectID = id
+	if a.activeProjectIDSig != nil {
+		a.activeProjectIDSig.Set(id)
+	}
+}
+
+func (a *App) setProjectOrder(order []string) {
+	a.projectOrder = order
+	if a.projectOrderSig != nil {
+		a.projectOrderSig.Set(slices.Clone(order))
+	}
+}
+
+func (a *App) syncThemeConfig() {
+	if a.themeConfigSig != nil {
+		a.themeConfigSig.Set(themeKeyFromConfig(a.cfg))
+	}
+}
+
+func (a *App) resolveThemeFor(k appThemeKey, systemDark bool, prefs ui.Preferences) theme.AppTheme {
+	t := theme.ResolveWithOptions(k.themeID, systemDark, theme.TypographyOptions{
+		UIFontFamily:   k.uiFontFamily,
+		UIFontSize:     k.uiFontSize,
+		MonoFontFamily: k.monoFontFamily,
+		MonoFontSize:   k.monoFontSize,
+	}).WithPreferences(prefs)
+	t.WindowBackdrop = t.EffectiveBackdrop(backdropPreference(k.windowBackdrop))
+	return t
 }
 
 // SetUpdateStatus 替换 UI 持有的自更新状态快照（需在 UI 线程调用）。
@@ -314,139 +454,231 @@ func (a *App) WaitIdle() {
 	a.bgWG.Wait()
 }
 
-// ResolveFrameTheme 结合当前帧的系统深色外观与辅助功能偏好解析活动主题。
-func (a *App) ResolveFrameTheme(c *ui.Context) *ui.Theme {
-	prefs := c.Preferences()
-	if a.reduceTransparency != prefs.ReduceTransparency {
-		a.reduceTransparency = prefs.ReduceTransparency
-		a.syncWindowBackdrop()
+// BindFrameTheme 在窗口挂载时注册主题配置与系统外观/辅助功能偏好的响应式同步。
+func (a *App) BindFrameTheme() {
+	c := ui.Current()
+	type themeWatchInput struct {
+		key   appThemeKey
+		prefs ui.Preferences
 	}
-	systemDark := c.Theme().Dark
-	a.theme = theme.ResolveWithOptions(a.cfg.ThemeID, systemDark, theme.TypographyOptions{
-		UIFontFamily:   a.cfg.UIFontFamily,
-		UIFontSize:     a.cfg.UIFontSize,
-		MonoFontFamily: a.cfg.MonoFontFamily,
-		MonoFontSize:   a.cfg.MonoFontSize,
-	}).WithPreferences(prefs)
-	a.theme.WindowBackdrop = a.theme.EffectiveBackdrop(backdropPreference(a.cfg.WindowBackdrop))
-	if a.cfg.UIZoom > 0 {
-		c.SetZoom(a.cfg.UIZoom)
-	}
-	return &a.theme.UI
+	ui.Watch(func() themeWatchInput {
+		return themeWatchInput{
+			key:   a.themeConfigSig.Get(),
+			prefs: c.Preferences(),
+		}
+	}, func(v, _ themeWatchInput) {
+		if a.reduceTransparency != v.prefs.ReduceTransparency {
+			a.setReduceTransparency(v.prefs.ReduceTransparency)
+			a.syncWindowBackdrop()
+		}
+		if theme.FollowsSystem(v.key.themeID) {
+			light := a.resolveThemeFor(v.key, false, v.prefs)
+			dark := a.resolveThemeFor(v.key, true, v.prefs)
+			c.SetThemes(&light.UI, &dark.UI)
+		} else {
+			resolved := a.resolveThemeFor(v.key, true, v.prefs)
+			c.SetTheme(&resolved.UI)
+		}
+		if v.key.uiZoom > 0 {
+			c.SetZoom(v.key.uiZoom)
+		}
+		if appT, ok := theme.FromUI(c.Theme()); ok && appT != nil {
+			a.theme = *appT
+			a.appThemeSig.Set(*appT)
+		}
+	})
+	ui.Watch(func() bool {
+		return c.Theme().Dark
+	}, func(_, _ bool) {
+		if appT, ok := theme.FromUI(c.Theme()); ok && appT != nil {
+			a.theme = *appT
+			a.appThemeSig.Set(*appT)
+		}
+	})
+}
+
+// ResolveFrameTheme 保留给 WindowShellOptions.Theme，内部安装响应式主题绑定并返回 nil
+// 以避免外层单次调用 c.SetTheme 覆盖 c.SetThemes 的系统外观自动跟随能力。
+func (a *App) ResolveFrameTheme() *ui.Theme {
+	a.BindFrameTheme()
+	return nil
 }
 
 // ViewToastInset 返回顶部 Toast 需要额外避开悬浮工具栏的高度偏移（不含窗口标题栏）。
-func (a *App) ViewToastInset(c *ui.Context) float32 {
-	if a.activeProject() == nil {
+func (a *App) ViewToastInset() float32 {
+	if a.activeProjectReactive() == nil {
 		return 12
 	}
-	_, inset := a.toolbarMetrics(c)
+	_, inset := a.toolbarMetrics()
 	return inset + 8
 }
 
 // View 为独立窗口或 Tester 宿主渲染完整的应用界面。
-func (a *App) View(c *ui.Context) {
-	c.SetTheme(a.ResolveFrameTheme(c))
-	a.PaintWindowBackground(c)
-	uikit.WithDialogWindowDrag(c, 0, func() {
-		a.ViewContent(c)
+func (a *App) View() {
+	a.BindFrameTheme()
+	a.PaintWindowBackground()
+	uikit.WithDialogWindowDrag(0, func() {
+		a.ViewContent()
 	})
-	toastInset := a.ViewToastInset(c)
-	if !a.inShell {
-		toastInset += 43
-	}
-	uikit.Toasts(c, uikit.ToastOptions{Placement: uikit.ToastTopEnd, Inset: toastInset})
+	uikit.Toasts(uikit.ToastOptions{
+		Placement: uikit.ToastTopEnd,
+		InsetFunc: func() float32 {
+			toastInset := a.ViewToastInset()
+			if !a.inShell {
+				toastInset += 43
+			}
+			return toastInset
+		},
+	})
+}
+
+type viewContentKey struct {
+	locale    string
+	projectID string
+	view      ViewKind
 }
 
 // ViewContent 渲染项目标签栏、工具栏、当前视图、控制台、状态栏与对话框。
-func (a *App) ViewContent(c *ui.Context) {
-	for _, toast := range a.pendingToasts {
-		c.AddToast(toast)
-	}
-	a.pendingToasts = nil
-
-	a.installShortcuts(c)
-
-	root := ui.Column(c).Fill()
-	if !a.glassChrome(c) {
-		root.Background(c.Theme().Background)
-	}
-	root.Children(func() {
-		if !a.inShell {
-			a.renderStandaloneHeader(c)
+func (a *App) ViewContent() {
+	c := ui.Current()
+	ui.Watch(func() uint64 {
+		return a.toastSeqSig.Get()
+	}, func(_, _ uint64) {
+		if len(a.pendingToasts) == 0 {
+			return
 		}
-
-		body := func() {
-			ui.Column(c).Fill().Children(func() {
-				p := a.activeProject()
-				if p == nil {
-					a.renderWelcomeView(c)
-					return
-				}
-				compact, inset := a.toolbarMetrics(c)
-				pad := c.Theme().Space(1.5)
-				ui.Box(c.Key("workspace-stage")).Fill().Clip().Children(func() {
-					ui.Column(c.Key("project-"+p.ID)).Fill().Padding(inset, pad, pad, pad).Children(func() {
-						if p.ActiveView == ViewLog || p.ActiveView == ViewCompare {
-							a.renderDivergentBanner(c, p)
-						}
-						ui.Column(c.Key("project-view-" + p.ID)).FillWidth().Grow(1).MinHeight(0).Children(func() {
-							switch p.ActiveView {
-							case ViewConflict:
-								a.renderConflictView(c, p)
-							case ViewWorkingCopy:
-								a.renderWorkingCopyView(c, p)
-							case ViewCompare:
-								a.renderCompareView(c, p)
-							case ViewOperations:
-								a.renderOperationsView(c, p)
-							case ViewFiles:
-								a.renderWorkspaceFilesView(c, p)
-							default:
-								a.renderLogView(c, p)
-							}
-						})
-						a.syncProjectSplitRatios(p)
-					})
-					if a.glassControls(c) && !a.UsesWindowBackdrop(c) {
-						ui.Box(c.Key("glass-scroll-edge")).Absolute().Top(0).Left(0).Right(0).
-							Height(inset).PassThrough().
-							Material(glass.ScrollEdge{Background: c.Theme().Background})
-					}
-					a.renderToolbar(c, p, compact)
-				})
-			})
+		toasts := a.pendingToasts
+		a.pendingToasts = nil
+		for _, toast := range toasts {
+			c.AddToast(toast)
 		}
-
-		if a.consoleOpen {
-			ui.SplitVertical(c.Key("root-console-split"), &a.consoleHeight, body, func() {
-				a.renderConsoleDrawer(c)
-			}).SplitSecond().SplitReset(180).FillWidth().Grow(1).MinHeight(0)
-		} else {
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(body)
-		}
-
-		a.renderStatusBar(c)
 	})
 
-	a.renderDiffPopoutOverlay(c)
-	a.renderDialogs(c)
-	a.renderGitHubImportDialog(c)
-	a.renderCommandPalette(c)
+	a.installGlobalShortcuts()
+
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Dynamic(func() s.Attr {
+			if !a.glassChrome() {
+				return s.Background(s.Palette.Background)
+			}
+			return s.Background(s.Transparent)
+		}),
+	).Children(func() {
+		ui.DynamicOn(a.localeSig.Get, func(_ string) {
+			if !a.inShell {
+				a.renderStandaloneHeader()
+			}
+
+			body := func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.DynamicOn(func() viewContentKey {
+						p := a.activeProjectReactive()
+						if p == nil {
+							return viewContentKey{locale: a.localeSig.Get()}
+						}
+						return viewContentKey{
+							locale:    a.localeSig.Get(),
+							projectID: p.ID,
+							view:      p.activeViewValue(),
+						}
+					}, func(k viewContentKey) {
+						p := a.projects[k.projectID]
+						if p == nil {
+							a.renderWelcomeView()
+							return
+						}
+						a.installProjectNavShortcuts(p)
+						a.installProjectActionShortcuts(p, k.view)
+						ui.Watch(func() [9]float32 {
+							return p.watchSplitRatios()
+						}, func(cur, _ [9]float32) {
+							a.persistSplitRatios(p, cur)
+						})
+
+						compact := func() bool {
+							comp, _ := a.toolbarMetrics()
+							return comp
+						}
+						inset := func() float32 {
+							_, ins := a.toolbarMetrics()
+							return ins
+						}
+						ui.Box().Key("workspace-stage").Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+							ui.Column().Key("project-"+p.ID).Style(
+								s.Width(s.Fill),
+								s.Height(s.Fill),
+								s.Dynamic(func() s.Attr {
+									pad := c.Theme().Space(1.5)
+									return s.Padding(inset(), pad, pad, pad)
+								}),
+							).Children(func() {
+								if k.view == ViewLog || k.view == ViewCompare {
+									a.renderDivergentBanner(p)
+								}
+								ui.Column().Key("project-view-"+p.ID).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+									switch k.view {
+									case ViewConflict:
+										a.renderConflictView(p)
+									case ViewWorkingCopy:
+										a.renderWorkingCopyView(p)
+									case ViewCompare:
+										a.renderCompareView(p)
+									case ViewOperations:
+										a.renderOperationsView(p)
+									case ViewFiles:
+										a.renderWorkspaceFilesView(p)
+									default:
+										a.renderLogView(p)
+									}
+								})
+							})
+							ui.Show(func() bool {
+								return a.glassControls() && !a.UsesWindowBackdrop()
+							}, func() {
+								ui.Box().Key("glass-scroll-edge").Style(
+									s.Position(s.Absolute),
+									s.Top(0),
+									s.Left(0),
+									s.Right(0),
+									s.Height(inset),
+								).PassThrough(true).Material(glass.ScrollEdge{})
+							})
+							a.renderToolbar(p, compact)
+						})
+					})
+				})
+			}
+
+			ui.Show(a.consoleOpenSig, func() {
+				ui.SplitVertical(a.consoleHeightSig, body, func() {
+					a.renderConsoleDrawer()
+				}).Second().Reset(180).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Key("root-console-split")
+			}, func() {
+				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(body)
+			})
+
+			a.renderStatusBar()
+		})
+	})
+
+	ui.DynamicOn(a.localeSig.Get, func(_ string) {
+		a.renderDiffPopoutOverlay()
+		a.renderDialogs()
+		a.renderGitHubImportDialog()
+		a.renderCommandPalette()
+	})
 }
 
-func (a *App) installShortcuts(c *ui.Context) {
-	// 1. 注册全局设置与命令面板快捷键。
-	a.installGlobalShortcuts(c)
-
+func (a *App) installShortcuts() {
+	a.installGlobalShortcuts()
 	p := a.activeProject()
 	if p == nil {
 		return
 	}
-	// 2. 注册视图切换、检索与文件保存快捷键。
-	a.installProjectNavShortcuts(c, p)
-	// 3. 注册修订操作、撤回/重做（冲突视图除外）、Diff 块导航与刷新快捷键。
-	a.installProjectActionShortcuts(c, p)
+	a.installProjectNavShortcuts(p)
+	a.installProjectActionShortcuts(p, p.activeViewValue())
 }
 
 type desktopShortcuts struct {
@@ -465,36 +697,34 @@ func shortcutsFor(primary ui.Modifiers) desktopShortcuts {
 
 var shortcuts = shortcutsFor(ui.Cmd)
 
-func (a *App) installGlobalShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(ui.Cmd, ui.KeyComma, func() {
+func (a *App) installGlobalShortcuts() {
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() {
 		a.openSettingsDialog(SettingsTabAppearance)
 	})
-	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyA, func() {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyA, func() {
 		a.openCommandPalette()
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyP, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() {
 		a.openCommandPalette()
 	})
 }
 
-func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
-	c.OnWindowShortcut(ui.Alt, ui.Key1, func() { a.setActiveView(p, ViewLog) })
-	c.OnWindowShortcut(ui.Alt, ui.Key2, func() { a.setActiveView(p, ViewWorkingCopy) })
-	c.OnWindowShortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
-	c.OnWindowShortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
-	c.OnWindowShortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
-	c.OnWindowShortcut(ui.Cmd, ui.KeyF, func() {
+func (a *App) installProjectNavShortcuts(p *ProjectUIState) {
+	ui.Shortcut(ui.Alt, ui.Key1, func() { a.setActiveView(p, ViewLog) })
+	ui.Shortcut(ui.Alt, ui.Key2, func() { a.setActiveView(p, ViewWorkingCopy) })
+	ui.Shortcut(ui.Alt, ui.Key3, func() { a.setActiveView(p, ViewCompare) })
+	ui.Shortcut(ui.Alt, ui.Key4, func() { a.setActiveView(p, ViewOperations) })
+	ui.Shortcut(ui.Alt, ui.Key5, func() { a.setActiveView(p, ViewFiles) })
+	ui.Shortcut(ui.Cmd, ui.KeyK, func() { a.setActiveView(p, ViewWorkingCopy) })
+	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		switch p.ActiveView {
 		case ViewLog:
-			a.logSearchHandle.Focus(c)
-			a.logSearchHandle.SelectAll(c)
+			a.logSearchEl.Focus()
 		case ViewCompare:
-			a.compareFilterHandle.Focus(c)
-			a.compareFilterHandle.SelectAll(c)
+			a.compareFilterEl.Focus()
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyS, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
 		if p.ActiveView == ViewFiles && p.FileActivePath != "" && !p.FileEditorBusy {
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil && !doc.Editor.ReadOnly && doc.Editor.Buffer.Modified() {
 				a.saveWorkspaceFile(p, p.FileActivePath, func() {
@@ -505,8 +735,8 @@ func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
-	c.OnWindowShortcut(shortcuts.mergeMods, ui.KeyM, func() {
+func (a *App) installProjectActionShortcuts(p *ProjectUIState, view ViewKind) {
+	ui.Shortcut(shortcuts.mergeMods, ui.KeyM, func() {
 		if p.ActiveView == ViewLog && !p.Loading {
 			if chosen := p.selectedRevisionsOldestFirst(); len(chosen) >= 2 {
 				ids := make([]string, len(chosen))
@@ -517,7 +747,7 @@ func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
 			}
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyD, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyD, func() {
 		if fromRev, toRev, ok := p.selectedCompareRevisions(); ok {
 			p.LogSelection.Clear()
 			a.openCompare(p, fromRev.CommitID, toRev.CommitID)
@@ -525,49 +755,49 @@ func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
 			a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyT, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyT, func() {
 		if !p.Loading {
 			a.execFetch(p, "", true)
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyK, func() {
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyK, func() {
 		if !p.Loading {
 			a.openPushDialog(p, "")
 		}
 	})
-	c.OnWindowShortcut(ui.Cmd, ui.KeyN, func() {
+	ui.Shortcut(ui.Cmd, ui.KeyN, func() {
 		if !p.Loading {
 			a.execNew(p, p.SelectedCommitID)
 		}
 	})
-	if p.ActiveView != ViewConflict {
-		c.OnWindowShortcut(ui.Cmd, ui.KeyZ, func() {
+	if view != ViewConflict {
+		ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
 			if !p.Loading {
 				a.execUndo(p)
 			}
 		})
-		c.OnWindowShortcut(ui.Cmd, ui.KeyY, func() {
+		ui.Shortcut(ui.Cmd, ui.KeyY, func() {
 			if !p.Loading {
 				a.execRedo(p)
 			}
 		})
-		c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
 			if !p.Loading {
 				a.execRedo(p)
 			}
 		})
 	}
-	c.OnWindowShortcut(ui.Alt, ui.KeyUp, func() {
+	ui.Shortcut(ui.Alt, ui.KeyUp, func() {
 		if p.activePreviewTarget().selectedFile != "" {
 			a.stepDiffHunk(p, -1)
 		}
 	})
-	c.OnWindowShortcut(ui.Alt, ui.KeyDown, func() {
+	ui.Shortcut(ui.Alt, ui.KeyDown, func() {
 		if p.activePreviewTarget().selectedFile != "" {
 			a.stepDiffHunk(p, 1)
 		}
 	})
-	c.OnWindowShortcut(0, ui.KeyF5, func() {
+	ui.Shortcut(0, ui.KeyF5, func() {
 		if !p.Loading {
 			a.RefreshProject(p, true)
 		}
@@ -576,15 +806,16 @@ func (a *App) installProjectActionShortcuts(c *ui.Context, p *ProjectUIState) {
 
 func (a *App) appendCommandLog(entry jj.CommandLogEntry) {
 	if n := len(a.commandLogs); n > 0 && entry.ID <= a.commandLogs[n-1].ID {
-		a.commandLogs = a.runner.Logs()
+		a.setCommandLogs(a.runner.Logs())
 		return
 	}
-	a.commandLogs = append(a.commandLogs, entry)
-	if len(a.commandLogs) > jj.MaxLogHistory {
-		copy(a.commandLogs, a.commandLogs[len(a.commandLogs)-jj.MaxLogHistory:])
-		clear(a.commandLogs[jj.MaxLogHistory:])
-		a.commandLogs = a.commandLogs[:jj.MaxLogHistory]
+	logs := append(slices.Clone(a.commandLogs), entry)
+	if len(logs) > jj.MaxLogHistory {
+		copy(logs, logs[len(logs)-jj.MaxLogHistory:])
+		clear(logs[jj.MaxLogHistory:])
+		logs = logs[:jj.MaxLogHistory]
 	}
+	a.setCommandLogs(logs)
 }
 
 func (a *App) checkForUpdates() {
@@ -770,10 +1001,14 @@ func (a *App) pushToast(toastType, title string) {
 		Type:  toastType,
 		Title: title,
 	})
+	if a.toastSeqSig != nil {
+		a.toastSeqSig.Set(a.toastSeqSig.Peek() + 1)
+	}
 }
 
-func (a *App) toolbarMetrics(c *ui.Context) (compact bool, inset float32) {
-	width, _ := c.Size()
+func (a *App) toolbarMetrics() (compact bool, inset float32) {
+	c := ui.Current()
+	width := c.Size().Get().Width
 	compact = width < compactToolbarWidth
 	inset = 48
 	if compact {
@@ -799,7 +1034,7 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	if p.ActiveView == ViewOperations && v != ViewOperations {
 		p.OpsAbandonBackup = nil
 	}
-	p.ActiveView = v
+	p.setActiveViewValue(v)
 	if v != ViewLog && v != ViewWorkingCopy && v != ViewCompare {
 		a.closeDiffPopout()
 	}
@@ -889,6 +1124,7 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 
 func (a *App) setTheme(id string) {
 	a.cfg.ThemeID = id
+	a.syncThemeConfig()
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
 	a.saveConfigQuietly()
@@ -912,6 +1148,9 @@ func (a *App) setLocale(locale string) {
 	} else {
 		a.tr.SetLocale(locale)
 		a.cfg.Locale = a.tr.Locale()
+	}
+	if a.localeSig != nil {
+		a.localeSig.Set(a.tr.Locale())
 	}
 	if a.onLocaleSync != nil {
 		a.onLocaleSync(a.cfg.Locale)
@@ -948,16 +1187,17 @@ func (a *App) setError(msg string) {
 	a.globalErr = msg
 }
 
-func (a *App) statusColor(st jj.FileStatus) ui.Color {
+func (a *App) statusColor(st jj.FileStatus) s.Color {
+	t := a.currentTheme()
 	switch st {
 	case jj.FileAdded:
-		return a.theme.Added
+		return t.Added
 	case jj.FileDeleted:
-		return a.theme.Deleted
+		return t.Deleted
 	case jj.FileRenamed, jj.FileCopied:
-		return a.theme.Renamed
+		return t.Renamed
 	default:
-		return a.theme.Modified
+		return t.Modified
 	}
 }
 

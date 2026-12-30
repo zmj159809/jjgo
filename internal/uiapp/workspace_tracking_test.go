@@ -56,7 +56,7 @@ func TestWorkspaceTrackingMenu(t *testing.T) {
 			}
 			app, _, queue := newTestApp(t, i18n.LocaleEn)
 			project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
-			tester := ui.NewTester(func(ctx *ui.Context) { app.renderWorkspaceFilesView(ctx, project) }, 1060, 620)
+			tester := ui.NewTester(func() { app.renderWorkspaceFilesView(project) }, 1060, 620)
 			drain := func() {
 				for {
 					app.WaitIdle()
@@ -142,7 +142,7 @@ func TestWorkspaceTreeTrackingRefresh(t *testing.T) {
 	app, _, queue := newTestApp(t, i18n.LocaleEn)
 	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
 	project.BrowserTree.Open.Add("src")
-	tester := ui.NewTester(func(ctx *ui.Context) { app.renderWorkspaceFilesView(ctx, project) }, 1060, 304)
+	tester := ui.NewTester(func() { app.renderWorkspaceFilesView(project) }, 1060, 304)
 	drain := func() {
 		app.WaitIdle()
 		queue.drain(tester)

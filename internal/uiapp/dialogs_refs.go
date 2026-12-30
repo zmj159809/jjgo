@@ -4,10 +4,11 @@ import (
 	"context"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 type bookmarkDialogMode uint8
@@ -73,7 +74,8 @@ func (a *App) openBookmarkRenameDialog(p *ProjectUIState, oldName string) {
 	}
 }
 
-func (a *App) renderBookmarkDialog(c *ui.Context) {
+func (a *App) renderBookmarkDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	titleKey := "dialog.bookmark.create_title"
 	switch a.bookmarkDlg.Mode {
@@ -84,24 +86,26 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 	}
 	title := a.tr.T(titleKey)
 
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("bookmark-dialog"), &a.bookmarkDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(_ ui.Element) {
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.Bookmark()).Size(16, 16).TextColor(a.theme.Bookmark)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			uikit.Icon(icons.Bookmark()).Size(16, 16).TextColor(a.theme.Bookmark)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
 		if a.bookmarkDlg.Mode != bookmarkModeRename {
-			uikit.Text(c, a.tr.T("dialog.bookmark.target_label")).FontSize(12).TextColor(t.TextMuted)
-			uikit.Text(c, a.bookmarkDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(a.tr.T("dialog.bookmark.target_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+			uikit.Text(a.bookmarkDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		} else {
-			uikit.Text(c, a.bookmarkDlg.OldName+" →").Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
+			uikit.Text(a.bookmarkDlg.OldName + " →").Font(a.theme.MonoFont.Family).TextColor(s.Palette.TextMuted)
 		}
 
-		uikit.Text(c, a.tr.T("dialog.bookmark.name_label")).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Key("bm-dlg-name-wrap").FillWidth().Children(func() {
-			uikit.TextBox(c, &a.bookmarkDlg.Name, uikit.TextBoxOptions{}).
+		uikit.Text(a.tr.T("dialog.bookmark.name_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+		ui.Column().Key("bm-dlg-name-wrap").Style(s.Width(s.Fill)).Children(func() {
+			uikit.TextBox(&a.bookmarkDlg.Name, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.bookmark.name_placeholder")).
 				FillWidth().
 				AutoFocus()
@@ -128,17 +132,20 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 		case bookmarkModeRename:
 			cmdPreview = jj.FormatCommandPreview("bookmark", "rename", a.bookmarkDlg.OldName, name)
 		}
-		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(1.5)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(t.Radius)).Children(func() {
+			uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
+			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.bookmarkDlg.Open = false
 			}
 			p := a.dialogProject(a.bookmarkDlg.ProjectID, &a.bookmarkDlg.Open)
 			valid := p != nil && !p.Loading && strings.TrimSpace(a.bookmarkDlg.Name) != ""
-			if uikit.Button(c, a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() && valid {
+			if uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() && valid {
 				dlg := a.bookmarkDlg
 				a.bookmarkDlg.Open = false
 				if p != nil {

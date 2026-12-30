@@ -3,6 +3,7 @@ package uiapp
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/config"
@@ -27,14 +28,14 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	a.projectOrder = []string{p.ID}
 	a.activeProjectID = p.ID
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			ui.Row(c).Key("header").Height(48).Children(func() {
-				a.ViewHeaderLeading(c)
-				a.ViewHeaderActions(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Row().Key("header").Style(s.Height(48)).Children(func() {
+				a.ViewHeaderLeading()
+				a.ViewHeaderActions()
 			})
-			ui.Column(c).Key("content").Fill().Children(func() {
-				a.ViewContent(c)
+			ui.Column().Key("content").Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				a.ViewContent()
 			})
 		})
 	}, 1280, 800)
@@ -74,8 +75,8 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 func TestHeaderShortcutAccountsForWindowControlsAndScale(t *testing.T) {
 	t.Parallel()
 	app, _, _ := newTestApp(t, i18n.LocaleEn)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Fill().Children(func() { app.ViewHeaderActions(c) })
+	tt := ui.NewTester(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.ViewHeaderActions() })
 	}, 1024, 80)
 	hint := "Ctrl+Shift+A"
 	if ui.Cmd == ui.Super {

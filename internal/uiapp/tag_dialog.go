@@ -4,10 +4,11 @@ import (
 	"context"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 // TagDialogState 保存创建或移动本地标签的状态。
@@ -55,20 +56,23 @@ func (a *App) promptTagDelete(p *ProjectUIState, tagName string) {
 	}
 }
 
-func (a *App) renderTagDialog(c *ui.Context) {
+func (a *App) renderTagDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("dialog.tag.create_title")
 
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("tag-dialog"), &a.tagDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(_ ui.Element) {
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.Tag()).Size(16, 16).TextColor(a.theme.Tag)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			uikit.Icon(icons.Tag()).Size(16, 16).TextColor(a.theme.Tag)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
-		uikit.Text(c, a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(t.TextMuted)
-		uikit.Text(c, a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+		uikit.Text(a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+		uikit.Text(a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
 		p := a.dialogProject(a.tagDlg.ProjectID, &a.tagDlg.Open)
 		if p == nil {
@@ -88,8 +92,8 @@ func (a *App) renderTagDialog(c *ui.Context) {
 			})
 		}
 
-		uikit.Text(c, a.tr.T("dialog.tag.name_label")).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Key("tag-dlg-name-wrap").FillWidth().Children(func() {
+		uikit.Text(a.tr.T("dialog.tag.name_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+		ui.Column().Key("tag-dlg-name-wrap").Style(s.Width(s.Fill)).Children(func() {
 			inp := uikit.TextBox(c.Key("tag-dlg-name"), &a.tagDlg.Name, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.tag.name_placeholder")).
 				FillWidth().
@@ -100,7 +104,7 @@ func (a *App) renderTagDialog(c *ui.Context) {
 		})
 
 		if duplicateBlocked {
-			uikit.Text(c, a.tr.T("dialog.tag.exists_hint")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(a.tr.T("dialog.tag.exists_hint")).FontSize(12).TextColor(s.Palette.Warning)
 		}
 
 		uikit.Checkbox(c.Key("tag-dlg-allow-move"), &a.tagDlg.AllowMove, a.tr.T("dialog.tag.allow_move"))
@@ -110,16 +114,19 @@ func (a *App) renderTagDialog(c *ui.Context) {
 			previewName = "<name>"
 		}
 		cmdPreview := jj.FormatCommandPreview(jj.TagSetArgs(previewName, a.tagDlg.TargetCommitID, a.tagDlg.AllowMove)...)
-		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(1.5)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(t.Radius)).Children(func() {
+			uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
+			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.tagDlg.Open = false
 			}
 			valid := p != nil && !p.Loading && name != "" && !duplicateBlocked
-			if uikit.Button(c, a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() {
+			if uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() {
 				submit()
 			}
 		})

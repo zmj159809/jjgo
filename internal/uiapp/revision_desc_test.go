@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -95,12 +96,14 @@ func TestRevisionDetailDescriptionExpand(t *testing.T) {
 	p.SelectedCommitID = "long111"
 
 	const width, height = 600, 560
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		t := c.Theme()
 		rev := p.selectedRevision()
-		ui.Column(c).Fill().Padding(t.Space(2)).Background(t.Background).Children(func() {
+		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(t.Space(2)), s.Background(s.Palette.Background)).Children(func() {
 			if rev != nil {
-				app.renderRevisionDetailTop(c, p, *rev)
+				app.renderRevisionDetailTop(p, *rev)
 			}
 		})
 	}, width, height)

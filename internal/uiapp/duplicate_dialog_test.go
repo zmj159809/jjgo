@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -44,10 +45,12 @@ func TestDuplicateDialogDefaultsAndPreview(t *testing.T) {
 		t.Fatalf("default DestRev = %q, want %q", a.duplicateDlg.DestRev, "@-")
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		ui.Column(c).Fill().Background(a.theme.UI.Background).Children(func() {
-			a.renderDuplicateDialog(c)
+		// TODO(mygo 1.0): .Background(a.theme.UI.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.theme.UI.Background)).Children(func() {
+			a.renderDuplicateDialog()
 		})
 	}, 720, 520)
 

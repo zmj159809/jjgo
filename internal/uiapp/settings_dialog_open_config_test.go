@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/i18n"
+	"jjgo/internal/uikit"
 )
 
 func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
@@ -29,8 +29,8 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 		return nil
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsJJConfigCard(c)
+	tt := ui.NewTester(func() {
+		a.renderSettingsJJConfigCard()
 	}, 960, 480)
 
 	// 状态 A1：路径为空时应显示“打开配置文件”且禁用，不应误显示“创建配置文件”。
@@ -141,8 +141,9 @@ func TestSettingsAboutOpenDataDirUsesLauncherAndReportsError(t *testing.T) {
 		return launchErr
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderSettingsAboutInfoCards(c, ui.Services{})
+	tt := ui.NewTester(func() {
+		// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
+		a.renderSettingsAboutInfoCards(ui.Services{})
 	}, 960, 640)
 
 	if err := tt.Click(a.tr.T("settings.about.open_data")); err != nil {

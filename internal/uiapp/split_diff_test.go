@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -556,8 +557,8 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	app.projectOrder = []string{p.ID}
 	app.activeProjectID = p.ID
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		app.renderPreviewPane(c, p, "", p.WorkingCopy.CommitID, "long.go", false)
+	tt := ui.NewTester(func() {
+		app.renderPreviewPane(p, "", p.WorkingCopy.CommitID, "long.go", false)
 	}, 960, 260)
 	tt.Frame()
 
@@ -676,10 +677,10 @@ func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 	// 2. 后台 chunkRevert.syncing 期间不锁 p.Loading，并在状态栏与操作历史标题栏显示非阻塞提示。
 	p.chunkRevert.syncing = true
 	p.ToastMsg = "old toast"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			app.renderOperationsView(c, p)
-			app.renderStatusBar(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			app.renderOperationsView(p)
+			app.renderStatusBar()
 		})
 	}, 1280, 760)
 	if p.Loading {

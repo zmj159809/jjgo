@@ -5,10 +5,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 type logRowDrag struct {
@@ -249,16 +250,20 @@ func isRebaseDropAction(act dropAction) bool {
 	}
 }
 
-func (a *App) renderDropActionDialog(c *ui.Context) {
+func (a *App) renderDropActionDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("drop.title")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("drop-action-dialog"), &a.dropDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(560)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(t.Space(2)), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icons.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.dropDlg.ProjectID, &a.dropDlg.Open)
@@ -269,25 +274,29 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 		srcs, srcOK := resolveDropSources(p, a.dropDlg.SourceIDs)
 		targetRev := p.findRevisionByCommitID(a.dropDlg.TargetID)
 
-		ui.Scroll(c.Key("drop-action-body")).FillWidth().Shrink(1).MinHeight(0).Gap(t.Space(2)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Key("drop-action-body").Style(style.Width(style.Fill), style.Shrink(1), style.MinHeight(0), style.Gap(t.Space(2))).Children(func() {
 			// 1. 渲染源修订列表与目标修订摘要。
-			a.renderDropSummary(c, p)
+			a.renderDropSummary(p)
 			// 2. 渲染可选的拖放操作列表。
-			a.renderDropActionOptions(c, srcs, srcOK, targetRev)
+			a.renderDropActionOptions(srcs, srcOK, targetRev)
 			// 3. 按当前所选操作渲染对应参数控件。
-			a.renderDropActionFields(c)
+			a.renderDropActionFields()
 		})
 
 		// 4. 渲染命令预览与确认/取消底部按钮。
 		preview := jj.FormatCommandPreview(dropActionArgs(a.dropDlg)...)
-		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			uikit.Text(c, preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Padding(t.Space(1.5)), style.Background(a.theme.ConsoleBg), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius)).Children(func() {
+			uikit.Text(preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		selectedEnabled := srcOK && targetRev != nil && dropActionEnabled(a.dropDlg.Action, srcs, *targetRev)
 		missingSquashMsg := a.dropDlg.Action == dropSquash && !a.dropDlg.UseDestMessage && strings.TrimSpace(a.dropDlg.Message) == ""
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(2))).Children(func() {
+			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.dropDlg.Open = false
 			}
 			if uikit.Button(c.Key("drop-confirm-btn"), a.tr.T("drop.confirm"), uikit.ButtonPrimary).
@@ -301,27 +310,32 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) renderDropSummary(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderDropSummary(p *ProjectUIState) {
+	c := ui.Current()
 	t := c.Theme()
-	uikit.Text(c, a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(t.TextMuted)
-	ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
+	uikit.Text(a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(style.Palette.TextMuted)
+	// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(style.Width(style.Fill), style.Gap(t.Space(0.5))).Children(func() {
 		limit := min(len(a.dropDlg.SourceIDs), 5)
 		for i := 0; i < limit; i++ {
 			id := a.dropDlg.SourceIDs[i]
-			uikit.Text(c, p.revisionLabel(id)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
+			uikit.Text(p.revisionLabel(id)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
 		}
 		if extra := len(a.dropDlg.SourceIDs) - limit; extra > 0 {
-			uikit.Text(c, fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(style.Palette.TextMuted)
 		}
 	})
 
-	uikit.Text(c, a.tr.T("drop.target")).FontSize(12).TextColor(t.TextMuted)
-	uikit.Text(c, p.revisionLabel(a.dropDlg.TargetID)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
+	uikit.Text(a.tr.T("drop.target")).FontSize(12).TextColor(style.Palette.TextMuted)
+	uikit.Text(p.revisionLabel(a.dropDlg.TargetID)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
 }
 
-func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK bool, targetRev *jj.Revision) {
+func (a *App) renderDropActionOptions(srcs []jj.Revision, srcOK bool, targetRev *jj.Revision) {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c.Key("drop-actions-list")).FillWidth().Gap(t.Space(1)).Children(func() {
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("drop-actions-list").Style(style.Width(style.Fill), style.Gap(t.Space(1))).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, act := range allDropActions {
 			action := act
 			enabled := srcOK && targetRev != nil && dropActionEnabled(action, srcs, *targetRev)
@@ -332,47 +346,50 @@ func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK b
 			}
 			actTitle := a.tr.T("drop.act." + string(action))
 			actHint := a.tr.T("drop.act." + string(action) + ".hint")
-			hintClr := t.TextMuted
+			hintClr := style.Palette.TextMuted
 			if selected {
-				hintClr = t.AccentText.Alpha(0.85)
+				hintClr = style.Palette.AccentText.Alpha(0.85)
 			}
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			btn := uikit.Button(c.Key("drop-act-"+string(action)), "", variant).
 				Label(actTitle).
 				FillWidth().
-				Justify(ui.Start).
+				Justify(style.Start).
 				Padding(t.Space(1), t.Space(2)).
 				Disabled(!enabled).
 				OnClick(func() {
 					a.dropDlg.Action = action
 				})
 			btn.Children(func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					uikit.Text(c, actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
-					uikit.Text(c, actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
+				ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+					uikit.Text(actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
+					uikit.Text(actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
 				})
 			})
 		}
 	})
 }
 
-func (a *App) renderDropActionFields(c *ui.Context) {
-	t := c.Theme()
+func (a *App) renderDropActionFields() {
+	c := ui.Current()
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case isRebaseDropAction(a.dropDlg.Action):
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		uikit.Checkbox(c.Key("drop-skip-emptied"), &a.dropDlg.SkipEmptied, a.tr.T("drop.skip_emptied"))
 	case a.dropDlg.Action == dropSquash:
 		uikit.Checkbox(c.Key("drop-use-dest"), &a.dropDlg.UseDestMessage, a.tr.T("drop.use_dest_msg"))
 		if !a.dropDlg.UseDestMessage {
-			ui.Column(c).Key("drop-squash-msg-wrap").FillWidth().Children(func() {
-				uikit.TextBox(c, &a.dropDlg.Message, uikit.TextBoxOptions{Multiline: true}).
+			ui.Column().Key("drop-squash-msg-wrap").Style(style.Width(style.Fill)).Children(func() {
+				uikit.TextBox(&a.dropDlg.Message, uikit.TextBoxOptions{Multiline: true}).
 					Placeholder(a.tr.T("dialog.squash.msg_placeholder")).
 					Lines(3, 5).FillWidth()
 			})
 		}
 	case a.dropDlg.Action == dropMerge:
-		uikit.Text(c, a.tr.T("drop.merge_desc")).FontSize(12).TextColor(t.TextMuted)
-		ui.Column(c).Key("drop-merge-desc-wrap").FillWidth().Children(func() {
-			uikit.TextBox(c, &a.dropDlg.MergeDesc, uikit.TextBoxOptions{}).
+		uikit.Text(a.tr.T("drop.merge_desc")).FontSize(12).TextColor(style.Palette.TextMuted)
+		ui.Column().Key("drop-merge-desc-wrap").Style(style.Width(style.Fill)).Children(func() {
+			uikit.TextBox(&a.dropDlg.MergeDesc, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -96,8 +97,8 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 	p := newProjectUIState(&workspace.Project{Client: client}, nil, editor.DiffSplit, ViewLog, "")
 	p.OpID = op
 	curFile := "file.txt"
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { app.renderPreviewPane(c, p, before[0].CommitID, after[0].CommitID, curFile, false) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.renderPreviewPane(p, before[0].CommitID, after[0].CommitID, curFile, false) })
 	}, 1100, 540)
 	choose := func(targetKey, action string) {
 		t.Helper()

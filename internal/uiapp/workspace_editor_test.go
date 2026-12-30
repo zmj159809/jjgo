@@ -51,7 +51,7 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	}
 	a.requestWorkspaceFile(p, "first.txt")
 	doc.Editor.Insert("more")
-	filesTT := ui.NewTester(func(c *ui.Context) { a.renderWorkspaceFilesView(c, p) }, 1280, 820)
+	filesTT := ui.NewTester(func() { a.renderWorkspaceFilesView(p) }, 1280, 820)
 	if err := filesTT.Click("next.txt"); err != nil {
 		t.Fatal(err)
 	}

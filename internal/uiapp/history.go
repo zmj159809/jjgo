@@ -5,23 +5,24 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	uquery "jjgo/internal/uiapp/query"
+	"jjgo/internal/uikit"
 )
 
 const historyLimit = 200
 
 func (a *App) fileHistoryMenu(m *ui.Menu, p *ProjectUIState, commitID, path string) {
 	disabled := p.OpID == "" || commitID == ""
-	if m.Item(a.tr.T("history.file")).Disabled(disabled).Chosen() {
+	m.Item(a.tr.T("history.file")).Disabled(disabled).OnClick(func() {
 		a.openFileHistory(p, commitID, path, false)
-	}
-	if m.Item(a.tr.T("history.blame")).Disabled(disabled).Chosen() {
+	})
+	m.Item(a.tr.T("history.blame")).Disabled(disabled).OnClick(func() {
 		a.openFileHistory(p, commitID, path, true)
-	}
+	})
 }
 
 type historyQuery struct {
@@ -30,6 +31,7 @@ type historyQuery struct {
 	filePath string
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type historyDialogState struct {
 	open     bool
 	project  *ProjectUIState
@@ -49,6 +51,7 @@ type historyDialogState struct {
 	detail   *historyDetail
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type historyDetail struct {
 	cancel      context.CancelFunc
 	commitID    string
@@ -230,32 +233,39 @@ func (a *App) loadHistoryDetail() {
 	})
 }
 
-func (a *App) renderHistoryDialog(c *ui.Context) {
+func (a *App) renderHistoryDialog() {
+	c := ui.Current()
 	s := &a.historyDlg
 	t := c.Theme()
 	title := a.tr.T("history.evolution")
 	if s.query.filePath != "" {
 		title = a.tr.T("history.file")
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("history-dialog"), &s.open, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(960).Height(610)
-		ui.Row(c.Key("history-header")).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			uikit.Text(c, title).Bold().FontSize(16).Shrink(0)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("history-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(2))).Children(func() {
+			uikit.Text(title).Bold().FontSize(16).Shrink(0)
 			target := s.query.filePath
 			if target == "" {
 				target = historyChangeLabel(s, s.query.commitID)
 			}
-			uikit.Text(c, target).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(target).Font(a.theme.MonoFont.Family).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			uikit.Button(c.Key("history-close"), a.tr.T("dialog.close"), uikit.ButtonSecondary).OnClick(func() {
 				a.closeHistoryDialog()
 			})
 		})
-		ui.Row(c.Key("history-body")).Fill().MinHeight(0).Gap(t.Space(2)).Children(func() {
-			ui.Column(c.Key("history-entries")).Width(280).MinHeight(0).FillHeight().Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-				a.renderHistoryEntries(c, s)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("history-body").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Gap(t.Space(2))).Children(func() {
+			ui.Column().Key("history-entries").Style(style.Width(280), style.MinHeight(0), style.Height(style.Fill), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius), style.Overflow(style.Clip)).Children(func() {
+				a.renderHistoryEntries(s)
 			})
-			ui.Column(c.Key("history-detail")).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Gap(t.Space(1)).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Clip().Children(func() {
-				a.renderHistoryDetail(c, s)
+			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key("history-detail").Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Gap(t.Space(1)), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius), style.Overflow(style.Clip)).Children(func() {
+				a.renderHistoryDetail(s)
 			})
 		})
 	})
@@ -264,25 +274,29 @@ func (a *App) renderHistoryDialog(c *ui.Context) {
 	}
 }
 
-func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
+func (a *App) renderHistoryEntries(s *historyDialogState) {
+	c := ui.Current()
 	t := c.Theme()
 	switch {
 	case s.loading:
-		uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("status.loading")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 		return
 	case s.err != nil:
-		uikit.Text(c, s.err.Error()).TextColor(t.Danger).Padding(t.Space(2))
+		uikit.Text(s.err.Error()).TextColor(style.Palette.Danger).Padding(t.Space(2))
 		return
 	case len(s.rows) == 0:
-		uikit.Text(c, a.tr.T("history.none")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("history.none")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 		return
 	}
 	count := len(s.rows)
 	if s.hasMore {
-		uikit.Text(c, a.tr.Tf("history.limited", count)).TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2))
+		uikit.Text(a.tr.Tf("history.limited", count)).TextColor(style.Palette.TextMuted).Padding(t.Space(1), t.Space(2))
 	}
-	s.list.Selected, s.list.RowHeight, s.list.SelectionColor = &s.row, 60, t.Selection
-	list := ui.List(c.Key("history-revisions"), &s.list, count).FillWidth().Grow(1).MinHeight(0).
+	s.list.Selected, s.list.RowHeight, s.list.SelectionColor = &s.row, 60, style.Palette.Selection
+	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
+	// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
+	// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
+	list := ui.List(&s.list, count).Key("history-revisions").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).
 		ItemKey(func(i int) any { return s.rows[i].CommitID }).Rows(func(row ui.ListRow) {
 		entry := s.rows[row.Index]
 		summary := entry.Summary()
@@ -299,11 +313,13 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 				}
 			}
 		}
-		ui.Column(c).FillWidth().Padding(t.Space(0.5), t.Space(1)).Gap(t.Space(0.3)).Children(func() {
-			uikit.Text(c, summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
-			uikit.Text(c, entry.DisplayChangeID()+"  "+entry.Time).
-				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
-			uikit.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .Padding(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(t.Space(0.3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(style.Width(style.Fill), style.Padding(t.Space(0.5), t.Space(1)), style.Gap(t.Space(0.3))).Children(func() {
+			uikit.Text(summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
+			uikit.Text(entry.DisplayChangeID() + "  " + entry.Time).
+				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+			uikit.Text(meta).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
 		})
 	})
 	list.OnChange(func() {
@@ -311,8 +327,11 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 			a.selectHistoryRevision()
 		}
 	})
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.hasMore {
-		ui.Row(c.Key("history-load-more-wrap")).FillWidth().Padding(t.Space(1)).Justify(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("history-load-more-wrap").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Justify(style.Center)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			uikit.Button(c.Key("history-load-more"), a.tr.Tf("history.load_more", historyLimit), uikit.ButtonOutline).
 				Disabled(s.loading).OnClick(func() {
 				s.limit += historyLimit
@@ -332,46 +351,54 @@ func historyMetadata(entry jj.EvolutionEntry) string {
 	return entry.AuthorEmail
 }
 
-func (a *App) renderHistoryDetail(c *ui.Context, s *historyDialogState) {
+func (a *App) renderHistoryDetail(s *historyDialogState) {
+	c := ui.Current()
 	t := c.Theme()
 	d := s.detail
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.query.filePath != "" && (s.row >= 0 || s.blame) {
-		ui.Row(c.Key("history-file-modes")).FillWidth().Padding(t.Space(1)).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Key("history-file-modes").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 			uikit.Button(c.Key("history-diff-mode"), a.tr.T("history.diff"), uikit.ButtonOutline).
 				Disabled(!s.blame).OnClick(func() { s.blame = false; a.loadHistoryDetail() })
 			uikit.Button(c.Key("history-blame-mode"), a.tr.T("history.blame"), uikit.ButtonOutline).
 				Disabled(s.blame).OnClick(func() { s.blame = true; a.loadHistoryDetail() })
 			if d != nil {
-				uikit.Text(c, historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(style.Palette.TextMuted).SingleLine()
 			}
 		})
 	} else if s.row >= 0 && s.row < len(s.rows) && (s.base != "" || len(s.rows) > 1) {
-		a.renderHistoryPredecessor(c, s)
+		a.renderHistoryPredecessor(s)
 	}
 	if d == nil {
 		return
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case d.loading:
-		uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("status.loading")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	case d.err != nil:
-		ui.Scroll(c).Fill().Padding(t.Space(2)).Children(func() {
-			uikit.Text(c, d.err.Error()).TextColor(t.Danger)
+		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(t.Space(2))).Children(func() {
+			uikit.Text(d.err.Error()).TextColor(style.Palette.Danger)
 		})
 	case s.blame:
-		a.renderHistoryAttribution(c, d)
+		a.renderHistoryAttribution(d)
 	case s.query.filePath == "" && s.base == "":
-		uikit.Text(c, a.tr.T("history.first_version")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("history.first_version")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	case d.patch.Truncated:
-		uikit.Text(c, a.tr.T("history.too_large")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("history.too_large")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	case len(d.patches) == 0:
-		uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("diff.empty_patch")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	default:
-		a.renderHistoryPatch(c, d)
+		a.renderHistoryPatch(d)
 	}
 }
 
-func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
+func (a *App) renderHistoryPredecessor(s *historyDialogState) {
+	c := ui.Current()
 	if s.row < 0 || s.row >= len(s.rows) {
 		return
 	}
@@ -394,15 +421,18 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 	if len(options) == 0 {
 		return
 	}
-	ui.Row(c.Key("history-predecessor")).FillWidth().Padding(t.Space(1)).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		uikit.Text(c, a.tr.T("history.predecessor")).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("history-predecessor").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+		uikit.Text(a.tr.T("history.predecessor")).TextColor(style.Palette.TextMuted)
 		if len(options) == 1 {
 			if s.base == "" {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				uikit.Button(c.Key("history-select-single"), historyChangeLabel(s, options[0]), uikit.ButtonOutline).
 					OnClick(func() { s.base = options[0]; a.loadHistoryDetail() })
 				return
 			}
-			uikit.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
+			uikit.Text(historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
 			return
 		}
 		pickerTrigger, picker := uikit.Select(c.Key("history-predecessor-select"), &s.base)
@@ -411,7 +441,7 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 			triggerLabel = historyChangeLabel(s, s.base)
 		}
 		pickerTrigger.Children(func() {
-			uikit.Text(c, triggerLabel).Font(a.theme.MonoFont.Family)
+			uikit.Text(triggerLabel).Font(a.theme.MonoFont.Family)
 		})
 		picker.Popup(func(_ ui.Element) {
 			for _, candidate := range options {
@@ -420,7 +450,7 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 					label += " (" + a.tr.T("history.direct_pred") + ")"
 				}
 				picker.Item(candidate).Children(func() {
-					uikit.Text(c, label).Font(a.theme.MonoFont.Family)
+					uikit.Text(label).Font(a.theme.MonoFont.Family)
 				})
 			}
 		})
@@ -428,18 +458,20 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 	})
 }
 
-func (a *App) renderHistoryPatch(c *ui.Context, d *historyDetail) {
+func (a *App) renderHistoryPatch(d *historyDetail) {
+	c := ui.Current()
 	t := c.Theme()
 	patch := d.patches[d.patchIndex]
 	if len(d.patches) > 1 {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		pickerTrigger, picker := uikit.Select(c.Key("history-patch-select"), &d.patchIndex)
 		pickerTrigger.FillWidth().Children(func() {
-			uikit.Text(c, a.historyPatchLabel(patch)).SingleLine().Ellipsis("…")
+			uikit.Text(a.historyPatchLabel(patch)).SingleLine().Ellipsis("…")
 		})
 		picker.Popup(func(_ ui.Element) {
 			for i, option := range d.patches {
 				picker.Item(i).Children(func() {
-					uikit.Text(c, a.historyPatchLabel(option)).SingleLine().Ellipsis("…")
+					uikit.Text(a.historyPatchLabel(option)).SingleLine().Ellipsis("…")
 				})
 			}
 		})
@@ -447,9 +479,9 @@ func (a *App) renderHistoryPatch(c *ui.Context, d *historyDetail) {
 	}
 	switch {
 	case patch.Binary:
-		uikit.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T("diff.binary_notice")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	case len(patch.Hunks) == 0:
-		uikit.Text(c, a.historyPatchLabel(patch)).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.historyPatchLabel(patch)).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 	default:
 		d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, a.theme.Editor, a.theme.MonoFont
 		editor.DiffView(c.Key("history-patch"), &d.diff).Fill().MinHeight(0)
@@ -469,7 +501,8 @@ func (a *App) historyPatchLabel(patch editor.FilePatch) string {
 	return patch.OldName
 }
 
-func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
+func (a *App) renderHistoryAttribution(d *historyDetail) {
+	c := ui.Current()
 	t := c.Theme()
 	data := d.attribution
 	message := ""
@@ -484,7 +517,7 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 		message = "history.no_lines"
 	}
 	if message != "" {
-		uikit.Text(c, a.tr.T(message)).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T(message)).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
 		return
 	}
 	d.lines.RowHeight = 24
@@ -495,7 +528,8 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 		{ID: "time", Title: a.tr.T("log.col.time"), Width: 118, MinWidth: 80},
 		{ID: "text", Title: a.tr.T("history.content")},
 	}
-	ui.Table(c.Key("history-attribution"), &d.lines, columns, len(data.Lines), func(row, col int) {
+	// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
+	ui.Table(&d.lines, columns, len(data.Lines), func(row, col int) {
 		line := data.Lines[row]
 		value := ""
 		switch col {
@@ -510,19 +544,21 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 		case 4:
 			value = line.Text
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if col == 1 && (line.ChangeID != "" || line.CommitID != "") {
 			proj := a.historyDlg.project
 			commitID, changeID := line.CommitID, line.ChangeID
-			ui.Box(c.Key("attr-chg")).FillWidth().Cursor(ui.CursorPointer).Tooltip(value).OnClick(func() {
+			ui.Box().Key("attr-chg").Style(style.Width(style.Fill), style.Cursor(style.CursorPointer)).Tooltip(value).OnClick(func() {
 				a.closeHistoryDialog()
 				a.jumpToRevisionByID(proj, commitID, changeID)
 			}).Children(func() {
-				uikit.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
+				uikit.Text(value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
 			})
 			return
 		}
-		uikit.Text(c, value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
-	}).Fill().MinHeight(0)
+		uikit.Text(value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
+	}).Key("history-attribution").
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0))
 }
 
 func historyChangeLabel(s *historyDialogState, commitID string) string {

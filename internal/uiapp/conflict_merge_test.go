@@ -89,8 +89,8 @@ func TestConflictMergeLineSelectionFoldAndRibbon(t *testing.T) {
 		loaded:   true,
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.renderConflictView(p)
 	}, 1280, 820)
 	tt.Frame()
 	assertNonFlatImage(t, tt.Image(), "conflict merge initial")
@@ -196,8 +196,8 @@ func TestConflictMergeEmptySidesSafe(t *testing.T) {
 		doc:      d,
 		loaded:   true,
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.renderConflictView(p)
 	}, 1280, 720)
 	tt.Frame()
 	if err := tt.Click(a.tr.T("conflict.acceptright")); err != nil {
@@ -243,9 +243,9 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 		loaded:   true,
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.installShortcuts(c)
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.installShortcuts()
+		a.renderConflictView(p)
 	}, 1280, 820)
 	tt.Frame()
 
@@ -427,8 +427,8 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 		loaded:   true,
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.renderConflictView(p)
 	}, 1280, 820)
 	tt.Frame()
 
@@ -521,8 +521,8 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 		loaded:   true,
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.renderConflictView(p)
 	}, 1280, 820)
 	tt.Frame()
 
@@ -638,11 +638,12 @@ func TestCaptureConflictMergePreviews(t *testing.T) {
 			doc:      d,
 			loaded:   true,
 		}
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			resolved := theme.Resolve(cfg.ThemeID, dark)
 			a.theme = resolved
 			c.SetTheme(&resolved.UI)
-			a.renderConflictView(c, p)
+			a.renderConflictView(p)
 		}, w, h)
 		tt.Frame()
 		d.blocks[0].toggleLine(false, 2)

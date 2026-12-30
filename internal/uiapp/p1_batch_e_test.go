@@ -168,8 +168,8 @@ func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 		t.Fatal("expected DryRunLoading while the dry-run is in flight")
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderPushDialog(c)
+	tt := ui.NewTester(func() {
+		a.renderPushDialog()
 	}, 1280, 800)
 	tt.Frame()
 	_ = tt.Click(a.tr.T("dialog.push.confirm"))

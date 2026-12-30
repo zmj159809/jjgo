@@ -10,11 +10,11 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
+	"jjgo/internal/uikit"
 )
 
 func rectDiffPixels(a, b *image.RGBA, r ui.Rect) int {

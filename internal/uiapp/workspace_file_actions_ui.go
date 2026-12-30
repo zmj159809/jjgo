@@ -3,9 +3,10 @@ package uiapp
 import (
 	"path"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 func (a *App) renderWorkspaceAddMenu(m *uikit.Menu, p *ProjectUIState) {
@@ -17,49 +18,53 @@ func (a *App) renderWorkspaceAddMenu(m *uikit.Menu, p *ProjectUIState) {
 	}
 }
 
+// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 func (a *App) attachWorkspaceFileMenu(services ui.Services, target ui.Element, p *ProjectUIState, item string, isDir bool) {
 	target.ContextMenu(func(m *ui.Menu) {
 		s := &p.FileActions
 		locked := s.busy || p.FileTreeLoading
 		if isDir {
-			if m.Item(a.tr.T("files.action.new_file")).Disabled(locked || p.Loading).Chosen() {
+			m.Item(a.tr.T("files.action.new_file")).Disabled(locked || p.Loading).OnClick(func() {
 				a.promptWorkspaceCreate(p, item, false)
-			}
-			if m.Item(a.tr.T("files.action.new_folder")).Disabled(locked || p.Loading).Chosen() {
+			})
+			m.Item(a.tr.T("files.action.new_folder")).Disabled(locked || p.Loading).OnClick(func() {
 				a.promptWorkspaceCreate(p, item, true)
-			}
+			})
 		}
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if item != "." && m.Item(a.tr.T("files.action.copy")).Disabled(locked).Chosen() {
 			s.copied, s.problem = item, ""
 		}
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if isDir && m.Item(a.tr.T("files.action.paste")).Disabled(locked || p.Loading || s.copied == "").Chosen() {
 			copied := s.copied
 			a.runWorkspaceFileAction(p, true, func(root string) error { return copyWorkspaceEntry(root, copied, item) }, nil)
 		}
 		m.Separator()
-		if m.Item(a.tr.T("files.action.copy_path")).Disabled(locked).Chosen() {
+		m.Item(a.tr.T("files.action.copy_path")).Disabled(locked).OnClick(func() {
 			var absolute string
 			a.runWorkspaceFileAction(p, false, func(root string) error {
 				file, _, err := workspaceActionPath(root, item)
 				absolute = file
 				return err
 			}, func() { services.WriteClipboard(absolute) })
-		}
-		if m.Item(a.tr.T("files.action.reveal")).Disabled(locked).Chosen() {
+		})
+		m.Item(a.tr.T("files.action.reveal")).Disabled(locked).OnClick(func() {
 			a.launchWorkspaceFile(p, item, false)
-		}
+		})
+		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
 		if !isDir && m.Item(a.tr.T("files.action.edit")).Disabled(locked).Chosen() {
 			a.launchWorkspaceFile(p, item, true)
 		}
 		if item != "." {
 			m.Separator()
 			busy := locked || p.Loading || p.FileEditorBusy
-			if m.Item(a.tr.T("files.action.ignore")).Disabled(busy || p.BrowserTreeData.statuses[item] == jj.WorkspaceIgnored).Chosen() {
+			m.Item(a.tr.T("files.action.ignore")).Disabled(busy || p.BrowserTreeData.statuses[item] == jj.WorkspaceIgnored).OnClick(func() {
 				a.changeWorkspaceTracking(p, item, false)
-			}
-			if m.Item(a.tr.T("files.action.untrack")).Disabled(busy || !p.BrowserTreeData.tracking.Tracked(item)).Chosen() {
+			})
+			m.Item(a.tr.T("files.action.untrack")).Disabled(busy || !p.BrowserTreeData.tracking.Tracked(item)).OnClick(func() {
 				a.changeWorkspaceTracking(p, item, true)
-			}
+			})
 		}
 		if !isDir && p.WorkingCopy != nil {
 			m.Separator()
@@ -117,20 +122,24 @@ func (a *App) promptWorkspaceCreate(p *ProjectUIState, parent string, folder boo
 	s.open, s.folder, s.parent, s.name, s.problem = true, folder, parent, "", ""
 }
 
-func (a *App) renderWorkspaceCreate(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderWorkspaceCreate(p *ProjectUIState) {
+	c := ui.Current()
 	s := &p.FileActions
 	key := "files.action.new_file"
 	if s.folder {
 		key = "files.action.new_folder"
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("workspace-create-dialog"), &s.open, uikit.DialogOptions{Label: a.tr.T(key)}, func(_ ui.Element) {
 		t := c.Theme()
-		uikit.Text(c, a.tr.Tf("files.action.create_in", s.parent)).TextColor(t.TextMuted)
-		ui.TextInput(c.Key("workspace-create-name"), &s.name).Label(a.tr.T("files.action.name")).FillWidth().AutoFocus().ReadOnly(s.busy)
+		uikit.Text(a.tr.Tf("files.action.create_in", s.parent)).TextColor(style.Palette.TextMuted)
+		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.name in a *ui.Signal and pass it
+		ui.TextInput(&s.name).ReadOnly(s.busy).Key("workspace-create-name").Label(a.tr.T("files.action.name")).Style(style.Width(style.Fill)).AutoFocus()
 		if s.problem != "" {
-			uikit.Text(c, s.problem).TextColor(t.Danger)
+			uikit.Text(s.problem).TextColor(style.Palette.Danger)
 		}
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(1))).Children(func() {
 			uikit.Button(c.Key("workspace-create-cancel"), a.tr.T("files.unsaved.cancel"), uikit.ButtonSecondary).Disabled(s.busy).OnClick(func() { s.open, s.problem = false, "" })
 			uikit.Button(c.Key("workspace-create-confirm"), a.tr.T("files.action.create"), uikit.ButtonPrimary).Disabled(s.name == "" || s.busy || p.Loading).OnClick(func() {
 				parent, name, folder := s.parent, s.name, s.folder
@@ -140,12 +149,12 @@ func (a *App) renderWorkspaceCreate(c *ui.Context, p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderWorkspaceFileActionStatus(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderWorkspaceFileActionStatus(p *ProjectUIState) {
 	s := &p.FileActions
 	if s.problem != "" && !s.open {
-		uikit.Text(c, s.problem).TextColor(c.Theme().Danger)
+		uikit.Text(s.problem).TextColor(style.Palette.Danger)
 	} else if s.copied != "" {
-		uikit.Text(c, a.tr.Tf("files.action.copied", path.Base(s.copied))).TextColor(c.Theme().TextMuted)
+		uikit.Text(a.tr.Tf("files.action.copied", path.Base(s.copied))).TextColor(style.Palette.TextMuted)
 	}
 }
 

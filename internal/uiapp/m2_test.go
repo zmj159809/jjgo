@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"jjgo/internal/i18n"
@@ -46,8 +47,8 @@ func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
 		{Name: "master", Present: true},
 		{Name: "main", Present: true},
 	})
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() { a.renderBookmarkTree(c, p, "local:", root, 0, false) })
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderBookmarkTree(p, "local:", root, 0, false) })
 	}, 320, 240)
 	tt.Frame()
 	main, okMain := tt.Find("main")

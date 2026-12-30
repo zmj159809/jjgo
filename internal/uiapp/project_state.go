@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"jjgo/internal/uikit/command"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 	"jjgo/internal/uiapp/query"
+	"jjgo/internal/uikit/command"
 	"jjgo/internal/workspace"
 )
 
@@ -41,6 +41,9 @@ type openRepoIssue struct {
 	Open    bool
 }
 
+// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
+// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
+// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 // ProjectUIState 保存按仓库隔离的 UI、选中项、diff、预览、审核与布局状态。
 // TODO(refactor): 随各视图修改，逐步将视图作用域字段（Log、Working Copy、Compare、Operations、Files）
 // 拆分为对齐 ConflictUI、DoctorUI、OpsPagination、DiffAnnotations 与 Preview 的独立子结构体，
@@ -55,6 +58,8 @@ type ProjectUIState struct {
 	Path                          string
 	Project                       *workspace.Project
 	OpenIssue                     openRepoIssue
+	OpenIssueSig                  *ui.Signal[openRepoIssue]
+	OpenIssueOpenSig              *ui.Signal[bool]
 	OpenErrorDialogOnFailure      bool
 
 	ReviewStore    *review.Store
@@ -74,21 +79,22 @@ type ProjectUIState struct {
 	Operations       []jj.Operation
 	Workspaces       []jj.Workspace
 
-	ActiveView                    ViewKind
-	RevsetQuery                   string // applied JJ expression; never the unsubmitted draft
+	ActiveView                                   ViewKind
+	ActiveViewSig                                *ui.Signal[ViewKind]
+	RevsetQuery                                  string // applied JJ expression; never the unsubmitted draft
 	LogSearchText                                string
 	LogSearchRegex, LogSearchCase, LogSearchDiff bool
-	RevsetPreset                  string
-	ReviewFilter                  string // "", "others", "unreviewed", "pending", "confirmed"
-	reviewGraph                   reviewGraphCache
-	reviewCount                   reviewCountCache
-	TrackedGraphBookmarks         map[string]string // bookmark full name → exact JJ revset term
-	CollapsedBookmarkFolders      map[string]bool
+	RevsetPreset                                 string
+	ReviewFilter                                 string // "", "others", "unreviewed", "pending", "confirmed"
+	reviewGraph                                  reviewGraphCache
+	reviewCount                                  reviewCountCache
+	TrackedGraphBookmarks                        map[string]string // bookmark full name → exact JJ revset term
+	CollapsedBookmarkFolders                     map[string]bool
 
-	LogList          ui.ListState
-	LogSelection     ui.Selection[string]
-	logDropHover     string
-	SelectedRow      int
+	LogList              ui.ListState
+	LogSelection         ui.Selection[string]
+	logDropHover         string
+	SelectedRow          int
 	SelectedCommitID     string
 	SelectedChangeID     string
 	DescExpandedCommitID string
@@ -190,9 +196,9 @@ type ProjectUIState struct {
 	DiffIgnoreWhitespace bool
 	DiffResult           *jj.DiffResult
 	diffLoadedKey        diffLoadKey
-	DiffLoading     bool
-	DiffErr         string
-	Preview         PreviewState
+	DiffLoading          bool
+	DiffErr              string
+	Preview              PreviewState
 
 	RefsSplitRatio     float32
 	LogSplitRatio      float32
@@ -200,6 +206,7 @@ type ProjectUIState struct {
 	WCSplitRatio       float32
 	OpsSplitRatio      float32
 	ConflictSplitRatio float32
+	SplitSignals       splitRatioSignals
 	savedSplitRatios   [9]float32
 
 	RefsSearch         string
@@ -210,18 +217,19 @@ type ProjectUIState struct {
 	TagsExpanded       bool
 
 	Loading     bool
+	LoadingSig  *ui.Signal[bool]
 	writing     bool
 	refreshing  bool
 	guardOps    int
 	chunkRevert chunkRevertQueue
 	BusyMsg     string
-	StatusErr  string
-	ToastMsg   string
-	RefreshGen uint64
-	DiffGen    uint64
-	OpShowGen  uint64
-	ctx        context.Context
-	cancel     context.CancelFunc
+	StatusErr   string
+	ToastMsg    string
+	RefreshGen  uint64
+	DiffGen     uint64
+	OpShowGen   uint64
+	ctx         context.Context
+	cancel      context.CancelFunc
 }
 
 type comparePickerCacheKey struct {
@@ -268,6 +276,9 @@ type chunkRevertQueue struct {
 
 func (p *ProjectUIState) syncLoading(busyMsg string) {
 	p.Loading = p.writing || p.refreshing || p.guardOps > 0 || p.chunkRevert.waitingWrite
+	if p.LoadingSig != nil {
+		p.LoadingSig.Set(p.Loading)
+	}
 	if !p.Loading {
 		p.BusyMsg = ""
 	} else if p.BusyMsg == "" && busyMsg != "" {
@@ -366,7 +377,11 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		ctx:                    ctx,
 		cancel:                 cancel,
 		ReviewStore:            store,
+		LoadingSig:             ui.NewSignal(false),
 		ActiveView:             activeView,
+		ActiveViewSig:          ui.NewSignal(activeView),
+		OpenIssueSig:           ui.NewSignal(openRepoIssue{}),
+		OpenIssueOpenSig:       ui.NewSignal(false),
 		RevsetPreset:           revsetPreset,
 		RevsetQuery:            revsetForPreset(revsetPreset),
 		LogSearchText:          revsetForPreset(revsetPreset),
@@ -397,8 +412,52 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		TagsExpanded:           true,
 		WorkspacesExpanded:     true,
 	}
+	p.SplitSignals = newSplitRatioSignals(p)
 	p.savedSplitRatios = p.splitRatioSnapshot()
 	return p
+}
+
+func (p *ProjectUIState) activeViewValue() ViewKind {
+	if p == nil {
+		return ViewLog
+	}
+	if p.ActiveViewSig != nil {
+		return p.ActiveViewSig.Get()
+	}
+	return p.ActiveView
+}
+
+func (p *ProjectUIState) setActiveViewValue(v ViewKind) {
+	if p == nil {
+		return
+	}
+	p.ActiveView = v
+	if p.ActiveViewSig != nil {
+		p.ActiveViewSig.Set(v)
+	}
+}
+
+func (p *ProjectUIState) setOpenIssue(issue openRepoIssue) {
+	if p == nil {
+		return
+	}
+	p.OpenIssue = issue
+	if p.OpenIssueSig != nil {
+		p.OpenIssueSig.Set(issue)
+	}
+	if p.OpenIssueOpenSig != nil {
+		p.OpenIssueOpenSig.Set(issue.Open)
+	}
+}
+
+func (p *ProjectUIState) isLoadingValue() bool {
+	if p == nil {
+		return false
+	}
+	if p.LoadingSig != nil {
+		return p.LoadingSig.Get()
+	}
+	return p.Loading
 }
 
 // graphQuery 在选中书签时临时替换普通日志搜索。

@@ -45,7 +45,7 @@ func (a *App) BindDesktopBlur(win *mygo.Window) {
 			backend.close()
 			backend = nil
 			a.setDesktopBlur = nil
-			a.desktopBlurActive = false
+			a.setDesktopBlurActive(false)
 		}
 	}
 	if win.IsVisible() {

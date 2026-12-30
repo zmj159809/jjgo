@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/config"
@@ -41,9 +42,9 @@ func newTestConflictSidebarApp(t *testing.T, locale string, themeID string, dark
 
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	p.ConflictUI = conflictUIState{
-		rev:    jj.Revision{CommitID: commit, ChangeID: "wqwwtmlppkwl"},
-		head:   jj.ConflictHead{Commit: commit, Change: "wqwwtmlppkwl"},
-		files:  []jj.ConflictEntry{
+		rev:  jj.Revision{CommitID: commit, ChangeID: "wqwwtmlppkwl"},
+		head: jj.ConflictHead{Commit: commit, Change: "wqwwtmlppkwl"},
+		files: []jj.ConflictEntry{
 			{Path: "src/server.go", Manual: true},
 			{Path: "src/auth/jwt.go", Manual: true},
 			{Path: "assets/logo.bin", Manual: false},
@@ -66,9 +67,10 @@ func newTestConflictSidebarApp(t *testing.T, locale string, themeID string, dark
 func TestConflictSidebarTreeFlatFilterStatusAndCollapse(t *testing.T) {
 	t.Parallel()
 	a, p, d := newTestConflictSidebarApp(t, i18n.LocaleEn, theme.ThemeJetBrainsLight, false)
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 760)
 	tt.Frame()
 	tt.Frame()
@@ -260,14 +262,15 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 	p.ConflictUI.sidebarSyncPending = true
 	p.ConflictUI.sidebarCache.valid = false
 
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		a.renderConflictView(c, p)
+		a.renderConflictView(p)
 	}, 1280, 760)
 	tt.Frame()
 
 	// 树顺序为: 0 src, 1 src/server.go, 2 README.md, 3 config.toml
-	sampleRowBg := func(name string) ui.Color {
+	sampleRowBg := func(name string) style.Color {
 		t.Helper()
 		el, ok := tt.Find(name)
 		if !ok {
@@ -276,11 +279,13 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 		img := tt.Image()
 		// 采样行右侧空白区域（避开文字），直接检测 ui.Outline 渲染的选中背景色。
 		c := img.RGBAAt(int(el.X+el.W+12), int(el.Y+el.H/2))
-		return ui.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+		return style.Color{R: c.R, G: c.G, B: c.B, A: c.A}
 	}
-	blendOver := func(fg, bg ui.Color) ui.Color {
+	blendOver := func(fg, bg style.Color) style.Color {
 		a := float64(fg.A) / 255.0
-		return ui.Color{
+		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+		return style.Color{
 			R: uint8(float64(fg.R)*a + float64(bg.R)*(1-a) + 0.5),
 			G: uint8(float64(fg.G)*a + float64(bg.G)*(1-a) + 0.5),
 			B: uint8(float64(fg.B)*a + float64(bg.B)*(1-a) + 0.5),
@@ -288,7 +293,7 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 		}
 	}
 	wantSel := blendOver(a.theme.UI.Selection, a.theme.UI.Surface)
-	colorDist := func(x, y ui.Color) int {
+	colorDist := func(x, y style.Color) int {
 		dr := int(x.R) - int(y.R)
 		dg := int(x.G) - int(y.G)
 		db := int(x.B) - int(y.B)
@@ -503,11 +508,12 @@ func TestCaptureConflictSidebarPreviews(t *testing.T) {
 		t.Helper()
 		a, p, d := newTestConflictSidebarApp(t, i18n.LocaleZhHans, themeID, dark)
 		setup(p, d)
-		tt := ui.NewTester(func(c *ui.Context) {
+		tt := ui.NewTester(func() {
+			c := ui.Current()
 			resolved := theme.Resolve(themeID, dark)
 			a.theme = resolved
 			c.SetTheme(&resolved.UI)
-			a.renderConflictView(c, p)
+			a.renderConflictView(p)
 		}, 1280, 760)
 		tt.Frame()
 		tt.Frame()

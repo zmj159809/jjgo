@@ -5,222 +5,316 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
+	"jjgo/internal/uikit"
 )
 
-func (a *App) renderAppLogo(c *ui.Context, size float32) {
+func (a *App) renderAppLogo(size float32) {
 	if a.appIcon != nil {
-		ui.Image(c, a.appIcon).Size(size, size).Radius(size * 0.22).Clip()
+		ui.Image(func() ui.ImageSource { return a.appIcon }).Style(s.Width(size), s.Height(size), s.Radius(size*0.22), s.Overflow(s.Clip))
 		return
 	}
-	uikit.Icon(c, icons.GitBranch()).Size(size, size).TextColor(c.Theme().Accent)
+	uikit.Icon(icons.GitBranch()).Style(s.Width(size), s.Height(size), s.TextColor(s.Palette.Accent))
 }
 
-func (a *App) renderStandaloneHeader(c *ui.Context) {
-	t := c.Theme()
-	wrap := ui.Column(c.Key("standalone-header-wrap")).FillWidth()
-	if !a.glassChrome(c) {
-		wrap.Background(a.theme.HeaderBg)
-	}
-	wrap.Children(func() {
-		ui.Row(c.Key("standalone-header")).FillWidth().Height(42).Padding(4, 10, 4, 8).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-			ui.Row(c.Key("header-leading")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Clip().Children(func() {
-				a.ViewHeaderLeading(c)
+func (a *App) renderStandaloneHeader() {
+	c := ui.Current()
+	ui.Column().Key("standalone-header-wrap").Style(
+		s.Width(s.Fill),
+		s.Dynamic(func() s.Attr {
+			if !a.glassChrome() {
+				return s.Background(a.currentTheme().HeaderBg)
+			}
+			return s.Background(s.Transparent)
+		}),
+	).Children(func() {
+		ui.Row().Key("standalone-header").Style(
+			s.Width(s.Fill),
+			s.Height(42),
+			s.Padding(4, 10, 4, 8),
+			s.Gap(func() float32 { return c.Theme().Space(1) }),
+			s.Align(s.Center),
+		).Children(func() {
+			ui.Row().Key("header-leading").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+				a.ViewHeaderLeading()
 			})
-			ui.Row(c.Key("header-actions")).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
-				a.ViewHeaderActions(c)
+			ui.Row().Key("header-actions").Style(s.NoShrink(true), s.Gap(4), s.Align(s.Center)).Children(func() {
+				a.ViewHeaderActions()
 			})
 		})
-		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 	})
 }
 
 // ViewHeaderLeading 渲染 Windows 左上角应用图标、菜单、设置按钮及一体化项目标签页。
-func (a *App) ViewHeaderLeading(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c.Key("header-brand-and-tabs")).FillWidth().FillHeight().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+func (a *App) ViewHeaderLeading() {
+	c := ui.Current()
+	ui.Row().Key("header-brand-and-tabs").Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Gap(func() float32 { return c.Theme().Space(1) }),
+		s.Align(s.Center),
+	).Children(func() {
 		// 左上角 Windows 应用图标与菜单
-		appBtn := uikit.Button(c.Key("app-menu-btn"), "", uikit.ButtonGhost).
-			Height(30).Padding(0, t.Space(1.5)).Radius(pillRadius).
+		appBtn := uikit.Button("", uikit.ButtonGhost).Key("app-menu-btn").
 			Label(a.tr.T("app.menu")).
 			Tooltip(a.tr.T("app.menu")).
+			Style(
+				s.Height(30),
+				s.Radius(pillRadius),
+				s.Dynamic(func() s.Attr {
+					return s.Padding(0, c.Theme().Space(1.5))
+				}),
+			).
 			Children(func() {
-				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-					a.renderAppLogo(c, 18)
-					uikit.Text(c, "jjgo").Bold().FontSize(13).SingleLine()
-					uikit.Icon(c, icons.ChevronDown()).Size(12, 12).TextColor(t.TextMuted)
+				ui.Row().Style(s.Gap(func() float32 { return c.Theme().Space(1.25) }), s.Align(s.Center)).Children(func() {
+					a.renderAppLogo(18)
+					uikit.Text("jjgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.SingleLine(true))
+					uikit.Icon(icons.ChevronDown()).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
 				})
 			})
-		uikit.MenuButton(c, appBtn, func(m *uikit.Menu) {
-			if m.Item(a.tr.T("toolbar.open_local")).Chosen() {
+		uikit.MenuButton(appBtn, func(m *uikit.Menu) {
+			m.Item(a.tr.T("toolbar.open_local")).OnClick(func() {
 				a.promptOpenDirectory()
-			}
-			if m.Item(a.tr.T("gh.launch")).Chosen() {
+			})
+			m.Item(a.tr.T("gh.launch")).OnClick(func() {
 				a.importUI.open = true
-			}
-			if m.Item(a.tr.T("toolbar.init_repo")).Chosen() {
+			})
+			m.Item(a.tr.T("toolbar.init_repo")).OnClick(func() {
 				a.initRepoInDirectory()
-			}
+			})
 			a.renderRecentReposMenuSection(m)
 			m.Separator()
-			if m.Item(a.tr.T("toolbar.settings") + "  (" + shortcuts.primary + "+,)").Chosen() {
+			m.Item(a.tr.T("toolbar.settings") + "  (" + shortcuts.primary + "+,)").OnClick(func() {
 				a.openSettingsDialog(SettingsTabAppearance)
-			}
-			if m.Item(a.tr.T("toolbar.commands") + "  (" + shortcuts.primary + "+Shift+A)").Chosen() {
+			})
+			m.Item(a.tr.T("toolbar.commands") + "  (" + shortcuts.primary + "+Shift+A)").OnClick(func() {
 				a.openCommandPalette()
-			}
-			if m.Item(a.tr.T("settings.tab.shortcuts")).Chosen() {
+			})
+			m.Item(a.tr.T("settings.tab.shortcuts")).OnClick(func() {
 				a.openSettingsDialog(SettingsTabShortcuts)
-			}
+			})
 			m.Separator()
 			updateLabel := a.tr.T("settings.update.menu")
 			if a.updateStatus.AvailableVersion != "" {
 				updateLabel = a.tr.Tf("settings.update.menu_available", a.updateStatus.AvailableVersion)
 			}
-			if m.Item(updateLabel).Chosen() {
+			m.Item(updateLabel).OnClick(func() {
 				a.checkForUpdates()
-			}
-			if m.Item(a.tr.T("settings.tab.about")).Chosen() {
+			})
+			m.Item(a.tr.T("settings.tab.about")).OnClick(func() {
 				a.openSettingsDialog(SettingsTabAbout)
-			}
+			})
 			if a.onExit != nil {
 				m.Separator()
-				if m.Item(a.tr.T("toolbar.exit")).Chosen() {
+				m.Item(a.tr.T("toolbar.exit")).OnClick(func() {
 					a.onExit()
-				}
+				})
 			}
 		})
 
 		// 左上角直达偏好设置按钮（保留 key "btn-settings" 与标签 "Settings"）
-		a.toolbarIcon(c, "settings", icons.Settings(), false, func() {
+		a.toolbarIcon("settings", icons.Settings(), false, func() {
 			a.openSettingsDialog(SettingsTabAppearance)
 		})
 
-		ui.Box(c).Width(1).Height(18).Background(a.theme.PanelDivider)
+		ui.Box().Style(s.Width(1), s.Height(18), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 
 		// 一体化 Windows Terminal 风格项目标签页
-		a.renderProjectTabsInline(c)
+		a.renderProjectTabsInline()
 	})
 }
 
 // ViewHeaderActions 渲染右上角标题栏控件（位于 Windows 窗口控制按钮之前）。
-func (a *App) ViewHeaderActions(c *ui.Context) {
-	t := c.Theme()
-	width, _ := c.Size()
-	active := a.activeProject()
-	termDisabled := active == nil || strings.TrimSpace(active.Path) == ""
-	termBtn := uikit.Button(c.Key("header-open-terminal"), "", uikit.ButtonGhost).
-		Size(28, 28).Padding(0).Center().
-		Label(a.tr.T("toolbar.open_terminal")).
-		Tooltip(a.tr.T("toolbar.open_terminal")).
-		Disabled(termDisabled)
-	a.styleCapsule(c, termBtn, pillRadius, t.Surface, !termDisabled).Children(func() {
-		uikit.Icon(c, icons.Terminal()).Size(13, 13).TextColor(t.TextMuted)
-	})
-	if termBtn.Clicked() {
-		a.openRepoTerminal(active)
+func (a *App) ViewHeaderActions() {
+	c := ui.Current()
+	termDisabled := func() bool {
+		active := a.activeProjectReactive()
+		return active == nil || strings.TrimSpace(active.Path) == ""
 	}
-
-	cmdBtn := uikit.Button(c.Key("header-cmd-palette"), "", uikit.ButtonGhost).
-		Height(28).Padding(0, t.Space(1.75)).
-		Label(a.tr.T("toolbar.commands")).
-		Tooltip(a.tr.T("toolbar.commands") + " (" + shortcuts.primary + "+Shift+A)")
-	a.styleCapsule(c, cmdBtn, pillRadius, t.Surface, true).Children(func() {
-		ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.Search()).Size(13, 13).TextColor(t.TextMuted)
-			bar := c.TitleBar()
-			if width-bar.Left-bar.Right >= 960 {
-				uikit.Text(c, a.tr.T("toolbar.commands")).FontSize(12).TextColor(t.TextMuted).SingleLine()
-				uikit.Text(c, shortcuts.primary+"+Shift+A").Font(a.theme.MonoFont.Family).FontSize(10.5).TextColor(t.TextMuted).SingleLine()
-			}
+	termKey := func() glassPanelKey {
+		cur := a.currentTheme()
+		return glassPanelKey{mode: a.frameBackdrop(), dark: cur.Dark, clarity: cur.GlassClarity}
+	}
+	ui.DynamicOn(func() struct {
+		glass    glassPanelKey
+		disabled bool
+	} {
+		return struct {
+			glass    glassPanelKey
+			disabled bool
+		}{glass: termKey(), disabled: termDisabled()}
+	}, func(st struct {
+		glass    glassPanelKey
+		disabled bool
+	}) {
+		termBtn := uikit.Button("", uikit.ButtonGhost).Key("header-open-terminal").
+			Label(a.tr.T("toolbar.open_terminal")).
+			Tooltip(a.tr.T("toolbar.open_terminal")).
+			Disabled(st.disabled).
+			Style(s.Width(28), s.Height(28), s.Padding(0), s.Align(s.Center), s.Justify(s.Center))
+		a.styleCapsule(termBtn, pillRadius, s.Palette.Surface, !st.disabled).Children(func() {
+			uikit.Icon(icons.Terminal()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+		}).OnClick(func() {
+			a.openRepoTerminal(a.activeProject())
 		})
 	})
-	if cmdBtn.Clicked() {
-		a.openCommandPalette()
-	}
+
+	ui.DynamicOn(termKey, func(_ glassPanelKey) {
+		cmdBtn := uikit.Button("", uikit.ButtonGhost).Key("header-cmd-palette").
+			Label(a.tr.T("toolbar.commands")).
+			Tooltip(a.tr.T("toolbar.commands") + " (" + shortcuts.primary + "+Shift+A)").
+			Style(
+				s.Height(28),
+				s.Dynamic(func() s.Attr {
+					return s.Padding(0, c.Theme().Space(1.75))
+				}),
+			)
+		a.styleCapsule(cmdBtn, pillRadius, s.Palette.Surface, true).Children(func() {
+			ui.Row().Style(s.Gap(func() float32 { return c.Theme().Space(1.25) }), s.Align(s.Center)).Children(func() {
+				uikit.Icon(icons.Search()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				ui.Show(func() bool {
+					bar := c.TitleBar().Get()
+					return c.Size().Get().Width-bar.Left-bar.Right >= 960
+				}, func() {
+					uikit.Text(a.tr.T("toolbar.commands")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					uikit.Text(shortcuts.primary + "+Shift+A").Style(
+						s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+						s.FontSize(10.5),
+						s.TextColor(s.Palette.TextMuted),
+						s.SingleLine(true),
+					)
+				})
+			})
+		}).OnClick(func() {
+			a.openCommandPalette()
+		})
+	})
 }
 
-func (a *App) renderProjectTabsInline(c *ui.Context) {
-	t := c.Theme()
-	useBackdrop := a.glassChrome(c)
-	ui.Row(c).Key("project-tab-bar").Grow(1).MinWidth(0).FillHeight().Gap(t.Space(0.75)).
-		AlignItems(ui.Center).Clip().Children(func() {
-		for _, id := range append([]string(nil), a.projectOrder...) {
+func (a *App) renderProjectTabsInline() {
+	c := ui.Current()
+	ui.Row().Key("project-tab-bar").Style(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Height(s.Fill),
+		s.Gap(func() float32 { return c.Theme().Space(0.75) }),
+		s.Align(s.Center),
+		s.Overflow(s.Clip),
+	).Children(func() {
+		ui.For(a.projectOrderSig, func(id string) string { return id }, func(id string) {
 			p := a.projects[id]
 			if p == nil {
-				continue
+				return
 			}
-			active := id == a.activeProjectID
-			bg := ui.Transparent
-			border := ui.Transparent
-			textClr := t.TextMuted
-			if active {
-				bg = t.Surface
-				if useBackdrop {
-					bg = t.Surface.Alpha(0.88)
-				}
-				border = a.theme.SubtleBorder
-				textClr = t.Text
-			}
-
-			ui.Row(c.Key("proj-tab-"+p.ID)).Height(30).MinWidth(0).Shrink(1).MaxWidth(220).Padding(0, t.Space(1.25), 0, t.Space(1.5)).Gap(t.Space(1)).
-				AlignItems(ui.Center).Background(bg).Border(1, border).Radius(pillRadius).Clip().Children(func() {
-				tabBtn := uikit.Button(c.Key("proj-tab-btn-"+p.ID), "", uikit.ButtonGhost).
-					MinWidth(0).Shrink(1).Clip().
-					Padding(t.Space(0.25), t.Space(0.75)).
-					Children(func() {
-						ui.Row(c).MinWidth(0).Gap(t.Space(1)).AlignItems(ui.Center).Clip().Children(func() {
-							iconClr := t.TextMuted
-							if active {
-								iconClr = a.theme.SelectedAccent
-							}
-							uikit.Icon(c, icons.FolderGit2()).Size(13, 13).TextColor(iconClr).Shrink(0)
-							el := uikit.Text(c, p.Name).FontSize(12.5).TextColor(textClr).SingleLine().Ellipsis("…").MinWidth(0)
-							if active {
-								el.Bold()
-							}
-							if conflicts := p.conflictCount(); conflicts > 0 {
-								uikit.Badge(c.Key("tab-conflict-"+p.ID), fmt.Sprintf("%d", conflicts), uikit.BadgeOptions{
-									Tone: uikit.BadgeDanger,
-								}).Shrink(0)
-							}
-						})
+			isActive := func() bool { return a.activeProjectIDSig.Get() == id }
+			ui.Row().Key("proj-tab-"+p.ID).Style(
+				s.Height(30),
+				s.MinWidth(0),
+				s.Shrink(1),
+				s.MaxWidth(220),
+				s.Align(s.Center),
+				s.Radius(pillRadius),
+				s.Overflow(s.Clip),
+				s.BorderWidth(1),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					cur := a.currentTheme()
+					bg := s.Transparent
+					border := s.Transparent
+					if isActive() {
+						bg = t.Surface
+						if a.glassChrome() {
+							bg = t.Surface.Alpha(0.88)
+						}
+						border = cur.SubtleBorder
+					}
+					return s.Of(
+						s.Padding(0, t.Space(1.25), 0, t.Space(1.5)),
+						s.Gap(t.Space(1)),
+						s.Background(bg),
+						s.BorderColor(border),
+					)
+				}),
+			).Children(func() {
+				uikit.Button("", uikit.ButtonGhost).Key("proj-tab-btn-"+p.ID).Style(
+					s.MinWidth(0),
+					s.Shrink(1),
+					s.Overflow(s.Clip),
+					s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.25), t.Space(0.75))
+					}),
+				).Children(func() {
+					ui.Row().Style(
+						s.MinWidth(0),
+						s.Gap(func() float32 { return c.Theme().Space(1) }),
+						s.Align(s.Center),
+						s.Overflow(s.Clip),
+					).Children(func() {
+						uikit.Icon(icons.FolderGit2()).Style(
+							s.Width(13),
+							s.Height(13),
+							s.NoShrink(true),
+							s.TextColor(func() s.Color {
+								if isActive() {
+									return a.currentTheme().SelectedAccent
+								}
+								return c.Theme().TextMuted
+							}),
+						)
+						uikit.Text(p.Name).Style(
+							s.FontSize(12.5),
+							s.SingleLine(true),
+							s.Ellipsis("…"),
+							s.MinWidth(0),
+							s.Dynamic(func() s.Attr {
+								if isActive() {
+									return s.Of(s.TextColor(s.Palette.Text), s.FontWeight(s.Bold))
+								}
+								return s.Of(s.TextColor(s.Palette.TextMuted), s.FontWeight(s.Regular))
+							}),
+						)
+						if conflicts := p.conflictCount(); conflicts > 0 {
+							uikit.Badge(fmt.Sprintf("%d", conflicts), uikit.BadgeOptions{
+								Tone: uikit.BadgeDanger,
+							}).Key("tab-conflict-"+p.ID).Style(s.NoShrink(true))
+						}
 					})
-				if tabBtn.Clicked() {
+				}).OnClick(func() {
 					a.switchProject(p.ID)
-				}
+				})
 
-				closeBtn := uikit.Button(c.Key("proj-tab-close-"+p.ID), "", uikit.ButtonGhost).
-					Size(20, 20).Shrink(0).Padding(0).Center().Radius(10).
+				uikit.Button("", uikit.ButtonGhost).Key("proj-tab-close-"+p.ID).
 					Label(a.tr.T("toolbar.tab_close") + " " + p.Name).
+					Style(s.Width(20), s.Height(20), s.NoShrink(true), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(10)).
 					Children(func() {
-						uikit.Icon(c, icons.X()).Size(11, 11).TextColor(t.TextMuted)
-					})
-				if closeBtn.Clicked() {
+						uikit.Icon(icons.X()).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+					}).OnClick(func() {
 					a.closeProject(p.ID)
-				}
+				})
 			})
-		}
+		})
 
-		addBtn := uikit.Button(c.Key("proj-tab-add"), "", uikit.ButtonGhost).
-			Size(28, 28).Shrink(0).Padding(0).Center().Radius(pillRadius).
+		addBtn := uikit.Button("", uikit.ButtonGhost).Key("proj-tab-add").
 			Label(a.tr.T("toolbar.tab_add")).
 			Tooltip(a.tr.T("toolbar.tab_add")).
+			Style(s.Width(28), s.Height(28), s.NoShrink(true), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(pillRadius)).
 			Children(func() {
-				uikit.Icon(c, icons.Plus()).Size(14, 14).TextColor(t.TextMuted)
+				uikit.Icon(icons.Plus()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 			})
-		uikit.MenuButton(c, addBtn, func(m *uikit.Menu) {
-			if m.Item(a.tr.T("toolbar.open_local")).Chosen() {
+		uikit.MenuButton(addBtn, func(m *uikit.Menu) {
+			m.Item(a.tr.T("toolbar.open_local")).OnClick(func() {
 				a.promptOpenDirectory()
-			}
-			if m.Item(a.tr.T("gh.launch")).Chosen() {
+			})
+			m.Item(a.tr.T("gh.launch")).OnClick(func() {
 				a.importUI.open = true
-			}
-			if m.Item(a.tr.T("toolbar.init_repo")).Chosen() {
+			})
+			m.Item(a.tr.T("toolbar.init_repo")).OnClick(func() {
 				a.initRepoInDirectory()
-			}
+			})
 			a.renderRecentReposMenuSection(m)
 		})
 	})
@@ -251,117 +345,164 @@ func (a *App) renderRecentReposMenuSection(m *uikit.Menu) {
 	m.Separator()
 	m.Group(a.tr.T("welcome.recent"), func(m *uikit.Menu) {
 		for _, item := range recents {
-			if m.Item(item.label).Chosen() {
-				a.OpenDirectory(item.path)
-			}
+			path := item.path
+			m.Item(item.label).OnClick(func() {
+				a.OpenDirectory(path)
+			})
 		}
 	})
 }
 
-func (a *App) renderToolbar(c *ui.Context, p *ProjectUIState, compact bool) {
+func (a *App) renderToolbar(p *ProjectUIState, compact func() bool) {
+	c := ui.Current()
 	if p == nil {
 		return
 	}
-	t := c.Theme()
-	ui.Column(c.Key("main-toolbar")).Absolute().Top(6).Left(10).Right(10).Gap(6).PassThrough().Children(func() {
-		ui.Row(c.Key("toolbar-main-row")).FillWidth().Height(36).AlignItems(ui.Center).Gap(t.Space(2)).PassThrough().Children(func() {
-			ui.Row(c.Key("toolbar-left")).Basis(0).Grow(1).AlignItems(ui.Center).PassThrough().Children(func() {
-				a.renderToolbarActions(c, p)
+	ui.Column().Key("main-toolbar").Style(s.Position(s.Absolute), s.Top(6), s.Left(10), s.Right(10), s.Gap(6)).PassThrough(true).Children(func() {
+		ui.Row().Key("toolbar-main-row").Style(
+			s.Width(s.Fill),
+			s.Height(36),
+			s.Align(s.Center),
+			s.Gap(func() float32 { return c.Theme().Space(2) }),
+		).PassThrough(true).Children(func() {
+			ui.Row().Key("toolbar-left").Style(s.Basis(0), s.Grow(1), s.Align(s.Center)).PassThrough(true).Children(func() {
+				a.renderToolbarActions(p)
 			})
-			if !compact {
-				a.renderToolbarViews(c, p)
-			}
-			ui.Row(c.Key("toolbar-right")).Basis(0).Grow(1).Justify(ui.End).Gap(t.Space(1.5)).AlignItems(ui.Center).PassThrough().Children(func() {
-				a.renderDoctor(c, p)
+			ui.Show(func() bool { return !compact() }, func() {
+				a.renderToolbarViews(p)
+			})
+			ui.Row().Key("toolbar-right").Style(
+				s.Basis(0),
+				s.Grow(1),
+				s.Justify(s.End),
+				s.Gap(func() float32 { return c.Theme().Space(1.5) }),
+				s.Align(s.Center),
+			).PassThrough(true).Children(func() {
+				a.renderDoctor(p)
 			})
 		})
-		if compact {
-			ui.Row(c.Key("toolbar-compact-nav")).FillWidth().Center().PassThrough().Children(func() {
-				a.renderToolbarViews(c, p)
+		ui.Show(compact, func() {
+			ui.Row().Key("toolbar-compact-nav").Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).PassThrough(true).Children(func() {
+				a.renderToolbarViews(p)
 			})
-		}
+		})
 	})
 }
 
-func (a *App) renderToolbarActions(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderToolbarActions(p *ProjectUIState) {
 	repoBtns := func() {
-		a.toolbarIcon(c, "new", icons.Plus(), p.Loading, func() { a.execNew(p, p.SelectedCommitID) })
-		a.toolbarIcon(c, "fetch", icons.CloudDownload(), p.Loading, func() { a.execFetch(p, "", true) })
-		a.toolbarIcon(c, "push", icons.CloudUpload(), p.Loading, func() { a.openPushDialog(p, "") })
-		a.toolbarIcon(c, "remotes", icons.Link(), false, func() { a.openRemotesDialog(p) })
-		a.toolbarIcon(c, "pulls", icons.GitPullRequest(), false, func() { a.openGitHubPullDialog(p) })
+		a.toolbarIcon("new", icons.Plus(), p.Loading, func() { a.execNew(p, p.SelectedCommitID) })
+		a.toolbarIcon("fetch", icons.CloudDownload(), p.Loading, func() { a.execFetch(p, "", true) })
+		a.toolbarIcon("push", icons.CloudUpload(), p.Loading, func() { a.openPushDialog(p, "") })
+		a.toolbarIcon("remotes", icons.Link(), false, func() { a.openRemotesDialog(p) })
+		a.toolbarIcon("pulls", icons.GitPullRequest(), false, func() { a.openGitHubPullDialog(p) })
 	}
 	historyBtns := func() {
-		a.toolbarIcon(c, "undo", icons.Undo2(), p.Loading, func() { a.execUndo(p) })
-		a.toolbarIcon(c, "redo", icons.Redo2(), p.Loading, func() { a.execRedo(p) })
-		a.toolbarIcon(c, "refresh", icons.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
+		a.toolbarIcon("undo", icons.Undo2(), p.Loading, func() { a.execUndo(p) })
+		a.toolbarIcon("redo", icons.Redo2(), p.Loading, func() { a.execRedo(p) })
+		a.toolbarIcon("refresh", icons.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
 	}
-	if a.glassControls(c) {
-		g := glass.NewGroup(c)
-		g.Radius = barRadius
-		g.Merge = 20
-		g.Tint = a.glassTint(a.UsesWindowBackdrop(c))
-		g.Clarity = a.theme.GlassClarity
-		g.Key("toolbar-actions")
-		g.Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-			g.Pane(ui.Row(c.Key("toolbar-actions-repo")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center)).Children(repoBtns)
-			g.Pane(ui.Row(c.Key("toolbar-actions-history")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center)).Children(historyBtns)
+	type toolbarGlassKey struct {
+		controls bool
+		backdrop bool
+		dark     bool
+		clarity  float32
+	}
+	ui.DynamicOn(func() toolbarGlassKey {
+		cur := a.currentTheme()
+		return toolbarGlassKey{
+			controls: a.glassControls(),
+			backdrop: a.UsesWindowBackdrop(),
+			dark:     cur.Dark,
+			clarity:  cur.GlassClarity,
+		}
+	}, func(k toolbarGlassKey) {
+		if k.controls {
+			g := glass.NewGroup(glass.Group{
+				Radius:  barRadius,
+				Merge:   20,
+				Tint:    a.glassTint(k.backdrop),
+				Clarity: k.clarity,
+			})
+			g.Key("toolbar-actions")
+			g.Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+				g.Pane(ui.Row().Key("toolbar-actions-repo").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center))).Children(repoBtns)
+				g.Pane(ui.Row().Key("toolbar-actions-history").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center))).Children(historyBtns)
+			})
+			return
+		}
+		ui.Row().Key("toolbar-actions").Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			a.styleCapsule(ui.Row().Key("toolbar-actions-repo").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(repoBtns)
+			a.styleCapsule(ui.Row().Key("toolbar-actions-history").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(historyBtns)
 		})
-		return
-	}
-	t := c.Theme()
-	ui.Row(c.Key("toolbar-actions")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-		a.styleCapsule(c, ui.Row(c.Key("toolbar-actions-repo")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center), barRadius, t.Surface, false).Children(repoBtns)
-		a.styleCapsule(c, ui.Row(c.Key("toolbar-actions-history")).Height(34).Padding(0, 6).Gap(2).AlignItems(ui.Center), barRadius, t.Surface, false).Children(historyBtns)
 	})
 }
 
-func (a *App) renderToolbarViews(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
-	row := ui.Row(c.Key("view-switcher")).Height(34).Padding(3, 4).Gap(2).AlignItems(ui.Center).Shrink(0)
-	a.styleCapsule(c, row, barRadius, t.Surface, false).Children(func() {
-		a.renderToolbarViewButtons(c, p)
+func (a *App) renderToolbarViews(p *ProjectUIState) {
+	ui.DynamicOn(func() glassPanelKey {
+		cur := a.currentTheme()
+		return glassPanelKey{mode: a.frameBackdrop(), dark: cur.Dark, clarity: cur.GlassClarity}
+	}, func(_ glassPanelKey) {
+		row := ui.Row().Key("view-switcher").Style(s.Height(34), s.Padding(3, 4), s.Gap(2), s.Align(s.Center), s.NoShrink(true))
+		a.styleCapsule(row, barRadius, s.Palette.Surface, false).Children(func() {
+			a.renderToolbarViewButtons(p)
+		})
 	})
 }
 
-func (a *App) toolbarIcon(c *ui.Context, name string, icon *ui.SVG, disabled bool, action func()) {
+func (a *App) toolbarIcon(name string, icon *ui.SVG, disabled bool, action func()) {
 	label := a.tr.T("toolbar." + name)
 	tooltip := label
 	if name == "settings" {
 		tooltip += " (" + shortcuts.primary + "+,)"
 	}
-	uikit.Button(c.Key("btn-"+name), "", uikit.ButtonGhost).
-		Size(28, 28).Padding(0).Center().Radius(pillRadius).Disabled(disabled).Label(label).Tooltip(tooltip).
-		Children(func() { uikit.Icon(c, icon).Size(15, 15) }).OnClick(action)
+	uikit.Button("", uikit.ButtonGhost).Key("btn-"+name).
+		Disabled(disabled).
+		Label(label).
+		Tooltip(tooltip).
+		Style(s.Width(28), s.Height(28), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(pillRadius)).
+		Children(func() { uikit.Icon(icon).Style(s.Width(15), s.Height(15)) }).
+		OnClick(action)
 }
 
-func (a *App) renderToolbarViewButtons(c *ui.Context, p *ProjectUIState) {
-	t := c.Theme()
+func (a *App) renderToolbarViewButtons(p *ProjectUIState) {
+	c := ui.Current()
 	viewButton := func(key, label string, icon *ui.SVG, view ViewKind) {
-		active := p.ActiveView == view
-		variant := uikit.ButtonGhost
-		if active {
-			variant = uikit.ButtonToolbar
+		isActive := func() bool {
+			return p.activeViewValue() == view
 		}
-		btn := uikit.Button(c.Key("view-btn-"+key), "", variant).
-			Height(28).Padding(0, t.Space(1.75)).Radius(pillRadius).
-			Label(a.tr.T("toolbar.view." + label))
-		btn.Children(func() {
-			ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				clr := t.TextMuted
-				if active {
-					clr = t.Accent
-				}
-				uikit.Icon(c, icon).Size(13, 13).TextColor(clr)
-				el := uikit.Text(c, a.tr.T("toolbar.view."+label)).FontSize(12.5).SingleLine()
-				if active {
-					el.Bold()
-				} else {
-					el.TextColor(t.TextMuted)
-				}
+		ui.DynamicOn(isActive, func(active bool) {
+			variant := uikit.ButtonGhost
+			if active {
+				variant = uikit.ButtonToolbar
+			}
+			btn := uikit.Button("", variant).Key("view-btn-"+key).
+				Label(a.tr.T("toolbar.view." + label)).
+				Style(
+					s.Height(28),
+					s.Radius(pillRadius),
+					s.Dynamic(func() s.Attr {
+						return s.Padding(0, c.Theme().Space(1.75))
+					}),
+				)
+			btn.Children(func() {
+				ui.Row().Style(s.Gap(func() float32 { return c.Theme().Space(1) }), s.Align(s.Center)).Children(func() {
+					clr := s.Palette.TextMuted
+					if active {
+						clr = s.Palette.Accent
+					}
+					uikit.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(clr))
+					attrs := []s.Attr{s.FontSize(12.5), s.SingleLine(true)}
+					if active {
+						attrs = append(attrs, s.FontWeight(s.Bold))
+					} else {
+						attrs = append(attrs, s.TextColor(s.Palette.TextMuted))
+					}
+					uikit.Text(a.tr.T("toolbar.view." + label)).Style(attrs...)
+				})
 			})
+			btn.OnClick(func() { a.setActiveView(p, view) })
 		})
-		btn.OnClick(func() { a.setActiveView(p, view) })
 	}
 	viewButton("log", "log", icons.GitBranch(), ViewLog)
 	viewButton("wc", "working", icons.SquarePen(), ViewWorkingCopy)

@@ -6,10 +6,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
-	"jjgo/internal/icons"
 	"jjgo/internal/config"
+	"jjgo/internal/icons"
+	"jjgo/internal/uikit"
 )
 
 // RevsetFavoriteDialogState 持有可编辑表单和当前选中的已保存 Revset。
@@ -51,7 +52,8 @@ func revsetFavoriteNameUsed(favorites []config.RevsetFavorite, name string, exce
 	return false
 }
 
-func (a *App) renderSavedRevsetMenu(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderSavedRevsetMenu(p *ProjectUIState) {
+	c := ui.Current()
 	favorites := a.revsetFavoritesForProject(p)
 	query := strings.TrimSpace(p.RevsetQuery)
 	active := query != "" && slices.ContainsFunc(favorites, func(favorite config.RevsetFavorite) bool {
@@ -63,25 +65,27 @@ func (a *App) renderSavedRevsetMenu(c *ui.Context, p *ProjectUIState) {
 	}
 	t := c.Theme()
 	label := a.tr.T("log.saved.menu")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	button := uikit.Button(c.Key("saved-revsets-menu"), "", variant).
 		Padding(t.Space(0.5), t.Space(1.75)).
 		Label(label).
 		Tooltip(a.tr.T("log.saved.tooltip"))
 	button.Children(func() {
-		ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-			iconColor := t.TextMuted
+		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(t.Space(0.75)), style.Align(style.Center)).Children(func() {
+			iconColor := style.Palette.TextMuted
 			if active {
-				iconColor = t.Accent
+				iconColor = style.Palette.Accent
 			}
-			uikit.Icon(c, icons.Star()).Size(12, 12).TextColor(iconColor)
-			uikit.Text(c, label).FontSize(12).SingleLine()
+			uikit.Icon(icons.Star()).Size(12, 12).TextColor(iconColor)
+			uikit.Text(label).FontSize(12).SingleLine()
 			if len(favorites) > 0 {
-				uikit.Text(c, strconv.Itoa(len(favorites))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(strconv.Itoa(len(favorites))).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
 			}
-			uikit.Icon(c, icons.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
+			uikit.Icon(icons.ChevronDown()).Size(11, 11).TextColor(style.Palette.TextMuted)
 		})
 	})
-	uikit.MenuButton(c, button, func(m *uikit.Menu) {
+	uikit.MenuButton(button, func(m *uikit.Menu) {
 		m.Group(a.tr.T("log.saved.group"), func(m *uikit.Menu) {
 			if len(favorites) == 0 {
 				m.Item(a.tr.T("log.saved.empty_menu")).Disabled(true)
@@ -238,12 +242,17 @@ func (a *App) deleteRevsetFavorite(p *ProjectUIState, name string) {
 	a.pushToast(uikit.ToastSuccess, a.tr.Tf("log.saved.toast.deleted", name))
 }
 
-func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
+func (a *App) renderRevsetFavoriteDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("log.saved.dialog.title")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("revset-favorites-dialog"), &a.revsetFavDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(720).Padding(t.Space(3)).Gap(t.Space(2))
 		s := &a.revsetFavDlg
 		p := a.dialogProject(s.ProjectID, &s.Open)
@@ -258,25 +267,28 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 		}
 
 		// 1. 渲染对话框标题栏与数量徽章。
-		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
-				uikit.Text(c, title).Bold().FontSize(15).SingleLine()
-				uikit.Text(c, a.tr.T("log.saved.dialog.desc")).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1.5)), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icons.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
+			// TODO(mygo 1.0): .Gap(t.Space(0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(t.Space(0.25))).Children(func() {
+				uikit.Text(title).Bold().FontSize(15).SingleLine()
+				uikit.Text(a.tr.T("log.saved.dialog.desc")).FontSize(12).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
 			})
-			uikit.Badge(c, strconv.Itoa(len(favorites)), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
+			uikit.Badge(strconv.Itoa(len(favorites)), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		})
 
 		// 2. 渲染已保存 Revset 列表（应用、编辑、删除）。
-		a.renderSavedRevsetList(c, p, s, favorites, query)
+		a.renderSavedRevsetList(p, s, favorites, query)
 
-		ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
+		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.theme.PanelDivider))
 
 		// 3. 渲染新建/编辑表单与校验提示。
-		a.renderSavedRevsetEditor(c, p, s, favorites, editIdx)
+		a.renderSavedRevsetEditor(p, s, favorites, editIdx)
 
 		// 4. 渲染底部关闭按钮。
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End)).Children(func() {
 			if uikit.Button(c.Key("saved-revsets-close"), a.tr.T("log.saved.dialog.close"), uikit.ButtonSecondary).Clicked() {
 				s.Open = false
 			}
@@ -284,13 +296,16 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, query string) {
+func (a *App) renderSavedRevsetList(p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, query string) {
+	c := ui.Current()
 	t := c.Theme()
-	uikit.Text(c, a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(style.Palette.TextMuted)
 	if len(favorites) == 0 {
-		ui.Column(c.Key("saved-revsets-empty")).FillWidth().Padding(t.Space(2)).
-			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-			uikit.Text(c, a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(t.TextMuted)
+		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Key("saved-revsets-empty").Style(style.Width(style.Fill), style.Padding(t.Space(2)), style.Background(style.Palette.
+			Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
+			uikit.Text(a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(style.Palette.TextMuted)
 		})
 		return
 	}
@@ -298,41 +313,47 @@ func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetF
 	if listHeight > 232 {
 		listHeight = 232
 	}
-	ui.Scroll(c.Key("saved-revsets-list")).FillWidth().Height(listHeight).
-		Padding(t.Space(1)).Gap(t.Space(1)).
-		Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+	// TODO(mygo 1.0): .Height(listHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.ScrollView().Key("saved-revsets-list").Style(style.Width(style.Fill), style.Height(listHeight), style.Padding(t.Space(1)), style.Gap(t.Space(1)), style.Background(style.Palette.
+		Background), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
 		for _, favorite := range favorites {
 			favorite := favorite
 			selected := config.SameRevsetFavoriteName(s.SelectedName, favorite.Name)
 			applied := query != "" && strings.TrimSpace(favorite.Expression) == query
-			rowBg := ui.Transparent
+			rowBg := style.Transparent
 			rowBorder := a.theme.SubtleBorder
 			if selected {
-				rowBg = t.Surface
-				rowBorder = t.Accent
+				rowBg = style.Palette.Surface
+				rowBorder = style.Palette.Accent
 			} else if applied {
-				rowBg = t.Accent.Alpha(0.08)
-				rowBorder = t.Accent.Alpha(0.35)
+				rowBg = style.Palette.Accent.Alpha(0.08)
+				rowBorder = style.Palette.Accent.Alpha(0.35)
 			}
-			ui.Row(c.Key("saved-revset-row-"+favorite.Name)).FillWidth().
-				Padding(t.Space(0.75), t.Space(1.25)).Gap(t.Space(1)).
-				AlignItems(ui.Center).Background(rowBg).Border(1, rowBorder).Radius(t.Radius).Children(func() {
+			// TODO(mygo 1.0): .Padding(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(rowBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Key("saved-revset-row-"+favorite.Name).Style(style.Width(style.Fill), style.Padding(t.Space(0.75), t.Space(1.25)), style.Gap(t.Space(1)), style.Align(style.Center), style.Background(rowBg), style.BorderWidth(1), style.BorderColor(rowBorder), style.Radius(t.Radius)).Children(func() {
 				applyLabel := a.tr.Tf("log.saved.action.apply_named", favorite.Name)
-				apply := uikit.Button(c, "", uikit.ButtonGhost).
+				apply := uikit.Button("", uikit.ButtonGhost).
 					Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(1.25)).
 					Label(applyLabel).Tooltip(applyLabel)
 				apply.Children(func() {
-					ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-						uikit.Icon(c, icons.Play()).Size(13, 13).TextColor(t.TextMuted)
-						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-							ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-								uikit.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1.5)), style.Align(style.Center)).Children(func() {
+						uikit.Icon(icons.Play()).Size(13, 13).TextColor(style.Palette.TextMuted)
+						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
+							// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+								uikit.Text(favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 								if applied {
-									uikit.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
+									uikit.Text(a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
 								}
 							})
-							uikit.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
-								TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+							uikit.Text(favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
+								TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
 						})
 					})
 				})
@@ -341,19 +362,19 @@ func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetF
 				}
 
 				editLabel := a.tr.Tf("log.saved.action.edit_named", favorite.Name)
-				if uikit.Button(c, "", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+				if uikit.Button("", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
 					Label(editLabel).Tooltip(editLabel).
 					Children(func() {
-						uikit.Icon(c, icons.Pencil()).Size(13, 13).TextColor(t.TextMuted)
+						uikit.Icon(icons.Pencil()).Size(13, 13).TextColor(style.Palette.TextMuted)
 					}).Clicked() {
 					a.openRevsetFavoriteDialog(p, "", favorite.Name)
 				}
 
 				deleteLabel := a.tr.Tf("log.saved.action.delete_named", favorite.Name)
-				if uikit.Button(c, "", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+				if uikit.Button("", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
 					Label(deleteLabel).Tooltip(deleteLabel).
 					Children(func() {
-						uikit.Icon(c, icons.Trash()).Size(13, 13).TextColor(t.Danger)
+						uikit.Icon(icons.Trash()).Size(13, 13).TextColor(style.Palette.Danger)
 					}).Clicked() {
 					a.deleteRevsetFavorite(p, favorite.Name)
 				}
@@ -362,24 +383,28 @@ func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetF
 	})
 }
 
-func (a *App) renderSavedRevsetEditor(c *ui.Context, p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, editIdx int) {
+func (a *App) renderSavedRevsetEditor(p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, editIdx int) {
+	c := ui.Current()
 	t := c.Theme()
 	heading := a.tr.T("log.saved.dialog.new")
 	if editIdx >= 0 {
 		heading = a.tr.Tf("log.saved.dialog.edit", favorites[editIdx].Name)
 	}
-	ui.Column(c.Key("saved-revset-editor")).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
-		Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-		uikit.Text(c, heading).Bold().FontSize(13)
+	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("saved-revset-editor").Style(style.Width(style.Fill), style.Padding(t.Space(2)), style.Gap(t.Space(1.5)), style.Background(style.Palette.
+		Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
+		uikit.Text(heading).Bold().FontSize(13)
 
-		uikit.Text(c, a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(t.TextMuted)
-		nameInput := uikit.TextBox(c, &s.Name, uikit.TextBoxOptions{}).
+		uikit.Text(a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(style.Palette.TextMuted)
+		nameInput := uikit.TextBox(&s.Name, uikit.TextBoxOptions{}).
 			Label(a.tr.T("log.saved.dialog.name")).
 			Placeholder(a.tr.T("log.saved.dialog.name_placeholder")).
 			FillWidth()
 
-		uikit.Text(c, a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(t.TextMuted)
-		expressionInput := uikit.TextBox(c, &s.Expression, uikit.TextBoxOptions{}).
+		uikit.Text(a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(style.Palette.TextMuted)
+		expressionInput := uikit.TextBox(&s.Expression, uikit.TextBoxOptions{}).
 			Label(a.tr.T("log.saved.dialog.expression")).
 			Placeholder(a.tr.T("log.saved.dialog.expression_placeholder")).
 			FillWidth()
@@ -393,15 +418,17 @@ func (a *App) renderSavedRevsetEditor(c *ui.Context, p *ProjectUIState, s *Revse
 		duplicate := name != "" && revsetFavoriteNameUsed(favorites, name, editIdx)
 		switch {
 		case duplicate:
-			uikit.Text(c, a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(t.Danger)
+			uikit.Text(a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(style.Palette.Danger)
 		case s.Err != "":
-			uikit.Text(c, s.Err).FontSize(12).TextColor(t.Danger)
+			uikit.Text(s.Err).FontSize(12).TextColor(style.Palette.Danger)
 		case a.cfgPath == "":
-			uikit.Text(c, a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(style.Palette.Warning)
 		}
 
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(1.5))).Children(func() {
 			if editIdx >= 0 {
+				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 				if uikit.Button(c.Key("saved-revset-new"), a.tr.T("log.saved.dialog.reset"), uikit.ButtonGhost).Clicked() {
 					s.SelectedName = ""
 					s.Name = ""

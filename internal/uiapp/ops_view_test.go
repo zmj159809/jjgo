@@ -1122,4 +1122,3 @@ func TestOperationsViewAbandonAndClearAll_Slow(t *testing.T) {
 		t.Fatal("expected Clear All Logs disabled after leaving only current and root")
 	}
 }
-

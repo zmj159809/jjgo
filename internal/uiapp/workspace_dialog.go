@@ -6,12 +6,13 @@ import (
 	"strconv"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
-	"jjgo/internal/icons"
 	"jjgo/internal/config"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/oslaunch"
+	"jjgo/internal/uikit"
 )
 
 // WorkspaceCreateDialogState 保存通过 jj workspace add 创建新工作区的状态。
@@ -142,17 +143,21 @@ type workspaceSourceOption struct {
 	suggestedName string
 }
 
-func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
+func (a *App) renderWorkspaceCreateDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("dialog.workspace.create_title")
 
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("ws-create-dialog"), &a.wsCreateDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(520)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			uikit.Icon(icons.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.wsCreateDlg.ProjectID, &a.wsCreateDlg.Open)
@@ -199,7 +204,7 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 		}
 
 		// 2. 渲染来源修订下拉框与自定义表达式输入框。
-		a.renderWorkspaceSourcePicker(c, p, opts, seen)
+		a.renderWorkspaceSourcePicker(p, opts, seen)
 
 		// 3. 校验工作区名称与目标路径并构造提交回调。
 		name := strings.TrimSpace(a.wsCreateDlg.Name)
@@ -211,11 +216,12 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 		}
 
 		// 4. 渲染名称、目标路径（含浏览按钮）、创建后打开选项及命令预览。
-		a.renderWorkspaceCreateForm(c, p, name, dest, nameBlockedDefault, nameDuplicate, destDuplicate, submit)
+		a.renderWorkspaceCreateForm(p, name, dest, nameBlockedDefault, nameDuplicate, destDuplicate, submit)
 
 		// 5. 渲染取消与创建底部操作按钮。
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
+			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.wsCreateDlg.Open = false
 			}
 			if uikit.Button(c.Key("ws-create-confirm"), a.tr.T("dialog.workspace.confirm_create"), uikit.ButtonPrimary).
@@ -226,9 +232,10 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 	})
 }
 
-func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts []workspaceSourceOption, seen map[string]bool) {
-	t := c.Theme()
-	uikit.Text(c, a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(t.TextMuted)
+func (a *App) renderWorkspaceSourcePicker(p *ProjectUIState, opts []workspaceSourceOption, seen map[string]bool) {
+	c := ui.Current()
+	uikit.Text(a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	sourceSelTrigger, sourceSel := uikit.Select(c.Key("ws-create-source-select"), &a.wsCreateDlg.SourceChoice)
 	triggerLabel := a.tr.T("dialog.workspace.source_custom")
 	for _, opt := range opts {
@@ -238,16 +245,16 @@ func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts
 		}
 	}
 	sourceSelTrigger.FillWidth().Children(func() {
-		uikit.Text(c, triggerLabel).SingleLine().Ellipsis("…")
+		uikit.Text(triggerLabel).SingleLine().Ellipsis("…")
 	})
 	sourceSel.Popup(func(_ ui.Element) {
 		for _, opt := range opts {
 			item := sourceSel.Item(opt.value)
 			lbl := opt.label
-			item.Children(func() { uikit.Text(c, lbl).SingleLine().Ellipsis("…") })
+			item.Children(func() { uikit.Text(lbl).SingleLine().Ellipsis("…") })
 		}
 		customItem := sourceSel.Item("")
-		customItem.Children(func() { uikit.Text(c, a.tr.T("dialog.workspace.source_custom")).SingleLine() })
+		customItem.Children(func() { uikit.Text(a.tr.T("dialog.workspace.source_custom")).SingleLine() })
 	})
 	if sourceSelTrigger.Changed() && a.wsCreateDlg.SourceChoice != "" {
 		a.wsCreateDlg.Revision = a.wsCreateDlg.SourceChoice
@@ -262,7 +269,7 @@ func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts
 		}
 	}
 
-	ui.Column(c).Key("ws-create-rev-wrap").FillWidth().Children(func() {
+	ui.Column().Key("ws-create-rev-wrap").Style(s.Width(s.Fill)).Children(func() {
 		revInp := uikit.TextBox(c.Key("ws-create-rev"), &a.wsCreateDlg.Revision, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.workspace.source_placeholder")).
 			FillWidth()
@@ -325,15 +332,17 @@ func (a *App) submitWorkspaceCreate(p *ProjectUIState, canCreate bool) {
 }
 
 func (a *App) renderWorkspaceCreateForm(
-	c *ui.Context,
+
 	p *ProjectUIState,
 	name, dest string,
 	nameBlockedDefault, nameDuplicate, destDuplicate bool,
 	submit func(),
 ) {
+	c := ui.Current()
 	t := c.Theme()
-	uikit.Text(c, a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(t.TextMuted)
-	ui.Column(c).Key("ws-create-name-wrap").FillWidth().Children(func() {
+	uikit.Text(a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+	ui.Column().Key("ws-create-name-wrap").Style(s.Width(s.Fill)).Children(func() {
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		nameInp := uikit.TextBox(c.Key("ws-create-name"), &a.wsCreateDlg.Name, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.workspace.name_placeholder")).
 			FillWidth().
@@ -346,14 +355,15 @@ func (a *App) renderWorkspaceCreateForm(
 		}
 	})
 	if nameBlockedDefault {
-		uikit.Text(c, a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(t.Danger)
+		uikit.Text(a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(s.Palette.Danger)
 	} else if nameDuplicate {
-		uikit.Text(c, a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(t.Warning)
+		uikit.Text(a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(s.Palette.Warning)
 	}
 
-	uikit.Text(c, a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(t.TextMuted)
-	ui.Row(c.Key("ws-create-dest-row")).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		ui.Column(c).Key("ws-create-dest-wrap").Grow(1).MinWidth(0).Children(func() {
+	uikit.Text(a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(s.Palette.TextMuted)
+	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Key("ws-create-dest-row").Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
+		ui.Column().Key("ws-create-dest-wrap").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			destInp := uikit.TextBox(c.Key("ws-create-dest"), &a.wsCreateDlg.Dest, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.workspace.dest_placeholder")).
 				FillWidth()
@@ -385,7 +395,7 @@ func (a *App) renderWorkspaceCreateForm(
 		}
 	})
 	if destDuplicate {
-		uikit.Text(c, a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(t.Danger)
+		uikit.Text(a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(s.Palette.Danger)
 	}
 
 	uikit.Checkbox(c.Key("ws-create-open-after"), &a.wsCreateDlg.OpenAfter, a.tr.T("dialog.workspace.open_after"))
@@ -395,8 +405,10 @@ func (a *App) renderWorkspaceCreateForm(
 		previewDest = "<destination>"
 	}
 	cmdPreview := jj.FormatCommandPreview(jj.WorkspaceAddArgs(previewDest, name, strings.TrimSpace(a.wsCreateDlg.Revision))...)
-	ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-		uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(1.5)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(t.Radius)).Children(func() {
+		uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 	})
 }
 
@@ -462,32 +474,41 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 	}
 }
 
-func (a *App) renderWorkspaceForgetNoticeDialog(c *ui.Context) {
+func (a *App) renderWorkspaceForgetNoticeDialog() {
+	c := ui.Current()
 	t := c.Theme()
+	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 	services := c.Services()
 	title := a.tr.T("dialog.workspace.forget_notice_title")
 
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("ws-forget-notice-dialog"), &a.wsForgetNotice.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(500)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.TriangleAlert()).Size(18, 18).TextColor(t.Warning)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+			uikit.Icon(icons.TriangleAlert()).Size(18, 18).TextColor(s.Palette.Warning)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
-		uikit.Text(c, a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(t.TextMuted)
+		uikit.Text(a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(s.Palette.TextMuted)
 
 		root := strings.TrimSpace(a.wsForgetNotice.Root)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if root != "" {
-			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).
-				Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-				uikit.Text(c, root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+			// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.
+				Border), s.Radius(t.Radius)).Children(func() {
+				uikit.Text(root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(s.Palette.Warning).Grow(1).MinWidth(0)
 				if uikit.Button(c.Key("ws-forget-copy-path"), "", uikit.ButtonGhost).
 					Size(24, 24).Padding(0).Center().Radius(4).
 					Label(a.tr.T("refs.workspace_copy_path")).
 					Tooltip(a.tr.T("refs.workspace_copy_path")).
-					Children(func() { uikit.Icon(c, icons.Copy()).Size(13, 13).TextColor(t.TextMuted) }).
+					Children(func() { uikit.Icon(icons.Copy()).Size(13, 13).TextColor(s.Palette.TextMuted) }).
 					Clicked() {
 					services.WriteClipboard(root)
 					a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
@@ -495,7 +516,8 @@ func (a *App) renderWorkspaceForgetNoticeDialog(c *ui.Context) {
 			})
 		}
 
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
 			if root != "" {
 				if uikit.Button(c.Key("ws-forget-open-dir"), a.tr.T("dialog.workspace.forget_notice_open_dir"), uikit.ButtonOutline).Clicked() {
 					target := root

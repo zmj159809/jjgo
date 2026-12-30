@@ -3,11 +3,12 @@ package uiapp
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
+	"jjgo/internal/uikit"
 )
 
 // MergeGuardDialogState 在即将合并未审核/待处理/过期的非本人变更时向用户发出警告。
@@ -136,23 +137,27 @@ func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed fu
 	})
 }
 
-func (a *App) renderMergeGuardDialog(c *ui.Context) {
+func (a *App) renderMergeGuardDialog() {
+	c := ui.Current()
 	t := c.Theme()
 	title := a.tr.T("dialog.guard.title")
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("merge-guard-dialog"), &a.guardDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(600)
-		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.ShieldAlert()).Size(18, 18).TextColor(t.Warning)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(t.Space(2)), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icons.ShieldAlert()).Size(18, 18).TextColor(style.Palette.Warning)
+			uikit.Text(title).Bold().FontSize(15)
 		})
 
 		res := a.guardDlg.Result
-		uikit.Text(c, a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
-			TextColor(t.TextMuted)
+		uikit.Text(a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
+			TextColor(style.Palette.TextMuted)
 		if res.Truncated {
-			uikit.Text(c, a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(style.Palette.Warning)
 		}
 
 		p := a.dialogProject(a.guardDlg.ProjectID, &a.guardDlg.Open)
@@ -160,14 +165,21 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 			return
 		}
 
-		ui.Scroll(c).FillWidth().MaxHeight(220).Padding(t.Space(1.5)).Gap(t.Space(1.5)).
-			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
+		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.ScrollView().Style(style.Width(style.Fill), style.MaxHeight(220), style.Padding(t.Space(1.5)), style.Gap(t.Space(1.5)), style.Background(style.Palette.
+			Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, iss := range res.Issues {
 				issue := iss
-				ui.Row(c.Key("guard-issue-"+issue.Revision.CommitID)).FillWidth().Padding(t.Space(1), t.Space(1.5)).
-					Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-					a.renderReviewBadge(c, "", issue.Effective)
-					uikit.Text(c, formatReviewIssueLine(issue)).Font(a.theme.MonoFont.Family).FontSize(12).
+				// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Row().Key("guard-issue-"+issue.Revision.CommitID).Style(style.Width(style.Fill), style.Padding(t.Space(1), t.Space(1.5)), style.Gap(t.Space(2)), style.Align(style.Center), style.Background(style.Palette.
+					Background), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
+					a.renderReviewBadge("", issue.Effective)
+					uikit.Text(formatReviewIssueLine(issue)).Font(a.theme.MonoFont.Family).FontSize(12).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if uikit.Button(c.Key("guard-jump-"+issue.Revision.CommitID), a.tr.T("dialog.guard.jump"), uikit.ButtonOutline).
 						Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
@@ -180,12 +192,13 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 			}
 		})
 
-		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Wrap().Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(1.5)), style.Wrap(true)).Children(func() {
 			if uikit.Button(c.Key("guard-cancel-btn"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).AutoFocus().Clicked() {
 				a.guardDlg.Open = false
 			}
 			if uikit.Button(c.Key("guard-ignore-btn"), a.tr.T("dialog.guard.ignore_continue"), uikit.ButtonOutline).
-				TextColor(t.Warning).Clicked() {
+				TextColor(style.Palette.Warning).Clicked() {
 				fn := a.guardDlg.OnContinue
 				a.guardDlg.Open = false
 				if fn != nil {
@@ -238,7 +251,7 @@ func rebaseAffectedRevset(mode, destMode, targetCommitID, destRev string) string
 }
 
 // squashAffectedRevset 返回会被 squash 重写的修订 revset：源提交与目标提交
-//（未显式指定 --into 时为其父提交）。
+// （未显式指定 --into 时为其父提交）。
 func squashAffectedRevset(p *ProjectUIState, fromCommitID, intoCommitID string) string {
 	from := strings.TrimSpace(fromCommitID)
 	into := strings.TrimSpace(intoCommitID)

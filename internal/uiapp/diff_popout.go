@@ -3,9 +3,10 @@ package uiapp
 import (
 	"fmt"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
+	"jjgo/internal/uikit"
 )
 
 const (
@@ -90,9 +91,9 @@ func (a *App) closeDiffPopout() {
 	a.diffPopout.open = false
 }
 
-func (a *App) diffPopoutTopMin(c *ui.Context) float32 {
+func (a *App) diffPopoutTopMin() float32 {
 	if a.inShell {
-		return windowShellHeaderHeight(c)
+		return windowShellHeaderHeight()
 	}
 	return 0
 }
@@ -159,25 +160,31 @@ func (a *App) diffPopoutTitle(p *ProjectUIState, target previewTarget) string {
 	return base
 }
 
-func (a *App) renderDockedOutPlaceholder(c *ui.Context) {
+func (a *App) renderDockedOutPlaceholder() {
+	c := ui.Current()
 	t := c.Theme()
-	ui.Column(c).Key("diff-popped-out-placeholder").Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
-		uikit.Icon(c, icons.PictureInPicture2()).Size(28, 28).TextColor(t.TextMuted)
-		uikit.Text(c, a.tr.T("diff.popped_out_notice")).TextColor(t.TextMuted)
+	// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Key("diff-popped-out-placeholder").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(t.Space(3)), s.Padding(t.Space(4))).Children(func() {
+		uikit.Icon(icons.PictureInPicture2()).Size(28, 28).TextColor(s.Palette.TextMuted)
+		uikit.Text(a.tr.T("diff.popped_out_notice")).TextColor(s.Palette.TextMuted)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("diff-dock-back"), a.tr.T("diff.dock_back"), uikit.ButtonPrimary).Clicked() {
 			a.closeDiffPopout()
 		}
 	})
 }
 
-func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
-	ui.Overlay(c, func() {
+func (a *App) renderDiffPopoutOverlay() {
+	c := ui.Current()
+	ui.Overlay(func() {
 		if !a.diffPopout.open {
 			return
 		}
 		// 1. 初始化浮窗默认居中尺寸并计算本帧绘制矩形。
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 		vw, vh := c.Size()
-		topMin := a.diffPopoutTopMin(c)
+		topMin := a.diffPopoutTopMin()
 		drawX, drawY, drawW, drawH := a.resolveDiffPopoutRect(topMin, vw, vh)
 
 		t := c.Theme()
@@ -185,40 +192,40 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 		target := p.activePreviewTarget()
 		title := a.diffPopoutTitle(p, target)
 
-		panel := ui.Column(c).Key("diff-popout-panel").
-			Absolute().
-			Left(drawX).
-			Top(drawY).
-			Width(drawW).
-			Height(drawH).
-			Background(t.Surface).
-			Border(1, t.Border).
-			Radius(panelRadius).
-			Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.28)).
-			Clip()
+		// TODO(mygo 1.0): .Left(drawX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(drawY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(drawW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(drawH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		panel := ui.Column().Key("diff-popout-panel").
+			Style(s.Position(s.Absolute), s.Left(drawX), s.Top(drawY), s.Width(drawW), s.Height(drawH), s.Background(s.Palette.
+				Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+				Border), s.Radius(panelRadius), s.Shadow(s.BoxShadow{X: 0, Y: 8, Blur: 24, Spread: 0, Color: s.RGBA(0, 0, 0, 0.28)}), s.Overflow(s.Clip))
 
 		panel.Children(func() {
 			// 2. 渲染浮窗标题栏（拖拽移动、最大化/还原、停靠回主窗口）。
-			a.renderDiffPopoutTitleBar(c, title, topMin, vw, vh)
+			a.renderDiffPopoutTitleBar(title, topMin, vw, vh)
 
-			ui.Box(c).FillWidth().Height(1).Background(t.Border)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
 			// 3. 渲染 Diff 预览内容区。
-			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if p == nil || !target.ok {
-					ui.Column(c).Key("diff-popout-empty").Fill().Center().Padding(t.Space(4)).Children(func() {
-						uikit.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
+					// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Key("diff-popout-empty").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
+						uikit.Text(a.tr.T("diff.select_file")).TextColor(s.Palette.TextMuted)
 					})
 					return
 				}
-				a.renderPreviewPaneEx(c, p, target.beforeRev, target.afterRev, target.selectedFile, target.isRange, true, p.ActiveView == ViewLog)
+				a.renderPreviewPaneEx(p, target.beforeRev, target.afterRev, target.selectedFile, target.isRange, true, p.ActiveView == ViewLog)
 			})
 		})
 		// 消费浮动面板内的点击事件，防止穿透到后方元素。
+		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
 		_ = panel.Clicked()
 		// 4. 非最大化状态下渲染 8 向边缘缩放手柄。
 		if !a.diffPopout.maximized {
-			a.renderDiffPopoutResizeHandles(c, topMin, vw, vh, drawX, drawY, drawW, drawH)
+			a.renderDiffPopoutResizeHandles(topMin, vw, vh, drawX, drawY, drawW, drawH)
 		}
 	})
 }
@@ -243,20 +250,21 @@ func (a *App) resolveDiffPopoutRect(topMin, vw, vh float32) (drawX, drawY, drawW
 	return a.clampedDiffPopoutRect(topMin, vw, vh)
 }
 
-func (a *App) renderDiffPopoutTitleBar(c *ui.Context, title string, topMin, vw, vh float32) {
+func (a *App) renderDiffPopoutTitleBar(title string, topMin, vw, vh float32) {
+	c := ui.Current()
 	t := c.Theme()
-	titleBar := ui.Row(c).Key("diff-popout-titlebar").
-		FillWidth().
-		Padding(t.Space(1.5), t.Space(2.5)).
-		Gap(t.Space(1.5)).
-		AlignItems(ui.Center).
-		Background(t.Background)
+	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	titleBar := ui.Row().Key("diff-popout-titlebar").
+		Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2.5)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(s.Palette.
+			Background))
 	if !a.diffPopout.maximized {
-		titleBar = titleBar.Cursor(ui.CursorMove)
+		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
+		titleBar = titleBar.Cursor(s.CursorMove)
 	}
 	titleBar.Children(func() {
-		uikit.Icon(c, icons.PictureInPicture2()).Size(14, 14).TextColor(t.TextMuted)
-		uikit.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		uikit.Icon(icons.PictureInPicture2()).Size(14, 14).TextColor(s.Palette.TextMuted)
+		uikit.Text(title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 
 		maxIcon := icons.Maximize2()
 		maxLabel := a.tr.T("diff.popout.maximize")
@@ -264,12 +272,13 @@ func (a *App) renderDiffPopoutTitleBar(c *ui.Context, title string, topMin, vw, 
 			maxIcon = icons.Minimize2()
 			maxLabel = a.tr.T("diff.popout.restore")
 		}
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 		if uikit.Button(c.Key("diff-popout-maximize"), "", uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.25)).
 			Label(maxLabel).
 			Tooltip(maxLabel).
 			Children(func() {
-				uikit.Icon(c, maxIcon).Size(13, 13)
+				uikit.Icon(maxIcon).Size(13, 13)
 			}).Clicked() {
 			a.toggleDiffPopoutMaximize(topMin, vw, vh)
 		}
@@ -280,12 +289,13 @@ func (a *App) renderDiffPopoutTitleBar(c *ui.Context, title string, topMin, vw, 
 			Label(dockLabel).
 			Tooltip(dockLabel).
 			Children(func() {
-				uikit.Icon(c, icons.X()).Size(13, 13)
+				uikit.Icon(icons.X()).Size(13, 13)
 			}).Clicked() {
 			a.closeDiffPopout()
 		}
 	})
 	if !a.diffPopout.maximized {
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		if dx, dy, ok := titleBar.Dragged(); ok {
 			a.diffPopout.x += dx
 			a.diffPopout.y += dy
@@ -300,36 +310,37 @@ type diffPopoutResizeSpec struct {
 	top     float32
 	width   float32
 	height  float32
-	cursor  ui.Cursor
+	cursor  s.CursorShape
 	resizeL bool
 	resizeR bool
 	resizeT bool
 	resizeB bool
 }
 
-func (a *App) renderDiffPopoutResizeHandles(c *ui.Context, topMin, vw, vh, panelX, panelY, panelW, panelH float32) {
+func (a *App) renderDiffPopoutResizeHandles(topMin, vw, vh, panelX, panelY, panelW, panelH float32) {
 	hs := diffPopoutHandleDim
 	half := diffPopoutHandleHalf
 	edgeW := max(0, panelW-hs)
 	edgeH := max(0, panelH-hs)
 	specs := []diffPopoutResizeSpec{
-		{key: "left", left: -half, top: half, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeL: true},
-		{key: "right", left: panelW - half, top: half, width: hs, height: edgeH, cursor: ui.CursorResizeEW, resizeR: true},
-		{key: "top", left: half, top: -half, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeT: true},
-		{key: "bottom", left: half, top: panelH - half, width: edgeW, height: hs, cursor: ui.CursorResizeNS, resizeB: true},
-		{key: "top-left", left: -half, top: -half, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeL: true, resizeT: true},
-		{key: "top-right", left: panelW - half, top: -half, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeR: true, resizeT: true},
-		{key: "bottom-left", left: -half, top: panelH - half, width: hs, height: hs, cursor: ui.CursorResizeNESW, resizeL: true, resizeB: true},
-		{key: "bottom-right", left: panelW - half, top: panelH - half, width: hs, height: hs, cursor: ui.CursorResizeNWSE, resizeR: true, resizeB: true},
+		{key: "left", left: -half, top: half, width: hs, height: edgeH, cursor: s.CursorResizeEW, resizeL: true},
+		{key: "right", left: panelW - half, top: half, width: hs, height: edgeH, cursor: s.CursorResizeEW, resizeR: true},
+		{key: "top", left: half, top: -half, width: edgeW, height: hs, cursor: s.CursorResizeNS, resizeT: true},
+		{key: "bottom", left: half, top: panelH - half, width: edgeW, height: hs, cursor: s.CursorResizeNS, resizeB: true},
+		{key: "top-left", left: -half, top: -half, width: hs, height: hs, cursor: s.CursorResizeNWSE, resizeL: true, resizeT: true},
+		{key: "top-right", left: panelW - half, top: -half, width: hs, height: hs, cursor: s.CursorResizeNESW, resizeR: true, resizeT: true},
+		{key: "bottom-left", left: -half, top: panelH - half, width: hs, height: hs, cursor: s.CursorResizeNESW, resizeL: true, resizeB: true},
+		{key: "bottom-right", left: panelW - half, top: panelH - half, width: hs, height: hs, cursor: s.CursorResizeNWSE, resizeR: true, resizeB: true},
 	}
 	for _, spec := range specs {
-		handle := ui.Box(c).Key("diff-popout-resize-" + spec.key).
-			Absolute().
-			Left(panelX + spec.left).
-			Top(panelY + spec.top).
-			Width(spec.width).
-			Height(spec.height).
-			Cursor(spec.cursor)
+		// TODO(mygo 1.0): .Left(panelX + spec.left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(panelY + spec.top) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(spec.width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(spec.height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Cursor(spec.cursor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Cursor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		handle := ui.Box().Key("diff-popout-resize-"+spec.key).
+			Style(s.Position(s.Absolute), s.Left(panelX+spec.left), s.Top(panelY+spec.top), s.Width(spec.width), s.Height(spec.height), s.Cursor(spec.cursor))
+		// TODO(mygo 1.0): Dragged is gone: .OnPointer gets the moves of a press on the element (Kind ui.PointerMove, X and Y in its box) wherever the pointer goes; .Draggable(offset, ui.DraggableOptions{…}) moves it with a *ui.Signal[ui.Point]
 		if dx, dy, ok := handle.Dragged(); ok {
 			a.applyDiffPopoutResize(spec, dx, dy, topMin, vw, vh)
 		}

@@ -5,11 +5,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"jjgo/internal/i18n"
+	"jjgo/internal/icons"
+	"jjgo/internal/theme"
 	"jjgo/internal/uikit"
 	"jjgo/internal/uikit/command"
-	"jjgo/internal/icons"
-	"jjgo/internal/i18n"
-	"jjgo/internal/theme"
 )
 
 func (a *App) openCommandPalette() {
@@ -18,13 +18,15 @@ func (a *App) openCommandPalette() {
 	a.cmdPaletteState.Focus()
 }
 
-func (a *App) renderCommandPalette(c *ui.Context) {
+func (a *App) renderCommandPalette() {
+	c := ui.Current()
 	var items []command.Item
 	if a.cmdPaletteOpen {
 		items = a.buildCommandItems(a.activeProject())
 	}
 	title := a.tr.T("palette.title")
 
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	command.CommandDialog(
 		c.Key("global-command-palette"),
 		&a.cmdPaletteOpen,

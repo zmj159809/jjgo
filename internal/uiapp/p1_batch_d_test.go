@@ -30,8 +30,8 @@ func TestClosingFirstTabAmongThreeDoesNotSkipOrDuplicateKeys(t *testing.T) {
 	}
 	a.activeProjectID = "tab-a"
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderProjectTabsInline(c)
+	tt := ui.NewTester(func() {
+		a.renderProjectTabsInline()
 	}, 1280, 120)
 	tt.Frame()
 
@@ -199,8 +199,8 @@ func TestConflictBusyCancelUnblocksResolution(t *testing.T) {
 	defer cancel()
 	p.ConflictUI = conflictUIState{busy: true, cancel: cancel}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		a.renderConflictView(c, p)
+	tt := ui.NewTester(func() {
+		a.renderConflictView(p)
 	}, 1280, 720)
 	tt.Frame()
 	if err := tt.Click(a.tr.T("conflict.cancel")); err != nil {

@@ -7,11 +7,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
+	"jjgo/internal/uikit"
 	"jjgo/internal/workspace"
 )
 
@@ -487,7 +488,8 @@ func partialHunkExcerpt(hunk editor.PatchHunk) string {
 	return strings.Join(lines, "\n")
 }
 
-func (a *App) renderPartialDialog(c *ui.Context) {
+func (a *App) renderPartialDialog() {
+	c := ui.Current()
 	s := &a.partialDlg
 	if !s.open {
 		return
@@ -497,25 +499,32 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("partial-diff"), &s.open, uikit.DialogOptions{
 		Label: a.tr.T("partial.title"),
 	}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(710)
-		uikit.Text(c, a.tr.T("partial.title")).Bold()
+		uikit.Text(a.tr.T("partial.title")).Bold()
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s.batch {
-			ui.Scroll(c.Key("partial-batch-list")).FillWidth().MaxHeight(285).Gap(t.Space(1)).Children(func() {
+			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ScrollView().Key("partial-batch-list").Style(style.Width(style.Fill), style.MaxHeight(285), style.Gap(t.Space(1))).Children(func() {
 				for i, change := range s.changes {
 					uikit.Text(c.Key(fmt.Sprintf("partial-batch-%d", i)), change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 				}
 			})
 		} else {
-			uikit.Text(c, s.change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-			ui.Scroll(c.Key("partial-hunks")).FillWidth().MaxHeight(285).Gap(t.Space(1)).Children(func() {
+			uikit.Text(s.change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.ScrollView().Key("partial-hunks").Style(style.Width(style.Fill), style.MaxHeight(285), style.Gap(t.Space(1))).Children(func() {
 				for i, hunk := range s.change.Patch.Hunks {
-					ui.Column(c.Key(fmt.Sprintf("partial-hunk-%d", i))).FillWidth().Padding(t.Space(1)).Gap(2).Border(1, t.Border).Children(func() {
+					// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Key(fmt.Sprintf("partial-hunk-%d", i)).Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(2), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
 						label := a.tr.Tf("partial.range", hunk.OldStart, hunk.NewStart)
 						hunkState := partialHunkCheckState(s.change, i)
-						ui.CheckboxState(c.Key(fmt.Sprintf("partial-hunk-chk-%d", i)), &hunkState, label).
+						// TODO(mygo 1.0): ui.CheckboxState takes a signal in 1.0, not a pointer: keep hunkState in a *ui.Signal and pass it
+						ui.CheckboxState(&hunkState, label).Key(fmt.Sprintf("partial-hunk-chk-%d", i)).
 							OnChange(func() { setPartialHunkSelected(&s.change, i, hunkState == ui.CheckOn) })
 						hunkAll := i < len(s.change.Selected) && s.change.Selected[i]
 						for j, line := range hunk.Lines {
@@ -527,17 +536,19 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 							if strings.HasPrefix(line, "-") {
 								clr = a.theme.Deleted
 							}
-							ui.Row(c.Key(fmt.Sprintf("partial-line-row-%d-%d", i, j))).FillWidth().Gap(t.Space(1)).PaddingStart(t.Space(2)).AlignItems(ui.Center).Children(func() {
+							// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .PaddingStart(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PaddingStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Row().Key(fmt.Sprintf("partial-line-row-%d-%d", i, j)).Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.PaddingStart(t.Space(2)), style.Align(style.Center)).Children(func() {
 								uikit.Checkbox(c.Key(fmt.Sprintf("partial-line-%d-%d", i, j)), &lineOn, "").
 									OnChange(func() { togglePartialLine(&s.change, i, j) })
-								uikit.Text(c, truncateRunes(line, 180)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(clr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								uikit.Text(truncateRunes(line, 180)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(clr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							})
 						}
 					})
 				}
 			})
 			if selectedLines := partialSelectedLineCount(s.change); selectedLines > 0 {
-				uikit.Text(c, a.tr.Tf("partial.line_count", selectedLines)).TextColor(t.TextMuted)
+				uikit.Text(a.tr.Tf("partial.line_count", selectedLines)).TextColor(style.Palette.TextMuted)
 			}
 			uikit.TextBox(c.Key("partial-message"), &s.change.Message, uikit.TextBoxOptions{}).
 				FillWidth().Placeholder(a.tr.T("partial.message"))
@@ -551,10 +562,11 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 			stale = p.OpID != s.change.OpID
 		}
 		if stale {
-			uikit.Text(c, a.tr.T("partial.stale")).TextColor(t.Danger)
+			uikit.Text(a.tr.T("partial.stale")).TextColor(style.Palette.Danger)
 		}
 		disabled := stale || p.Loading || (!s.batch && !partialFileHasSelection(s.change)) || (s.batch && len(s.changes) == 0)
-		ui.Row(c).FillWidth().Wrap().Justify(ui.End).Gap(t.Space(1)).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(t.Space(1))).Children(func() {
 			uikit.Button(c.Key("partial-cancel"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).
 				OnClick(func() { s.open = false })
 			if !s.batch {
@@ -837,10 +849,10 @@ func (a *App) execRevertSplitChunk(p *ProjectUIState, change jj.PartialChange, o
 }
 
 // tryOptimisticRevertSplitChunk 在全文模式下执行 GoLand 级 0ms 原地单块还原：
-// 1. 纯内存计算还原后全文与剩余补丁（与 jj 局部编辑器字节级一致）；
-// 2. 原地增量更新右侧编辑器与左侧文件树三态勾选，锚定左侧视口位置且保持还原区域展开；
-// 3. 经串行队列调用快速直连 jj restore（生成真实可见的 restore into commit 操作记录，支持逐块 Ctrl+Z），
-//    并在完成后通过无快照 SyncWorkingCopyHead 并行刷新 @ 与最新 op_log。
+//  1. 纯内存计算还原后全文与剩余补丁（与 jj 局部编辑器字节级一致）；
+//  2. 原地增量更新右侧编辑器与左侧文件树三态勾选，锚定左侧视口位置且保持还原区域展开；
+//  3. 经串行队列调用快速直连 jj restore（生成真实可见的 restore into commit 操作记录，支持逐块 Ctrl+Z），
+//     并在完成后通过无快照 SyncWorkingCopyHead 并行刷新 @ 与最新 op_log。
 func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.PartialChange, oldRange [2]int) bool {
 	if p == nil || p.Project == nil || p.Path == "" || p.DiffIgnoreWhitespace {
 		return false

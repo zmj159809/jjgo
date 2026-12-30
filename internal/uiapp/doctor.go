@@ -4,10 +4,11 @@ import (
 	"context"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/uikit"
 )
 
 type doctorUIState struct {
@@ -42,7 +43,8 @@ func (a *App) checkDoctor(p *ProjectUIState) {
 	})
 }
 
-func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
+func (a *App) renderDoctor(p *ProjectUIState) {
+	c := ui.Current()
 	if p == nil {
 		return
 	}
@@ -50,41 +52,49 @@ func (a *App) renderDoctor(c *ui.Context, p *ProjectUIState) {
 	s := &p.DoctorUI
 	title := a.tr.T("doctor.title")
 	// 1. 渲染工具栏诊断胶囊按钮。
-	a.renderDoctorTrigger(c, p, s, title)
+	a.renderDoctorTrigger(p, s, title)
 
 	// 2. 渲染诊断对话框（身份检查与远端快速管理）。
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	uikit.Dialog(c.Key("doctor-dialog"), &s.Open, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
+		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
 		panel.Width(600).Padding(t.Space(3)).Gap(t.Space(2))
-		ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			uikit.Icon(c, icons.ShieldCheck()).Size(17, 17).TextColor(a.theme.SelectedAccent)
-			uikit.Text(c, title).Bold().FontSize(15)
+		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2)), style.Align(style.Center)).Children(func() {
+			uikit.Icon(icons.ShieldCheck()).Size(17, 17).TextColor(a.theme.SelectedAccent)
+			uikit.Text(title).Bold().FontSize(15)
 		})
-		a.renderDoctorIdentitySection(c, p, s)
-		a.renderDoctorRemotesSection(c, p, s)
+		a.renderDoctorIdentitySection(p, s)
+		a.renderDoctorRemotesSection(p, s)
 		if p.StatusErr != "" {
-			uikit.Text(c, p.StatusErr).TextColor(c.Theme().Danger)
+			uikit.Text(p.StatusErr).TextColor(style.Palette.Danger)
 		}
 	})
 }
 
-func (a *App) renderDoctorTrigger(c *ui.Context, p *ProjectUIState, s *doctorUIState, title string) {
+func (a *App) renderDoctorTrigger(p *ProjectUIState, s *doctorUIState, title string) {
+	c := ui.Current()
 	t := c.Theme()
 	label := title
 	unhealthy := s.Identity != nil && !s.Identity.Healthy()
 	if unhealthy {
 		label = a.tr.T("doctor.warning")
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	btn := uikit.Button(c.Key("doctor-open"), "", uikit.ButtonGhost).
 		Height(34).Padding(0, t.Space(2)).
 		Label(label).Tooltip(title)
-	a.styleCapsule(c, btn, barRadius, t.Surface, true).Children(func() {
-		ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
+	a.styleCapsule(btn, barRadius, style.Palette.Surface, true).Children(func() {
+		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
 			if unhealthy {
-				uikit.Icon(c, icons.ShieldAlert()).Size(13, 13).TextColor(t.Warning)
-				uikit.Text(c, label).FontSize(12).TextColor(t.Warning).Bold().SingleLine()
+				uikit.Icon(icons.ShieldAlert()).Size(13, 13).TextColor(style.Palette.Warning)
+				uikit.Text(label).FontSize(12).TextColor(style.Palette.Warning).Bold().SingleLine()
 			} else {
-				uikit.Icon(c, icons.ShieldCheck()).Size(13, 13).TextColor(t.Success)
-				uikit.Text(c, label).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				uikit.Icon(icons.ShieldCheck()).Size(13, 13).TextColor(style.Palette.Success)
+				uikit.Text(label).FontSize(12).TextColor(style.Palette.TextMuted).SingleLine()
 			}
 		})
 	})
@@ -94,31 +104,34 @@ func (a *App) renderDoctorTrigger(c *ui.Context, p *ProjectUIState, s *doctorUIS
 	}
 }
 
-func (a *App) renderDoctorIdentitySection(c *ui.Context, p *ProjectUIState, s *doctorUIState) {
+func (a *App) renderDoctorIdentitySection(p *ProjectUIState, s *doctorUIState) {
+	c := ui.Current()
 	if s.Err != "" {
-		uikit.Text(c, s.Err).TextColor(c.Theme().Danger)
+		uikit.Text(s.Err).TextColor(style.Palette.Danger)
 	}
 	if s.Checking {
-		uikit.Text(c, a.tr.T("status.loading"))
+		uikit.Text(a.tr.T("status.loading"))
 	} else if r := s.Identity; r != nil {
 		if r.Healthy() {
-			uikit.Text(c, a.tr.Tf("doctor.identity", r.Name, r.Email))
+			uikit.Text(a.tr.Tf("doctor.identity", r.Name, r.Email))
 		} else {
 			if r.Name == "" {
-				uikit.Text(c, a.tr.T("doctor.missing_name")).TextColor(c.Theme().Danger)
+				uikit.Text(a.tr.T("doctor.missing_name")).TextColor(style.Palette.Danger)
 			}
 			if r.Email == "" {
-				uikit.Text(c, a.tr.T("doctor.missing_email")).TextColor(c.Theme().Danger)
+				uikit.Text(a.tr.T("doctor.missing_email")).TextColor(style.Palette.Danger)
 			}
 		}
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	if uikit.Button(c.Key("doctor-recheck"), a.tr.T("doctor.recheck"), uikit.ButtonSecondary).Disabled(s.Checking).Clicked() {
 		a.checkDoctor(p)
 	}
 }
 
-func (a *App) renderDoctorRemotesSection(c *ui.Context, p *ProjectUIState, s *doctorUIState) {
-	uikit.Text(c, a.tr.T("doctor.remotes")).Bold()
+func (a *App) renderDoctorRemotesSection(p *ProjectUIState, s *doctorUIState) {
+	c := ui.Current()
+	uikit.Text(a.tr.T("doctor.remotes")).Bold()
 	// 以刷新后的项目快照作为单一事实来源。切勿将过期的选择
 	// 应用到新打开的仓库或已删除的远端。
 	var remote *jj.Remote
@@ -142,23 +155,24 @@ func (a *App) renderDoctorRemotesSection(c *ui.Context, p *ProjectUIState, s *do
 		}
 		s.previous = s.Selected
 	}
+	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	selTrigger, sel := uikit.Select(c.Key("doctor-selector"), &s.Selected)
 	selLabel := s.Selected
 	if selLabel == "" {
 		selLabel = a.tr.T("doctor.new")
 	}
-	selTrigger.FillWidth().Children(func() { uikit.Text(c, selLabel) })
+	selTrigger.FillWidth().Children(func() { uikit.Text(selLabel) })
 	sel.Popup(func(_ ui.Element) {
-		sel.Item("").Children(func() { uikit.Text(c, a.tr.T("doctor.new")) })
+		sel.Item("").Children(func() { uikit.Text(a.tr.T("doctor.new")) })
 		for _, r := range p.Remotes {
-			sel.Item(r.Name).Children(func() { uikit.Text(c, r.Name) })
+			sel.Item(r.Name).Children(func() { uikit.Text(r.Name) })
 		}
 	})
 	uikit.TextBox(c.Key("doctor-name"), &s.Name, uikit.TextBoxOptions{}).Placeholder(a.tr.T("doctor.name")).FillWidth()
 	uikit.TextBox(c.Key("doctor-url"), &s.URL, uikit.TextBoxOptions{}).Placeholder(a.tr.T("doctor.url")).FillWidth()
 	name, url := strings.TrimSpace(s.Name), strings.TrimSpace(s.URL)
 	selected := s.Selected
-	ui.Row(c).FillWidth().Gap(5).Wrap().Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.Gap(5), style.Wrap(true)).Children(func() {
 		if remote == nil {
 			if uikit.Button(c.Key("doctor-add"), a.tr.T("doctor.add"), uikit.ButtonPrimary).Disabled(p.Loading || name == "" || url == "").Clicked() {
 				a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteAdd(ctx, name, url) })

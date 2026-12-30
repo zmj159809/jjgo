@@ -4,10 +4,11 @@ import (
 	"runtime"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"jjgo/internal/uikit"
-	"jjgo/internal/icons"
 	"jjgo/internal/i18n"
+	"jjgo/internal/icons"
+	"jjgo/internal/uikit"
 )
 
 // WindowShellOptions 配置支持系统级背景透传材质的无边框标题栏窗口。
@@ -18,13 +19,13 @@ type WindowShellOptions struct {
 	MinHeight       int
 	StateKey        string
 	Translator      *i18n.Translator
-	Theme           func(*ui.Context) *ui.Theme
-	PaintBackground func(*ui.Context)
-	HeaderLeading   func(*ui.Context)
-	HeaderActions   func(*ui.Context)
-	Content         func(*ui.Context)
+	Theme           func() *ui.Theme
+	PaintBackground func()
+	HeaderLeading   func()
+	HeaderActions   func()
+	Content         func()
 	Toasts          uikit.ToastOptions
-	ToastInset      func(*ui.Context) float32
+	ToastInset      func() float32
 }
 
 type windowShellHost interface {
@@ -38,21 +39,23 @@ type windowShellHost interface {
 
 // WindowShell 负责原生窗口外观、自定义标题栏与 Windows 标题栏按钮渲染。
 type WindowShell struct {
-	window  *mygo.Window
-	host    windowShellHost
-	options WindowShellOptions
+	window    *mygo.Window
+	host      windowShellHost
+	options   WindowShellOptions
+	maximized *ui.Signal[bool]
 }
 
 // NewWindowShell 创建支持背景透传的原生窗口并绑定标题栏视图。
 func NewWindowShell(options WindowShellOptions) *WindowShell {
-	s := newWindowShell(options)
-	s.window = mygo.NewWindow(s.nativeOptions())
-	s.host = s.window
+	sh := newWindowShell(options)
+	sh.window = mygo.NewWindow(sh.nativeOptions())
+	sh.host = sh.window
+	sh.syncMaximized()
 	if runtime.GOOS == "windows" {
-		s.window.OnMaximize(s.refresh)
-		s.window.OnUnmaximize(s.refresh)
+		sh.window.OnMaximize(sh.refresh)
+		sh.window.OnUnmaximize(sh.refresh)
 	}
-	return s
+	return sh
 }
 
 func newWindowShell(o WindowShellOptions) *WindowShell {
@@ -69,7 +72,10 @@ func newWindowShell(o WindowShellOptions) *WindowShell {
 		o.MinHeight = 300
 	}
 	o.Width, o.Height = max(o.Width, o.MinWidth), max(o.Height, o.MinHeight)
-	return &WindowShell{options: o}
+	return &WindowShell{
+		options:   o,
+		maximized: ui.NewSignal(false),
+	}
 }
 
 func initialWindowVibrancy() mygo.Vibrancy {
@@ -83,8 +89,8 @@ func initialWindowVibrancy() mygo.Vibrancy {
 	}
 }
 
-func (s *WindowShell) nativeOptions() mygo.WindowOptions {
-	o := s.options
+func (sh *WindowShell) nativeOptions() mygo.WindowOptions {
+	o := sh.options
 	return mygo.WindowOptions{
 		Title:                o.Title,
 		Width:                o.Width,
@@ -97,128 +103,206 @@ func (s *WindowShell) nativeOptions() mygo.WindowOptions {
 		TrafficLightPosition: &mygo.Point{X: 16, Y: 16},
 		Transparent:          runtime.GOOS == "darwin" || runtime.GOOS == "linux",
 		Vibrancy:             initialWindowVibrancy(),
-		Content:              ui.View(s.View),
+		Content:              ui.View(sh.View),
 	}
 }
 
 // Window 返回底层的 MyGo 原生窗口实例。
-func (s *WindowShell) Window() *mygo.Window { return s.window }
+func (sh *WindowShell) Window() *mygo.Window { return sh.window }
 
-func (s *WindowShell) refresh() {
-	if s.host != nil {
-		s.host.Invalidate()
+func (sh *WindowShell) syncMaximized() {
+	if sh.host != nil && sh.maximized != nil {
+		sh.maximized.Set(sh.host.IsMaximized())
 	}
 }
 
-func (s *WindowShell) currentTitle() string {
-	if s.host != nil {
-		return s.host.Title()
+func (sh *WindowShell) refresh() {
+	sh.syncMaximized()
+	if sh.host != nil {
+		sh.host.Invalidate()
 	}
-	return s.options.Title
 }
 
-func (s *WindowShell) headerTitle(c *ui.Context) {
-	title := s.currentTitle()
+func (sh *WindowShell) currentTitle() string {
+	if sh.host != nil {
+		return sh.host.Title()
+	}
+	return sh.options.Title
+}
+
+func (sh *WindowShell) headerTitle() {
+	title := sh.currentTitle()
 	if title == "" {
-		ui.Spacer(c)
+		ui.Spacer()
 		return
 	}
-	ui.Row(c).Key("header-title").Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Clip().Children(func() {
-		uikit.Text(c, title).Bold().SingleLine().Ellipsis("…")
+	ui.Row().Key("header-title").Style(
+		s.Grow(1),
+		s.MinWidth(0),
+		s.Height(s.Fill),
+		s.Align(s.Center),
+		s.Overflow(s.Clip),
+	).Children(func() {
+		uikit.Text(title).Style(
+			s.FontWeight(s.Bold),
+			s.SingleLine(true),
+			s.Ellipsis("…"),
+		)
 	})
 }
 
-func windowShellHeaderHeight(c *ui.Context) float32 {
-	return max(48, c.TitleBar().Height, c.Theme().Rem(3))
+func windowShellHeaderHeight() float32 {
+	c := ui.Current()
+	return max(48, c.TitleBar().Get().Height, c.Theme().Rem(3))
 }
 
 // View 渲染窗口根背景、自定义可拖拽头部、主内容区与 Toast 通知层。
-func (s *WindowShell) View(c *ui.Context) {
-	if s.options.Theme != nil {
-		c.SetTheme(s.options.Theme(c))
+func (sh *WindowShell) View() {
+	c := ui.Current()
+	sh.syncMaximized()
+	if sh.options.Theme != nil {
+		if t := sh.options.Theme(); t != nil {
+			c.SetTheme(t)
+		}
 	}
-	if s.options.PaintBackground != nil {
-		s.options.PaintBackground(c)
-	} else if c.Vibrancy() && !c.Preferences().ReduceTransparency {
-		c.Root().Background(ui.Transparent)
+	if sh.options.PaintBackground != nil {
+		sh.options.PaintBackground()
 	} else {
-		c.Root().Background(c.Theme().Background)
+		c.Root().Style(s.Dynamic(func() s.Attr {
+			if c.Vibrancy().Get() && !c.Preferences().ReduceTransparency {
+				return s.Background(s.Transparent)
+			}
+			return s.Background(s.Palette.Background)
+		}))
 	}
-	height := windowShellHeaderHeight(c)
-	uikit.WithDialogWindowDrag(c, height, func() {
-		ui.Column(c).Fill().Clip().Children(func() {
-			ui.Column(c).Key("content").Fill().Padding(height, 0, 0, 0).Children(func() {
-				if s.options.Content != nil {
-					s.options.Content(c)
+
+	uikit.WithDialogWindowDragFunc(windowShellHeaderHeight, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
+			ui.Column().Key("content").Style(
+				s.Width(s.Fill),
+				s.Height(s.Fill),
+				s.Dynamic(func() s.Attr {
+					return s.Padding(windowShellHeaderHeight(), 0, 0, 0)
+				}),
+			).Children(func() {
+				if sh.options.Content != nil {
+					sh.options.Content()
 				}
 			})
-			bar := c.TitleBar()
-			leftInset := max(8, bar.Left)
-			if runtime.GOOS == "darwin" && bar.Left > 0 {
-				leftInset += 16
-			}
-			ui.Row(c).Key("header").Absolute().Top(0).Left(0).Right(0).Height(height).
-				Padding(6, max(8, bar.Right), 6, leftInset).AlignItems(ui.Center).DragWindow().Children(func() {
-				if s.options.HeaderLeading != nil {
-					ui.Row(c).Key("header-leading").Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Clip().Children(func() {
-						s.options.HeaderLeading(c)
+
+			ui.Row().Key("header").Style(
+				s.Position(s.Absolute),
+				s.Top(0),
+				s.Left(0),
+				s.Right(0),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr {
+					bar := c.TitleBar().Get()
+					leftInset := max(8, bar.Left)
+					if runtime.GOOS == "darwin" && bar.Left > 0 {
+						leftInset += 16
+					}
+					return s.Of(
+						s.Height(windowShellHeaderHeight()),
+						s.Padding(6, max(8, bar.Right), 6, leftInset),
+					)
+				}),
+			).DragWindow().Children(func() {
+				if sh.options.HeaderLeading != nil {
+					ui.Row().Key("header-leading").Style(
+						s.Grow(1),
+						s.MinWidth(0),
+						s.Height(s.Fill),
+						s.Align(s.Center),
+						s.Overflow(s.Clip),
+					).Children(func() {
+						sh.options.HeaderLeading()
 					})
 				} else {
-					s.headerTitle(c)
+					sh.headerTitle()
 				}
-				if s.options.HeaderActions != nil {
-					ui.Row(c).Key("header-actions").Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
-						s.options.HeaderActions(c)
+				if sh.options.HeaderActions != nil {
+					ui.Row().Key("header-actions").Style(
+						s.NoShrink(true),
+						s.Gap(4),
+						s.Align(s.Center),
+					).Children(func() {
+						sh.options.HeaderActions()
 					})
 				}
 				if runtime.GOOS == "windows" {
-					s.captionButtons(c)
+					sh.captionButtons()
 				}
 			})
 		})
 	})
-	toasts := s.options.Toasts
+
+	toasts := sh.options.Toasts
 	if toasts.Placement.Top() {
-		inset := toasts.Inset
-		if s.options.ToastInset != nil {
-			inset = s.options.ToastInset(c)
+		baseInset := toasts.Inset
+		insetFn := sh.options.ToastInset
+		toasts.InsetFunc = func() float32 {
+			inset := baseInset
+			if insetFn != nil {
+				inset = insetFn()
+			}
+			return inset + windowShellHeaderHeight()
 		}
-		toasts.Inset = inset + height
 	}
-	uikit.Toasts(c, toasts)
+	uikit.Toasts(toasts)
 }
 
-func (s *WindowShell) captionLabel(key, fallback string) string {
-	if s.options.Translator != nil {
-		if text := s.options.Translator.T(key); text != "" && text != key {
+func (sh *WindowShell) captionLabel(key, fallback string) string {
+	if sh.options.Translator != nil {
+		if text := sh.options.Translator.T(key); text != "" && text != key {
 			return text
 		}
 	}
 	return fallback
 }
 
-func windowCaptionButton(c *ui.Context, key string, icon *ui.SVG, name string) ui.Element {
-	size := max(32, c.Theme().Rem(2))
-	return uikit.Button(c.Key(key), "", uikit.ButtonGhost).Label(name).Size(size, size).Padding(0).Children(func() {
-		uikit.Icon(c, icon).Size(c.Theme().Rem(.875), c.Theme().Rem(.875))
+func windowCaptionButton(key string, icon *ui.SVG, name string) ui.Element {
+	c := ui.Current()
+	return uikit.Button("", uikit.ButtonGhost).Key(key).Label(name).Style(
+		s.Dynamic(func() s.Attr {
+			size := max(32, c.Theme().Rem(2))
+			return s.Of(s.Width(size), s.Height(size), s.Padding(0))
+		}),
+	).Children(func() {
+		uikit.Icon(icon).Style(s.Dynamic(func() s.Attr {
+			dim := c.Theme().Rem(.875)
+			return s.Of(s.Width(dim), s.Height(dim))
+		}))
 	})
 }
 
-func (s *WindowShell) captionButtons(c *ui.Context) {
-	w := s.host
-	ui.Row(c).Key("window-controls").Shrink(0).Gap(4).Children(func() {
-		if windowCaptionButton(c, "window-minimize", icons.Minus(), s.captionLabel("window.minimize", "Minimize")).Clicked() && w != nil {
-			w.Minimize()
-		}
-		icon, name := icons.Square(), s.captionLabel("window.maximize", "Maximize")
-		if w != nil && w.IsMaximized() {
-			icon, name = icons.Copy(), s.captionLabel("window.restore", "Restore")
-		}
-		if windowCaptionButton(c, "window-maximize", icon, name).MaximizeButton().Clicked() && w != nil {
-			w.ToggleMaximize()
-		}
-		if windowCaptionButton(c, "window-close", icons.X(), s.captionLabel("window.close", "Close")).Clicked() && w != nil {
-			w.Close()
-		}
+func (sh *WindowShell) captionButtons() {
+	w := sh.host
+	ui.Row().Key("window-controls").Style(s.NoShrink(true), s.Gap(4)).Children(func() {
+		windowCaptionButton("window-minimize", icons.Minus(), sh.captionLabel("window.minimize", "Minimize")).
+			OnClick(func() {
+				if w != nil {
+					w.Minimize()
+				}
+			})
+		ui.DynamicOn(sh.maximized.Get, func(maxed bool) {
+			icon, name := icons.Square(), sh.captionLabel("window.maximize", "Maximize")
+			if maxed {
+				icon, name = icons.Copy(), sh.captionLabel("window.restore", "Restore")
+			}
+			windowCaptionButton("window-maximize", icon, name).MaximizeButton().
+				OnClick(func() {
+					if w != nil {
+						w.ToggleMaximize()
+						sh.syncMaximized()
+					}
+				})
+		})
+		windowCaptionButton("window-close", icons.X(), sh.captionLabel("window.close", "Close")).
+			OnClick(func() {
+				if w != nil {
+					w.Close()
+				}
+			})
 	})
 }

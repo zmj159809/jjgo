@@ -74,9 +74,9 @@ func TestCaptureWorkspaceTracking(t *testing.T) {
 	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1}
 	project.BrowserTree.Open.Add("src")
 	const width, height = 480, 546
-	tester := ui.NewTester(func(ctx *ui.Context) {
+	tester := ui.NewTester(func() {
 		app.loadWorkspaceFileTree(project, false)
-		app.renderWorkspaceFileSidebar(ctx, project)
+		app.renderWorkspaceFileSidebar(project)
 	}, width, height)
 	tester.SetZoom(1.5)
 	waitUntil(t, tester, queue, "expanded workspace tree", func() bool { return tester.HasText("main.go") })

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/config"
@@ -340,7 +341,7 @@ func TestLogListUsesTranslucentSelectionColor(t *testing.T) {
 		{ChangeID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ChangeIDShort: "bb", CommitID: "2222222222222222222222222222222222222222", Description: "base"},
 	})
 	tt.Frame()
-	if p.LogList.SelectionColor == ui.Transparent || p.LogList.SelectionColor != app.theme.UI.Selection {
+	if p.LogList.SelectionColor == s.Transparent || p.LogList.SelectionColor != app.theme.UI.Selection {
 		t.Fatalf("expected LogList.SelectionColor = theme Selection (%+v), got %+v", app.theme.UI.Selection, p.LogList.SelectionColor)
 	}
 	if p.LogList.SelectionColor.A >= 200 {
@@ -368,7 +369,7 @@ func TestImmutableRowVisualDistinction(t *testing.T) {
 
 		_, _, mSelS, _ := app.logRowColors(mut, true)
 		iSelP, _, iSelS, iSelM := app.logRowColors(imm, true)
-		if iSelS == mSelS || iSelP == app.theme.SelectedAccent || iSelM == ui.Transparent {
+		if iSelS == mSelS || iSelP == app.theme.SelectedAccent || iSelM == s.Transparent {
 			t.Fatalf("theme %s: expected selected immutable row to stay muted yet legible", tid)
 		}
 	}
