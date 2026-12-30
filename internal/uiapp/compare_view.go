@@ -390,16 +390,8 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 		Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
 		uikit.Icon(c, icons.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
 		uikit.Text(c, a.tr.T("compare.from")).Bold().FontSize(12)
-		ui.Column(c).Key("cmp-from-wrap").Width(220).Children(func() {
-			inp := uikit.TextBox(c, &p.CompareFromInput, uikit.TextBoxOptions{}).
-				Placeholder(a.tr.T("compare.from_placeholder")).FillWidth()
-			if inp.Submitted() {
-				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
-				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
-				a.runCompare(p, fromTarget, toTarget)
-			}
-		})
-		a.renderComparePickerMenu(c, p, "cmp-pick-from", a.tr.T("compare.pick_from"),
+		a.renderCompareRevCombobox(c, p, "cmp-from-wrap", &p.CompareFromInput, a.tr.T("compare.from_placeholder"),
+			"cmp-pick-from", a.tr.T("compare.pick_from"),
 			&p.CompareFromPickerOpen, &p.CompareToPickerOpen, &p.CompareFromPickerState, func(rev string) {
 				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
 				a.runCompare(p, rev, toTarget)
@@ -413,16 +405,8 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 		}
 
 		uikit.Text(c, a.tr.T("compare.to")).Bold().FontSize(12)
-		ui.Column(c).Key("cmp-to-wrap").Width(220).Children(func() {
-			inp := uikit.TextBox(c, &p.CompareToInput, uikit.TextBoxOptions{}).
-				Placeholder(a.tr.T("compare.to_placeholder")).FillWidth()
-			if inp.Submitted() {
-				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
-				toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
-				a.runCompare(p, fromTarget, toTarget)
-			}
-		})
-		a.renderComparePickerMenu(c, p, "cmp-pick-to", a.tr.T("compare.pick_to"),
+		a.renderCompareRevCombobox(c, p, "cmp-to-wrap", &p.CompareToInput, a.tr.T("compare.to_placeholder"),
+			"cmp-pick-to", a.tr.T("compare.pick_to"),
 			&p.CompareToPickerOpen, &p.CompareFromPickerOpen, &p.CompareToPickerState, func(rev string) {
 				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
 				a.runCompare(p, fromTarget, rev)
@@ -554,30 +538,47 @@ func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, ro
 	})
 }
 
-func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key, label string, open, otherOpen *bool, state *command.State, onPick func(string)) {
+func (a *App) renderCompareRevCombobox(c *ui.Context, p *ProjectUIState, wrapKey string, value *string, placeholder, pickerKey, pickerLabel string, open, otherOpen *bool, state *command.State, onPick func(string)) {
 	t := c.Theme()
-	btn := uikit.Button(c.Key(key), "", uikit.ButtonGhost).
-		Padding(t.Space(0.75), t.Space(1)).
-		Label(label).
-		Tooltip(label).
-		Children(func() {
-			uikit.Icon(c, icons.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
-		})
-	if btn.Clicked() {
-		*open = !*open
-		if *open {
-			if otherOpen != nil {
-				*otherOpen = false
+	var inp ui.Element
+	wrap := ui.Row(c.Key(wrapKey)).Width(228).AlignItems(ui.Center).
+		Padding(0, t.Space(1), 0, t.Space(2.5)).Gap(t.Space(1)).
+		Radius(t.Radius).Background(t.Background).Border(1, t.Border)
+	wrap.Children(func() {
+		inp = ui.TextInputBase(c.Key("input"), value).
+			Grow(1).MinWidth(0).Padding(t.Space(1.5), 0).
+			FocusRing(false).Placeholder(placeholder)
+		btn := uikit.Button(c.Key(pickerKey), "", uikit.ButtonGhost).
+			Size(24, 24).Padding(0).Center().Radius(max(t.Radius-4, 4)).
+			Label(pickerLabel).
+			Tooltip(pickerLabel).
+			Children(func() {
+				uikit.Icon(c, icons.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
+			})
+		if btn.Clicked() {
+			*open = !*open
+			if *open {
+				if otherOpen != nil {
+					*otherOpen = false
+				}
+				state.Query = ""
+				state.Focus()
+				a.ensureCompareAllRevisions(p)
 			}
-			state.Query = ""
-			state.Focus()
-			a.ensureCompareAllRevisions(p)
 		}
+	})
+	if inp.Focused() || (open != nil && *open) {
+		wrap.Border(1.5, t.Focus)
 	}
-	uikit.Popover(c.Key(key+"-popover"), btn, open, func(panel ui.Element) {
+	if inp.Submitted() {
+		fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
+		toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
+		a.runCompare(p, fromTarget, toTarget)
+	}
+	uikit.Popover(c.Key(pickerKey+"-popover"), wrap, open, func(panel ui.Element) {
 		panel.Width(460).Height(380).Padding(0).Gap(0).Clip()
 		items, lookup := a.buildComparePickerItems(p)
-		command.CommandView(c.Key(key+"-cmd"), state, items, command.Options{
+		command.CommandView(c.Key(pickerKey+"-cmd"), state, items, command.Options{
 			SearchLabel: a.tr.T("compare.picker_search"),
 			Placeholder: a.tr.T("compare.picker_placeholder"),
 			Loading:     p.CompareAllRevsLoading && len(p.CompareAllRevs) == 0,
