@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 )
 
 const (
@@ -162,9 +162,9 @@ func (a *App) diffPopoutTitle(p *ProjectUIState, target previewTarget) string {
 func (a *App) renderDockedOutPlaceholder(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("diff-popped-out-placeholder").Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
-		components.Icon(c, lucide.PictureInPicture2()).Size(28, 28).TextColor(t.TextMuted)
-		components.Text(c, a.tr.T("diff.popped_out_notice")).TextColor(t.TextMuted)
-		if components.Button(c.Key("diff-dock-back"), a.tr.T("diff.dock_back"), components.ButtonPrimary).Clicked() {
+		uikit.Icon(c, icons.PictureInPicture2()).Size(28, 28).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("diff.popped_out_notice")).TextColor(t.TextMuted)
+		if uikit.Button(c.Key("diff-dock-back"), a.tr.T("diff.dock_back"), uikit.ButtonPrimary).Clicked() {
 			a.closeDiffPopout()
 		}
 	})
@@ -207,7 +207,7 @@ func (a *App) renderDiffPopoutOverlay(c *ui.Context) {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Children(func() {
 				if p == nil || !target.ok {
 					ui.Column(c).Key("diff-popout-empty").Fill().Center().Padding(t.Space(4)).Children(func() {
-						components.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
+						uikit.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
 					})
 					return
 				}
@@ -255,32 +255,32 @@ func (a *App) renderDiffPopoutTitleBar(c *ui.Context, title string, topMin, vw, 
 		titleBar = titleBar.Cursor(ui.CursorMove)
 	}
 	titleBar.Children(func() {
-		components.Icon(c, lucide.PictureInPicture2()).Size(14, 14).TextColor(t.TextMuted)
-		components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		uikit.Icon(c, icons.PictureInPicture2()).Size(14, 14).TextColor(t.TextMuted)
+		uikit.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 
-		maxIcon := lucide.Maximize2()
+		maxIcon := icons.Maximize2()
 		maxLabel := a.tr.T("diff.popout.maximize")
 		if a.diffPopout.maximized {
-			maxIcon = lucide.Minimize2()
+			maxIcon = icons.Minimize2()
 			maxLabel = a.tr.T("diff.popout.restore")
 		}
-		if components.Button(c.Key("diff-popout-maximize"), "", components.ButtonGhost).
+		if uikit.Button(c.Key("diff-popout-maximize"), "", uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.25)).
 			Label(maxLabel).
 			Tooltip(maxLabel).
 			Children(func() {
-				components.Icon(c, maxIcon).Size(13, 13)
+				uikit.Icon(c, maxIcon).Size(13, 13)
 			}).Clicked() {
 			a.toggleDiffPopoutMaximize(topMin, vw, vh)
 		}
 
 		dockLabel := a.tr.T("diff.dock_back")
-		if components.Button(c.Key("diff-popout-dock"), "", components.ButtonGhost).
+		if uikit.Button(c.Key("diff-popout-dock"), "", uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.25)).
 			Label(dockLabel).
 			Tooltip(dockLabel).
 			Children(func() {
-				components.Icon(c, lucide.X()).Size(13, 13)
+				uikit.Icon(c, icons.X()).Size(13, 13)
 			}).Clicked() {
 			a.closeDiffPopout()
 		}

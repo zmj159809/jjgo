@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	gh "jjgo/internal/github"
 )
@@ -178,10 +178,10 @@ func (a *App) saveGitHubPAT(forget bool) {
 func (a *App) renderGitHubImportDialog(c *ui.Context) {
 	s := &a.importUI
 	t := a.tr.T
-	components.Dialog(c.Key("github-import-dialog"), &s.open, components.DialogOptions{Label: t("gh.launch"), DisableEscapeClose: true, DisableBackdropClose: true}, func(_ ui.Element) {
-		components.Text(c, t("gh.launch")).Bold()
+	uikit.Dialog(c.Key("github-import-dialog"), &s.open, uikit.DialogOptions{Label: t("gh.launch"), DisableEscapeClose: true, DisableBackdropClose: true}, func(_ ui.Element) {
+		uikit.Text(c, t("gh.launch")).Bold()
 		button := func(key, label string, disabled bool, action func()) {
-			components.Button(c.Key("gh-"+key), label, components.ButtonSecondary).Disabled(disabled).OnClick(action)
+			uikit.Button(c.Key("gh-"+key), label, uikit.ButtonSecondary).Disabled(disabled).OnClick(action)
 		}
 		ui.TextInput(c.Key("gh-source"), &s.source).Label(t("gh.source")).Placeholder(t("gh.source")).FillWidth().ReadOnly(s.busy)
 		ui.Row(c).FillWidth().Gap(6).Children(func() {
@@ -212,16 +212,16 @@ func (a *App) renderGitHubImportDialog(c *ui.Context) {
 			})
 			ui.Row(c).Gap(5).Children(func() {
 				button("previous", "‹", s.busy || s.page < 2 || s.query != s.listedQuery, func() { a.startGitHub(true, s.page-1) })
-				components.Text(c, fmt.Sprint(s.page))
+				uikit.Text(c, fmt.Sprint(s.page))
 				button("next", "›", s.busy || !s.next || s.query != s.listedQuery, func() { a.startGitHub(true, s.page+1) })
 			})
 		}
 		if s.notice != "" {
-			components.Text(c, s.notice)
+			uikit.Text(c, s.notice)
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(6).Children(func() {
 			button("cancel", t("dialog.cancel"), false, a.cancelGitHubImport)
-			components.Button(c.Key("gh-clone"), t("gh.clone"), components.ButtonPrimary).Disabled(s.busy || s.source == "" || s.parent == "").OnClick(func() { a.startGitHub(false, 0) })
+			uikit.Button(c.Key("gh-clone"), t("gh.clone"), uikit.ButtonPrimary).Disabled(s.busy || s.source == "" || s.parent == "").OnClick(func() { a.startGitHub(false, 0) })
 		})
 	})
 }

@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -153,13 +153,13 @@ func (a *App) runPushDryRun(p *ProjectUIState) {
 func (a *App) renderPushDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.push.title")
-	components.Dialog(c.Key("push-dialog"), &a.pushDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("push-dialog"), &a.pushDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(560)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.CloudUpload()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.CloudUpload()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.pushDlg.ProjectID, &a.pushDlg.Open)
@@ -194,40 +194,40 @@ func (a *App) renderPushDialog(c *ui.Context) {
 func (a *App) renderPushRemoteSelector(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		components.Text(c, a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.push.remote_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Spacer(c)
-		if components.Button(c.Key("push-manage-remotes"), a.tr.T("remotes.manage"), components.ButtonOutline).
+		if uikit.Button(c.Key("push-manage-remotes"), a.tr.T("remotes.manage"), uikit.ButtonOutline).
 			Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
 			a.pushDlg.Open = false
 			a.openRemotesDialog(p)
 		}
 	})
-	remoteSel := components.Select(c.Key("push-remote-select"), &a.pushDlg.Remote)
+	remoteSelTrigger, remoteSel := uikit.Select(c.Key("push-remote-select"), &a.pushDlg.Remote)
 	remoteLabel := a.pushDlg.Remote
 	if remoteLabel == "" {
 		remoteLabel = a.tr.T("dialog.push.remote_default")
 	}
-	remoteSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, remoteLabel).SingleLine()
+	remoteSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, remoteLabel).SingleLine()
 	})
 	remoteSel.Popup(func(_ ui.Element) {
 		defItem := remoteSel.Item("")
-		defItem.Children(func() { components.Text(c, a.tr.T("dialog.push.remote_default")).SingleLine() })
+		defItem.Children(func() { uikit.Text(c, a.tr.T("dialog.push.remote_default")).SingleLine() })
 		for _, rm := range p.Remotes {
 			item := remoteSel.Item(rm.Name)
 			label := rm.Name + " (" + rm.URL + ")"
-			item.Children(func() { components.Text(c, label).SingleLine().Ellipsis("…") })
+			item.Children(func() { uikit.Text(c, label).SingleLine().Ellipsis("…") })
 		}
 	})
-	if remoteSel.Trigger.Changed() {
+	if remoteSelTrigger.Changed() {
 		a.runPushDryRun(p)
 	}
 }
 
 func (a *App) renderPushScopeSelector(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.push.mode_label")).FontSize(12).TextColor(t.TextMuted)
-	scopeSel := components.Select(c.Key("push-scope-select"), &a.pushDlg.Scope)
+	uikit.Text(c, a.tr.T("dialog.push.mode_label")).FontSize(12).TextColor(t.TextMuted)
+	scopeSelTrigger, scopeSel := uikit.Select(c.Key("push-scope-select"), &a.pushDlg.Scope)
 	scopeLabel := func(s string) string {
 		switch s {
 		case "all":
@@ -242,23 +242,23 @@ func (a *App) renderPushScopeSelector(c *ui.Context, p *ProjectUIState) {
 			return a.tr.T("dialog.push.mode_tracked")
 		}
 	}
-	scopeSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, scopeLabel(a.pushDlg.Scope)).SingleLine()
+	scopeSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, scopeLabel(a.pushDlg.Scope)).SingleLine()
 	})
 	scopeSel.Popup(func(_ ui.Element) {
 		for _, sc := range []string{"tracked", "all", "bookmarks", "tags", "deleted"} {
 			item := scopeSel.Item(sc)
-			item.Children(func() { components.Text(c, scopeLabel(sc)).SingleLine() })
+			item.Children(func() { uikit.Text(c, scopeLabel(sc)).SingleLine() })
 		}
 	})
-	if scopeSel.Trigger.Changed() {
+	if scopeSelTrigger.Changed() {
 		a.runPushDryRun(p)
 	}
 }
 
 func (a *App) renderPushBookmarksPicker(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.push.bookmarks_label")).FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.T("dialog.push.bookmarks_label")).FontSize(12).TextColor(t.TextMuted)
 	ui.Scroll(c).FillWidth().Height(96).Padding(t.Space(1.5)).Gap(t.Space(1)).
 		Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 		for i := range a.pushDlg.Bookmarks {
@@ -267,7 +267,7 @@ func (a *App) renderPushBookmarksPicker(c *ui.Context, p *ProjectUIState) {
 			if item.Deleted {
 				label += " (" + a.tr.T("refs.deleted_local") + ")"
 			}
-			if components.Checkbox(c.Key("push-bm-"+item.Name), &item.Checked, label).Changed() {
+			if uikit.Checkbox(c.Key("push-bm-"+item.Name), &item.Checked, label).Changed() {
 				a.runPushDryRun(p)
 			}
 		}
@@ -277,16 +277,16 @@ func (a *App) renderPushBookmarksPicker(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-		components.Text(c, a.tr.T("dialog.push.tags_label")).FontSize(12).TextColor(t.TextMuted).Grow(1)
+		uikit.Text(c, a.tr.T("dialog.push.tags_label")).FontSize(12).TextColor(t.TextMuted).Grow(1)
 		if len(a.pushDlg.Tags) > 1 {
-			if components.Button(c.Key("push-tags-sel-all"), a.tr.T("wc.select_all"), components.ButtonGhost).
+			if uikit.Button(c.Key("push-tags-sel-all"), a.tr.T("wc.select_all"), uikit.ButtonGhost).
 				Padding(t.Space(0.25), t.Space(1)).Clicked() {
 				for i := range a.pushDlg.Tags {
 					a.pushDlg.Tags[i].Checked = true
 				}
 				a.runPushDryRun(p)
 			}
-			if components.Button(c.Key("push-tags-sel-none"), a.tr.T("wc.select_none"), components.ButtonGhost).
+			if uikit.Button(c.Key("push-tags-sel-none"), a.tr.T("wc.select_none"), uikit.ButtonGhost).
 				Padding(t.Space(0.25), t.Space(1)).Clicked() {
 				for i := range a.pushDlg.Tags {
 					a.pushDlg.Tags[i].Checked = false
@@ -298,7 +298,7 @@ func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 	ui.Scroll(c).FillWidth().Height(96).Padding(t.Space(1.5)).Gap(t.Space(1)).
 		Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 		if len(a.pushDlg.Tags) == 0 {
-			components.Text(c, a.tr.T("dialog.push.tags_empty")).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("dialog.push.tags_empty")).FontSize(12).TextColor(t.TextMuted)
 			return
 		}
 		for i := range a.pushDlg.Tags {
@@ -307,7 +307,7 @@ func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 			if item.Deleted {
 				label += " (" + a.tr.T("refs.deleted_local") + ")"
 			}
-			if components.Checkbox(c.Key("push-tag-"+item.Name), &item.Checked, label).Changed() {
+			if uikit.Checkbox(c.Key("push-tag-"+item.Name), &item.Checked, label).Changed() {
 				a.runPushDryRun(p)
 			}
 		}
@@ -316,18 +316,18 @@ func (a *App) renderPushTagsPicker(c *ui.Context, p *ProjectUIState) {
 
 func (a *App) renderPushOptionsAndPreview(c *ui.Context, p *ProjectUIState, cmdPreview string, needsReviewRemote bool) {
 	t := c.Theme()
-	components.Checkbox(c.Key("push-allow-empty"), &a.pushDlg.AllowEmptyDescription, a.tr.T("dialog.push.allow_empty_desc"))
-	components.Checkbox(c.Key("push-allow-conflicts"), &a.pushDlg.AllowConflicts, a.tr.T("dialog.push.allow_conflicts"))
-	components.Checkbox(c.Key("push-allow-private"), &a.pushDlg.AllowPrivate, a.tr.T("dialog.push.allow_private"))
-	components.Checkbox(c.Key("push-sync-reviews"), &a.pushDlg.SyncReviews, a.tr.T("dialog.push.sync_reviews"))
+	uikit.Checkbox(c.Key("push-allow-empty"), &a.pushDlg.AllowEmptyDescription, a.tr.T("dialog.push.allow_empty_desc"))
+	uikit.Checkbox(c.Key("push-allow-conflicts"), &a.pushDlg.AllowConflicts, a.tr.T("dialog.push.allow_conflicts"))
+	uikit.Checkbox(c.Key("push-allow-private"), &a.pushDlg.AllowPrivate, a.tr.T("dialog.push.allow_private"))
+	uikit.Checkbox(c.Key("push-sync-reviews"), &a.pushDlg.SyncReviews, a.tr.T("dialog.push.sync_reviews"))
 	if needsReviewRemote {
-		components.Text(c, a.tr.T("dialog.push.review_remote_required")).FontSize(12).TextColor(t.Warning).FillWidth()
+		uikit.Text(c, a.tr.T("dialog.push.review_remote_required")).FontSize(12).TextColor(t.Warning).FillWidth()
 	}
 
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-		components.Text(c, a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
+		uikit.Text(c, a.tr.T("dialog.push.preview_label")).Bold().FontSize(12)
 		ui.Spacer(c)
-		if components.Button(c.Key("push-refresh-preview"), a.tr.T("dialog.push.refresh_preview"), components.ButtonOutline).
+		if uikit.Button(c.Key("push-refresh-preview"), a.tr.T("dialog.push.refresh_preview"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(2)).Disabled(a.pushDlg.DryRunLoading).Clicked() {
 			a.runPushDryRun(p)
 		}
@@ -335,32 +335,32 @@ func (a *App) renderPushOptionsAndPreview(c *ui.Context, p *ProjectUIState, cmdP
 	ui.Scroll(c).FillWidth().Height(120).Padding(t.Space(2)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
 		switch {
 		case a.pushDlg.DryRunLoading:
-			components.Text(c, a.tr.T("dialog.push.preview_loading")).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, a.tr.T("dialog.push.preview_loading")).TextColor(a.theme.SelectedAccent)
 		case a.pushDlg.DryRunErr != "":
-			components.Text(c, a.pushDlg.DryRunErr).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, a.pushDlg.DryRunErr).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Danger)
 		case strings.TrimSpace(a.pushDlg.DryRunOut) == "":
-			components.Text(c, a.tr.T("dialog.push.preview_empty")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("dialog.push.preview_empty")).TextColor(t.TextMuted)
 		default:
-			components.Text(c, a.pushDlg.DryRunOut).Font(a.theme.MonoFont.Family).FontSize(12)
+			uikit.Text(c, a.pushDlg.DryRunOut).Font(a.theme.MonoFont.Family).FontSize(12)
 		}
 	})
 
 	ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-		components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 	})
 }
 
 func (a *App) renderPushDialogFooter(c *ui.Context, p *ProjectUIState, execOpts jj.GitPushOptions, cmdPreview string, needsReviewRemote bool) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-		if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+		if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 			a.pushDlg.Open = false
 			a.cancelPushDryRun()
 		}
 		canPush := !p.Loading && !p.ReviewBusy && !a.pushDlg.DryRunLoading && !needsReviewRemote &&
 			(a.pushDlg.Scope != "bookmarks" || len(execOpts.Bookmarks) > 0) &&
 			(a.pushDlg.Scope != "tags" || len(execOpts.Tags) > 0)
-		if components.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), components.ButtonPrimary).
+		if uikit.Button(c.Key("push-confirm-btn"), a.tr.T("dialog.push.confirm"), uikit.ButtonPrimary).
 			Disabled(!canPush).Clicked() && canPush {
 			syncRev := a.pushDlg.SyncReviews
 			hasDeletion := execOpts.Deleted || strings.Contains(a.pushDlg.DryRunOut, "Delete ") || strings.Contains(strings.ToLower(a.pushDlg.DryRunOut), "delete")

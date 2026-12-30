@@ -9,8 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/preview"
 )
@@ -374,17 +374,17 @@ func (a *App) renderPreviewHeaderEx(c *ui.Context, p *ProjectUIState, beforeRev,
 
 func (a *App) renderPreviewHeaderTitle(c *ui.Context, p *ProjectUIState, afterRev, selectedFile string, readOnly bool) {
 	t := c.Theme()
-	components.Icon(c, lucide.FileText()).Size(14, 14).TextColor(t.TextMuted)
+	uikit.Icon(c, icons.FileText()).Size(14, 14).TextColor(t.TextMuted)
 	title := a.tr.T("diff.select_file")
 	if selectedFile != "" {
 		title = selectedFile
 	}
-	components.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+	uikit.Text(c, title).SingleLine().Ellipsis("…").Grow(1).MinWidth(116)
 
 	if readOnly && selectedFile != "" {
-		components.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), components.BadgeOptions{})
+		uikit.Badge(c.Key("diff-readonly-badge"), a.tr.T("diff.readonly_badge"), uikit.BadgeOptions{})
 		if p.WorkingCopy != nil && afterRev == p.WorkingCopy.CommitID {
-			if components.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), components.ButtonOutline).
+			if uikit.Button(c.Key("diff-open-in-wc"), a.tr.T("diff.open_in_wc"), uikit.ButtonOutline).
 				Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 				p.WCSelectedFile = selectedFile
 				a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, selectedFile)
@@ -398,11 +398,11 @@ func (a *App) renderPreviewModeToggle(c *ui.Context, p *ProjectUIState, beforeRe
 	t := c.Theme()
 	ui.Row(c).Key("preview-mode-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 		modeBtn := func(key string, m PreviewMode, label string) {
-			variant := components.ButtonOutline
+			variant := uikit.ButtonOutline
 			if mode == m {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			if components.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
+			if uikit.Button(c.Key(key), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 				a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
 			}
 		}
@@ -418,10 +418,10 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 	if added > 0 || deleted > 0 {
 		ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 			if added > 0 {
-				components.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+				uikit.Text(c, fmt.Sprintf("+%d", added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
 			}
 			if deleted > 0 {
-				components.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+				uikit.Text(c, fmt.Sprintf("-%d", deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
 			}
 		})
 	}
@@ -433,31 +433,31 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 		badgeKey = "diff.chunk_count"
 	}
 	if chunkCount > 0 {
-		components.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
-		if components.Button(c, a.tr.T("diff.prev_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		uikit.Badge(c.Key("diff-hunk-badge"), a.tr.Tf(badgeKey, chunkCount))
+		if uikit.Button(c, a.tr.T("diff.prev_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.stepDiffHunk(p, -1)
 		}
-		if components.Button(c, a.tr.T("diff.next_hunk"), components.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(c, a.tr.T("diff.next_hunk"), uikit.ButtonGhost).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.stepDiffHunk(p, 1)
 		}
 	}
 
 	// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
 	if len(p.DiffAnnotations.source.patch.Hunks) > 0 {
-		blameVar := components.ButtonOutline
+		blameVar := uikit.ButtonOutline
 		blameTip := a.tr.T("diff.annotate.show")
 		if p.DiffAnnotations.shown {
-			blameVar = components.ButtonSecondary
+			blameVar = uikit.ButtonSecondary
 			blameTip = a.tr.T("diff.annotate.hide")
 		}
-		blameBtn := components.Button(c.Key("diff-blame-toggle"), "", blameVar).
+		blameBtn := uikit.Button(c.Key("diff-blame-toggle"), "", blameVar).
 			Padding(t.Space(0.75), t.Space(1.5)).
 			Label(a.tr.T("diff.blame")).
 			Tooltip(blameTip).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.Clock3()).Size(13, 13)
-					components.Text(c, a.tr.T("diff.blame")).FontSize(12)
+					uikit.Icon(c, icons.Clock3()).Size(13, 13)
+					uikit.Text(c, a.tr.T("diff.blame")).FontSize(12)
 				})
 			})
 		a.attachDiffAnnotationsMenu(blameBtn, p)
@@ -469,19 +469,19 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 	if p.DiffLayout == editor.DiffSplit && p.SplitDiff.hasCollapsibleGaps() {
 		allExp := p.SplitDiff.allGapsExpanded()
 		foldLabel := a.tr.T("diff.expand_all")
-		foldIcon := lucide.UnfoldVertical()
+		foldIcon := icons.UnfoldVertical()
 		if allExp {
 			foldLabel = a.tr.T("diff.collapse_all")
-			foldIcon = lucide.FoldVertical()
+			foldIcon = icons.FoldVertical()
 		}
-		if components.Button(c.Key("diff-fold-toggle"), "", components.ButtonGhost).
+		if uikit.Button(c.Key("diff-fold-toggle"), "", uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.5)).
 			Label(foldLabel).
 			Tooltip(foldLabel).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, foldIcon).Size(13, 13)
-					components.Text(c, foldLabel).FontSize(12)
+					uikit.Icon(c, foldIcon).Size(13, 13)
+					uikit.Text(c, foldLabel).FontSize(12)
 				})
 			}).Clicked() {
 			p.SplitDiff.setAllGapsExpanded(!allExp)
@@ -489,14 +489,14 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 	}
 
 	if !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil {
-		components.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), components.ButtonOutline).
+		uikit.Button(c.Key("select-diff-hunks"), a.tr.T("partial.open"), uikit.ButtonOutline).
 			Padding(t.Space(0.75), t.Space(1.5)).
 			Disabled(p.Loading).
 			OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
 	}
 	if !readOnly {
 		if count := a.partialSelectionCount(p.ID); count > 0 {
-			components.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.actions_short", count), components.ButtonPrimary).
+			uikit.Button(c.Key("apply-multifile-hunks"), a.tr.Tf("partial.actions_short", count), uikit.ButtonPrimary).
 				Padding(t.Space(0.75), t.Space(1.5)).
 				Disabled(p.Loading).
 				OnClick(func() { a.openPartialBatchDialog(p) })
@@ -506,11 +506,11 @@ func (a *App) renderPreviewDiffMetaControls(c *ui.Context, p *ProjectUIState, af
 
 func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange bool) {
 	t := c.Theme()
-	wsVar := components.ButtonOutline
+	wsVar := uikit.ButtonOutline
 	if p.DiffIgnoreWhitespace {
-		wsVar = components.ButtonSecondary
+		wsVar = uikit.ButtonSecondary
 	}
-	if components.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
+	if uikit.Button(c.Key("diff-ignore-ws"), a.tr.T("diff.ignore_whitespace"), wsVar).
 		Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
 		Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 		p.DiffIgnoreWhitespace = !p.DiffIgnoreWhitespace
@@ -523,17 +523,17 @@ func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, be
 		}
 	}
 	ui.Row(c).Key("diff-layout-toggle").Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		splitVar := components.ButtonOutline
-		unifiedVar := components.ButtonOutline
+		splitVar := uikit.ButtonOutline
+		unifiedVar := uikit.ButtonOutline
 		if p.DiffLayout == editor.DiffSplit {
-			splitVar = components.ButtonSecondary
+			splitVar = uikit.ButtonSecondary
 		} else {
-			unifiedVar = components.ButtonSecondary
+			unifiedVar = uikit.ButtonSecondary
 		}
-		if components.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(c, a.tr.T("diff.layout.split"), splitVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.setDiffLayout(p, editor.DiffSplit)
 		}
-		if components.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
+		if uikit.Button(c, a.tr.T("diff.layout.unified"), unifiedVar).Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.setDiffLayout(p, editor.DiffUnified)
 		}
 	})
@@ -542,12 +542,12 @@ func (a *App) renderPreviewDiffViewControls(c *ui.Context, p *ProjectUIState, be
 func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
 	t := c.Theme()
 	if selectedFile != "" {
-		if components.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), components.ButtonGhost).
+		if uikit.Button(c.Key("pv-open-ext-diff"), a.tr.T("diff.open_external"), uikit.ButtonGhost).
 			Tooltip(a.tr.T("diff.open_external_tip")).
 			Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange)
 		}
-		if components.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), components.ButtonGhost).
+		if uikit.Button(c.Key("pv-open-ext"), a.tr.T("preview.open_external"), uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.5)).Clicked() {
 			a.openPreviewFileExternal(p, selectedFile)
 		}
@@ -555,14 +555,14 @@ func (a *App) renderPreviewExternalControls(c *ui.Context, p *ProjectUIState, be
 
 	if !a.diffPopout.open && !inPopout {
 		popLabel := a.tr.T("diff.popout")
-		if components.Button(c.Key("diff-popout"), "", components.ButtonGhost).
+		if uikit.Button(c.Key("diff-popout"), "", uikit.ButtonGhost).
 			Padding(t.Space(0.75), t.Space(1.5)).
 			Label(popLabel).
 			Tooltip(popLabel).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.PictureInPicture2()).Size(13, 13)
-					components.Text(c, popLabel).FontSize(12)
+					uikit.Icon(c, icons.PictureInPicture2()).Size(13, 13)
+					uikit.Text(c, popLabel).FontSize(12)
 				})
 			}).Clicked() {
 			a.openDiffPopout()
@@ -598,7 +598,7 @@ func (a *App) openExternalDiffTool(p *ProjectUIState, beforeRev, afterRev, rel s
 				msg = a.tr.T("diff.external_unconfigured")
 			}
 			p.StatusErr = msg
-			a.pushToast(components.ToastError, msg)
+			a.pushToast(uikit.ToastError, msg)
 		})
 	})
 }
@@ -622,7 +622,7 @@ func (a *App) openPreviewFileExternal(p *ProjectUIState, rel string) {
 					return
 				}
 				p.StatusErr = err.Error()
-				a.pushToast(components.ToastError, err.Error())
+				a.pushToast(uikit.ToastError, err.Error())
 			})
 		}
 	})
@@ -632,7 +632,7 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	t := c.Theme()
 	if selectedFile == "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("diff.select_file")).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -644,13 +644,13 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 
 	if p.Preview.Loading {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T("preview.loading")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("preview.loading")).TextColor(t.TextMuted)
 		})
 		return
 	}
 	if p.Preview.Err != "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, p.Preview.Err).TextColor(t.Danger)
+			uikit.Text(c, p.Preview.Err).TextColor(t.Danger)
 		})
 		return
 	}
@@ -664,9 +664,9 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	ui.SplitPercent(c.Key("pv-side-split"), &p.Preview.SideSplitRatio, func() {
 		ui.Column(c).Fill().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				components.Text(c, a.tr.T("preview.before")).Bold().FontSize(12).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("preview.before")).Bold().FontSize(12).TextColor(t.TextMuted)
 				if id := p.displayChangeIDForRev(beforeRev); id != "" {
-					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					uikit.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
@@ -677,9 +677,9 @@ func (a *App) renderPreviewBody(c *ui.Context, p *ProjectUIState, beforeRev, aft
 	}, func() {
 		ui.Column(c).Fill().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-				components.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(a.theme.SelectedAccent)
+				uikit.Text(c, a.tr.T("preview.after")).Bold().FontSize(12).TextColor(a.theme.SelectedAccent)
 				if id := p.displayChangeIDForRev(afterRev); id != "" {
-					components.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+					uikit.Text(c, id).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(t.Border)
@@ -735,7 +735,7 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 			msgKey = "preview.missing_before"
 		}
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T(msgKey)).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T(msgKey)).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -743,8 +743,8 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 	if side.content.Truncated {
 		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
 			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
-			components.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
-			if components.Button(c, a.tr.T("diff.force_load"), components.ButtonPrimary).Clicked() {
+			uikit.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
+			if uikit.Button(c, a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
 				a.loadPreviewContent(p, p.Preview.BeforeRev, p.Preview.AfterRev, selectedFile, true)
 			}
 		})
@@ -761,18 +761,18 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 		a.renderPreviewBitmapSide(c, p, isBefore, side)
 	case preview.KindSVG:
 		ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(side.content.SizeBytes))).
+			uikit.Text(c, a.tr.Tf("preview.svg_vector", preview.FormatByteSize(side.content.SizeBytes))).
 				FontSize(12).TextColor(t.TextMuted)
 			if side.img != nil {
 				ui.Image(c, side.img).Fit(ui.Contain).Fill().MinHeight(120)
 			} else {
-				components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
 			}
 		})
 	case preview.KindBinary:
 		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
-			components.Badge(c, "BINARY", components.BadgeOptions{Tone: components.BadgeWarning})
-			components.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(side.content.SizeBytes))).TextColor(t.TextMuted)
+			uikit.Badge(c, "BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+			uikit.Text(c, a.tr.Tf("preview.binary_meta", preview.FormatByteSize(side.content.SizeBytes))).TextColor(t.TextMuted)
 		})
 	default:
 		// 结构化文件与纯代码文件：显示只读高亮源码视图。
@@ -786,10 +786,10 @@ func (a *App) renderSingleFormatSide(c *ui.Context, p *ProjectUIState, isBefore 
 func (a *App) renderPreviewBitmapSide(c *ui.Context, p *ProjectUIState, isBefore bool, side previewSideView) {
 	t := c.Theme()
 	ui.Column(c).Fill().Padding(t.Space(3)).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-		components.Text(c, a.tr.Tf("preview.image_dims", side.imgW, side.imgH, preview.FormatByteSize(side.content.SizeBytes))).
+		uikit.Text(c, a.tr.Tf("preview.image_dims", side.imgW, side.imgH, preview.FormatByteSize(side.content.SizeBytes))).
 			FontSize(12).TextColor(t.TextMuted)
 		if side.img == nil {
-			components.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("preview.unsupported")).TextColor(t.TextMuted)
 			return
 		}
 		if bmp, ok := side.img.(*ui.Bitmap); ok {
@@ -818,34 +818,34 @@ func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afte
 	t := c.Theme()
 	if p.DiffLoading {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T("diff.loading")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("diff.loading")).TextColor(t.TextMuted)
 		})
 		return
 	}
 	if p.DiffErr != "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, p.DiffErr).TextColor(t.Danger)
+			uikit.Text(c, p.DiffErr).TextColor(t.Danger)
 		})
 		return
 	}
 	if p.DiffResult == nil {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
 		})
 		return
 	}
 	if p.DiffResult.Binary {
 		ui.Column(c).Fill().Center().Gap(t.Space(2)).Padding(t.Space(4)).Children(func() {
-			components.Badge(c, "BINARY", components.BadgeOptions{Tone: components.BadgeWarning})
-			components.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted)
+			uikit.Badge(c, "BINARY", uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+			uikit.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted)
 		})
 		return
 	}
 	if p.DiffResult.Truncated {
 		ui.Column(c).Fill().Center().Gap(t.Space(3)).Padding(t.Space(4)).Children(func() {
 			limitMB := fmt.Sprintf("%.1f MB", float64(a.cfg.MaxPreviewBytes)/(1024*1024))
-			components.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
-			if components.Button(c, a.tr.T("diff.force_load"), components.ButtonPrimary).Clicked() {
+			uikit.Text(c, a.tr.Tf("diff.truncated_notice", limitMB)).TextColor(t.TextMuted)
+			if uikit.Button(c, a.tr.T("diff.force_load"), uikit.ButtonPrimary).Clicked() {
 				if isRange {
 					a.loadRangeSingleFileDiff(p, beforeRev, afterRev, selectedFile, true)
 				} else {
@@ -857,7 +857,7 @@ func (a *App) renderDiffBodyEx(c *ui.Context, p *ProjectUIState, beforeRev, afte
 	}
 	if p.DiffResult.Patch == "" {
 		ui.Column(c).Fill().Center().Padding(t.Space(4)).Children(func() {
-			components.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted)
 		})
 		return
 	}

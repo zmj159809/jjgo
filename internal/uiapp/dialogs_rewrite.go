@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -93,43 +93,43 @@ func (a *App) openSquashDialog(p *ProjectUIState, rev jj.Revision, paths []strin
 func (a *App) renderSquashDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.squash.title")
-	components.Dialog(c.Key("squash-dialog"), &a.squashDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("squash-dialog"), &a.squashDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(520)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Layers()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Layers()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
-		components.Text(c, a.tr.T("dialog.squash.from_label")).FontSize(12).TextColor(t.TextMuted)
-		components.Text(c, a.squashDlg.FromLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+		uikit.Text(c, a.tr.T("dialog.squash.from_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.squashDlg.FromLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
 		p := a.dialogProject(a.squashDlg.ProjectID, &a.squashDlg.Open)
 		if p == nil {
 			return
 		}
 
-		components.Text(c, a.tr.T("dialog.squash.into_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.squash.into_label")).FontSize(12).TextColor(t.TextMuted)
 		destLabel := a.tr.T("dialog.squash.parent_default")
 		if a.squashDlg.IntoCommitID != "" && p != nil {
 			destLabel = p.revisionLabel(a.squashDlg.IntoCommitID)
 		}
-		sel := components.Select(c.Key("squash-dest-select"), &a.squashDlg.IntoCommitID)
-		sel.Trigger.FillWidth().Children(func() {
-			components.Text(c, destLabel).SingleLine().Ellipsis("…")
+		selTrigger, sel := uikit.Select(c.Key("squash-dest-select"), &a.squashDlg.IntoCommitID)
+		selTrigger.FillWidth().Children(func() {
+			uikit.Text(c, destLabel).SingleLine().Ellipsis("…")
 		})
 		sel.Popup(func(_ ui.Element) {
 			parentOpt := sel.Item("")
 			parentOpt.Children(func() {
-				components.Text(c, a.tr.T("dialog.squash.parent_default")).SingleLine()
+				uikit.Text(c, a.tr.T("dialog.squash.parent_default")).SingleLine()
 			})
 			if p != nil {
 				for _, cand := range p.mutableDestCandidates(a.squashDlg.FromCommitID) {
 					item := sel.Item(cand.CommitID)
 					label := p.revisionLabel(cand.CommitID)
 					item.Children(func() {
-						components.Text(c, label).SingleLine().Ellipsis("…")
+						uikit.Text(c, label).SingleLine().Ellipsis("…")
 					})
 				}
 			}
@@ -139,18 +139,18 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 		if len(a.squashDlg.Paths) > 0 {
 			scopeText = a.tr.Tf("dialog.squash.scope_files", len(a.squashDlg.Paths))
 		}
-		components.Text(c, scopeText).FontSize(12).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, scopeText).FontSize(12).TextColor(a.theme.SelectedAccent)
 
-		components.Checkbox(c.Key("squash-use-dest"), &a.squashDlg.UseDestMessage, a.tr.T("dialog.squash.use_dest_msg"))
+		uikit.Checkbox(c.Key("squash-use-dest"), &a.squashDlg.UseDestMessage, a.tr.T("dialog.squash.use_dest_msg"))
 		if !a.squashDlg.UseDestMessage {
-			components.Text(c, a.tr.T("dialog.squash.msg_label")).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("dialog.squash.msg_label")).FontSize(12).TextColor(t.TextMuted)
 			ui.Column(c).Key("squash-msg-wrap").FillWidth().Children(func() {
-				components.TextBox(c, &a.squashDlg.Message, components.TextBoxOptions{Multiline: true}).
+				uikit.TextBox(c, &a.squashDlg.Message, uikit.TextBoxOptions{Multiline: true}).
 					Placeholder(a.tr.T("dialog.squash.msg_placeholder")).
 					Lines(3, 5).FillWidth()
 			})
 		}
-		components.Checkbox(c.Key("squash-keep-emptied"), &a.squashDlg.KeepEmptied, a.tr.T("dialog.squash.keep_emptied"))
+		uikit.Checkbox(c.Key("squash-keep-emptied"), &a.squashDlg.KeepEmptied, a.tr.T("dialog.squash.keep_emptied"))
 
 		opts := jj.SquashOptions{
 			FromCommitID:   a.squashDlg.FromCommitID,
@@ -161,15 +161,15 @@ func (a *App) renderSquashDialog(c *ui.Context) {
 			KeepEmptied:    a.squashDlg.KeepEmptied,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.SquashArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, jj.FormatCommandPreview(jj.SquashArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.squashDlg.Open = false
 			}
 			blocked := p == nil || p.Loading
-			if components.Button(c, a.tr.T("dialog.squash.confirm"), components.ButtonPrimary).Disabled(blocked).Clicked() && !blocked {
+			if uikit.Button(c, a.tr.T("dialog.squash.confirm"), uikit.ButtonPrimary).Disabled(blocked).Clicked() && !blocked {
 				a.squashDlg.Open = false
 				if p != nil {
 					a.guardNonSelfRewrite(p, squashAffectedRevset(p, opts.FromCommitID, opts.IntoCommitID), func() {
@@ -242,24 +242,24 @@ func (a *App) openSplitDialog(p *ProjectUIState, rev jj.Revision, prechecked []s
 func (a *App) renderSplitDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.split.title")
-	components.Dialog(c.Key("split-dialog"), &a.splitDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("split-dialog"), &a.splitDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Scissors()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Scissors()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
-		components.Text(c, a.tr.T("dialog.split.source_label")).FontSize(12).TextColor(t.TextMuted)
-		components.Text(c, a.splitDlg.SourceLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+		uikit.Text(c, a.tr.T("dialog.split.source_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.splitDlg.SourceLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
-		components.Text(c, a.tr.T("dialog.split.files_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.split.files_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Scroll(c).FillWidth().Height(150).Padding(t.Space(1.5)).Gap(t.Space(1)).
 			Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
 			for i := range a.splitDlg.Files {
 				item := &a.splitDlg.Files[i]
-				components.Checkbox(c.Key("split-file-"+item.Path), &item.Checked, item.Path)
+				uikit.Checkbox(c.Key("split-file-"+item.Path), &item.Checked, item.Path)
 			}
 		})
 
@@ -270,17 +270,17 @@ func (a *App) renderSplitDialog(c *ui.Context) {
 			}
 		}
 		if len(selectedPaths) == 0 {
-			components.Text(c, a.tr.T("dialog.split.need_files")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("dialog.split.need_files")).FontSize(12).TextColor(t.Warning)
 		}
 
-		components.Text(c, a.tr.T("dialog.split.msg_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.split.msg_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("split-msg-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.splitDlg.Message, components.TextBoxOptions{Multiline: true}).
+			uikit.TextBox(c, &a.splitDlg.Message, uikit.TextBoxOptions{Multiline: true}).
 				Placeholder(a.tr.T("dialog.split.msg_placeholder")).
 				Lines(2, 4).FillWidth()
 		})
 
-		components.Checkbox(c.Key("split-parallel"), &a.splitDlg.Parallel, a.tr.T("dialog.split.parallel"))
+		uikit.Checkbox(c.Key("split-parallel"), &a.splitDlg.Parallel, a.tr.T("dialog.split.parallel"))
 
 		opts := jj.SplitOptions{
 			CommitID: a.splitDlg.CommitID,
@@ -289,16 +289,16 @@ func (a *App) renderSplitDialog(c *ui.Context) {
 			Parallel: a.splitDlg.Parallel,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.SplitArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, jj.FormatCommandPreview(jj.SplitArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.splitDlg.Open = false
 			}
 			p := a.dialogProject(a.splitDlg.ProjectID, &a.splitDlg.Open)
 			valid := p != nil && !p.Loading && len(selectedPaths) != 0
-			if components.Button(c, a.tr.T("dialog.split.confirm"), components.ButtonPrimary).
+			if uikit.Button(c, a.tr.T("dialog.split.confirm"), uikit.ButtonPrimary).
 				Disabled(!valid).Clicked() && valid {
 				a.splitDlg.Open = false
 				if p != nil {
@@ -334,24 +334,24 @@ func (a *App) openRebaseDialog(p *ProjectUIState, rev jj.Revision) {
 func (a *App) renderRebaseDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.rebase.title")
-	components.Dialog(c.Key("rebase-dialog"), &a.rebaseDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("rebase-dialog"), &a.rebaseDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		// 1. 渲染目标修订信息与变基模式/目标方式选择器。
-		components.Text(c, a.tr.T("dialog.rebase.target_label")).FontSize(12).TextColor(t.TextMuted)
-		components.Text(c, a.rebaseDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+		uikit.Text(c, a.tr.T("dialog.rebase.target_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.rebaseDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		a.renderRebaseModeSelectors(c)
 
 		// 2. 渲染目标修订输入框与快捷书签芯片。
-		components.Text(c, a.tr.T("dialog.rebase.dest_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.rebase.dest_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("rebase-dest-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.rebaseDlg.DestRev, components.TextBoxOptions{}).
+			uikit.TextBox(c, &a.rebaseDlg.DestRev, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.rebase.dest_placeholder")).
 				FillWidth().AutoFocus()
 		})
@@ -364,8 +364,8 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 		})
 
 		// 3. 渲染附加选项、命令预览及底部操作按钮。
-		components.Checkbox(c.Key("rebase-skip-emptied"), &a.rebaseDlg.SkipEmptied, a.tr.T("dialog.rebase.skip_emptied"))
-		components.Checkbox(c.Key("rebase-simplify"), &a.rebaseDlg.SimplifyParents, a.tr.T("dialog.rebase.simplify_parents"))
+		uikit.Checkbox(c.Key("rebase-skip-emptied"), &a.rebaseDlg.SkipEmptied, a.tr.T("dialog.rebase.skip_emptied"))
+		uikit.Checkbox(c.Key("rebase-simplify"), &a.rebaseDlg.SimplifyParents, a.tr.T("dialog.rebase.simplify_parents"))
 
 		opts := jj.RebaseOptions{
 			Mode:            a.rebaseDlg.Mode,
@@ -376,15 +376,15 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 			SimplifyParents: a.rebaseDlg.SimplifyParents,
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(jj.RebaseArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, jj.FormatCommandPreview(jj.RebaseArgs(opts)...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.rebaseDlg.Open = false
 			}
 			valid := !p.Loading && strings.TrimSpace(a.rebaseDlg.DestRev) != ""
-			if components.Button(c, a.tr.T("dialog.rebase.confirm"), components.ButtonPrimary).
+			if uikit.Button(c, a.tr.T("dialog.rebase.confirm"), uikit.ButtonPrimary).
 				Disabled(!valid).Clicked() && valid {
 				a.rebaseDlg.Open = false
 				a.guardNonSelfRewrite(p, rebaseAffectedRevset(opts.Mode, opts.DestMode, opts.TargetCommitID, opts.DestRev), func() {
@@ -397,8 +397,8 @@ func (a *App) renderRebaseDialog(c *ui.Context) {
 
 func (a *App) renderRebaseModeSelectors(c *ui.Context) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.rebase.mode_label")).FontSize(12).TextColor(t.TextMuted)
-	modeSel := components.Select(c.Key("rebase-mode-select"), &a.rebaseDlg.Mode)
+	uikit.Text(c, a.tr.T("dialog.rebase.mode_label")).FontSize(12).TextColor(t.TextMuted)
+	modeSelTrigger, modeSel := uikit.Select(c.Key("rebase-mode-select"), &a.rebaseDlg.Mode)
 	modeLabel := func(m string) string {
 		switch m {
 		case "source":
@@ -409,18 +409,18 @@ func (a *App) renderRebaseModeSelectors(c *ui.Context) {
 			return a.tr.T("dialog.rebase.mode_revision")
 		}
 	}
-	modeSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, modeLabel(a.rebaseDlg.Mode)).SingleLine()
+	modeSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, modeLabel(a.rebaseDlg.Mode)).SingleLine()
 	})
 	modeSel.Popup(func(_ ui.Element) {
 		for _, m := range []string{"revision", "source", "branch"} {
 			item := modeSel.Item(m)
-			item.Children(func() { components.Text(c, modeLabel(m)).SingleLine() })
+			item.Children(func() { uikit.Text(c, modeLabel(m)).SingleLine() })
 		}
 	})
 
-	components.Text(c, a.tr.T("dialog.rebase.dest_mode_label")).FontSize(12).TextColor(t.TextMuted)
-	destModeSel := components.Select(c.Key("rebase-destmode-select"), &a.rebaseDlg.DestMode)
+	uikit.Text(c, a.tr.T("dialog.rebase.dest_mode_label")).FontSize(12).TextColor(t.TextMuted)
+	destModeSelTrigger, destModeSel := uikit.Select(c.Key("rebase-destmode-select"), &a.rebaseDlg.DestMode)
 	destModeLabel := func(m string) string {
 		switch m {
 		case "after":
@@ -431,13 +431,13 @@ func (a *App) renderRebaseModeSelectors(c *ui.Context) {
 			return a.tr.T("dialog.rebase.dest_onto")
 		}
 	}
-	destModeSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, destModeLabel(a.rebaseDlg.DestMode)).SingleLine()
+	destModeSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, destModeLabel(a.rebaseDlg.DestMode)).SingleLine()
 	})
 	destModeSel.Popup(func(_ ui.Element) {
 		for _, m := range []string{"onto", "after", "before"} {
 			item := destModeSel.Item(m)
-			item.Children(func() { components.Text(c, destModeLabel(m)).SingleLine() })
+			item.Children(func() { uikit.Text(c, destModeLabel(m)).SingleLine() })
 		}
 	})
 }
@@ -496,13 +496,13 @@ func (a *App) openMergeDialogParents(p *ProjectUIState, parents []string) {
 func (a *App) renderMergeDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.merge.title")
-	components.Dialog(c.Key("merge-dialog"), &a.mergeDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("merge-dialog"), &a.mergeDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitMerge()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.GitMerge()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.mergeDlg.ProjectID, &a.mergeDlg.Open)
@@ -511,18 +511,18 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 		}
 
 		// 1. 渲染目标修订输入与快捷书签芯片。
-		components.Text(c, a.tr.T("dialog.merge.target")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.merge.target")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("merge-target-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.mergeDlg.TargetRev, components.TextBoxOptions{}).FillWidth()
+			uikit.TextBox(c, &a.mergeDlg.TargetRev, uikit.TextBoxOptions{}).FillWidth()
 		})
 		a.renderQuickBookmarkChips(c, p, "merge-tgt-", 5, func(name string) {
 			a.mergeDlg.TargetRev = name
 		})
 
 		// 2. 渲染来源修订输入与快捷书签芯片。
-		components.Text(c, a.tr.T("dialog.merge.source")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.merge.source")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("merge-source-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.mergeDlg.SourceRev, components.TextBoxOptions{}).FillWidth().AutoFocus()
+			uikit.TextBox(c, &a.mergeDlg.SourceRev, uikit.TextBoxOptions{}).FillWidth().AutoFocus()
 		})
 		a.renderQuickBookmarkChips(c, p, "merge-src-", 5, func(name string) {
 			a.mergeDlg.SourceRev = name
@@ -532,24 +532,24 @@ func (a *App) renderMergeDialog(c *ui.Context) {
 		a.renderMergeExtraSources(c, p)
 
 		// 4. 渲染合并描述、命令预览与底部操作按钮。
-		components.Text(c, a.tr.T("dialog.merge.desc")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.merge.desc")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("merge-desc-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.mergeDlg.Description, components.TextBoxOptions{}).
+			uikit.TextBox(c, &a.mergeDlg.Description, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
 		})
 
 		parents := mergeDialogParents(a.mergeDlg)
 		cmdPreview := jj.FormatCommandPreview(jj.MergeParentsArgs(parents, "")...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.mergeDlg.Open = false
 			}
 			valid := !p.Loading && strings.TrimSpace(a.mergeDlg.TargetRev) != "" && strings.TrimSpace(a.mergeDlg.SourceRev) != "" && len(parents) >= 2
-			if components.Button(c.Key("merge-confirm-btn"), a.tr.T("dialog.merge.confirm"), components.ButtonPrimary).
+			if uikit.Button(c.Key("merge-confirm-btn"), a.tr.T("dialog.merge.confirm"), uikit.ButtonPrimary).
 				Disabled(!valid).Clicked() && valid {
 				desc := a.mergeDlg.Description
 				a.mergeDlg.Open = false
@@ -571,9 +571,9 @@ func (a *App) renderMergeExtraSources(c *ui.Context, p *ProjectUIState) {
 			commitID := id
 			label := p.revisionLabel(commitID)
 			ui.Row(c.Key(fmt.Sprintf("merge-extra-row-%d-%s", idx, commitID))).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				components.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).
+				uikit.Text(c, label).Font(a.theme.MonoFont.Family).FontSize(12).
 					SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				if components.Button(c.Key(fmt.Sprintf("merge-extra-rm-%d-%s", idx, commitID)), "×", components.ButtonGhost).
+				if uikit.Button(c.Key(fmt.Sprintf("merge-extra-rm-%d-%s", idx, commitID)), "×", uikit.ButtonGhost).
 					Padding(t.Space(0.25), t.Space(1)).Clicked() {
 					removeIdx = idx
 				}
@@ -602,30 +602,30 @@ func (a *App) openDuplicateDialog(p *ProjectUIState, rev jj.Revision) {
 func (a *App) renderDuplicateDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.duplicate.title")
-	components.Dialog(c.Key("duplicate-dialog"), &a.duplicateDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("duplicate-dialog"), &a.duplicateDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(540)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Copy()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Copy()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
-		components.Text(c, a.tr.T("dialog.duplicate.source_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.duplicate.source_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).FillWidth().Padding(t.Space(1.25), t.Space(2)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, a.duplicateDlg.SourceLabel).Font(a.theme.MonoFont.Family).FontSize(12.5).SingleLine().Ellipsis("…")
+			uikit.Text(c, a.duplicateDlg.SourceLabel).Font(a.theme.MonoFont.Family).FontSize(12.5).SingleLine().Ellipsis("…")
 		})
 
 		a.renderDuplicateDestModeSelector(c)
 
-		components.Text(c, a.tr.T("dialog.duplicate.dest_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.duplicate.dest_label")).FontSize(12).TextColor(t.TextMuted)
 		p := a.dialogProject(a.duplicateDlg.ProjectID, &a.duplicateDlg.Open)
 		if p == nil {
 			return
 		}
 		submitted := false
 		ui.Column(c).Key("duplicate-dest-wrap").FillWidth().Children(func() {
-			inp := components.TextBox(c, &a.duplicateDlg.DestRev, components.TextBoxOptions{}).
+			inp := uikit.TextBox(c, &a.duplicateDlg.DestRev, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.duplicate.dest_placeholder")).
 				FillWidth().AutoFocus()
 			if inp.Submitted() {
@@ -634,20 +634,20 @@ func (a *App) renderDuplicateDialog(c *ui.Context) {
 		})
 
 		a.renderDuplicateQuickChips(c, p)
-		components.Text(c, a.tr.T("dialog.duplicate.dest_hint")).FontSize(11.5).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.duplicate.dest_hint")).FontSize(11.5).TextColor(t.TextMuted)
 
 		target := p.changeTarget(a.duplicateDlg.CommitID)
 		previewArgs := jj.DuplicateArgs(target, a.duplicateDlg.DestMode, a.duplicateDlg.DestRev)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, jj.FormatCommandPreview(previewArgs...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, jj.FormatCommandPreview(previewArgs...)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.duplicateDlg.Open = false
 			}
 			valid := !p.Loading && a.duplicateDlg.CommitID != ""
-			confirmClicked := components.Button(c, a.tr.T("dialog.duplicate.confirm"), components.ButtonPrimary).
+			confirmClicked := uikit.Button(c, a.tr.T("dialog.duplicate.confirm"), uikit.ButtonPrimary).
 				Disabled(!valid).Clicked()
 			if (confirmClicked || submitted) && valid {
 				commitID := a.duplicateDlg.CommitID
@@ -662,8 +662,8 @@ func (a *App) renderDuplicateDialog(c *ui.Context) {
 
 func (a *App) renderDuplicateDestModeSelector(c *ui.Context) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.duplicate.dest_mode_label")).FontSize(12).TextColor(t.TextMuted)
-	destModeSel := components.Select(c.Key("duplicate-destmode-select"), &a.duplicateDlg.DestMode)
+	uikit.Text(c, a.tr.T("dialog.duplicate.dest_mode_label")).FontSize(12).TextColor(t.TextMuted)
+	destModeSelTrigger, destModeSel := uikit.Select(c.Key("duplicate-destmode-select"), &a.duplicateDlg.DestMode)
 	destModeLabel := func(m string) string {
 		switch m {
 		case "after":
@@ -674,13 +674,13 @@ func (a *App) renderDuplicateDestModeSelector(c *ui.Context) {
 			return a.tr.T("dialog.duplicate.dest_onto")
 		}
 	}
-	destModeSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, destModeLabel(a.duplicateDlg.DestMode)).SingleLine()
+	destModeSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, destModeLabel(a.duplicateDlg.DestMode)).SingleLine()
 	})
 	destModeSel.Popup(func(_ ui.Element) {
 		for _, m := range []string{"onto", "after", "before"} {
 			item := destModeSel.Item(m)
-			item.Children(func() { components.Text(c, destModeLabel(m)).SingleLine() })
+			item.Children(func() { uikit.Text(c, destModeLabel(m)).SingleLine() })
 		}
 	})
 }
@@ -690,11 +690,11 @@ func (a *App) renderDuplicateQuickChips(c *ui.Context, p *ProjectUIState) {
 	cur := strings.TrimSpace(a.duplicateDlg.DestRev)
 	ui.Row(c).FillWidth().Gap(t.Space(1)).Wrap().Children(func() {
 		for _, rev := range []string{"@-", "@"} {
-			variant := components.ButtonOutline
+			variant := uikit.ButtonOutline
 			if cur == rev {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			if components.Button(c.Key("duplicate-pick-"+rev), rev, variant).
+			if uikit.Button(c.Key("duplicate-pick-"+rev), rev, variant).
 				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
 				a.duplicateDlg.DestRev = rev
 			}
@@ -704,11 +704,11 @@ func (a *App) renderDuplicateQuickChips(c *ui.Context, p *ProjectUIState) {
 				break
 			}
 			name := bm.Name
-			variant := components.ButtonOutline
+			variant := uikit.ButtonOutline
 			if cur == name {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			if components.Button(c.Key("duplicate-pick-bm-"+name), name, variant).
+			if uikit.Button(c.Key("duplicate-pick-bm-"+name), name, variant).
 				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
 				a.duplicateDlg.DestRev = name
 			}
@@ -728,7 +728,7 @@ func (a *App) renderQuickBookmarkChips(c *ui.Context, p *ProjectUIState, keyPref
 				break
 			}
 			name := bm.Name
-			if components.Button(c.Key(keyPrefix+name), name, components.ButtonOutline).
+			if uikit.Button(c.Key(keyPrefix+name), name, uikit.ButtonOutline).
 				Padding(t.Space(0.25), t.Space(1.5)).Clicked() {
 				onPick(name)
 			}

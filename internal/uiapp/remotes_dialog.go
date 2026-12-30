@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -86,7 +86,7 @@ func (a *App) renderRemotesDialog(c *ui.Context) {
 	services := c.Services()
 	title := a.tr.T("remotes.title")
 
-	components.Dialog(c.Key("remotes-dialog"), &a.remotesDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("remotes-dialog"), &a.remotesDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(640).Padding(t.Space(3)).Gap(t.Space(2))
@@ -162,20 +162,20 @@ func syncRemoteDialogSelection(s *RemotesDialogState, p *ProjectUIState) {
 func (a *App) renderRemotesDialogHeader(c *ui.Context, p *ProjectUIState, s *RemotesDialogState, title string) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		components.Icon(c, lucide.Link()).Size(17, 17).TextColor(a.theme.SelectedAccent)
-		components.Text(c, title).Bold().FontSize(15)
-		components.Badge(c.Key("remotes-count-badge"), fmt.Sprintf("%d", len(p.Remotes)), components.BadgeOptions{
-			Tone: components.BadgeNeutral,
+		uikit.Icon(c, icons.Link()).Size(17, 17).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, title).Bold().FontSize(15)
+		uikit.Badge(c.Key("remotes-count-badge"), fmt.Sprintf("%d", len(p.Remotes)), uikit.BadgeOptions{
+			Tone: uikit.BadgeNeutral,
 		})
 		ui.Spacer(c)
 		if !s.AddingNew && len(p.Remotes) > 0 {
-			btn := components.Button(c.Key("remotes-mode-add"), "", components.ButtonOutline).
+			btn := uikit.Button(c.Key("remotes-mode-add"), "", uikit.ButtonOutline).
 				Padding(t.Space(0.75), t.Space(1.5)).
 				Label(a.tr.T("remotes.new_btn")).
 				Children(func() {
 					ui.Row(c).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Plus()).Size(13, 13)
-						components.Text(c, a.tr.T("remotes.new_btn")).FontSize(12).SingleLine()
+						uikit.Icon(c, icons.Plus()).Size(13, 13)
+						uikit.Text(c, a.tr.T("remotes.new_btn")).FontSize(12).SingleLine()
 					})
 				})
 			if btn.Clicked() {
@@ -191,11 +191,11 @@ func (a *App) renderRemotesDialogHeader(c *ui.Context, p *ProjectUIState, s *Rem
 
 func (a *App) renderRemotesList(c *ui.Context, services ui.Services, p *ProjectUIState, s *RemotesDialogState) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("remotes.configured")).Bold().FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.T("remotes.configured")).Bold().FontSize(12).TextColor(t.TextMuted)
 	if len(p.Remotes) == 0 {
 		ui.Column(c.Key("remotes-empty-card")).FillWidth().Padding(t.Space(2)).
 			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-			components.Text(c, a.tr.T("remotes.empty")).FontSize(12.5).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("remotes.empty")).FontSize(12.5).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -229,7 +229,7 @@ func (a *App) renderRemoteRow(c *ui.Context, services ui.Services, p *ProjectUIS
 	ui.Row(c.Key("remote-row-"+rem.Name)).FillWidth().
 		Padding(t.Space(0.75), t.Space(1.25)).Gap(t.Space(1)).
 		AlignItems(ui.Center).Background(rowBg).Border(1, rowBorder).Radius(t.Radius).Children(func() {
-		selBtn := components.Button(c.Key("remote-sel-"+rem.Name), "", components.ButtonGhost).
+		selBtn := uikit.Button(c.Key("remote-sel-"+rem.Name), "", uikit.ButtonGhost).
 			Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(0.75)).
 			Label(rem.Name).
 			Children(func() {
@@ -238,10 +238,10 @@ func (a *App) renderRemoteRow(c *ui.Context, services ui.Services, p *ProjectUIS
 					if isSel {
 						iconClr = t.Accent
 					}
-					components.Icon(c, lucide.Globe()).Size(14, 14).TextColor(iconClr)
+					uikit.Icon(c, icons.Globe()).Size(14, 14).TextColor(iconClr)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-						components.Text(c, rem.Name).Bold().FontSize(13).SingleLine().Ellipsis("…")
-						components.Text(c, displayURL).Font(a.theme.MonoFont.Family).FontSize(11.5).
+						uikit.Text(c, rem.Name).Bold().FontSize(13).SingleLine().Ellipsis("…")
+						uikit.Text(c, displayURL).Font(a.theme.MonoFont.Family).FontSize(11.5).
 							TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 					})
 				})
@@ -254,38 +254,38 @@ func (a *App) renderRemoteRow(c *ui.Context, services ui.Services, p *ProjectUIS
 			p.StatusErr = ""
 		}
 
-		copyBtn := components.Button(c.Key("remote-copy-"+rem.Name), "", components.ButtonGhost).
+		copyBtn := uikit.Button(c.Key("remote-copy-"+rem.Name), "", uikit.ButtonGhost).
 			Size(26, 26).Padding(0).Center().Radius(4).
 			Label(a.tr.T("remotes.copy_url") + " " + rem.Name).
 			Tooltip(a.tr.T("remotes.copy_url")).
 			Disabled(!safeURL || rem.URL == "").
 			Children(func() {
-				components.Icon(c, lucide.Copy()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.Copy()).Size(13, 13).TextColor(t.TextMuted)
 			})
 		if copyBtn.Clicked() {
 			services.WriteClipboard(rem.URL)
-			a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+			a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 		}
 
-		fetchBtn := components.Button(c.Key("remote-fetch-"+rem.Name), "", components.ButtonGhost).
+		fetchBtn := uikit.Button(c.Key("remote-fetch-"+rem.Name), "", uikit.ButtonGhost).
 			Size(26, 26).Padding(0).Center().Radius(4).
 			Label(a.tr.T("remotes.fetch_one") + " " + rem.Name).
 			Tooltip(a.tr.T("remotes.fetch_one")).
 			Disabled(p.Loading).
 			Children(func() {
-				components.Icon(c, lucide.CloudDownload()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.CloudDownload()).Size(13, 13).TextColor(t.TextMuted)
 			})
 		if fetchBtn.Clicked() {
 			a.execFetch(p, rem.Name, false)
 		}
 
-		delBtn := components.Button(c.Key("remote-del-"+rem.Name), "", components.ButtonGhost).
+		delBtn := uikit.Button(c.Key("remote-del-"+rem.Name), "", uikit.ButtonGhost).
 			Size(26, 26).Padding(0).Center().Radius(4).
 			Label(a.tr.T("remotes.remove_btn") + " " + rem.Name).
 			Tooltip(a.tr.T("remotes.remove_btn")).
 			Disabled(p.Loading).
 			Children(func() {
-				components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+				uikit.Icon(c, icons.Trash()).Size(13, 13).TextColor(t.Danger)
 			})
 		if delBtn.Clicked() {
 			remName := rem.Name
@@ -323,39 +323,39 @@ func (a *App) renderRemotesEditorCard(
 		if !isAdding {
 			heading = a.tr.Tf("remotes.section_edit", selectedRemote.Name)
 		}
-		components.Text(c, heading).Bold().FontSize(13)
+		uikit.Text(c, heading).Bold().FontSize(13)
 
-		components.Text(c, a.tr.T("remotes.name_label")).FontSize(12).TextColor(t.TextMuted)
-		components.TextBox(c.Key("remotes-name-input"), &s.Name, components.TextBoxOptions{}).
+		uikit.Text(c, a.tr.T("remotes.name_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.TextBox(c.Key("remotes-name-input"), &s.Name, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("remotes.name_placeholder")).FillWidth()
 
-		components.Text(c, a.tr.T("remotes.url_label")).FontSize(12).TextColor(t.TextMuted)
-		components.TextBox(c.Key("remotes-url-input"), &s.URL, components.TextBoxOptions{}).
+		uikit.Text(c, a.tr.T("remotes.url_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.TextBox(c.Key("remotes-url-input"), &s.URL, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("remotes.url_placeholder")).FillWidth()
 
 		if !isAdding && !jj.RemoteURLSafeForLog(selectedRemote.URL) {
-			components.Text(c, a.tr.T("remotes.url_redacted_hint")).FontSize(11.5).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("remotes.url_redacted_hint")).FontSize(11.5).TextColor(t.Warning)
 		}
 		if duplicateName {
-			components.Text(c, a.tr.T("remotes.err_duplicate")).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, a.tr.T("remotes.err_duplicate")).FontSize(12).TextColor(t.Danger)
 		}
 		if unsafeURL {
-			components.Text(c, a.tr.T("remotes.err_unsafe_url")).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, a.tr.T("remotes.err_unsafe_url")).FontSize(12).TextColor(t.Danger)
 		}
 
 		cmds := buildRemoteCommandPreviews(selectedRemote, isAdding, name, url, duplicateName, unsafeURL)
 		if len(cmds) > 0 {
 			ui.Column(c).FillWidth().Padding(t.Space(1.5)).Gap(t.Space(0.5)).
 				Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-				components.Text(c, a.tr.T("remotes.command_preview")).Bold().FontSize(11.5).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("remotes.command_preview")).Bold().FontSize(11.5).TextColor(t.TextMuted)
 				for _, cmd := range cmds {
-					components.Text(c, cmd).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+					uikit.Text(c, cmd).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 				}
 			})
 		}
 
 		if p.StatusErr != "" {
-			components.Text(c, p.StatusErr).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, p.StatusErr).FontSize(12).TextColor(t.Danger)
 		}
 	})
 }
@@ -392,12 +392,12 @@ func (a *App) renderRemotesDialogFooter(
 ) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-		if components.Button(c.Key("remotes-close-btn"), a.tr.T("dialog.close"), components.ButtonSecondary).Clicked() {
+		if uikit.Button(c.Key("remotes-close-btn"), a.tr.T("dialog.close"), uikit.ButtonSecondary).Clicked() {
 			s.Open = false
 		}
 		if isAdding {
 			canAdd := !p.Loading && name != "" && url != "" && !duplicateName && !unsafeURL
-			if components.Button(c.Key("remotes-submit-add"), a.tr.T("remotes.add_submit"), components.ButtonPrimary).
+			if uikit.Button(c.Key("remotes-submit-add"), a.tr.T("remotes.add_submit"), uikit.ButtonPrimary).
 				Disabled(!canAdd).Clicked() {
 				newName, newURL := name, url
 				s.PendingSelect = newName
@@ -412,7 +412,7 @@ func (a *App) renderRemotesDialogFooter(
 		urlChanged := url != "" && url != selectedRemote.URL
 		missingRequiredURL := existingSafe && url == ""
 		canSave := !p.Loading && name != "" && !duplicateName && !unsafeURL && !missingRequiredURL && (nameChanged || urlChanged)
-		if components.Button(c.Key("remotes-submit-save"), a.tr.T("remotes.save"), components.ButtonPrimary).
+		if uikit.Button(c.Key("remotes-submit-save"), a.tr.T("remotes.save"), uikit.ButtonPrimary).
 			Disabled(!canSave).Clicked() {
 			oldName := selectedRemote.Name
 			newName := name

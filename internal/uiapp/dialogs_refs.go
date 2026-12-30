@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -84,31 +84,31 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 	}
 	title := a.tr.T(titleKey)
 
-	components.Dialog(c.Key("bookmark-dialog"), &a.bookmarkDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("bookmark-dialog"), &a.bookmarkDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(_ ui.Element) {
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Bookmark()).Size(16, 16).TextColor(a.theme.Bookmark)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Bookmark()).Size(16, 16).TextColor(a.theme.Bookmark)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		if a.bookmarkDlg.Mode != bookmarkModeRename {
-			components.Text(c, a.tr.T("dialog.bookmark.target_label")).FontSize(12).TextColor(t.TextMuted)
-			components.Text(c, a.bookmarkDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(c, a.tr.T("dialog.bookmark.target_label")).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, a.bookmarkDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		} else {
-			components.Text(c, a.bookmarkDlg.OldName+" →").Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
+			uikit.Text(c, a.bookmarkDlg.OldName+" →").Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
 		}
 
-		components.Text(c, a.tr.T("dialog.bookmark.name_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.bookmark.name_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("bm-dlg-name-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.bookmarkDlg.Name, components.TextBoxOptions{}).
+			uikit.TextBox(c, &a.bookmarkDlg.Name, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.bookmark.name_placeholder")).
 				FillWidth().
 				AutoFocus()
 		})
 
 		if a.bookmarkDlg.Mode == bookmarkModeSet {
-			components.Checkbox(c.Key("bm-dlg-backwards"), &a.bookmarkDlg.AllowBackwards, a.tr.T("dialog.bookmark.allow_backwards"))
+			uikit.Checkbox(c.Key("bm-dlg-backwards"), &a.bookmarkDlg.AllowBackwards, a.tr.T("dialog.bookmark.allow_backwards"))
 		}
 
 		var cmdPreview string
@@ -129,16 +129,16 @@ func (a *App) renderBookmarkDialog(c *ui.Context) {
 			cmdPreview = jj.FormatCommandPreview("bookmark", "rename", a.bookmarkDlg.OldName, name)
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.bookmarkDlg.Open = false
 			}
 			p := a.dialogProject(a.bookmarkDlg.ProjectID, &a.bookmarkDlg.Open)
 			valid := p != nil && !p.Loading && strings.TrimSpace(a.bookmarkDlg.Name) != ""
-			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Disabled(!valid).Clicked() && valid {
+			if uikit.Button(c, a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() && valid {
 				dlg := a.bookmarkDlg
 				a.bookmarkDlg.Open = false
 				if p != nil {

@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	onetheme "github.com/oneo-me/onevra/source/theme"
 )
 
 const (
@@ -65,7 +64,7 @@ type PresetInfo struct {
 	LabelKey string
 }
 
-// AppTheme 聚合 Onevra/MyGo UI 令牌、编辑器主题、DAG 泳道色及 JJ 状态颜色。
+// AppTheme 聚合 MyGo UI 令牌、编辑器主题、DAG 泳道色及 JJ 状态颜色。
 type AppTheme struct {
 	ID               string
 	Dark             bool
@@ -275,7 +274,7 @@ func finalizeTheme(id string, base ui.Theme, activeLine ui.Color, uiFont, monoFo
 }
 
 func buildJetBrainsDark(id string) AppTheme {
-	base := *onetheme.DarkPalette()
+	base := *ui.DarkTheme()
 	base.Dark = true
 	base.Background = ui.Hex("#1E1F22")
 	base.Surface = ui.Hex("#2B2D30")
@@ -333,7 +332,7 @@ func buildJetBrainsDark(id string) AppTheme {
 }
 
 func buildJetBrainsLight(id string) AppTheme {
-	base := *onetheme.LightPalette()
+	base := *ui.LightTheme()
 	base.Dark = false
 	base.Background = ui.Hex("#F7F8FA")
 	base.Surface = ui.Hex("#FFFFFF")
@@ -391,7 +390,7 @@ func buildJetBrainsLight(id string) AppTheme {
 }
 
 func buildCatppuccinMocha() AppTheme {
-	base := *onetheme.DarkPalette()
+	base := *ui.DarkTheme()
 	base.Dark = true
 	base.Background = ui.Hex("#1E1E2E")
 	base.Surface = ui.Hex("#313244")
@@ -449,7 +448,7 @@ func buildCatppuccinMocha() AppTheme {
 }
 
 func buildTokyoNight() AppTheme {
-	base := *onetheme.DarkPalette()
+	base := *ui.DarkTheme()
 	base.Dark = true
 	base.Background = ui.Hex("#1A1B26")
 	base.Surface = ui.Hex("#24283B")
@@ -507,7 +506,7 @@ func buildTokyoNight() AppTheme {
 }
 
 func buildNord() AppTheme {
-	base := *onetheme.DarkPalette()
+	base := *ui.DarkTheme()
 	base.Dark = true
 	base.Background = ui.Hex("#2E3440")
 	base.Surface = ui.Hex("#3B4252")
@@ -565,7 +564,7 @@ func buildNord() AppTheme {
 }
 
 func buildLiquidGlassLight(id string) AppTheme {
-	base := *onetheme.LightPalette()
+	base := *ui.LightTheme()
 	base.Dark = false
 	base.Background = ui.Hex("#F5F5F7")
 	base.Surface = ui.Hex("#FFFFFF")
@@ -626,7 +625,7 @@ func buildLiquidGlassLight(id string) AppTheme {
 }
 
 func buildLiquidGlassDark(id string) AppTheme {
-	base := *onetheme.DarkPalette()
+	base := *ui.DarkTheme()
 	base.Dark = true
 	base.Background = ui.Hex("#1C1C1E")
 	base.Surface = ui.Hex("#2C2C2E")

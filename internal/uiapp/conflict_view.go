@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 )
@@ -77,35 +77,35 @@ func (a *App) renderConflictHeaderBar(c *ui.Context, s *conflictUIState, showSid
 		Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 		ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
 			if showSidebarAvailable {
-				icon := lucide.PanelLeftClose()
+				icon := icons.PanelLeftClose()
 				tipKey := "conflict.collapseSidebar"
 				if s.sidebarCollapsed {
-					icon = lucide.PanelLeftOpen()
+					icon = icons.PanelLeftOpen()
 					tipKey = "conflict.expandSidebar"
 				}
-				btn := components.Button(c.Key("conflict-sidebar-toggle"), "", components.ButtonGhost).
+				btn := uikit.Button(c.Key("conflict-sidebar-toggle"), "", uikit.ButtonGhost).
 					Size(24, 22).Padding(0).Center().Radius(4).
 					Label(a.tr.T(tipKey)).
 					Tooltip(a.tr.T(tipKey)).
 					Children(func() {
-						components.Icon(c, icon).Size(14, 14)
+						uikit.Icon(c, icon).Size(14, 14)
 					})
 				if btn.Clicked() {
 					s.sidebarCollapsed = !s.sidebarCollapsed
 					s.sidebarSyncPending = true
 				}
 			}
-			components.Text(c, a.tr.T("conflict.title")+"  "+s.rev.DisplayChangeID()).Bold()
+			uikit.Text(c, a.tr.T("conflict.title")+"  "+s.rev.DisplayChangeID()).Bold()
 			if s.fileLoading && s.doc != nil {
 				ui.Spacer(c)
-				components.Text(c, a.tr.T("conflict.loadingFile")).FontSize(12).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(c, a.tr.T("conflict.loadingFile")).FontSize(12).TextColor(t.TextMuted).SingleLine()
 			}
 		})
 		if s.notice != "" {
-			components.Text(c, s.notice).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, s.notice).FontSize(12).TextColor(t.TextMuted)
 		}
 		if s.err != "" {
-			components.Text(c, s.err).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, s.err).FontSize(12).TextColor(t.Danger)
 		}
 	})
 }
@@ -114,7 +114,7 @@ func (a *App) renderConflictMainCard(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	s := &p.ConflictUI
 	button := func(key string, off bool, fn func()) {
-		components.Button(c.Key("conflict-"+key), a.tr.T("conflict."+key), components.ButtonSecondary).
+		uikit.Button(c.Key("conflict-"+key), a.tr.T("conflict."+key), uikit.ButtonSecondary).
 			Padding(3, 8).FontSize(11.5).Disabled(off).OnClick(fn)
 	}
 	ui.Column(c.Key("conflict-main-pane")).Fill().Padding(t.Space(2)).Gap(t.Space(1)).
@@ -122,7 +122,7 @@ func (a *App) renderConflictMainCard(c *ui.Context, p *ProjectUIState) {
 		Children(func() {
 			if s.busy && (!s.fileLoading || s.doc == nil) {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					components.Text(c, a.tr.T("conflict.busy"))
+					uikit.Text(c, a.tr.T("conflict.busy"))
 					if s.cancel != nil {
 						button("cancel", false, func() { s.cancel() })
 					}
@@ -130,15 +130,15 @@ func (a *App) renderConflictMainCard(c *ui.Context, p *ProjectUIState) {
 				return
 			}
 			if !s.loaded {
-				components.Text(c, a.tr.T("conflict.select"))
+				uikit.Text(c, a.tr.T("conflict.select"))
 				return
 			}
 			if len(s.files) == 0 {
-				components.Text(c, a.tr.T("conflict.none"))
+				uikit.Text(c, a.tr.T("conflict.none"))
 				return
 			}
 			if s.rev.CommitID != s.head.Commit {
-				components.Text(c, a.tr.T("conflict.confirmText"))
+				uikit.Text(c, a.tr.T("conflict.confirmText"))
 				ui.Row(c).Gap(6).Children(func() {
 					button("confirmEdit", s.rev.Immutable, func() { a.editConflictRevision(p) })
 					button("cancel", false, func() { a.setActiveView(p, ViewLog) })
@@ -254,11 +254,11 @@ func (a *App) renderConflictFallbackCard(c *ui.Context, p *ProjectUIState, msg s
 	ui.Column(c.Key("conflict-unsupported-card")).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(1.5)).
 		Background(t.Warning.Alpha(0.10)).Border(1, t.Warning.Alpha(0.40)).Radius(8).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.TriangleAlert()).Size(16, 16).TextColor(t.Warning).Shrink(0)
-			components.Text(c, msg).FontSize(12.5).TextColor(t.Text)
+			uikit.Icon(c, icons.TriangleAlert()).Size(16, 16).TextColor(t.Warning).Shrink(0)
+			uikit.Text(c, msg).FontSize(12.5).TextColor(t.Text)
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-			components.Button(c.Key("conflict-unsupported-external"), a.tr.T("conflict.external"), components.ButtonSecondary).
+			uikit.Button(c.Key("conflict-unsupported-external"), a.tr.T("conflict.external"), uikit.ButtonSecondary).
 				Disabled(loading).OnClick(func() { a.finishConflictFile(p, "") })
 		})
 	})
@@ -280,33 +280,33 @@ func (a *App) renderConflictModifyDeleteCard(c *ui.Context, p *ProjectUIState, f
 		// 1. 琥珀色冲突说明横幅。
 		ui.Row(c.Key("conflict-moddel-banner")).FillWidth().Padding(10, 12).Gap(8).AlignItems(ui.Center).
 			Background(t.Warning.Alpha(0.14)).Border(1, t.Warning.Alpha(0.45)).Radius(8).Children(func() {
-			components.Icon(c, lucide.TriangleAlert()).Size(15, 15).TextColor(t.Warning).Shrink(0)
-			components.Text(c, a.tr.Tf("conflict.modDelBanner", presentLabel, deletedLabel, f.DescribeConflict())).
+			uikit.Icon(c, icons.TriangleAlert()).Size(15, 15).TextColor(t.Warning).Shrink(0)
+			uikit.Text(c, a.tr.Tf("conflict.modDelBanner", presentLabel, deletedLabel, f.DescribeConflict())).
 				FontSize(12).TextColor(t.Text)
 		})
 
 		// 2. 四项决策按钮：保留现存侧 / 删除文件 / 在三栏中编辑合并 / 外部工具（存在 +x 差异时附可执行位开关）。
 		ui.Row(c.Key("conflict-moddel-actions")).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).Children(func() {
-			components.Button(c.Key("conflict-moddel-keep"), a.tr.T("conflict.keepPresent"), components.ButtonPrimary).
+			uikit.Button(c.Key("conflict-moddel-keep"), a.tr.T("conflict.keepPresent"), uikit.ButtonPrimary).
 				Disabled(loading).OnClick(func() {
 				// 不提前修改 d，确保保存失败时卡片仍保持未脏且可切换文件。
 				a.finishConflictText(p, presentText)
 			})
-			components.Button(c.Key("conflict-moddel-delete"), a.tr.T("conflict.acceptDelete"), components.ButtonSecondary).
+			uikit.Button(c.Key("conflict-moddel-delete"), a.tr.T("conflict.acceptDelete"), uikit.ButtonSecondary).
 				Disabled(loading).TextColor(t.Danger).Border(1, t.Danger.Alpha(0.55)).
 				OnClick(func() {
 					a.finishConflictDelete(p)
 				})
-			components.Button(c.Key("conflict-moddel-3way"), a.tr.T("conflict.openIn3Way"), components.ButtonSecondary).
+			uikit.Button(c.Key("conflict-moddel-3way"), a.tr.T("conflict.openIn3Way"), uikit.ButtonSecondary).
 				Disabled(loading).OnClick(func() {
 				d.modifyDeleteShowMerge = true
 			})
-			components.Button(c.Key("conflict-moddel-external"), a.tr.T("conflict.external"), components.ButtonGhost).
+			uikit.Button(c.Key("conflict-moddel-external"), a.tr.T("conflict.external"), uikit.ButtonGhost).
 				Disabled(loading).OnClick(func() {
 				a.finishConflictFile(p, "")
 			})
 			if d.hasExecMismatch {
-				components.Checkbox(c.Key("conflict-moddel-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
+				uikit.Checkbox(c.Key("conflict-moddel-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
 					Disabled(loading)
 			}
 		})
@@ -316,21 +316,21 @@ func (a *App) renderConflictModifyDeleteCard(c *ui.Context, p *ProjectUIState, f
 			ui.Column(c.Key("conflict-moddel-present")).Width(0).Grow(1).FillHeight().MinWidth(0).
 				Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(6).Clip().Children(func() {
 				ui.Row(c).FillWidth().Padding(6, 10).Background(t.Background).Border(0, t.Border).Children(func() {
-					components.Text(c, a.tr.Tf("conflict.modDelPresentPane", presentLabel)).Bold().FontSize(11.5).TextColor(a.theme.Added).SingleLine()
+					uikit.Text(c, a.tr.Tf("conflict.modDelPresentPane", presentLabel)).Bold().FontSize(11.5).TextColor(a.theme.Added).SingleLine()
 				})
 				ui.Box(c).FillWidth().Height(1).Background(a.theme.SubtleBorder)
 				ui.Scroll(c.Key("conflict-moddel-present-scroll")).FillWidth().Grow(1).MinHeight(0).Padding(8, 10).Children(func() {
-					components.Text(c, presentText).Font(a.theme.MonoFont.Family).FontSize(12)
+					uikit.Text(c, presentText).Font(a.theme.MonoFont.Family).FontSize(12)
 				})
 			})
 			ui.Column(c.Key("conflict-moddel-deleted")).Width(0).Grow(1).FillHeight().MinWidth(0).
 				Background(t.Background).Border(1, t.Warning.Alpha(0.35)).Radius(6).Clip().Children(func() {
 				ui.Row(c).FillWidth().Padding(6, 10).Background(t.Warning.Alpha(0.08)).Children(func() {
-					components.Text(c, a.tr.Tf("conflict.modDelDeletedPane", deletedLabel)).Bold().FontSize(11.5).TextColor(t.Warning).SingleLine()
+					uikit.Text(c, a.tr.Tf("conflict.modDelDeletedPane", deletedLabel)).Bold().FontSize(11.5).TextColor(t.Warning).SingleLine()
 				})
 				ui.Box(c).FillWidth().Height(1).Background(t.Warning.Alpha(0.25))
 				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(16).Children(func() {
-					components.Text(c, a.tr.T("conflict.absentSide")).FontSize(12.5).TextColor(t.TextMuted)
+					uikit.Text(c, a.tr.T("conflict.absentSide")).FontSize(12.5).TextColor(t.TextMuted)
 				})
 			})
 		})
@@ -369,11 +369,11 @@ func (a *App) renderConflictMultiSideSelectors(
 			if sideIdx < len(d.sideLabels) && d.sideLabels[sideIdx] != "" {
 				fullTip = d.sideLabels[sideIdx]
 			}
-			variant := components.ButtonGhost
+			variant := uikit.ButtonGhost
 			if sideIdx == activeIdx {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			btn := components.Button(c.Key(fmt.Sprintf("%s-%d", prefix, sideIdx)), label, variant).
+			btn := uikit.Button(c.Key(fmt.Sprintf("%s-%d", prefix, sideIdx)), label, variant).
 				Padding(2, 8).FontSize(11).Disabled(loading).Tooltip(fullTip)
 			if sideIdx == activeIdx {
 				btn.Background(activeCol.Alpha(0.16)).Border(1, activeCol.Alpha(0.55)).TextColor(activeCol)
@@ -405,12 +405,12 @@ func (a *App) renderConflictMultiSideSelectors(
 	ui.Row(c.Key("conflict-multiside-bar")).FillWidth().Gap(8).Wrap().AlignItems(ui.Center).
 		Padding(4, 8).Background(multiCol.Alpha(0.08)).Border(1, multiCol.Alpha(0.28)).Radius(6).Children(func() {
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Children(func() {
-			components.Text(c, a.tr.T("conflict.leftSideLabel")).FontSize(11).Bold().TextColor(leftCol).SingleLine()
+			uikit.Text(c, a.tr.T("conflict.leftSideLabel")).FontSize(11).Bold().TextColor(leftCol).SingleLine()
 			renderTabs("conflict-left-side-tab", b.leftSideIdx, leftCol, false)
 		})
 		ui.Box(c).Width(1).Height(16).Background(a.theme.SubtleBorder)
 		ui.Row(c).Gap(4).AlignItems(ui.Center).Wrap().Children(func() {
-			components.Text(c, a.tr.T("conflict.rightSideLabel")).FontSize(11).Bold().TextColor(rightCol).SingleLine()
+			uikit.Text(c, a.tr.T("conflict.rightSideLabel")).FontSize(11).Bold().TextColor(rightCol).SingleLine()
 			renderTabs("conflict-right-side-tab", b.rightSideIdx, rightCol, true)
 		})
 	})
@@ -430,7 +430,7 @@ func (a *App) renderConflictFileToolbar(
 	showModDelCard := d != nil && d.isModifyDelete() && !d.modifyDeleteShowMerge
 	ui.Row(c).Gap(5).Wrap().AlignItems(ui.Center).Children(func() {
 		button("prevFile", loading || dirty || idx == 0, func() { a.loadConflictFile(p, idx-1) })
-		components.Text(c, fmt.Sprintf("%d/%d  %s", idx+1, len(s.files), f.Path)).FontSize(12.5).SingleLine()
+		uikit.Text(c, fmt.Sprintf("%d/%d  %s", idx+1, len(s.files), f.Path)).FontSize(12.5).SingleLine()
 		a.renderConflictDocBadges(c, f, d)
 		button("nextFile", loading || dirty || idx+1 >= len(s.files), func() { a.loadConflictFile(p, idx+1) })
 		if showModDelCard || !f.Manual {
@@ -452,12 +452,12 @@ func (a *App) renderConflictFileToolbar(
 			})
 		}
 		if d != nil && d.hasExecMismatch {
-			components.Checkbox(c.Key("conflict-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
+			uikit.Checkbox(c.Key("conflict-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
 				Disabled(loading)
 		}
 		if d != nil && d.isMultiSided() {
 			multiCol := a.conflictMultiSidedColor(t)
-			components.Button(c.Key("conflict-useBaseAll"), a.tr.T("conflict.useBaseAll"), components.ButtonSecondary).
+			uikit.Button(c.Key("conflict-useBaseAll"), a.tr.T("conflict.useBaseAll"), uikit.ButtonSecondary).
 				Padding(3, 8).FontSize(11.5).Border(1, multiCol.Alpha(0.55)).TextColor(multiCol).
 				Disabled(loading).OnClick(func() {
 				ms := &d.mergeState
@@ -490,7 +490,7 @@ func (a *App) renderConflictBackToModDelButton(
 	t := c.Theme()
 	s := &p.ConflictUI
 	label := a.tr.T("conflict.backToModDel")
-	components.Button(c.Key("conflict-backToModDel"), "", components.ButtonSecondary).
+	uikit.Button(c.Key("conflict-backToModDel"), "", uikit.ButtonSecondary).
 		Padding(3, 8).FontSize(11.5).
 		Border(1, t.Warning.Alpha(0.55)).Background(t.Warning.Alpha(0.10)).TextColor(t.Warning).
 		Label(label).
@@ -498,8 +498,8 @@ func (a *App) renderConflictBackToModDelButton(
 		Disabled(loading).
 		Children(func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, lucide.ArrowLeft()).Size(12, 12).TextColor(t.Warning).Shrink(0)
-				components.Text(c, label).FontSize(11.5).TextColor(t.Warning).SingleLine()
+				uikit.Icon(c, icons.ArrowLeft()).Size(12, 12).TextColor(t.Warning).Shrink(0)
+				uikit.Text(c, label).FontSize(11.5).TextColor(t.Warning).SingleLine()
 			})
 		}).OnClick(func() {
 		if !dirty {
@@ -559,12 +559,12 @@ func (a *App) renderConflictBlockToolbar(
 			ms.pendingScrollBlock = s.block
 		})
 		posLabel := a.tr.Tf("conflict.position", n+1, len(d.blocks), remaining)
-		badgeTone := components.BadgeWarning
+		badgeTone := uikit.BadgeWarning
 		if b.done {
 			posLabel += " ✓"
-			badgeTone = components.BadgeSuccess
+			badgeTone = uikit.BadgeSuccess
 		}
-		components.Badge(c.Key(fmt.Sprintf("conflict-block-badge-%d-%d-%v", n, remaining, b.done)), posLabel, components.BadgeOptions{
+		uikit.Badge(c.Key(fmt.Sprintf("conflict-block-badge-%d-%d-%v", n, remaining, b.done)), posLabel, uikit.BadgeOptions{
 			Tone: badgeTone,
 		})
 		button("next", loading || n+1 == len(d.blocks), func() {
@@ -587,7 +587,7 @@ func (a *App) renderConflictBlockToolbar(
 				ms.replaceResultBlock(d, n, bufferText(b.result.Buffer))
 				ms.syncBaseline(d, n)
 			})
-			components.Button(c.Key("conflict-useBase"), a.tr.T("conflict.useBase"), components.ButtonSecondary).
+			uikit.Button(c.Key("conflict-useBase"), a.tr.T("conflict.useBase"), uikit.ButtonSecondary).
 				Padding(3, 8).FontSize(11.5).Border(1, multiCol.Alpha(0.55)).TextColor(multiCol).
 				Disabled(loading).OnClick(func() {
 				ms.recordUndo(d, n)
@@ -664,15 +664,15 @@ func (a *App) renderConflictMergeEditors(
 	}
 	ui.Row(c.Key("conflict-pane-headers")).FillWidth().Gap(0).Padding(2, 0, 2, 0).Children(func() {
 		ui.Row(c).Width(0).Grow(1).Padding(0, 6).Children(func() {
-			components.Text(c, leftHeader).Bold().FontSize(11.5).TextColor(pal.leftMark).SingleLine().Ellipsis("…")
+			uikit.Text(c, leftHeader).Bold().FontSize(11.5).TextColor(pal.leftMark).SingleLine().Ellipsis("…")
 		})
 		ui.Box(c).Width(leftGM.gutterW).Shrink(0)
 		ui.Row(c).Width(0).Grow(1).Padding(0, 6).Children(func() {
-			components.Text(c, a.tr.T("conflict.result")).Bold().FontSize(11.5).SingleLine()
+			uikit.Text(c, a.tr.T("conflict.result")).Bold().FontSize(11.5).SingleLine()
 		})
 		ui.Box(c).Width(rightGM.gutterW).Shrink(0)
 		ui.Row(c).Width(0).Grow(1).Padding(0, 6).Children(func() {
-			components.Text(c, rightHeader).Bold().FontSize(11.5).TextColor(pal.rightMark).SingleLine().Ellipsis("…")
+			uikit.Text(c, rightHeader).Bold().FontSize(11.5).TextColor(pal.rightMark).SingleLine().Ellipsis("…")
 		})
 	})
 

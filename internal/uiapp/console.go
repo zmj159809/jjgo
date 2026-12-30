@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -29,11 +29,11 @@ func (a *App) renderStatusBar(c *ui.Context) {
 			a.renderStatusBarMessage(c, p)
 			// 3. 渲染控制台抽屉开关按钮。
 			consoleLabel := fmt.Sprintf("%s (%d)", a.tr.T("toolbar.console"), len(a.commandLogs))
-			variant := components.ButtonGhost
+			variant := uikit.ButtonGhost
 			if a.consoleOpen {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			if b := components.Button(c.Key("status-console-btn"), consoleLabel, variant).Padding(t.Space(0.5), t.Space(2)); b.Clicked() {
+			if b := uikit.Button(c.Key("status-console-btn"), consoleLabel, variant).Padding(t.Space(0.5), t.Space(2)); b.Clicked() {
 				a.consoleOpen = !a.consoleOpen
 			}
 		})
@@ -43,38 +43,38 @@ func (a *App) renderStatusBar(c *ui.Context) {
 func (a *App) renderStatusBarProjectInfo(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	if p == nil {
-		components.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("status.no_repo")).SingleLine().TextColor(t.TextMuted)
 		return
 	}
-	components.Icon(c, lucide.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
-	components.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
+	uikit.Icon(c, icons.FolderGit2()).Size(13, 13).TextColor(t.TextMuted)
+	uikit.Text(c, p.Path).SingleLine().Ellipsis("…").TextColor(t.TextMuted).MaxWidth(320)
 
 	if ws := p.currentWorkspace(); ws != nil {
-		components.Badge(c.Key("status-ws-badge"), ws.Name, components.BadgeOptions{
-			Tone: components.BadgeNeutral,
-			Icon: lucide.Layers(),
+		uikit.Badge(c.Key("status-ws-badge"), ws.Name, uikit.BadgeOptions{
+			Tone: uikit.BadgeNeutral,
+			Icon: icons.Layers(),
 		})
 	}
 	if p.WorkingCopy != nil {
-		components.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), components.BadgeOptions{
-			Tone: components.BadgeAccent,
+		uikit.Badge(c.Key("status-wc-badge"), "@ "+p.WorkingCopy.DisplayChangeID(), uikit.BadgeOptions{
+			Tone: uikit.BadgeAccent,
 		})
 	}
 	if n := p.conflictCount(); n > 0 {
-		components.Badge(c.Key("status-conflict-badge"), a.tr.Tf("status.conflicts", n), components.BadgeOptions{
-			Tone: components.BadgeDanger,
+		uikit.Badge(c.Key("status-conflict-badge"), a.tr.Tf("status.conflicts", n), uikit.BadgeOptions{
+			Tone: uikit.BadgeDanger,
 		})
 	}
 	if u := p.unreviewedCount(a.cfg.SelfEmailAliases); u > 0 {
 		label := a.tr.Tf("status.unreviewed", u)
-		unrevBtn := components.Button(c.Key("status-unreviewed-btn"), "", components.ButtonGhost).
+		unrevBtn := uikit.Button(c.Key("status-unreviewed-btn"), "", uikit.ButtonGhost).
 			Height(20).Padding(0, t.Space(1.5)).Radius(t.Radius).
 			Background(t.Surface).Border(1, a.theme.SubtleBorder).
 			Label(label).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
-					components.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
+					uikit.Icon(c, icons.ShieldAlert()).Size(11, 11).TextColor(a.theme.ReviewPending)
+					uikit.Text(c, label).FontSize(11.5).TextColor(a.theme.ReviewPending).SingleLine()
 				})
 			})
 		if unrevBtn.Clicked() {
@@ -119,21 +119,21 @@ func (a *App) renderStatusBarMessage(c *ui.Context, p *ProjectUIState) {
 		if msg == "" {
 			msg = a.tr.T("status.loading")
 		}
-		components.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, msg).SingleLine().TextColor(a.theme.SelectedAccent)
 	case statusErr != "":
-		components.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
+		uikit.Text(c, statusErr).SingleLine().Ellipsis("…").TextColor(t.Danger).MaxWidth(420).Tooltip(statusErr)
 	case p != nil && (p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0):
 		msg := a.tr.T("status.syncing_ops")
 		if n := len(p.chunkRevert.pending); n > 0 {
 			msg = a.tr.Tf("status.syncing_ops_queued", n)
 		}
-		components.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
+		uikit.Text(c.Key("status-syncing-ops"), msg).SingleLine().TextColor(a.theme.SelectedAccent)
 	case p != nil && p.ReviewStoreErr != "":
-		components.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
+		uikit.Text(c, a.tr.T("err.review_store_unavailable")).SingleLine().TextColor(t.Warning).Tooltip(p.ReviewStoreErr)
 	case toastMsg != "":
-		components.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
+		uikit.Text(c, toastMsg).SingleLine().Ellipsis("…").TextColor(t.Success).MaxWidth(360)
 	default:
-		components.Text(c, a.tr.T("status.ready")).SingleLine().TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("status.ready")).SingleLine().TextColor(t.TextMuted)
 	}
 }
 
@@ -141,15 +141,15 @@ func (a *App) renderConsoleDrawer(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Key("console-drawer").Fill().Background(a.theme.ConsoleBg).Border(1, t.Border).Children(func() {
 		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Surface).Children(func() {
-			components.Icon(c, lucide.Terminal()).Size(14, 14).TextColor(t.TextMuted)
-			components.Text(c, a.tr.T("console.title")).Bold().SingleLine()
+			uikit.Icon(c, icons.Terminal()).Size(14, 14).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("console.title")).Bold().SingleLine()
 			ui.Spacer(c)
-			if components.Button(c, a.tr.T("console.clear"), components.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
+			if uikit.Button(c, a.tr.T("console.clear"), uikit.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
 				a.runner.ClearLogs()
 				a.commandLogs = nil
 				a.selectedLogID = 0
 			}
-			if components.Button(c, a.tr.T("console.close"), components.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
+			if uikit.Button(c, a.tr.T("console.close"), uikit.ButtonGhost).Padding(t.Space(0.5), t.Space(2)).Clicked() {
 				a.consoleOpen = false
 			}
 		})
@@ -157,7 +157,7 @@ func (a *App) renderConsoleDrawer(c *ui.Context) {
 
 		if len(a.commandLogs) == 0 {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				components.Text(c, a.tr.T("console.empty")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("console.empty")).TextColor(t.TextMuted)
 			})
 			return
 		}
@@ -194,21 +194,21 @@ func (a *App) renderConsoleList(c *ui.Context) {
 		}
 		switch col {
 		case 0:
-			components.Text(c, entry.Timestamp.Format("15:04:05")).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
+			uikit.Text(c, entry.Timestamp.Format("15:04:05")).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 		case 1:
 			clr := t.Success
 			if entry.ExitCode != 0 {
 				clr = t.Danger
 			}
-			components.Text(c, fmt.Sprintf("%d", entry.ExitCode)).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
+			uikit.Text(c, fmt.Sprintf("%d", entry.ExitCode)).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
 		case 2:
 			command := entry.Command
 			if entry.TargetChanges != "" {
 				command = "[Change ID: " + entry.TargetChanges + "] " + command
 			}
-			components.Text(c, command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(c, command).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 		case 3:
-			components.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
+			uikit.Text(c, fmt.Sprintf("%dms", entry.Duration.Milliseconds())).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 		}
 	}).Fill()
 	if tbl.Changed() && a.consoleSelectedRow >= 0 && a.consoleSelectedRow < n {
@@ -231,21 +231,21 @@ func (a *App) renderConsoleDetail(c *ui.Context) {
 
 	ui.Scroll(c).Fill().Padding(t.Space(2)).Gap(t.Space(1)).Children(func() {
 		if selected == nil {
-			components.Text(c, a.tr.T("console.select_hint")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("console.select_hint")).TextColor(t.TextMuted)
 			return
 		}
 		if selected.TargetChanges != "" {
-			components.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, "Change ID: "+selected.TargetChanges).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent)
 		}
-		components.Text(c, selected.Command).Font(a.theme.MonoFont.Family).Bold()
+		uikit.Text(c, selected.Command).Font(a.theme.MonoFont.Family).Bold()
 		if selected.Err != "" {
-			components.Text(c, selected.Err).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
+			uikit.Text(c, selected.Err).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
 		}
 		if strings.TrimSpace(selected.Stderr) != "" {
-			components.Text(c, strings.TrimSpace(selected.Stderr)).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+			uikit.Text(c, strings.TrimSpace(selected.Stderr)).Font(a.theme.MonoFont.Family).TextColor(t.Warning)
 		}
 		if strings.TrimSpace(selected.Stdout) != "" {
-			components.Text(c, strings.TrimSpace(selected.Stdout)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
+			uikit.Text(c, strings.TrimSpace(selected.Stdout)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted)
 		}
 	})
 }

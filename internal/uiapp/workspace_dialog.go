@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/oslaunch"
@@ -146,13 +146,13 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.workspace.create_title")
 
-	components.Dialog(c.Key("ws-create-dialog"), &a.wsCreateDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("ws-create-dialog"), &a.wsCreateDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(520)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.wsCreateDlg.ProjectID, &a.wsCreateDlg.Open)
@@ -215,10 +215,10 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 
 		// 5. 渲染取消与创建底部操作按钮。
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.wsCreateDlg.Open = false
 			}
-			if components.Button(c.Key("ws-create-confirm"), a.tr.T("dialog.workspace.confirm_create"), components.ButtonPrimary).
+			if uikit.Button(c.Key("ws-create-confirm"), a.tr.T("dialog.workspace.confirm_create"), uikit.ButtonPrimary).
 				Disabled(!canCreate).Clicked() {
 				submit()
 			}
@@ -228,8 +228,8 @@ func (a *App) renderWorkspaceCreateDialog(c *ui.Context) {
 
 func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts []workspaceSourceOption, seen map[string]bool) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(t.TextMuted)
-	sourceSel := components.Select(c.Key("ws-create-source-select"), &a.wsCreateDlg.SourceChoice)
+	uikit.Text(c, a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(t.TextMuted)
+	sourceSelTrigger, sourceSel := uikit.Select(c.Key("ws-create-source-select"), &a.wsCreateDlg.SourceChoice)
 	triggerLabel := a.tr.T("dialog.workspace.source_custom")
 	for _, opt := range opts {
 		if opt.value == a.wsCreateDlg.SourceChoice {
@@ -237,19 +237,19 @@ func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts
 			break
 		}
 	}
-	sourceSel.Trigger.FillWidth().Children(func() {
-		components.Text(c, triggerLabel).SingleLine().Ellipsis("…")
+	sourceSelTrigger.FillWidth().Children(func() {
+		uikit.Text(c, triggerLabel).SingleLine().Ellipsis("…")
 	})
 	sourceSel.Popup(func(_ ui.Element) {
 		for _, opt := range opts {
 			item := sourceSel.Item(opt.value)
 			lbl := opt.label
-			item.Children(func() { components.Text(c, lbl).SingleLine().Ellipsis("…") })
+			item.Children(func() { uikit.Text(c, lbl).SingleLine().Ellipsis("…") })
 		}
 		customItem := sourceSel.Item("")
-		customItem.Children(func() { components.Text(c, a.tr.T("dialog.workspace.source_custom")).SingleLine() })
+		customItem.Children(func() { uikit.Text(c, a.tr.T("dialog.workspace.source_custom")).SingleLine() })
 	})
-	if sourceSel.Trigger.Changed() && a.wsCreateDlg.SourceChoice != "" {
+	if sourceSelTrigger.Changed() && a.wsCreateDlg.SourceChoice != "" {
 		a.wsCreateDlg.Revision = a.wsCreateDlg.SourceChoice
 		for _, opt := range opts {
 			if opt.value == a.wsCreateDlg.SourceChoice && opt.suggestedName != "" && strings.TrimSpace(a.wsCreateDlg.Name) == "" {
@@ -263,7 +263,7 @@ func (a *App) renderWorkspaceSourcePicker(c *ui.Context, p *ProjectUIState, opts
 	}
 
 	ui.Column(c).Key("ws-create-rev-wrap").FillWidth().Children(func() {
-		revInp := components.TextBox(c.Key("ws-create-rev"), &a.wsCreateDlg.Revision, components.TextBoxOptions{}).
+		revInp := uikit.TextBox(c.Key("ws-create-rev"), &a.wsCreateDlg.Revision, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.workspace.source_placeholder")).
 			FillWidth()
 		if revInp.Changed() {
@@ -315,7 +315,7 @@ func (a *App) submitWorkspaceCreate(p *ProjectUIState, canCreate bool) {
 			}
 			msg := a.tr.T("toast.workspace_created")
 			p.ToastMsg = msg
-			a.pushToast(components.ToastSuccess, msg)
+			a.pushToast(uikit.ToastSuccess, msg)
 			a.RefreshProject(p, true)
 			if dlg.OpenAfter {
 				a.OpenDirectory(cleanDest)
@@ -332,9 +332,9 @@ func (a *App) renderWorkspaceCreateForm(
 	submit func(),
 ) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(t.TextMuted)
 	ui.Column(c).Key("ws-create-name-wrap").FillWidth().Children(func() {
-		nameInp := components.TextBox(c.Key("ws-create-name"), &a.wsCreateDlg.Name, components.TextBoxOptions{}).
+		nameInp := uikit.TextBox(c.Key("ws-create-name"), &a.wsCreateDlg.Name, uikit.TextBoxOptions{}).
 			Placeholder(a.tr.T("dialog.workspace.name_placeholder")).
 			FillWidth().
 			AutoFocus()
@@ -346,15 +346,15 @@ func (a *App) renderWorkspaceCreateForm(
 		}
 	})
 	if nameBlockedDefault {
-		components.Text(c, a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(t.Danger)
+		uikit.Text(c, a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(t.Danger)
 	} else if nameDuplicate {
-		components.Text(c, a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(t.Warning)
+		uikit.Text(c, a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(t.Warning)
 	}
 
-	components.Text(c, a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(t.TextMuted)
 	ui.Row(c.Key("ws-create-dest-row")).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Key("ws-create-dest-wrap").Grow(1).MinWidth(0).Children(func() {
-			destInp := components.TextBox(c.Key("ws-create-dest"), &a.wsCreateDlg.Dest, components.TextBoxOptions{}).
+			destInp := uikit.TextBox(c.Key("ws-create-dest"), &a.wsCreateDlg.Dest, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.workspace.dest_placeholder")).
 				FillWidth()
 			if destInp.Changed() {
@@ -364,7 +364,7 @@ func (a *App) renderWorkspaceCreateForm(
 				submit()
 			}
 		})
-		if components.Button(c.Key("ws-create-browse"), a.tr.T("dialog.workspace.browse"), components.ButtonOutline).
+		if uikit.Button(c.Key("ws-create-browse"), a.tr.T("dialog.workspace.browse"), uikit.ButtonOutline).
 			Padding(t.Space(1), t.Space(2)).Clicked() {
 			a.goBG(func() {
 				dir, err := a.openDirDialog()
@@ -385,10 +385,10 @@ func (a *App) renderWorkspaceCreateForm(
 		}
 	})
 	if destDuplicate {
-		components.Text(c, a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(t.Danger)
+		uikit.Text(c, a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(t.Danger)
 	}
 
-	components.Checkbox(c.Key("ws-create-open-after"), &a.wsCreateDlg.OpenAfter, a.tr.T("dialog.workspace.open_after"))
+	uikit.Checkbox(c.Key("ws-create-open-after"), &a.wsCreateDlg.OpenAfter, a.tr.T("dialog.workspace.open_after"))
 
 	previewDest := dest
 	if previewDest == "" {
@@ -396,7 +396,7 @@ func (a *App) renderWorkspaceCreateForm(
 	}
 	cmdPreview := jj.FormatCommandPreview(jj.WorkspaceAddArgs(previewDest, name, strings.TrimSpace(a.wsCreateDlg.Revision))...)
 	ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-		components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 	})
 }
 
@@ -445,7 +445,7 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 					if res.UsedForget {
 						msg := a.tr.T("toast.workspace_forgotten")
 						p.ToastMsg = msg
-						a.pushToast(components.ToastWarning, msg)
+						a.pushToast(uikit.ToastWarning, msg)
 						a.wsForgetNotice = WorkspaceForgetNoticeState{
 							Open:          true,
 							WorkspaceName: wsName,
@@ -454,7 +454,7 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 					} else {
 						msg := a.tr.T("toast.workspace_removed")
 						p.ToastMsg = msg
-						a.pushToast(components.ToastSuccess, msg)
+						a.pushToast(uikit.ToastSuccess, msg)
 					}
 				})
 			})
@@ -467,44 +467,44 @@ func (a *App) renderWorkspaceForgetNoticeDialog(c *ui.Context) {
 	services := c.Services()
 	title := a.tr.T("dialog.workspace.forget_notice_title")
 
-	components.Dialog(c.Key("ws-forget-notice-dialog"), &a.wsForgetNotice.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("ws-forget-notice-dialog"), &a.wsForgetNotice.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(500)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.TriangleAlert()).Size(18, 18).TextColor(t.Warning)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.TriangleAlert()).Size(18, 18).TextColor(t.Warning)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
-		components.Text(c, a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(t.TextMuted)
 
 		root := strings.TrimSpace(a.wsForgetNotice.Root)
 		if root != "" {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).
 				Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-				components.Text(c, root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
-				if components.Button(c.Key("ws-forget-copy-path"), "", components.ButtonGhost).
+				uikit.Text(c, root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+				if uikit.Button(c.Key("ws-forget-copy-path"), "", uikit.ButtonGhost).
 					Size(24, 24).Padding(0).Center().Radius(4).
 					Label(a.tr.T("refs.workspace_copy_path")).
 					Tooltip(a.tr.T("refs.workspace_copy_path")).
-					Children(func() { components.Icon(c, lucide.Copy()).Size(13, 13).TextColor(t.TextMuted) }).
+					Children(func() { uikit.Icon(c, icons.Copy()).Size(13, 13).TextColor(t.TextMuted) }).
 					Clicked() {
 					services.WriteClipboard(root)
-					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+					a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 				}
 			})
 		}
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
 			if root != "" {
-				if components.Button(c.Key("ws-forget-open-dir"), a.tr.T("dialog.workspace.forget_notice_open_dir"), components.ButtonOutline).Clicked() {
+				if uikit.Button(c.Key("ws-forget-open-dir"), a.tr.T("dialog.workspace.forget_notice_open_dir"), uikit.ButtonOutline).Clicked() {
 					target := root
 					a.goBG(func() {
 						_ = oslaunch.LaunchWorkspacePath(target, true, false)
 					})
 				}
 			}
-			if components.Button(c.Key("ws-forget-ok"), a.tr.T("dialog.workspace.forget_notice_ok"), components.ButtonPrimary).AutoFocus().Clicked() {
+			if uikit.Button(c.Key("ws-forget-ok"), a.tr.T("dialog.workspace.forget_notice_ok"), uikit.ButtonPrimary).AutoFocus().Clicked() {
 				a.wsForgetNotice.Open = false
 			}
 		})

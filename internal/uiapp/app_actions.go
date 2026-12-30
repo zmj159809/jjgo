@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/workspace"
@@ -53,7 +53,7 @@ func (a *App) runWriteOpPost(p *ProjectUIState, toastKey string, clearWCDesc boo
 			if toastKey != "" {
 				msg := a.tr.T(toastKey)
 				p.ToastMsg = msg
-				a.pushToast(components.ToastSuccess, msg)
+				a.pushToast(uikit.ToastSuccess, msg)
 			}
 			a.RefreshProject(p, true)
 		})
@@ -140,7 +140,7 @@ func (a *App) execCommit(p *ProjectUIState, msg string) {
 			p.WCDescDirty = false
 			toastMsg := a.tr.T("toast.committed")
 			p.ToastMsg = toastMsg
-			a.pushToast(components.ToastSuccess, toastMsg)
+			a.pushToast(uikit.ToastSuccess, toastMsg)
 			a.RefreshProject(p, true)
 		})
 	})
@@ -330,7 +330,7 @@ func (a *App) applyUndoRedoOutcome(p *ProjectUIState, plan *undoRedoPlan, out *u
 	p.WCDescDirty = false
 	msg := a.tr.T(plan.toastKey)
 	p.ToastMsg = msg
-	a.pushToast(components.ToastSuccess, msg)
+	a.pushToast(uikit.ToastSuccess, msg)
 
 	if !out.fastOK || p.ActiveView != ViewWorkingCopy {
 		a.RefreshProject(p, false)

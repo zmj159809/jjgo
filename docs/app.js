@@ -99,7 +99,7 @@
       "nav.workflows": "工作流",
       "nav.themes": "主题",
       "nav.quickstart": "构建",
-      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo + Onevra",
+      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo",
       "hero.title.a": "把 Jujutsu 的",
       "hero.title.b": "安全变更模型",
       "hero.title.c": "变成可操作的桌面工作台",
@@ -167,7 +167,7 @@
       "nav.workflows": "Workflows",
       "nav.themes": "Themes",
       "nav.quickstart": "Build",
-      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo + Onevra",
+      "hero.eyebrow": "Native Jujutsu desktop client · Go + MyGo",
       "hero.title.a": "Turn Jujutsu's",
       "hero.title.b": "safe change model",
       "hero.title.c": "into an operable desktop workbench",
@@ -619,7 +619,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
   const ARCHITECTURE_POINTS = [
     { title: "jj CLI", descZh: "所有写操作都保留真实命令语义、dry-run 与错误输出。", descEn: "All writes preserve real command semantics, dry runs, and error output." },
     { title: "Project isolation", descZh: "每个项目独立持有刷新代次、后台任务、Diff、选择和窗口状态。", descEn: "Each project owns refresh generations, background jobs, diffs, selection, and window state." },
-    { title: "Native UI", descZh: "MyGo GPU 视图与 Onevra 组件，避免 WebView 包裹整个桌面应用。", descEn: "MyGo GPU views and Onevra components keep the full desktop app out of a WebView." }
+    { title: "Native UI", descZh: "MyGo GPU 视图与自有组件层，避免 WebView 包裹整个桌面应用。", descEn: "MyGo GPU views and a lightweight in-repo UI kit keep the full desktop app out of a WebView." }
   ];
 
   const state = {

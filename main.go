@@ -11,7 +11,7 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	mygoUpdater "github.com/egoist/mygo/plugins/updater"
 	updaternative "github.com/egoist/mygo/plugins/updater/native"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -199,7 +199,7 @@ func mountMainWindow(refs *runtimeRefs, tr *i18n.Translator, updateSource *updat
 			HeaderLeading:   app.ViewHeaderLeading,
 			HeaderActions:   app.ViewHeaderActions,
 			Content:         app.ViewContent,
-			Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+			Toasts:          uikit.ToastOptions{Placement: uikit.ToastTopEnd},
 			ToastInset:      app.ViewToastInset,
 		})
 		win := shell.Window()

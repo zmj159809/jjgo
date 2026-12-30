@@ -9,8 +9,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/uiapp/diffmodel"
 )
 
@@ -845,8 +845,8 @@ func (a *App) syncConflictFolds(ms *conflictMergeState) {
 				}
 				btn.Children(func() {
 					ui.Row(c.Key(fmt.Sprintf("conflict-fold-%s-%d", side, gapIdx))).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
-						components.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+						uikit.Icon(c, icons.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+						uikit.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					})
 				})
 				if btn.Clicked() {
@@ -1339,7 +1339,7 @@ func (a *App) renderConflictGutterLineNums(c *ui.Context, ms *conflictMergeState
 			Absolute().Left(leftX).Top(y).Width(numW).Height(rowH).
 			Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
 			Children(func() {
-				components.Text(c, strconv.Itoa(i+1)).
+				uikit.Text(c, strconv.Itoa(i+1)).
 					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
 					TextColor(t.TextMuted).SingleLine()
 			})
@@ -1385,7 +1385,7 @@ func (a *App) renderConflictGutterControls(
 	chkLabelKey := "conflict.selectLeftLine"
 	btnTip := a.tr.T("conflict.acceptLeftTip")
 	btnKeyPrefix := "conflict-apply-left"
-	btnIcon := lucide.ChevronsRight()
+	btnIcon := icons.ChevronsRight()
 	accentCol := pal.leftMark
 	if isRight {
 		sideEd = &ms.rightEd
@@ -1395,7 +1395,7 @@ func (a *App) renderConflictGutterControls(
 		chkLabelKey = "conflict.selectRightLine"
 		btnTip = a.tr.T("conflict.acceptRightTip")
 		btnKeyPrefix = "conflict-apply-right"
-		btnIcon = lucide.ChevronsLeft()
+		btnIcon = icons.ChevronsLeft()
 		accentCol = pal.rightMark
 	}
 	sideScroll := sideEd.ScrollY()
@@ -1490,7 +1490,7 @@ func (a *App) renderConflictGutterControls(
 			iconCol = t.TextMuted
 		}
 		btn.Children(func() {
-			components.Icon(c, btnIcon).Size(12, 12).TextColor(iconCol)
+			uikit.Icon(c, btnIcon).Size(12, 12).TextColor(iconCol)
 		})
 		if !locked && btn.Clicked() {
 			if b.hasSelected(isRight) {

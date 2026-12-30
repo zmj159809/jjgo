@@ -5,7 +5,7 @@
 <h1 align="center">jjgo</h1>
 
 <p align="center">
-  <strong>Cross-platform native Jujutsu desktop client built with Go, MyGo, and Onevra (Windows / macOS / Linux)</strong>
+  <strong>Cross-platform native Jujutsu desktop client built with Go and MyGo (Windows / macOS / Linux)</strong>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@
 - **Workflow-oriented layout**: Log, Working Copy, Compare, Operations, Files, and Conflict share one project state and refresh generation instead of acting like disconnected pages.
 - **Clear boundaries for risky actions**: Rewrites, remote deletions, review syncs, and operation restores include confirmations, command previews, or MergeGuard checks.
 - **Zero working-copy pollution for reviews**: Review records live under `refs/jjgo/review` and are never checked out into the working tree.
-- **True native desktop app**: MyGo GPU UI, Onevra components, Windows integrated titlebar, multi-project tabs, file editor, and native dialogs without wrapping the app in a WebView.
+- **True native desktop app**: MyGo GPU UI, lightweight in-repo UI kit, Windows integrated titlebar, multi-project tabs, file editor, and native dialogs without wrapping the app in a WebView.
 
 ## Demos
 
@@ -351,7 +351,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## Architecture and Layout
 
-`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo + Onevra views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/jj`, `internal/config`, `internal/github`, `internal/preview`, `internal/theme`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
+`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/jj`, `internal/config`, `internal/github`, `internal/preview`, `internal/theme`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full directory tree, dependency graph, core flows, and invariants.
 
@@ -383,6 +383,6 @@ UI tests run headlessly via `ui.NewTester`; real `jj` integration tests create i
 
 <p align="center">
   Built with <a href="https://github.com/egoist/mygo">MyGo</a>,
-  <a href="https://github.com/oneo-me/onevra">Onevra</a>,
+  <a href="https://lucide.dev">Lucide</a>,
   <a href="https://jj-vcs.github.io/jj/">Jujutsu</a> and Go.
 </p>

@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -299,7 +299,7 @@ func (a *App) renderConflictSidebar(c *ui.Context, p *ProjectUIState) {
 			}
 			ui.Column(c.Key("conflict-sidebar-empty")).FillWidth().Grow(1).MinHeight(0).
 				Center().Padding(t.Space(3)).Children(func() {
-				components.Text(c, a.tr.T(emptyKey)).FontSize(12).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T(emptyKey)).FontSize(12).TextColor(t.TextMuted)
 			})
 			return
 		}
@@ -338,26 +338,26 @@ func (a *App) renderConflictSidebarHeader(c *ui.Context, s *conflictUIState, hea
 	ui.Row(c.Key("conflict-sidebar-header")).FillWidth().
 		Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(1)).
 		AlignItems(ui.Center).Background(t.Background).Children(func() {
-		components.Text(c, headerLabel).Bold().FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		uikit.Text(c, headerLabel).Bold().FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		modeBtn := func(key, tipKey string, icon *ui.SVG, mode conflictFileViewMode) {
-			variant := components.ButtonGhost
+			variant := uikit.ButtonGhost
 			if s.fileViewMode == mode {
-				variant = components.ButtonSecondary
+				variant = uikit.ButtonSecondary
 			}
-			btn := components.Button(c.Key(key), "", variant).
+			btn := uikit.Button(c.Key(key), "", variant).
 				Size(24, 22).Padding(0).Center().Radius(4).
 				Label(a.tr.T(tipKey)).
 				Tooltip(a.tr.T(tipKey)).
 				Children(func() {
-					components.Icon(c, icon).Size(13, 13)
+					uikit.Icon(c, icon).Size(13, 13)
 				})
 			if btn.Clicked() && s.fileViewMode != mode {
 				s.fileViewMode = mode
 				s.sidebarSyncPending = true
 			}
 		}
-		modeBtn("conflict-view-tree", "conflict.viewTree", lucide.FolderTree(), conflictFileViewTree)
-		modeBtn("conflict-view-flat", "conflict.viewFlat", lucide.List(), conflictFileViewFlat)
+		modeBtn("conflict-view-tree", "conflict.viewTree", icons.FolderTree(), conflictFileViewTree)
+		modeBtn("conflict-view-flat", "conflict.viewFlat", icons.List(), conflictFileViewFlat)
 	})
 }
 
@@ -367,20 +367,20 @@ func (a *App) renderConflictSidebarFilters(c *ui.Context, s *conflictUIState, co
 		Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
 		ui.Row(c).FillWidth().Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				components.TextBox(c.Key("conflict-filter-input"), &s.fileFilter, components.TextBoxOptions{
-					LeadingIcon: lucide.Search(),
+				uikit.TextBox(c.Key("conflict-filter-input"), &s.fileFilter, uikit.TextBoxOptions{
+					LeadingIcon: icons.Search(),
 				}).Bind(&s.filterHandle).
 					Label(a.tr.T("conflict.filterPlaceholder")).
 					Placeholder(a.tr.T("conflict.filterPlaceholder")).
 					FillWidth()
 			})
 			if s.fileFilter != "" {
-				clearBtn := components.Button(c.Key("conflict-filter-clear"), "", components.ButtonGhost).
+				clearBtn := uikit.Button(c.Key("conflict-filter-clear"), "", uikit.ButtonGhost).
 					Size(22, 22).Padding(0).Center().Radius(4).
 					Label(a.tr.T("conflict.clearFilter")).
 					Tooltip(a.tr.T("conflict.clearFilter")).
 					Children(func() {
-						components.Icon(c, lucide.X()).Size(12, 12).TextColor(t.TextMuted)
+						uikit.Icon(c, icons.X()).Size(12, 12).TextColor(t.TextMuted)
 					})
 				if clearBtn.Clicked() {
 					s.fileFilter = ""
@@ -398,12 +398,12 @@ func (a *App) renderConflictSidebarFilters(c *ui.Context, s *conflictUIState, co
 				{"conflict-status-unresolved", conflictFilterUnresolved, a.tr.Tf("conflict.statusUnresolved", counts.unresolved)},
 				{"conflict-status-resolved", conflictFilterResolved, a.tr.Tf("conflict.statusResolved", counts.resolved)},
 			} {
-				variant := components.ButtonGhost
+				variant := uikit.ButtonGhost
 				if s.fileStatusFilter == st.filter {
-					variant = components.ButtonSecondary
+					variant = uikit.ButtonSecondary
 				}
 				filter := st.filter
-				components.Button(c.Key(st.key), st.label, variant).
+				uikit.Button(c.Key(st.key), st.label, variant).
 					Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
 					OnClick(func() {
 						if s.fileStatusFilter != filter {
@@ -460,20 +460,20 @@ func (a *App) renderConflictFileTree(
 
 	out := ui.Outline(c.Key("conflict-file-tree"), &s.fileTree, tree.roots, tree.childrenOf, func(item string) {
 		if tree.isDir(item) {
-			folderIcon := lucide.Folder()
+			folderIcon := icons.Folder()
 			if s.fileTree.Open.Has(item) {
-				folderIcon = lucide.FolderOpen()
+				folderIcon = icons.FolderOpen()
 			}
 			dc := cache.dirCounts[item]
 			ui.Row(c).FillWidth().Gap(t.Space(1)).Padding(0, 4, 0, 0).AlignItems(ui.Center).Children(func() {
-				components.Icon(c, folderIcon).Size(13, 13).TextColor(t.TextMuted).Shrink(0)
-				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				uikit.Icon(c, folderIcon).Size(13, 13).TextColor(t.TextMuted).Shrink(0)
+				uikit.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if dc[0] > 0 {
-					components.Text(c, fmt.Sprintf("%d", dc[0])).
+					uikit.Text(c, fmt.Sprintf("%d", dc[0])).
 						Font(a.theme.MonoFont.Family).FontSize(11).Bold().
 						TextColor(a.theme.Conflict).SingleLine().Shrink(0)
 				} else if dc[1] > 0 {
-					components.Icon(c, lucide.Check()).Size(12, 12).TextColor(a.theme.Added).Shrink(0)
+					uikit.Icon(c, icons.Check()).Size(12, 12).TextColor(a.theme.Added).Shrink(0)
 				}
 			})
 			return
@@ -549,7 +549,7 @@ func (a *App) renderConflictFileFlat(
 func renderConflictTagPill(c *ui.Context, key, label string, fg, bg, border ui.Color) {
 	ui.Row(c.Key(key)).Padding(1, 5).Radius(4).Background(bg).Border(1, border).
 		AlignItems(ui.Center).Shrink(0).Children(func() {
-		components.Text(c, label).FontSize(10).Bold().TextColor(fg).SingleLine()
+		uikit.Text(c, label).FontSize(10).Bold().TextColor(fg).SingleLine()
 	})
 }
 
@@ -592,9 +592,9 @@ func (a *App) renderConflictSidebarFileRow(
 		ui.Row(c).Width(14).Center().Shrink(0).Children(func() {
 			switch {
 			case info.resolved:
-				components.Icon(c, lucide.Check()).Size(12, 12).TextColor(a.theme.Added)
+				uikit.Icon(c, icons.Check()).Size(12, 12).TextColor(a.theme.Added)
 			case !info.manual || info.kind == jj.ConflictUnsupported:
-				components.Icon(c, lucide.TriangleAlert()).Size(12, 12).TextColor(t.Warning)
+				uikit.Icon(c, icons.TriangleAlert()).Size(12, 12).TextColor(t.Warning)
 			case info.kind == jj.ConflictModifyDelete:
 				ui.Box(c).Size(7, 7).Radius(4).Background(t.Warning)
 			case info.kind == jj.ConflictMultiSided:
@@ -607,7 +607,7 @@ func (a *App) renderConflictSidebarFileRow(
 				ui.Box(c).Size(7, 7).Radius(4).Background(a.theme.Conflict)
 			}
 		})
-		name := components.Text(c, base).SingleLine().Ellipsis("…").MinWidth(48)
+		name := uikit.Text(c, base).SingleLine().Ellipsis("…").MinWidth(48)
 		if isActive {
 			name.Bold()
 		}
@@ -616,7 +616,7 @@ func (a *App) renderConflictSidebarFileRow(
 		}
 		if showDir && dir != "." && dir != "" {
 			name.Shrink(1)
-			components.Text(c, dir+"/").FontSize(11).TextColor(t.TextMuted).
+			uikit.Text(c, dir+"/").FontSize(11).TextColor(t.TextMuted).
 				SingleLine().Ellipsis("…").Grow(1).Shrink(3).MinWidth(0)
 		} else {
 			name.Grow(1)
@@ -625,7 +625,7 @@ func (a *App) renderConflictSidebarFileRow(
 			a.renderConflictSidebarBadges(c, info, noEOL && !pendingSave, pendingSave)
 		}
 		if pendingSave {
-			components.Text(c, a.tr.T("conflict.pendingSave")).
+			uikit.Text(c, a.tr.T("conflict.pendingSave")).
 				FontSize(10.5).TextColor(t.Warning).SingleLine().Shrink(0)
 		}
 	})

@@ -20,15 +20,18 @@
 │   ├── config/                # 便携与安装路径解析、原子配置读写、项目历史与偏好
 │   ├── github/                # GitHub API、凭据解析（gh / Windows DPAPI）、克隆与 PR
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
+│   ├── icons/                 # 精简的 67 个 Lucide ISC 矢量图标（按需解析并缓存 *ui.SVG）
 │   ├── jj/                    # jj CLI 执行器、DAG 构建、revset/fileset 转义与仓库命令封装
 │   ├── preview/               # 文件类型识别、有界结构化格式化与 Markdown 相对资源解析
 │   ├── procutil/              # 桌面 PATH 补全、跨平台子进程树清理（Windows Job Object / Unix 进程组）
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
 │   ├── theme/                 # 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、材质类型与辅助偏好适配
-│   ├── uiapp/                 # MyGo + Onevra 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
+│   ├── uiapp/                 # MyGo 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
 │   │   ├── diffmodel/         # 纯内存双栏 Diff 数据模型、词级 LCS 差异与滚动锚点插值（零内部包依赖）
 │   │   ├── oslaunch/          # 跨平台终端模拟器与系统文件/目录启动辅助（零内部包依赖）
 │   │   └── query/             # 日志搜索 revset 推断与转义、操作历史时间分桶/分页与时间格式辅助
+│   ├── uikit/                 # 自有 UI 组件兼容层（基于 MyGo ui 原语手写，零第三方组件库依赖）
+│   │   └── command/           # 可搜索、分组与键盘导航的命令面板与嵌入式选择器
 │   ├── updater/               # mygo.UpdateSource 实现：按版本选择更新通道，镜像并发测速与 GitHub 直连回退
 │   └── workspace/             # 多仓库管理器、--at-op 原子快照读取与 op_heads 监听
 ```
@@ -52,6 +55,9 @@ flowchart TD
     preview["internal/preview"]
     procutil["internal/procutil"]
     theme["internal/theme"]
+    icons["internal/icons"]
+    uikit["internal/uikit"]
+    uikitcmd["internal/uikit/command"]
     i18n["internal/i18n"]
     updater["internal/updater"]
     resources["resources"]
@@ -64,6 +70,7 @@ flowchart TD
     main --> config
     main --> i18n
     main --> theme
+    main --> uikit
     main --> updater
     main --> resources
 
@@ -74,12 +81,16 @@ flowchart TD
     uiapp --> github
     uiapp --> preview
     uiapp --> theme
+    uiapp --> icons
+    uiapp --> uikit
+    uiapp --> uikitcmd
     uiapp --> i18n
     uiapp --> resources
     uiapp --> diffmodel
     uiapp --> oslaunch
     uiapp --> query
 
+    uikitcmd --> uikit
     query --> jj
 
     workspace --> jj
@@ -103,8 +114,8 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
-| `main.go` | 补全桌面 PATH，初始化存储路径、配置、语言、执行器、自更新源（`internal/updater`）与 `mygo/plugins/updater/native` 原生更新插件、`uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `procutil`, `theme`, `uiapp`, `updater`, `workspace`, `resources` |
-| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `jj`, `preview`, `review`, `theme`, `workspace`, `resources`, `uiapp/diffmodel`, `uiapp/oslaunch`, `uiapp/query` |
+| `main.go` | 补全桌面 PATH，初始化存储路径、配置、语言、执行器、自更新源（`internal/updater`）与 `mygo/plugins/updater/native` 原生更新插件、`uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `procutil`, `theme`, `uiapp`, `uikit`, `updater`, `workspace`, `resources` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `icons`, `jj`, `preview`, `review`, `theme`, `uikit`, `uikit/command`, `workspace`, `resources`, `uiapp/diffmodel`, `uiapp/oslaunch`, `uiapp/query` |
 | `internal/uiapp/diffmodel` | 双栏平滑 Diff 纯数据模型（`Model`、`Chunk`、`Gap`、`ScrollAnchor`）、全文/紧凑构建、词级 LCS 高亮与滚动锚点插值（仅依赖第三方 `mygo/ui/editor` 补丁类型） | 无 |
 | `internal/uiapp/oslaunch` | 跨平台命令参数拆分、终端模拟器启动（`LaunchTerminalInDir`）与系统文件/目录打开（`LaunchWorkspacePath`） | 无 |
 | `internal/uiapp/query` | 日志搜索 `revset` 推断与字面量转义、操作历史时间分桶/分页（`BuildOpsPageView`）与短时间格式化（`ShortTime`） | `jj` |
@@ -115,7 +126,10 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，以及 `gh` CLI 与 Windows DPAPI PAT 凭据隔离 | `procutil` |
 | `internal/procutil` | `EnsureDesktopPath` 补全 GUI 进程的 CLI 搜索路径，管理 Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
-| `internal/theme` | 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、`ChromeMaterial`/`WindowBackdrop` 材质模型、`WithPreferences` 辅助功能偏好适配、UI 与等宽字体排版及列表行密度 | 无 |
+| `internal/theme` | 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、`ChromeMaterial`/`WindowBackdrop` 材质模型、`WithPreferences` 辅助功能偏好适配、UI 与等宽字体排版及列表行密度（直接基于 `ui.DarkTheme()` / `ui.LightTheme()` 构建） | 无 |
+| `internal/icons` | 收录并懒加载缓存 `jjgo` 使用的 67 个 Lucide ISC 许可 SVG 矢量图标（返回 `*ui.SVG`，随包保留 `THIRD_PARTY_NOTICES.md`） | 无 |
+| `internal/uikit` | 基于 `github.com/egoist/mygo/ui` 原语手写的轻量组件兼容层（`Text`、`Icon`、`Button`、`TextBox`、`Checkbox`、`Badge`、`Select`、`MenuButton`、`Dialog`、`WithDialogWindowDrag`、`Popover`、`Toasts`）；`Select` 返回 `(ui.Element, SelectMenu[T])` 以避免结构体持有瞬态 UI 值 | 无 |
+| `internal/uikit/command` | 基于 `internal/uikit` 与 `mygo/ui` 构建的分组可搜索命令面板（`CommandDialog`）与嵌入式选择器（`CommandView`），支持多词/前缀/子序列打分排序、键盘导航及加载/错误/空态 | `uikit` |
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
 | `internal/updater` | 实现 `mygo.UpdateSource`（`MirrorSource`）：通过 `golang.org/x/mod/semver` 识别预发布版，按当前清单 URL 并发测速并按耗时排序（缓存 15 分钟），支持 `auto` / 固定镜像 / `direct` 与可选保底回退 GitHub 直连，通过 `mygo/netproxy` 复用代理配置 | 无 |
 | `resources` | 通过 `go:embed` 嵌入应用图标 PNG 与 SVG | 无 |
@@ -126,7 +140,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 ### 1. 双模式进程入口
 
-- **桌面 GUI 模式与双层玻璃壳层。** `main.go` 使用 `mygo_nowebview` 构建标签运行纯原生 MyGo + Onevra 界面。在启动后台任务前，`procutil.EnsureDesktopPath` 保留原 `PATH` 的优先级并追加已有的绝对工具目录，子进程继承同一环境。启动时按 `config.EnsurePortablePaths` 解析数据、缓存与日志位置，打开命令行传入目录或按配置顺序恢复上次打开的项目标签。`uiapp.NewWindowShell` 在 Windows 和 macOS 上创建窗口时启用原生 `Vibrancy` 能力（Windows 需要 `WS_EX_NOREDIRECTIONBITMAP`）。`App.SyncWindowBackdrop` 经 `OnBackdropSync`、`mapWindowBackdrop` 和 `Window.SetVibrancy` 切换原生材质。Windows 的自动、云母和毛玻璃分别使用 `VibrancyTabbed`、`VibrancyMica` 和 `VibrancyAcrylic`，窗口内玻璃和不透明使用 `VibrancyNone`。macOS 单独映射到侧栏、窗口下方、HUD 和仅窗口内控件效果。
+- **桌面 GUI 模式与双层玻璃壳层。** `main.go` 使用 `mygo_nowebview` 构建标签运行纯原生 MyGo 界面（通过自有 `internal/uikit`、`internal/uikit/command`、`internal/icons` 组件与图标层渲染）。在启动后台任务前，`procutil.EnsureDesktopPath` 保留原 `PATH` 的优先级并追加已有的绝对工具目录，子进程继承同一环境。启动时按 `config.EnsurePortablePaths` 解析数据、缓存与日志位置，打开命令行传入目录或按配置顺序恢复上次打开的项目标签。`uiapp.NewWindowShell` 在 Windows 和 macOS 上创建窗口时启用原生 `Vibrancy` 能力（Windows 需要 `WS_EX_NOREDIRECTIONBITMAP`）。`App.SyncWindowBackdrop` 经 `OnBackdropSync`、`mapWindowBackdrop` 和 `Window.SetVibrancy` 切换原生材质。Windows 的自动、云母和毛玻璃分别使用 `VibrancyTabbed`、`VibrancyMica` 和 `VibrancyAcrylic`，窗口内玻璃和不透明使用 `VibrancyNone`。macOS 单独映射到侧栏、窗口下方、HUD 和仅窗口内控件效果。
 - **Linux 桌面玻璃。** `WindowShell` 创建透明窗口，`App.BindDesktopBlur` 在 GTK 主线程通过 `Window.NativeHandle` 取得已映射的窗口，使用 `purego` 解析 GTK 3 与 libwayland-client 符号。Wayland 复用 GDK 的连接与事件队列，监听 `ext_background_effect_manager_v1` 的注册、移除和 `capabilities`，对同一 `wl_surface` 只创建一个效果对象，由下一次 GTK 提交应用模糊区域。X11 探测合成器和根窗口的 `_KDE_NET_WM_BLUR_BEHIND_REGION`，通过窗口同名属性申请模糊。窗口隐藏或关闭时释放代理。
 - **材质选择与逐帧绘制。** Windows 与 Linux 共用五档偏好。`backdropPreference` 将旧值 `tabbed` 和 `system` 分别映射到自动（空值）和毛玻璃（`acrylic`）。Linux 的自动和云母（`mica`）依赖合成器公布的模糊能力，毛玻璃也允许合成器规则处理透明窗口。能力变化触发 `App.SyncWindowBackdrop`。`App.ResolveFrameTheme` 在应用辅助功能偏好后解析材质，`App.frameBackdrop` 根据 `c.Vibrancy()` 和 `desktopBlurActive` 判定当前帧是否需要回退到窗口内玻璃。`WindowShellOptions.PaintBackground` 与独立视图共用 `App.PaintWindowBackground`，透传区域按云母、自动、毛玻璃依次降低底色不透明度。`in-window` 使用 `paintInWindowGlassWallpaper` 和 `glass.Glass`，`none`、经典主题与 `ReduceTransparency` 使用不透明背景和纯色工具栏。日志、Diff、编辑器、冲突与控制台内容区保持不透明。
 - **键盘映射。** `uiapp.shortcutsFor` 根据 `ui.Cmd` 生成界面按键名与合并修饰键。Windows 和 Linux 使用 Ctrl/Alt，macOS 使用 Cmd/Option，合并用 Cmd+Shift+M 避开最小化。
@@ -161,7 +175,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 修改系统结构或新增能力时，必须保持以下约束：
 
-1. **单向分层。** 基础包（`config`、`i18n`、`preview`、`procutil`、`theme`、`updater`、`resources`、`uiapp/diffmodel`、`uiapp/oslaunch`）不得反向依赖其他内部包；`github`、`jj` 与 `uiapp/query` 仅可依赖 `procutil` 或 `jj`；`workspace`、`review` 及 `uiapp` 子包不得反向依赖 `uiapp`。
+1. **单向分层。** 基础包（`config`、`i18n`、`icons`、`preview`、`procutil`、`theme`、`uikit`、`updater`、`resources`、`uiapp/diffmodel`、`uiapp/oslaunch`）不得反向依赖其他内部包；`uikit/command` 仅可依赖 `uikit`；`github`、`jj` 与 `uiapp/query` 仅可依赖 `procutil` 或 `jj`；`workspace`、`review` 及 `uiapp` 子包不得反向依赖 `uiapp`。业务代码不再直接引入第三方 UI 组件库。
 2. **UI 渲染纯度与生命周期。** `uiapp` 渲染函数不得执行磁盘 I/O 或子进程调用，不得跨帧缓存 `ui.Element` 或 `*ui.Context`。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。

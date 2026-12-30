@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -88,7 +88,7 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 		t.Parallel()
 		app, _, _ := newTestApp(t, i18n.LocaleEn)
 		newDiffPopoutTestProject(t, app)
-		app.pushToast(components.ToastInfo, "Background status notification message")
+		app.pushToast(uikit.ToastInfo, "Background status notification message")
 		tt := ui.NewTester(app.View, 1280, 820)
 		tt.Frame()
 		if err := tt.Click(app.tr.T("doctor.title")); err != nil {
@@ -111,7 +111,7 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 				app.inShell = true
 				app.cfg.UIZoom = tc.zoom
 				newDiffPopoutTestProject(t, app)
-				app.pushToast(components.ToastInfo, "Background status notification message")
+				app.pushToast(uikit.ToastInfo, "Background status notification message")
 				shell := newWindowShell(WindowShellOptions{
 					Title:           "jjgo",
 					Width:           tc.w,
@@ -122,7 +122,7 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 					HeaderLeading:   app.ViewHeaderLeading,
 					HeaderActions:   app.ViewHeaderActions,
 					Content:         app.ViewContent,
-					Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+					Toasts:          uikit.ToastOptions{Placement: uikit.ToastTopEnd},
 					ToastInset:      app.ViewToastInset,
 				})
 				shell.host = &stubWindowShellHost{title: "jjgo"}
@@ -289,7 +289,7 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 			HeaderLeading:   app.ViewHeaderLeading,
 			HeaderActions:   app.ViewHeaderActions,
 			Content:         app.ViewContent,
-			Toasts:          components.ToastOptions{Placement: components.ToastTopEnd},
+			Toasts:          uikit.ToastOptions{Placement: uikit.ToastTopEnd},
 			ToastInset:      app.ViewToastInset,
 		})
 		shell.host = &stubWindowShellHost{title: "jjgo"}

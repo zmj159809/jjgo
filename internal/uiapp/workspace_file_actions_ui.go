@@ -4,11 +4,11 @@ import (
 	"path"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 )
 
-func (a *App) renderWorkspaceAddMenu(m *components.Menu, p *ProjectUIState) {
+func (a *App) renderWorkspaceAddMenu(m *uikit.Menu, p *ProjectUIState) {
 	if m.Item(a.tr.T("files.action.new_file")).Chosen() {
 		a.promptWorkspaceCreate(p, ".", false)
 	}
@@ -104,7 +104,7 @@ func (a *App) changeWorkspaceTracking(project *ProjectUIState, item string, untr
 		if untrackErr != nil {
 			project.FileActions.problem = untrackErr.Error()
 		} else if !untrack && tracking.Tracked(item) {
-			a.pushToast(components.ToastSuccess, a.tr.T("files.action.ignore_tracked"))
+			a.pushToast(uikit.ToastSuccess, a.tr.T("files.action.ignore_tracked"))
 		}
 	})
 }
@@ -123,16 +123,16 @@ func (a *App) renderWorkspaceCreate(c *ui.Context, p *ProjectUIState) {
 	if s.folder {
 		key = "files.action.new_folder"
 	}
-	components.Dialog(c.Key("workspace-create-dialog"), &s.open, components.DialogOptions{Label: a.tr.T(key)}, func(_ ui.Element) {
+	uikit.Dialog(c.Key("workspace-create-dialog"), &s.open, uikit.DialogOptions{Label: a.tr.T(key)}, func(_ ui.Element) {
 		t := c.Theme()
-		components.Text(c, a.tr.Tf("files.action.create_in", s.parent)).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.Tf("files.action.create_in", s.parent)).TextColor(t.TextMuted)
 		ui.TextInput(c.Key("workspace-create-name"), &s.name).Label(a.tr.T("files.action.name")).FillWidth().AutoFocus().ReadOnly(s.busy)
 		if s.problem != "" {
-			components.Text(c, s.problem).TextColor(t.Danger)
+			uikit.Text(c, s.problem).TextColor(t.Danger)
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1)).Children(func() {
-			components.Button(c.Key("workspace-create-cancel"), a.tr.T("files.unsaved.cancel"), components.ButtonSecondary).Disabled(s.busy).OnClick(func() { s.open, s.problem = false, "" })
-			components.Button(c.Key("workspace-create-confirm"), a.tr.T("files.action.create"), components.ButtonPrimary).Disabled(s.name == "" || s.busy || p.Loading).OnClick(func() {
+			uikit.Button(c.Key("workspace-create-cancel"), a.tr.T("files.unsaved.cancel"), uikit.ButtonSecondary).Disabled(s.busy).OnClick(func() { s.open, s.problem = false, "" })
+			uikit.Button(c.Key("workspace-create-confirm"), a.tr.T("files.action.create"), uikit.ButtonPrimary).Disabled(s.name == "" || s.busy || p.Loading).OnClick(func() {
 				parent, name, folder := s.parent, s.name, s.folder
 				a.runWorkspaceFileAction(p, true, func(root string) error { return createWorkspaceEntry(root, parent, name, folder) }, func() { s.open = false })
 			})
@@ -143,9 +143,9 @@ func (a *App) renderWorkspaceCreate(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderWorkspaceFileActionStatus(c *ui.Context, p *ProjectUIState) {
 	s := &p.FileActions
 	if s.problem != "" && !s.open {
-		components.Text(c, s.problem).TextColor(c.Theme().Danger)
+		uikit.Text(c, s.problem).TextColor(c.Theme().Danger)
 	} else if s.copied != "" {
-		components.Text(c, a.tr.Tf("files.action.copied", path.Base(s.copied))).TextColor(c.Theme().TextMuted)
+		uikit.Text(c, a.tr.Tf("files.action.copied", path.Base(s.copied))).TextColor(c.Theme().TextMuted)
 	}
 }
 

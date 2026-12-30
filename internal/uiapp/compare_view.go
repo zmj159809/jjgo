@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/components/command"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/uikit/command"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/query"
 )
@@ -357,7 +357,7 @@ func (a *App) renderCompareView(c *ui.Context, p *ProjectUIState) {
 
 		if p.CompareFromRev == "" || p.CompareToRev == "" {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-				components.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("compare.select_prompt")).TextColor(t.TextMuted)
 			})
 			return
 		}
@@ -388,10 +388,10 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(2)).AlignItems(ui.Center).Wrap().
 		Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-		components.Icon(c, lucide.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
-		components.Text(c, a.tr.T("compare.from")).Bold().FontSize(12)
+		uikit.Icon(c, icons.ArrowLeftRight()).Size(15, 15).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, a.tr.T("compare.from")).Bold().FontSize(12)
 		ui.Column(c).Key("cmp-from-wrap").Width(220).Children(func() {
-			inp := components.TextBox(c, &p.CompareFromInput, components.TextBoxOptions{}).
+			inp := uikit.TextBox(c, &p.CompareFromInput, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("compare.from_placeholder")).FillWidth()
 			if inp.Submitted() {
 				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
@@ -405,16 +405,16 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 				a.runCompare(p, rev, toTarget)
 			})
 
-		if components.Button(c.Key("cmp-swap-btn"), a.tr.T("compare.swap"), components.ButtonOutline).
+		if uikit.Button(c.Key("cmp-swap-btn"), a.tr.T("compare.swap"), uikit.ButtonOutline).
 			Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
 			fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
 			toTarget := resolveCompareSubmitExpr(p.CompareToInput, p.CompareToRev, p.CompareToMeta)
 			a.runCompare(p, toTarget, fromTarget)
 		}
 
-		components.Text(c, a.tr.T("compare.to")).Bold().FontSize(12)
+		uikit.Text(c, a.tr.T("compare.to")).Bold().FontSize(12)
 		ui.Column(c).Key("cmp-to-wrap").Width(220).Children(func() {
-			inp := components.TextBox(c, &p.CompareToInput, components.TextBoxOptions{}).
+			inp := uikit.TextBox(c, &p.CompareToInput, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("compare.to_placeholder")).FillWidth()
 			if inp.Submitted() {
 				fromTarget := resolveCompareSubmitExpr(p.CompareFromInput, p.CompareFromRev, p.CompareFromMeta)
@@ -428,7 +428,7 @@ func (a *App) renderCompareControlBar(c *ui.Context, p *ProjectUIState) {
 				a.runCompare(p, fromTarget, rev)
 			})
 
-		if components.Button(c.Key("cmp-run-btn"), a.tr.T("compare.run"), components.ButtonPrimary).
+		if uikit.Button(c.Key("cmp-run-btn"), a.tr.T("compare.run"), uikit.ButtonPrimary).
 			Padding(t.Space(0.75), t.Space(2)).
 			Disabled(strings.TrimSpace(p.CompareFromInput) == "" || strings.TrimSpace(p.CompareToInput) == "" || p.CompareLoading).
 			Clicked() {
@@ -448,12 +448,12 @@ func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
 			headerLabel = a.tr.Tf("compare.files_header_filtered", matchCount, len(p.CompareFiles))
 		}
 		ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
-			components.Text(c, headerLabel).Bold().FontSize(12)
+			uikit.Text(c, headerLabel).Bold().FontSize(12)
 		})
 		if len(p.CompareFiles) > 0 {
 			ui.Column(c.Key("compare-files-filter-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1)).Background(t.Background).Children(func() {
-				components.TextBox(c.Key("compare-file-filter-input"), &p.CompareFileFilter, components.TextBoxOptions{
-					LeadingIcon: lucide.Search(),
+				uikit.TextBox(c.Key("compare-file-filter-input"), &p.CompareFileFilter, uikit.TextBoxOptions{
+					LeadingIcon: icons.Search(),
 				}).Bind(&a.compareFilterHandle).Placeholder(a.tr.T("compare.filter_placeholder")).FillWidth()
 				ui.Row(c).FillWidth().Gap(t.Space(0.75)).Wrap().AlignItems(ui.Center).Children(func() {
 					for _, st := range []struct {
@@ -466,12 +466,12 @@ func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
 						{"D", "D"},
 						{"R", "R/C"},
 					} {
-						variant := components.ButtonGhost
+						variant := uikit.ButtonGhost
 						if p.CompareFileStatus == st.code {
-							variant = components.ButtonSecondary
+							variant = uikit.ButtonSecondary
 						}
 						code := st.code
-						components.Button(c.Key("cmp-st-"+st.code), st.label, variant).
+						uikit.Button(c.Key("cmp-st-"+st.code), st.label, variant).
 							Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
 							OnClick(func() {
 								p.CompareFileStatus = code
@@ -485,19 +485,19 @@ func (a *App) renderCompareFilesPane(c *ui.Context, p *ProjectUIState) {
 		switch {
 		case p.CompareLoading:
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
 			})
 		case p.CompareErr != "":
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(3)).Children(func() {
-				components.Text(c, p.CompareErr).TextColor(t.Danger)
+				uikit.Text(c, p.CompareErr).TextColor(t.Danger)
 			})
 		case len(p.CompareFiles) == 0:
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				components.Text(c, a.tr.T("compare.empty")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("compare.empty")).TextColor(t.TextMuted)
 			})
 		case matchCount == 0:
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-				components.Text(c, a.tr.T("compare.filter_empty")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("compare.filter_empty")).TextColor(t.TextMuted)
 			})
 		default:
 			a.renderChangedFileTree(c, &p.CompareFileTree, &p.CompareFileSelectedRow, treeData, nil, func(path string) {
@@ -513,7 +513,7 @@ func (a *App) renderCompareRevisionBar(c *ui.Context, services ui.Services, from
 	ui.Row(c.Key("compare-rev-summary")).FillWidth().Padding(t.Space(1.25), t.Space(2)).Gap(t.Space(2)).
 		AlignItems(ui.Center).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 		a.renderCompareRevBadge(c, services, "cmp-from-meta", a.tr.T("compare.from"), fromMeta, fromExpr)
-		components.Icon(c, lucide.ArrowRight()).Size(14, 14).TextColor(t.TextMuted)
+		uikit.Icon(c, icons.ArrowRight()).Size(14, 14).TextColor(t.TextMuted)
 		a.renderCompareRevBadge(c, services, "cmp-to-meta", a.tr.T("compare.to"), toMeta, toExpr)
 	})
 }
@@ -521,26 +521,26 @@ func (a *App) renderCompareRevisionBar(c *ui.Context, services ui.Services, from
 func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, roleLabel string, rev *jj.Revision, fallbackExpr string) {
 	t := c.Theme()
 	ui.Row(c.Key(key)).Grow(1).MinWidth(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		components.Text(c, roleLabel).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+		uikit.Text(c, roleLabel).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 		if rev == nil {
-			components.Text(c, fallbackExpr).Font(a.theme.MonoFont.Family).FontSize(12).
+			uikit.Text(c, fallbackExpr).Font(a.theme.MonoFont.Family).FontSize(12).
 				TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			return
 		}
 		changeID := rev.DisplayChangeID()
-		components.Badge(c.Key(key+"-change"), changeID, components.BadgeOptions{
-			Tone: components.BadgeAccent,
+		uikit.Badge(c.Key(key+"-change"), changeID, uikit.BadgeOptions{
+			Tone: uikit.BadgeAccent,
 		})
-		copyBtn := components.Button(c.Key(key+"-copy"), "", components.ButtonGhost).
+		copyBtn := uikit.Button(c.Key(key+"-copy"), "", uikit.ButtonGhost).
 			Size(20, 20).Padding(0).Center().Radius(4).
 			Label(a.tr.T("detail.copy_change") + " " + roleLabel).
 			Tooltip(a.tr.T("detail.copy_change")).
 			Children(func() {
-				components.Icon(c, lucide.Copy()).Size(11, 11).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.Copy()).Size(11, 11).TextColor(t.TextMuted)
 			})
 		if copyBtn.Clicked() {
 			services.WriteClipboard(changeID)
-			a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+			a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 		}
 		summary := rev.Summary()
 		if summary == "" {
@@ -550,18 +550,18 @@ func (a *App) renderCompareRevBadge(c *ui.Context, services ui.Services, key, ro
 				summary = a.tr.T("log.no_description")
 			}
 		}
-		components.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		uikit.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
 }
 
 func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key, label string, open, otherOpen *bool, state *command.State, onPick func(string)) {
 	t := c.Theme()
-	btn := components.Button(c.Key(key), "", components.ButtonGhost).
+	btn := uikit.Button(c.Key(key), "", uikit.ButtonGhost).
 		Padding(t.Space(0.75), t.Space(1)).
 		Label(label).
 		Tooltip(label).
 		Children(func() {
-			components.Icon(c, lucide.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
+			uikit.Icon(c, icons.ChevronDown()).Size(13, 13).TextColor(t.TextMuted)
 		})
 	if btn.Clicked() {
 		*open = !*open
@@ -574,7 +574,7 @@ func (a *App) renderComparePickerMenu(c *ui.Context, p *ProjectUIState, key, lab
 			a.ensureCompareAllRevisions(p)
 		}
 	}
-	components.Popover(c.Key(key+"-popover"), btn, open, func(panel ui.Element) {
+	uikit.Popover(c.Key(key+"-popover"), btn, open, func(panel ui.Element) {
 		panel.Width(460).Height(380).Padding(0).Gap(0).Clip()
 		items, lookup := a.buildComparePickerItems(p)
 		command.CommandView(c.Key(key+"-cmd"), state, items, command.Options{
@@ -666,7 +666,7 @@ func (a *App) appendCompareQuickItems(p *ProjectUIState, b *comparePickerBuilder
 		Description: wcDesc,
 		Group:       quickGroup,
 		Shortcut:    wcShortcut,
-		Icon:        lucide.GitBranch(),
+		Icon:        icons.GitBranch(),
 		Keywords:    wcKeywords,
 	}, "@")
 
@@ -688,7 +688,7 @@ func (a *App) appendCompareQuickItems(p *ProjectUIState, b *comparePickerBuilder
 		Description: parentDesc,
 		Group:       quickGroup,
 		Shortcut:    parentShortcut,
-		Icon:        lucide.GitBranch(),
+		Icon:        icons.GitBranch(),
 		Keywords:    parentKeywords,
 	}, "@-")
 }
@@ -722,10 +722,10 @@ func (a *App) appendCompareBookmarkItems(p *ProjectUIState, b *comparePickerBuil
 		}, targetExpr)
 	}
 	for _, bm := range p.localBookmarks() {
-		appendOne(bm, lucide.Bookmark())
+		appendOne(bm, icons.Bookmark())
 	}
 	for _, bm := range p.visibleRemoteBookmarks(a.cfg.HideGitTrackingRefs) {
-		appendOne(bm, lucide.Globe())
+		appendOne(bm, icons.Globe())
 	}
 }
 
@@ -753,7 +753,7 @@ func (a *App) appendCompareTagItems(p *ProjectUIState, b *comparePickerBuilder) 
 			Description: desc,
 			Group:       tagGroup,
 			Shortcut:    shortcut,
-			Icon:        lucide.Tag(),
+			Icon:        icons.Tag(),
 			Keywords:    keywords,
 		}, targetExpr)
 	}
@@ -799,9 +799,9 @@ func (a *App) appendCompareRevisionItems(p *ProjectUIState, b *comparePickerBuil
 			descParts = append(descParts, t)
 		}
 
-		icon := lucide.GitBranch()
+		icon := icons.GitBranch()
 		if rev.Immutable || rev.Root {
-			icon = lucide.Lock()
+			icon = icons.Lock()
 		}
 		keywords := make([]string, 0, 8+len(rev.LocalBookmarks)+len(rev.RemoteBookmarks)+len(rev.Tags))
 		keywords = append(keywords, rev.ChangeID, rev.DisplayChangeID(), rev.CommitID, rev.ShortCommitID(), rev.Description, rev.AuthorName, rev.AuthorEmail)

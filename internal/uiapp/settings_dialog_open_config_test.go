@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/i18n"
 )
 
@@ -159,7 +159,7 @@ func TestSettingsAboutOpenDataDirUsesLauncherAndReportsError(t *testing.T) {
 	if err := tt.Click(a.tr.T("settings.about.open_data")); err != nil {
 		t.Fatalf("click open data dir (error): %v", err)
 	}
-	if len(a.pendingToasts) != 1 || a.pendingToasts[0].Type != components.ToastError || a.pendingToasts[0].Title != launchErr.Error() {
+	if len(a.pendingToasts) != 1 || a.pendingToasts[0].Type != uikit.ToastError || a.pendingToasts[0].Title != launchErr.Error() {
 		t.Fatalf("pendingToasts = %+v, want single ToastError %q", a.pendingToasts, launchErr.Error())
 	}
 }

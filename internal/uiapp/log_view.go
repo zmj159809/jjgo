@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 	"jjgo/internal/theme"
@@ -52,38 +52,38 @@ func (a *App) renderWelcomeHeroActions(c *ui.Context) {
 	ui.Row(c).Gap(t.Space(3)).AlignItems(ui.Center).Children(func() {
 		a.renderAppLogo(c, 52)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.5)).Children(func() {
-			components.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(19)
-			components.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted).FontSize(12.5)
+			uikit.Text(c, a.tr.T("welcome.heading")).Bold().FontSize(19)
+			uikit.Text(c, a.tr.T("welcome.desc")).TextColor(t.TextMuted).FontSize(12.5)
 		})
 	})
 
 	ui.Row(c).FillWidth().Gap(t.Space(1.5)).Wrap().Children(func() {
-		if components.Button(c.Key("welcome-open-btn"), "", components.ButtonPrimary).
+		if uikit.Button(c.Key("welcome-open-btn"), "", uikit.ButtonPrimary).
 			Padding(t.Space(1.25), t.Space(2.5)).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.FolderOpen()).Size(14, 14)
-					components.Text(c, a.tr.T("toolbar.open_local")).Bold().SingleLine()
+					uikit.Icon(c, icons.FolderOpen()).Size(14, 14)
+					uikit.Text(c, a.tr.T("toolbar.open_local")).Bold().SingleLine()
 				})
 			}).Clicked() {
 			a.promptOpenDirectory()
 		}
-		if components.Button(c.Key("welcome-gh-btn"), "", components.ButtonSecondary).
+		if uikit.Button(c.Key("welcome-gh-btn"), "", uikit.ButtonSecondary).
 			Padding(t.Space(1.25), t.Space(2.5)).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.CloudDownload()).Size(14, 14)
-					components.Text(c, a.tr.T("gh.launch")).SingleLine()
+					uikit.Icon(c, icons.CloudDownload()).Size(14, 14)
+					uikit.Text(c, a.tr.T("gh.launch")).SingleLine()
 				})
 			}).Clicked() {
 			a.importUI.open = true
 		}
-		if components.Button(c.Key("welcome-init-btn"), "", components.ButtonOutline).
+		if uikit.Button(c.Key("welcome-init-btn"), "", uikit.ButtonOutline).
 			Padding(t.Space(1.25), t.Space(2.25)).
 			Children(func() {
 				ui.Row(c).Gap(t.Space(1.25)).AlignItems(ui.Center).Children(func() {
-					components.Icon(c, lucide.FolderPlus()).Size(14, 14)
-					components.Text(c, a.tr.T("welcome.init_btn")).SingleLine()
+					uikit.Icon(c, icons.FolderPlus()).Size(14, 14)
+					uikit.Text(c, a.tr.T("welcome.init_btn")).SingleLine()
 				})
 			}).Clicked() {
 			a.initRepoInDirectory()
@@ -93,9 +93,9 @@ func (a *App) renderWelcomeHeroActions(c *ui.Context) {
 
 func (a *App) renderWelcomeRecentProjects(c *ui.Context) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
+	uikit.Text(c, a.tr.T("welcome.recent")).Bold().FontSize(13)
 	if len(a.cfg.Projects) == 0 {
-		components.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("welcome.no_recent")).TextColor(t.TextMuted)
 		return
 	}
 	removeRecentID := ""
@@ -106,13 +106,13 @@ func (a *App) renderWelcomeRecentProjects(c *ui.Context) {
 			}
 			pr := proj
 			ui.Row(c.Key("recent-row-" + pr.ID)).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-				rowBtn := components.Button(c.Key("recent-"+pr.ID), "", components.ButtonGhost).
+				rowBtn := uikit.Button(c.Key("recent-"+pr.ID), "", uikit.ButtonGhost).
 					Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
 					Children(func() {
 						ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-							components.Icon(c, lucide.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
-							components.Text(c, pr.Name).Bold().SingleLine()
-							components.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+							uikit.Icon(c, icons.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
+							uikit.Text(c, pr.Name).Bold().SingleLine()
+							uikit.Text(c, pr.Path).TextColor(t.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						})
 					})
 				if rowBtn.Clicked() {
@@ -120,12 +120,12 @@ func (a *App) renderWelcomeRecentProjects(c *ui.Context) {
 				}
 				if a.projects[pr.ID] == nil {
 					removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
-					removeBtn := components.Button(c.Key("recent-remove-"+pr.ID), "", components.ButtonGhost).
+					removeBtn := uikit.Button(c.Key("recent-remove-"+pr.ID), "", uikit.ButtonGhost).
 						Size(34, 34).Padding(0).Center().Radius(t.Radius).
 						Label(removeLabel).
 						Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint"))
 					removeBtn.Children(func() {
-						components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+						uikit.Icon(c, icons.Trash()).Size(13, 13).TextColor(t.Danger)
 					})
 					if removeBtn.Clicked() {
 						removeRecentID = pr.ID
@@ -142,13 +142,13 @@ func (a *App) renderWelcomeRecentProjects(c *ui.Context) {
 func (a *App) renderWelcomeFooterLinks(c *ui.Context) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-		components.Text(c, a.tr.T("welcome.quick_links")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("welcome.quick_links")).FontSize(12).TextColor(t.TextMuted)
 		ui.Spacer(c)
-		if components.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), components.ButtonGhost).
+		if uikit.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), uikit.ButtonGhost).
 			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 			a.openSettingsDialog(SettingsTabAppearance)
 		}
-		if components.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), components.ButtonGhost).
+		if uikit.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), uikit.ButtonGhost).
 			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 			a.openSettingsDialog(SettingsTabShortcuts)
 		}
@@ -180,7 +180,7 @@ func (a *App) renderLogCenterPane(c *ui.Context, p *ProjectUIState) {
 		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
 		if len(visRevs) == 0 {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
-				components.Text(c, a.tr.T("log.empty_revs")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("log.empty_revs")).TextColor(t.TextMuted)
 			})
 			if p.LogHasMore {
 				a.renderLogPaginationBar(c, p)
@@ -225,31 +225,31 @@ func (a *App) renderLogSearchRow(c *ui.Context, p *ProjectUIState, apply func())
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		ui.Column(c).Key("revset-search-wrap").Grow(1).MinWidth(0).Children(func() {
-			inp := components.TextBox(c, &p.LogSearchText, components.TextBoxOptions{
-				LeadingIcon: lucide.Search(),
+			inp := uikit.TextBox(c, &p.LogSearchText, uikit.TextBoxOptions{
+				LeadingIcon: icons.Search(),
 			}).Bind(&a.logSearchHandle).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
 			if inp.Submitted() {
 				apply()
 			}
 		})
 		toggle := func(key, label string, on *bool) {
-			v := components.ButtonGhost
+			v := uikit.ButtonGhost
 			if *on {
-				v = components.ButtonPrimary
+				v = uikit.ButtonPrimary
 			}
-			components.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
+			uikit.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
 		}
 		toggle("log.regex", ".*", &p.LogSearchRegex)
 		toggle("log.case", "Aa", &p.LogSearchCase)
 		toggle("log.diff_search", "Diff", &p.LogSearchDiff)
 		if !p.LogSearchRegex && !p.LogSearchDiff && query.IsLogRevset(p.LogSearchText) {
-			run := components.Button(c.Key("apply-revset"), "Revset", components.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
+			run := uikit.Button(c.Key("apply-revset"), "Revset", uikit.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
 			if run.Clicked() {
 				apply()
 			}
 		}
 		if p.LogSearchText != "" || p.RevsetQuery != "" {
-			if components.Button(c, a.tr.T("log.search_clear"), components.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
+			if uikit.Button(c, a.tr.T("log.search_clear"), uikit.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
 				p.TrackedGraphBookmarks = nil
 				p.LogLimitOverride = 0
 				p.RevsetQuery, p.LogSearchText = "", ""
@@ -277,11 +277,11 @@ func (a *App) renderLogFilterRow(c *ui.Context, p *ProjectUIState) {
 			}
 			for _, pr := range presets {
 				active := p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0
-				variant := components.ButtonOutline
+				variant := uikit.ButtonOutline
 				if active {
-					variant = components.ButtonSecondary
+					variant = uikit.ButtonSecondary
 				}
-				btn := components.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
+				btn := uikit.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
 				if pr.revset != "" {
 					btn.Tooltip(pr.revset)
 				}
@@ -302,7 +302,7 @@ func (a *App) renderLogFilterRow(c *ui.Context, p *ProjectUIState) {
 			}
 			a.renderSavedRevsetMenu(c, p)
 			if n := len(p.TrackedGraphBookmarks); n != 0 {
-				components.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), components.ButtonSecondary).
+				uikit.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), uikit.ButtonSecondary).
 					OnClick(func() {
 						p.TrackedGraphBookmarks = nil
 						p.LogLimitOverride = 0
@@ -341,13 +341,13 @@ func (a *App) renderLogReviewControls(c *ui.Context, p *ProjectUIState) {
 	syncDisabled := p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0
 
 	ui.Row(c.Key("log-review-controls")).Shrink(0).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		filterVariant := components.ButtonGhost
+		filterVariant := uikit.ButtonGhost
 		filterText := a.tr.T("review.filter_placeholder")
 		if filterActive {
-			filterVariant = components.ButtonSecondary
+			filterVariant = uikit.ButtonSecondary
 			filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
 		}
-		filterBtn := components.Button(c.Key("rev-filter-menu"), "", filterVariant).
+		filterBtn := uikit.Button(c.Key("rev-filter-menu"), "", filterVariant).
 			Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
 			Label(filterText).
 			Tooltip(filterText)
@@ -369,12 +369,12 @@ func (a *App) renderLogReviewControls(c *ui.Context, p *ProjectUIState) {
 				if filterActive {
 					iconClr = a.theme.SelectedAccent
 				}
-				components.Icon(c, lucide.ShieldCheck()).Size(12, 12).TextColor(iconClr)
-				components.Text(c, filterText).FontSize(12).SingleLine()
-				components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.ShieldCheck()).Size(12, 12).TextColor(iconClr)
+				uikit.Text(c, filterText).FontSize(12).SingleLine()
+				uikit.Icon(c, icons.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
 			})
 		})
-		components.MenuButton(c, filterBtn, func(m *components.Menu) {
+		uikit.MenuButton(c, filterBtn, func(m *uikit.Menu) {
 			for _, rf := range reviewFilters {
 				label := rf.label
 				if rf.id == activeFilter {
@@ -395,7 +395,7 @@ func (a *App) renderLogReviewControls(c *ui.Context, p *ProjectUIState) {
 			if len(p.Remotes) == 0 {
 				syncTooltip = a.tr.T("review.push_no_remote")
 			}
-			components.Button(c.Key("rev-sync-btn"), "", components.ButtonGhost).
+			uikit.Button(c.Key("rev-sync-btn"), "", uikit.ButtonGhost).
 				Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
 				Border(1, a.theme.SubtleBorder).Background(t.Surface).
 				Disabled(syncDisabled).
@@ -403,8 +403,8 @@ func (a *App) renderLogReviewControls(c *ui.Context, p *ProjectUIState) {
 				Tooltip(syncTooltip).
 				Children(func() {
 					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
-						components.Text(c, a.tr.T("review.sync_button")).FontSize(12).SingleLine()
+						uikit.Icon(c, icons.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+						uikit.Text(c, a.tr.T("review.sync_button")).FontSize(12).SingleLine()
 					})
 				}).
 				OnClick(func() { a.pushReviewRecords(p) })
@@ -418,17 +418,17 @@ func (a *App) renderLogSelectionBanner(c *ui.Context, p *ProjectUIState) {
 	if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
 		ui.Row(c).Key("multi-sel-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
 			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
-			components.Text(c, fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
+			uikit.Text(c, fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
 				FontSize(12).Bold().Grow(1).MinWidth(0)
-			if components.Button(c.Key("banner-compare-2"), a.tr.T("compare.selected_compare"), components.ButtonPrimary).
+			if uikit.Button(c.Key("banner-compare-2"), a.tr.T("compare.selected_compare"), uikit.ButtonPrimary).
 				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 				a.openCompare(p, cmpFrom.CommitID, cmpTo.CommitID)
 			}
-			if components.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), components.ButtonOutline).
+			if uikit.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 				a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
 			}
-			if components.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), components.ButtonOutline).
+			if uikit.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 				a.promptParallelize(p)
 			}
@@ -438,9 +438,9 @@ func (a *App) renderLogSelectionBanner(c *ui.Context, p *ProjectUIState) {
 	if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
 		ui.Row(c).Key("multi-sel-n-banner").FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(2)).
 			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Accent).Radius(t.Radius).Children(func() {
-			components.Text(c, a.tr.Tf("merge.selected_n", len(chosen))).
+			uikit.Text(c, a.tr.Tf("merge.selected_n", len(chosen))).
 				FontSize(12).Bold().Grow(1).MinWidth(0)
-			if components.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), components.ButtonPrimary).
+			if uikit.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), uikit.ButtonPrimary).
 				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 				ids := make([]string, len(chosen))
 				for i, r := range chosen {
@@ -448,7 +448,7 @@ func (a *App) renderLogSelectionBanner(c *ui.Context, p *ProjectUIState) {
 				}
 				a.openMergeDialogParents(p, ids)
 			}
-			if components.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), components.ButtonOutline).
+			if uikit.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
 				a.promptParallelize(p)
 			}
@@ -458,14 +458,14 @@ func (a *App) renderLogSelectionBanner(c *ui.Context, p *ProjectUIState) {
 	if p.CompareBaseCommitID != "" {
 		ui.Row(c).Key("pinned-base-banner").FillWidth().Padding(t.Space(0.75), t.Space(2)).Gap(t.Space(2)).
 			AlignItems(ui.Center).Background(t.Surface).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
+			uikit.Text(c, a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).FontSize(12).TextColor(t.TextMuted).Grow(1).MinWidth(0)
 			if p.SelectedCommitID != "" && p.SelectedCommitID != p.CompareBaseCommitID {
-				if components.Button(c.Key("banner-cmp-base"), a.tr.T("compare.with_base"), components.ButtonOutline).
+				if uikit.Button(c.Key("banner-cmp-base"), a.tr.T("compare.with_base"), uikit.ButtonOutline).
 					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 					a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
 				}
 			}
-			if components.Button(c.Key("banner-clear-base"), a.tr.T("log.search_clear"), components.ButtonGhost).
+			if uikit.Button(c.Key("banner-clear-base"), a.tr.T("log.search_clear"), uikit.ButtonGhost).
 				Padding(t.Space(0.5), t.Space(1.25)).Clicked() {
 				p.CompareBaseCommitID = ""
 				p.CompareBaseLabel = ""
@@ -524,9 +524,9 @@ func (a *App) renderLogTable(c *ui.Context, p *ProjectUIState, visRevs []jj.Revi
 				if author == "" {
 					author = rev.AuthorEmail
 				}
-				components.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
+				uikit.Text(c, author).TextColor(metaClr).SingleLine().Ellipsis("…")
 			case 4:
-				components.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
+				uikit.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
 			}
 		})
 		if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
@@ -571,7 +571,7 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 	}
 	if m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").Chosen() {
 		services.WriteClipboard(r.DisplayChangeID())
-		a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+		a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 	}
 	wc := p.WorkingCopy
 	disableWCAction := p.Loading || wc == nil || wc.Immutable || wc.Root || wc.CommitID == r.CommitID
@@ -659,13 +659,13 @@ func (a *App) renderLogPaginationBar(c *ui.Context, p *ProjectUIState) {
 	ui.Box(c).FillWidth().Height(1).Background(t.Border)
 	ui.Row(c.Key("log-pagination-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).
 		AlignItems(ui.Center).Background(t.Background).Children(func() {
-		components.Text(c, a.tr.Tf("log.truncated_hint", len(p.Revisions))).
+		uikit.Text(c, a.tr.Tf("log.truncated_hint", len(p.Revisions))).
 			FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if components.Button(c.Key("log-load-more"), a.tr.Tf("log.load_more", step), components.ButtonOutline).
+		if uikit.Button(c.Key("log-load-more"), a.tr.Tf("log.load_more", step), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
 			a.loadMoreLogRevisions(p)
 		}
-		if components.Button(c.Key("log-load-all"), a.tr.T("log.load_all"), components.ButtonGhost).
+		if uikit.Button(c.Key("log-load-all"), a.tr.T("log.load_all"), uikit.ButtonGhost).
 			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
 			a.loadAllLogRevisions(p)
 		}
@@ -698,35 +698,35 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			if selected {
 				lockClr = t.TextMuted
 			}
-			components.Icon(c, lucide.Lock()).Size(11, 11).TextColor(lockClr).Tooltip(a.tr.T("badge.immutable_hint"))
+			uikit.Icon(c, icons.Lock()).Size(11, 11).TextColor(lockClr).Tooltip(a.tr.T("badge.immutable_hint"))
 		}
 		if rev.CurrentWorkingCopy {
 			a.renderCurrentWorkspaceBadge(c, p)
 		}
 		a.renderRevisionWorkspaceBadges(c, p, rev)
 		for _, bm := range rev.LocalBookmarks {
-			components.Badge(c, bm, components.BadgeOptions{Tone: components.BadgeSuccess})
+			uikit.Badge(c, bm, uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
 		}
 		for _, rbm := range rev.RemoteBookmarks {
 			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(rbm) {
 				continue
 			}
-			components.Badge(c, rbm, components.BadgeOptions{Tone: components.BadgeNeutral})
+			uikit.Badge(c, rbm, uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		}
 		for _, tag := range rev.Tags {
 			if a.cfg.HideGitTrackingRefs && isGitTrackingRef(tag) {
 				continue
 			}
-			components.Badge(c, tag, components.BadgeOptions{Tone: components.BadgeNeutral})
+			uikit.Badge(c, tag, uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		}
 		if rev.Conflict {
-			components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
+			uikit.Badge(c, a.tr.T("badge.conflict"), uikit.BadgeOptions{Tone: uikit.BadgeDanger})
 		}
 		if rev.Divergent {
-			components.Badge(c, a.tr.T("badge.divergent"), components.BadgeOptions{Tone: components.BadgeWarning})
+			uikit.Badge(c, a.tr.T("badge.divergent"), uikit.BadgeOptions{Tone: uikit.BadgeWarning})
 		}
 		if rev.Empty && !rev.Root {
-			components.Badge(c, a.tr.T("badge.empty"))
+			uikit.Badge(c, a.tr.T("badge.empty"))
 		}
 		if isOther, eff := p.evaluateReview(rev, a.cfg.SelfEmailAliases); isOther {
 			a.renderReviewBadge(c, "", eff)
@@ -745,9 +745,9 @@ func (a *App) renderLogSummaryCell(c *ui.Context, p *ProjectUIState, rev jj.Revi
 			} else if selected {
 				emptyClr = t.Text
 			}
-			components.Text(c, summary).TextColor(emptyClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(c, summary).TextColor(emptyClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		} else {
-			el := components.Text(c, summary).TextColor(summaryClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			el := uikit.Text(c, summary).TextColor(summaryClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			if rev.CurrentWorkingCopy {
 				el.Bold()
 			}
@@ -770,8 +770,8 @@ func (a *App) renderCurrentWorkspaceBadge(c *ui.Context, p *ProjectUIState) {
 		Background(a.theme.WorkingCopy).Border(1, a.theme.WorkingCopy).
 		Tooltip(tooltip).
 		Children(func() {
-			components.Icon(c, lucide.MapPin()).Size(11, 11).TextColor(t.AccentText).Shrink(0)
-			components.Text(c, a.tr.T("badge.working_copy")).
+			uikit.Icon(c, icons.MapPin()).Size(11, 11).TextColor(t.AccentText).Shrink(0)
+			uikit.Text(c, a.tr.T("badge.working_copy")).
 				FontSize(t.Rem(0.82)).FontWeight(700).TextColor(t.AccentText).
 				SingleLine().Unselectable().Shrink(0)
 		})
@@ -792,8 +792,8 @@ func (a *App) renderWorkspaceBadge(c *ui.Context, name, root string) {
 		Background(bg).Border(1, border).
 		Tooltip(tooltip).
 		Children(func() {
-			components.Icon(c, lucide.Layers()).Size(11, 11).TextColor(fg).Shrink(0)
-			components.Text(c, name).
+			uikit.Icon(c, icons.Layers()).Size(11, 11).TextColor(fg).Shrink(0)
+			uikit.Text(c, name).
 				FontSize(t.Rem(0.82)).FontWeight(600).TextColor(fg).
 				SingleLine().Unselectable().Shrink(0)
 		})
@@ -828,7 +828,7 @@ func (a *App) renderLogRightPane(c *ui.Context, p *ProjectUIState) {
 	rev := p.selectedRevision()
 	if rev == nil {
 		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
-			components.Text(c, a.tr.T("log.select_revision")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("log.select_revision")).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -851,11 +851,11 @@ func (a *App) renderRevisionDescription(c *ui.Context, p *ProjectUIState, rev jj
 	services := c.Services()
 	desc := strings.TrimSpace(rev.Description)
 	if desc == "" {
-		components.Text(c, a.tr.T("log.no_description"))
+		uikit.Text(c, a.tr.T("log.no_description"))
 		return
 	}
 	if !isLongRevisionDesc(desc) {
-		components.Text(c, desc)
+		uikit.Text(c, desc)
 		return
 	}
 
@@ -871,19 +871,19 @@ func (a *App) renderRevisionDescription(c *ui.Context, p *ProjectUIState, rev jj
 			summary = desc
 		}
 		ui.Column(c).Key("revision-desc-collapsed").FillWidth().Gap(t.Space(0.75)).Children(func() {
-			components.Text(c, summary).MaxLines(2).Ellipsis("…").FillWidth()
+			uikit.Text(c, summary).MaxLines(2).Ellipsis("…").FillWidth()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(t.Space(2)).Children(func() {
 				if hasBody {
-					components.Text(c, a.tr.T("detail.desc_folded_hint")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+					uikit.Text(c, a.tr.T("detail.desc_folded_hint")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 				} else {
 					ui.Box(c).Grow(1)
 				}
-				components.Button(c.Key("revision-desc-toggle"), "", components.ButtonGhost).
+				uikit.Button(c.Key("revision-desc-toggle"), "", uikit.ButtonGhost).
 					Padding(t.Space(0.25), t.Space(1)).Radius(4).
 					Children(func() {
 						ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-							components.Text(c, a.tr.T("detail.desc_expand")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
-							components.Icon(c, lucide.ChevronDown()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+							uikit.Text(c, a.tr.T("detail.desc_expand")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+							uikit.Icon(c, icons.ChevronDown()).Size(12, 12).TextColor(a.theme.SelectedAccent)
 						})
 					}).OnClick(func() {
 					p.DescExpandedCommitID = rev.CommitID
@@ -899,26 +899,26 @@ func (a *App) renderRevisionDescription(c *ui.Context, p *ProjectUIState, rev jj
 			Padding(t.Space(1.5), t.Space(2)).
 			Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
 			Children(func() {
-				components.Text(c, desc)
+				uikit.Text(c, desc)
 			})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Gap(t.Space(1)).Children(func() {
-			components.Button(c.Key("revision-desc-copy"), "", components.ButtonGhost).
+			uikit.Button(c.Key("revision-desc-copy"), "", uikit.ButtonGhost).
 				Padding(t.Space(0.25), t.Space(1)).Radius(4).
 				Children(func() {
 					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Copy()).Size(11, 11).TextColor(t.TextMuted)
-						components.Text(c, a.tr.T("detail.desc_copy")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+						uikit.Icon(c, icons.Copy()).Size(11, 11).TextColor(t.TextMuted)
+						uikit.Text(c, a.tr.T("detail.desc_copy")).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
 					})
 				}).OnClick(func() {
 				services.WriteClipboard(desc)
-				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 			})
-			components.Button(c.Key("revision-desc-toggle"), "", components.ButtonGhost).
+			uikit.Button(c.Key("revision-desc-toggle"), "", uikit.ButtonGhost).
 				Padding(t.Space(0.25), t.Space(1)).Radius(4).
 				Children(func() {
 					ui.Row(c).Gap(t.Space(0.75)).AlignItems(ui.Center).Children(func() {
-						components.Text(c, a.tr.T("detail.desc_collapse")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
-						components.Icon(c, lucide.ChevronUp()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+						uikit.Text(c, a.tr.T("detail.desc_collapse")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+						uikit.Icon(c, icons.ChevronUp()).Size(12, 12).TextColor(a.theme.SelectedAccent)
 					})
 				}).OnClick(func() {
 				p.DescExpandedCommitID = ""
@@ -936,12 +936,12 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 		// 元数据与操作卡片
 		ui.Column(c).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.25)).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Wrap().Children(func() {
-				components.Text(c, a.tr.T("detail.change_id")+": "+rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
-				if components.Button(c.Key("copy-change-id"), "", components.ButtonGhost).
+				uikit.Text(c, a.tr.T("detail.change_id")+": "+rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
+				if uikit.Button(c.Key("copy-change-id"), "", uikit.ButtonGhost).
 					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_change")).
-					Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
+					Children(func() { uikit.Icon(c, icons.Copy()).Size(12, 12).TextColor(t.TextMuted) }).Clicked() {
 					services.WriteClipboard(rev.DisplayChangeID())
-					a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+					a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 				}
 				if rev.CurrentWorkingCopy {
 					a.renderCurrentWorkspaceBadge(c, p)
@@ -951,12 +951,12 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 					ui.Row(c).Padding(2, 7).Gap(t.Space(0.75)).AlignItems(ui.Center).
 						Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
 						Tooltip(a.tr.T("badge.immutable_hint")).Children(func() {
-						components.Icon(c, lucide.Lock()).Size(11, 11).TextColor(a.theme.Immutable)
-						components.Text(c, a.tr.T("badge.immutable")).FontSize(11.5).TextColor(a.theme.Immutable).SingleLine()
+						uikit.Icon(c, icons.Lock()).Size(11, 11).TextColor(a.theme.Immutable)
+						uikit.Text(c, a.tr.T("badge.immutable")).FontSize(11.5).TextColor(a.theme.Immutable).SingleLine()
 					})
 				}
 				if rev.Conflict {
-					components.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), components.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
+					uikit.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), uikit.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
 				}
 			})
 
@@ -965,8 +965,8 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 				if rev.AuthorEmail != "" {
 					author = fmt.Sprintf("%s <%s>", rev.AuthorName, rev.AuthorEmail)
 				}
-				components.Text(c, a.tr.T("detail.author")+": "+author).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
-				components.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(c, a.tr.T("detail.author")+": "+author).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				uikit.Text(c, query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			})
 
 			a.renderRevisionDescription(c, p, rev)
@@ -979,12 +979,12 @@ func (a *App) renderRevisionDetailTop(c *ui.Context, p *ProjectUIState, rev jj.R
 		// 变更文件 Outline 树
 		ui.Column(c).FillWidth().Grow(1).MinHeight(0).Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(panelRadius).Clip().Children(func() {
 			ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Background(t.Background).AlignItems(ui.Center).Children(func() {
-				components.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
+				uikit.Text(c, a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
 			})
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			if len(p.Files) == 0 {
 				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-					components.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
+					uikit.Text(c, a.tr.T("detail.no_files")).TextColor(t.TextMuted)
 				})
 			} else {
 				var checkPtr func(string) *bool
@@ -1083,8 +1083,8 @@ func (a *App) renderChangedFileTreeWithState(
 					ui.CheckboxState(c.Key("chk-dir-"+item), &dirState, "").Disabled(checksDisabled).
 						OnChange(func() { onDirCheck(item, dirState == ui.CheckOn) })
 				}
-				components.Icon(c, lucide.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
-				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…")
+				uikit.Icon(c, icons.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…")
 			})
 			return
 		}
@@ -1107,25 +1107,25 @@ func (a *App) renderChangedFileTreeWithState(
 				}
 			} else if checkPtr != nil {
 				ptr := checkPtr(item)
-				chk := components.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
+				chk := uikit.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
 				if onCheckChanged != nil {
 					chk.OnChange(func() { onCheckChanged(item, *ptr) })
 				}
 			}
-			components.Text(c, string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)
+			uikit.Text(c, string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)
 			if st.partial && st.total > 0 {
-				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				components.Text(c.Key("partial-count-"+item), a.tr.Tf("wc.partial_changes_count", st.sel, st.total)).
+				uikit.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				uikit.Text(c.Key("partial-count-"+item), a.tr.Tf("wc.partial_changes_count", st.sel, st.total)).
 					Italic().FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0)
 				ui.Spacer(c)
 			} else {
-				components.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				uikit.Text(c, tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			}
 			if cf.Added > 0 {
-				components.Text(c, fmt.Sprintf("+%d", cf.Added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+				uikit.Text(c, fmt.Sprintf("+%d", cf.Added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
 			}
 			if cf.Deleted > 0 {
-				components.Text(c, fmt.Sprintf("-%d", cf.Deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+				uikit.Text(c, fmt.Sprintf("-%d", cf.Deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
 			}
 		})
 	}).FillWidth().Grow(1).MinHeight(0)

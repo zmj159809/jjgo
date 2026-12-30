@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	gh "jjgo/internal/github"
 	"jjgo/internal/jj"
 )
@@ -259,7 +259,7 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 	s := &a.pullDlg
 	t, tr := c.Theme(), a.tr.T
 	services := c.Services()
-	components.Dialog(c.Key("github-pull-dialog"), &s.open, components.DialogOptions{
+	uikit.Dialog(c.Key("github-pull-dialog"), &s.open, uikit.DialogOptions{
 		Label: tr("pull.title"), DisableBackdropClose: s.busy && s.composing, DisableEscapeClose: s.busy && s.composing,
 	}, func(panel ui.Element) {
 		p := a.dialogProject(s.projectID, &s.open)
@@ -270,28 +270,28 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 		remotes := githubPullRemotes(p.Remotes)
 		remoteValid := slices.Contains(remotes, s.remote)
 		ui.Row(c.Key("pull-header")).FillWidth().AlignItems(ui.Center).Gap(t.Space(1)).Children(func() {
-			components.Text(c, tr("pull.title")).Bold().Grow(1)
-			components.Button(c.Key("pull-close"), tr("dialog.close"), components.ButtonSecondary).
+			uikit.Text(c, tr("pull.title")).Bold().Grow(1)
+			uikit.Button(c.Key("pull-close"), tr("dialog.close"), uikit.ButtonSecondary).
 				Disabled(s.busy && s.composing).OnClick(a.cancelGitHubPullDialog)
 		})
 		if len(remotes) == 0 {
-			components.Text(c, tr("pull.no_remote")).TextColor(t.TextMuted)
+			uikit.Text(c, tr("pull.no_remote")).TextColor(t.TextMuted)
 			return
 		}
-		remoteSelect := components.Select(c.Key("pull-remote"), &s.remote)
-		remoteSelect.Trigger.FillWidth().Label(tr("pull.target")).Disabled(s.busy).Children(func() {
+		remoteSelectTrigger, remoteSelect := uikit.Select(c.Key("pull-remote"), &s.remote)
+		remoteSelectTrigger.FillWidth().Label(tr("pull.target")).Disabled(s.busy).Children(func() {
 			label := tr("pull.target")
 			if remoteValid {
 				label = s.remote.name + " · " + s.remote.source.Name
 			}
-			components.Text(c, label).SingleLine().Ellipsis("…")
+			uikit.Text(c, label).SingleLine().Ellipsis("…")
 		})
 		remoteSelect.Popup(func(_ ui.Element) {
 			for _, remote := range remotes {
-				remoteSelect.Item(remote).Children(func() { components.Text(c, remote.name+" · "+remote.source.Name) })
+				remoteSelect.Item(remote).Children(func() { uikit.Text(c, remote.name+" · "+remote.source.Name) })
 			}
 		})
-		if remoteSelect.Trigger.Changed() && !s.busy {
+		if remoteSelectTrigger.Changed() && !s.busy {
 			s.rows, s.page, s.next = nil, 0, false
 			s.created = gh.PullRequest{}
 			s.composing = false
@@ -302,13 +302,13 @@ func (a *App) renderGitHubPullDialog(c *ui.Context) {
 		}
 		ui.TextInput(c.Key("pull-pat"), &s.pat).Label(tr("gh.pat")).Placeholder(tr("gh.pat")).Password().FillWidth().ReadOnly(s.busy)
 		if s.err != "" {
-			components.Text(c, s.err).TextColor(t.Danger)
+			uikit.Text(c, s.err).TextColor(t.Danger)
 		}
 		if s.busy {
-			components.Text(c, tr("gh.working")).TextColor(t.TextMuted)
+			uikit.Text(c, tr("gh.working")).TextColor(t.TextMuted)
 		}
 		if s.created.Number > 0 {
-			components.Button(c.Key("pull-created"), a.tr.Tf("pull.created", s.created.Number), components.ButtonSecondary).
+			uikit.Button(c.Key("pull-created"), a.tr.Tf("pull.created", s.created.Number), uikit.ButtonSecondary).
 				OnClick(func() { services.OpenURL(s.created.URL(s.remote.source.Name)) })
 		}
 		if s.composing {
@@ -327,33 +327,33 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 	t, tr := c.Theme(), a.tr.T
 	services := c.Services()
 	ui.Row(c.Key("pull-list-buttons")).FillWidth().Gap(t.Space(1)).Children(func() {
-		filter := components.Select(c.Key("pull-filter"), &s.filter)
-		filter.Trigger.Label(tr("pull.filter")).Disabled(s.busy).Children(func() { components.Text(c, tr("pull."+s.filter)) })
+		filterTrigger, filter := uikit.Select(c.Key("pull-filter"), &s.filter)
+		filterTrigger.Label(tr("pull.filter")).Disabled(s.busy).Children(func() { uikit.Text(c, tr("pull."+s.filter)) })
 		filter.Popup(func(_ ui.Element) {
 			for _, state := range []string{"open", "closed", "all"} {
-				filter.Item(state).Children(func() { components.Text(c, tr("pull."+state)) })
+				filter.Item(state).Children(func() { uikit.Text(c, tr("pull."+state)) })
 			}
 		})
-		if filter.Trigger.Changed() && !s.busy {
+		if filterTrigger.Changed() && !s.busy {
 			s.rows, s.page, s.next = nil, 0, false
 			a.loadGitHubPulls(p, 1)
 		}
-		components.Button(c.Key("pull-refresh"), tr("pull.refresh"), components.ButtonSecondary).
+		uikit.Button(c.Key("pull-refresh"), tr("pull.refresh"), uikit.ButtonSecondary).
 			Disabled(s.busy).OnClick(func() { a.loadGitHubPulls(p, 1) })
-		components.Button(c.Key("pull-create-mode"), tr("pull.compose"), components.ButtonPrimary).
+		uikit.Button(c.Key("pull-create-mode"), tr("pull.compose"), uikit.ButtonPrimary).
 			Disabled(s.busy).OnClick(func() { s.composing = true; s.err = ""; s.clearSelection() })
 	})
 	if s.page > 0 && len(s.rows) == 0 {
-		components.Text(c, tr("pull.empty")).TextColor(t.TextMuted)
+		uikit.Text(c, tr("pull.empty")).TextColor(t.TextMuted)
 	}
 	if len(s.rows) > 0 {
 		height := min(224, float32(len(s.rows)*36))
 		ui.Scroll(c.Key("pull-list")).FillWidth().Height(height).Gap(t.Space(.5)).Children(func() {
 			for _, pull := range s.rows {
 				label := fmt.Sprintf("#%d %s", pull.Number, pull.Title)
-				button := components.Button(c.Key(pull.Number), "", components.ButtonSecondary).
+				button := uikit.Button(c.Key(pull.Number), "", uikit.ButtonSecondary).
 					FillWidth().MinWidth(0).Disabled(s.busy).Label(label).
-					Children(func() { components.Text(c, label).SingleLine().Ellipsis("…") })
+					Children(func() { uikit.Text(c, label).SingleLine().Ellipsis("…") })
 				if s.selected.Number == pull.Number {
 					button.Border(1, t.Accent)
 				}
@@ -363,9 +363,9 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 	}
 	if s.page > 1 || s.next {
 		ui.Row(c.Key("pull-pagination")).Gap(t.Space(1)).Children(func() {
-			components.Button(c.Key("pull-prev"), tr("pull.previous"), components.ButtonSecondary).
+			uikit.Button(c.Key("pull-prev"), tr("pull.previous"), uikit.ButtonSecondary).
 				Disabled(s.busy || s.page < 2).OnClick(func() { a.loadGitHubPulls(p, s.page-1) })
-			components.Button(c.Key("pull-next"), tr("pull.next"), components.ButtonSecondary).
+			uikit.Button(c.Key("pull-next"), tr("pull.next"), uikit.ButtonSecondary).
 				Disabled(s.busy || !s.next).OnClick(func() { a.loadGitHubPulls(p, s.page+1) })
 		})
 	}
@@ -386,12 +386,12 @@ func (a *App) renderGitHubPullList(c *ui.Context, p *ProjectUIState) {
 	if pull.Head.Repo.FullName != "" {
 		head = pull.Head.Repo.FullName + " · " + head
 	}
-	components.Text(c, a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).SingleLine().Ellipsis("…")
-	components.Text(c, s.checks).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).SingleLine().Ellipsis("…")
+	uikit.Text(c, s.checks).TextColor(t.TextMuted)
 	ui.Row(c.Key("pull-actions")).Gap(t.Space(1)).Children(func() {
-		components.Button(c.Key("pull-browser"), tr("pull.browser"), components.ButtonSecondary).
+		uikit.Button(c.Key("pull-browser"), tr("pull.browser"), uikit.ButtonSecondary).
 			OnClick(func() { services.OpenURL(pull.URL(s.remote.source.Name)) })
-		components.Button(c.Key("pull-checkout"), tr("pull.checkout"), components.ButtonPrimary).
+		uikit.Button(c.Key("pull-checkout"), tr("pull.checkout"), uikit.ButtonPrimary).
 			Disabled(p.Loading).OnClick(func() { a.checkoutGitHubPull(p) })
 	})
 }
@@ -400,33 +400,33 @@ func (a *App) renderGitHubPullDraft(c *ui.Context, p *ProjectUIState, branches [
 	s := &a.pullDlg
 	t, tr := c.Theme(), a.tr.T
 	if len(branches) == 0 {
-		components.Text(c, tr("pull.no_branches")).TextColor(t.TextMuted)
+		uikit.Text(c, tr("pull.no_branches")).TextColor(t.TextMuted)
 	}
 	branchValid := slices.Contains(branches, s.head)
-	branchSelect := components.Select(c.Key("pull-head"), &s.head)
-	branchSelect.Trigger.FillWidth().Label(tr("pull.head")).Disabled(s.busy || len(branches) == 0).Children(func() {
+	branchSelectTrigger, branchSelect := uikit.Select(c.Key("pull-head"), &s.head)
+	branchSelectTrigger.FillWidth().Label(tr("pull.head")).Disabled(s.busy || len(branches) == 0).Children(func() {
 		label := tr("pull.head")
 		if branchValid {
 			label = s.head.name + " @ " + s.head.remote.name
 		}
-		components.Text(c, label).SingleLine().Ellipsis("…")
+		uikit.Text(c, label).SingleLine().Ellipsis("…")
 	})
 	branchSelect.Popup(func(panel ui.Element) {
 		panel.MaxHeight(240)
 		ui.Scroll(c.Key("pull-head-choices")).MaxHeight(224).Children(func() {
 			for _, branch := range branches {
-				branchSelect.Item(branch).Children(func() { components.Text(c, branch.name+" @ "+branch.remote.name) })
+				branchSelect.Item(branch).Children(func() { uikit.Text(c, branch.name+" @ "+branch.remote.name) })
 			}
 		})
 	})
 	ui.TextInput(c.Key("pull-base"), &s.base).Label(tr("pull.base")).Placeholder(tr("pull.base")).FillWidth().ReadOnly(s.busy)
 	ui.TextInput(c.Key("pull-title"), &s.title).Label(tr("pull.subject")).Placeholder(tr("pull.subject")).FillWidth().ReadOnly(s.busy)
-	components.TextBox(c.Key("pull-body"), &s.body, components.TextBoxOptions{Multiline: true}).
+	uikit.TextBox(c.Key("pull-body"), &s.body, uikit.TextBoxOptions{Multiline: true}).
 		Label(tr("pull.body")).Placeholder(tr("pull.body")).FillWidth().Lines(3, 5).ReadOnly(s.busy)
 	ui.Row(c.Key("pull-draft-buttons")).Gap(t.Space(1)).Children(func() {
-		components.Button(c.Key("pull-back"), tr("pull.back"), components.ButtonSecondary).
+		uikit.Button(c.Key("pull-back"), tr("pull.back"), uikit.ButtonSecondary).
 			Disabled(s.busy).OnClick(func() { s.composing = false; s.err = "" })
-		components.Button(c.Key("pull-create"), tr("pull.create"), components.ButtonPrimary).
+		uikit.Button(c.Key("pull-create"), tr("pull.create"), uikit.ButtonPrimary).
 			Disabled(s.busy || !branchValid || strings.TrimSpace(s.base) == "" || strings.TrimSpace(s.title) == "").
 			OnClick(func() { a.createGitHubPull(p) })
 	})

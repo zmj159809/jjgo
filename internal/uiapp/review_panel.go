@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 )
@@ -31,8 +31,8 @@ func (a *App) renderReviewPanel(c *ui.Context, p *ProjectUIState, rev jj.Revisio
 		if p.ReviewStoreErr != "" {
 			ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
 				Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-				components.Icon(c, lucide.TriangleAlert()).Size(13, 13).TextColor(t.Warning)
-				components.Text(c, a.tr.Tf("review.store_error", p.ReviewStoreErr)).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
+				uikit.Icon(c, icons.TriangleAlert()).Size(13, 13).TextColor(t.Warning)
+				uikit.Text(c, a.tr.Tf("review.store_error", p.ReviewStoreErr)).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0)
 			})
 		}
 		// 2. 渲染标题、状态徽章、进度、三态分段按钮与导出入口。
@@ -58,13 +58,13 @@ func (a *App) renderReviewPanelHeader(
 ) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1.25)).AlignItems(ui.Center).Wrap().Children(func() {
-		components.Icon(c, lucide.ShieldCheck()).Size(13, 13).TextColor(a.reviewStatusColor(eff))
-		components.Text(c, a.tr.T("review.title")).Bold().FontSize(12)
+		uikit.Icon(c, icons.ShieldCheck()).Size(13, 13).TextColor(a.reviewStatusColor(eff))
+		uikit.Text(c, a.tr.T("review.title")).Bold().FontSize(12)
 		a.renderReviewBadge(c, "rev-panel-badge", eff)
 
 		if totalFiles > 0 {
-			components.Badge(c.Key("rev-files-progress"), a.tr.Tf("review.files_progress", doneFiles, totalFiles), components.BadgeOptions{
-				Tone: components.BadgeNeutral,
+			uikit.Badge(c.Key("rev-files-progress"), a.tr.Tf("review.files_progress", doneFiles, totalFiles), uikit.BadgeOptions{
+				Tone: uikit.BadgeNeutral,
 			})
 		}
 
@@ -74,11 +74,11 @@ func (a *App) renderReviewPanelHeader(
 		ui.Row(c.Key("rev-state-group")).Padding(2, 3).Gap(2).AlignItems(ui.Center).
 			Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 			stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {
-				variant := components.ButtonGhost
+				variant := uikit.ButtonGhost
 				if eff == activeMatch {
-					variant = components.ButtonToolbar
+					variant = uikit.ButtonToolbar
 				}
-				if components.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
+				if uikit.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
 					a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
 						return store.SetStatus(resolved, st, reviewer)
 					}, nil)
@@ -89,17 +89,17 @@ func (a *App) renderReviewPanelHeader(
 			stateBtn("rev-btn-confirmed", review.StatusConfirmed, review.EffectiveConfirmed, a.tr.T("review.action.confirmed"))
 		})
 
-		if components.Button(c.Key("rev-export-md"), "", components.ButtonGhost).
+		if uikit.Button(c.Key("rev-export-md"), "", uikit.ButtonGhost).
 			Size(24, 24).Padding(0).Center().Radius(4).
 			Label(a.tr.T("review.export_md")).
 			Tooltip(a.tr.T("review.export_md")).
-			Children(func() { components.Icon(c, lucide.Copy()).Size(12, 12).TextColor(t.TextMuted) }).
+			Children(func() { uikit.Icon(c, icons.Copy()).Size(12, 12).TextColor(t.TextMuted) }).
 			Clicked() {
 			md := review.ExportMarkdown(p.Name, p.Revisions, p.ReviewStore, a.cfg.SelfEmailAliases)
 			c.WriteClipboard(md)
 			msg := a.tr.T("toast.review_exported")
 			p.ToastMsg = msg
-			a.pushToast(components.ToastSuccess, msg)
+			a.pushToast(uikit.ToastSuccess, msg)
 		}
 	})
 }
@@ -112,9 +112,9 @@ func (a *App) renderReviewStaleBanner(c *ui.Context, p *ProjectUIState, rev *jj.
 	}
 	ui.Row(c).FillWidth().Padding(t.Space(1), t.Space(1.5)).Gap(t.Space(2)).AlignItems(ui.Center).
 		Background(t.Background).Border(1, a.theme.ReviewStale).Radius(t.Radius).Children(func() {
-		components.Icon(c, lucide.TriangleAlert()).Size(13, 13).TextColor(a.theme.ReviewStale)
-		components.Text(c, a.tr.Tf("review.stale_banner", shortOld)).FontSize(12).TextColor(a.theme.ReviewStale).Grow(1).MinWidth(0)
-		if components.Button(c.Key("rev-stale-cmp"), a.tr.T("review.stale_compare"), components.ButtonOutline).
+		uikit.Icon(c, icons.TriangleAlert()).Size(13, 13).TextColor(a.theme.ReviewStale)
+		uikit.Text(c, a.tr.Tf("review.stale_banner", shortOld)).FontSize(12).TextColor(a.theme.ReviewStale).Grow(1).MinWidth(0)
+		if uikit.Button(c.Key("rev-stale-cmp"), a.tr.T("review.stale_compare"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 			a.openCompare(p, recPtr.ReviewedCommitID, rev.CommitID)
 		}
@@ -125,7 +125,7 @@ func (a *App) renderReviewNoteRow(c *ui.Context, p *ProjectUIState, rev *jj.Revi
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Start).Children(func() {
 		ui.Column(c).Key("rev-note-wrap").Grow(1).MinWidth(0).Children(func() {
-			inp := components.TextBox(c, &p.ReviewNoteText, components.TextBoxOptions{Multiline: true}).
+			inp := uikit.TextBox(c, &p.ReviewNoteText, uikit.TextBoxOptions{Multiline: true}).
 				Placeholder(a.tr.T("review.note_placeholder")).
 				Lines(1, 3).
 				FillWidth()
@@ -133,7 +133,7 @@ func (a *App) renderReviewNoteRow(c *ui.Context, p *ProjectUIState, rev *jj.Revi
 				p.ReviewNoteDirty = true
 			}
 		})
-		if components.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), components.ButtonSecondary).
+		if uikit.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), uikit.ButtonSecondary).
 			Padding(t.Space(0.75), t.Space(1.75)).Disabled(!canEdit).Clicked() {
 			note := p.ReviewNoteText
 			changeID := rev.ChangeID
@@ -151,20 +151,20 @@ func (a *App) renderReviewNoteRow(c *ui.Context, p *ProjectUIState, rev *jj.Revi
 
 func (a *App) renderReviewBadge(c *ui.Context, key string, eff review.EffectiveStatus) {
 	label := a.reviewStatusLabel(eff)
-	tone := components.BadgeNeutral
+	tone := uikit.BadgeNeutral
 	switch eff {
 	case review.EffectiveConfirmed:
-		tone = components.BadgeSuccess
+		tone = uikit.BadgeSuccess
 	case review.EffectivePending:
-		tone = components.BadgeWarning
+		tone = uikit.BadgeWarning
 	case review.EffectiveStale:
-		tone = components.BadgeDanger
+		tone = uikit.BadgeDanger
 	}
 	if key != "" {
-		components.Badge(c.Key(key), label, components.BadgeOptions{Tone: tone})
+		uikit.Badge(c.Key(key), label, uikit.BadgeOptions{Tone: tone})
 		return
 	}
-	components.Badge(c, label, components.BadgeOptions{Tone: tone})
+	uikit.Badge(c, label, uikit.BadgeOptions{Tone: tone})
 }
 
 func (a *App) reviewStatusLabel(eff review.EffectiveStatus) string {

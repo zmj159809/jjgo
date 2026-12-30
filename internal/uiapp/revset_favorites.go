@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/config"
 )
 
@@ -57,13 +57,13 @@ func (a *App) renderSavedRevsetMenu(c *ui.Context, p *ProjectUIState) {
 	active := query != "" && slices.ContainsFunc(favorites, func(favorite config.RevsetFavorite) bool {
 		return strings.TrimSpace(favorite.Expression) == query
 	})
-	variant := components.ButtonOutline
+	variant := uikit.ButtonOutline
 	if active {
-		variant = components.ButtonSecondary
+		variant = uikit.ButtonSecondary
 	}
 	t := c.Theme()
 	label := a.tr.T("log.saved.menu")
-	button := components.Button(c.Key("saved-revsets-menu"), "", variant).
+	button := uikit.Button(c.Key("saved-revsets-menu"), "", variant).
 		Padding(t.Space(0.5), t.Space(1.75)).
 		Label(label).
 		Tooltip(a.tr.T("log.saved.tooltip"))
@@ -73,16 +73,16 @@ func (a *App) renderSavedRevsetMenu(c *ui.Context, p *ProjectUIState) {
 			if active {
 				iconColor = t.Accent
 			}
-			components.Icon(c, lucide.Star()).Size(12, 12).TextColor(iconColor)
-			components.Text(c, label).FontSize(12).SingleLine()
+			uikit.Icon(c, icons.Star()).Size(12, 12).TextColor(iconColor)
+			uikit.Text(c, label).FontSize(12).SingleLine()
 			if len(favorites) > 0 {
-				components.Text(c, strconv.Itoa(len(favorites))).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(c, strconv.Itoa(len(favorites))).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			}
-			components.Icon(c, lucide.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
+			uikit.Icon(c, icons.ChevronDown()).Size(11, 11).TextColor(t.TextMuted)
 		})
 	})
-	components.MenuButton(c, button, func(m *components.Menu) {
-		m.Group(a.tr.T("log.saved.group"), func(m *components.Menu) {
+	uikit.MenuButton(c, button, func(m *uikit.Menu) {
+		m.Group(a.tr.T("log.saved.group"), func(m *uikit.Menu) {
 			if len(favorites) == 0 {
 				m.Item(a.tr.T("log.saved.empty_menu")).Disabled(true)
 				return
@@ -212,7 +212,7 @@ func (a *App) saveRevsetFavorite(p *ProjectUIState) {
 	s.Name = name
 	s.Expression = expression
 	s.Err = ""
-	a.pushToast(components.ToastSuccess, a.tr.Tf(toastKey, name))
+	a.pushToast(uikit.ToastSuccess, a.tr.Tf(toastKey, name))
 }
 
 func (a *App) deleteRevsetFavorite(p *ProjectUIState, name string) {
@@ -226,7 +226,7 @@ func (a *App) deleteRevsetFavorite(p *ProjectUIState, name string) {
 		if a.revsetFavDlg.Open && a.revsetFavDlg.ProjectID == p.ID {
 			a.revsetFavDlg.Err = a.tr.Tf("log.saved.dialog.save_failed", err)
 		}
-		a.pushToast(components.ToastError, a.tr.Tf("log.saved.dialog.save_failed", err))
+		a.pushToast(uikit.ToastError, a.tr.Tf("log.saved.dialog.save_failed", err))
 		return
 	}
 	if config.SameRevsetFavoriteName(a.revsetFavDlg.SelectedName, name) {
@@ -235,13 +235,13 @@ func (a *App) deleteRevsetFavorite(p *ProjectUIState, name string) {
 		a.revsetFavDlg.Expression = ""
 	}
 	a.revsetFavDlg.Err = ""
-	a.pushToast(components.ToastSuccess, a.tr.Tf("log.saved.toast.deleted", name))
+	a.pushToast(uikit.ToastSuccess, a.tr.Tf("log.saved.toast.deleted", name))
 }
 
 func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("log.saved.dialog.title")
-	components.Dialog(c.Key("revset-favorites-dialog"), &a.revsetFavDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("revset-favorites-dialog"), &a.revsetFavDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(720).Padding(t.Space(3)).Gap(t.Space(2))
@@ -259,12 +259,12 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 
 		// 1. 渲染对话框标题栏与数量徽章。
 		ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
+			uikit.Icon(c, icons.Star()).Size(17, 17).TextColor(a.theme.SelectedAccent)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(t.Space(0.25)).Children(func() {
-				components.Text(c, title).Bold().FontSize(15).SingleLine()
-				components.Text(c, a.tr.T("log.saved.dialog.desc")).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				uikit.Text(c, title).Bold().FontSize(15).SingleLine()
+				uikit.Text(c, a.tr.T("log.saved.dialog.desc")).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 			})
-			components.Badge(c, strconv.Itoa(len(favorites)), components.BadgeOptions{Tone: components.BadgeNeutral})
+			uikit.Badge(c, strconv.Itoa(len(favorites)), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		})
 
 		// 2. 渲染已保存 Revset 列表（应用、编辑、删除）。
@@ -277,7 +277,7 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 
 		// 4. 渲染底部关闭按钮。
 		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-			if components.Button(c.Key("saved-revsets-close"), a.tr.T("log.saved.dialog.close"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c.Key("saved-revsets-close"), a.tr.T("log.saved.dialog.close"), uikit.ButtonSecondary).Clicked() {
 				s.Open = false
 			}
 		})
@@ -286,11 +286,11 @@ func (a *App) renderRevsetFavoriteDialog(c *ui.Context) {
 
 func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetFavoriteDialogState, favorites []config.RevsetFavorite, query string) {
 	t := c.Theme()
-	components.Text(c, a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.T("log.saved.dialog.list")).Bold().FontSize(12).TextColor(t.TextMuted)
 	if len(favorites) == 0 {
 		ui.Column(c.Key("saved-revsets-empty")).FillWidth().Padding(t.Space(2)).
 			Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-			components.Text(c, a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("log.saved.empty")).FontSize(12.5).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -318,20 +318,20 @@ func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetF
 				Padding(t.Space(0.75), t.Space(1.25)).Gap(t.Space(1)).
 				AlignItems(ui.Center).Background(rowBg).Border(1, rowBorder).Radius(t.Radius).Children(func() {
 				applyLabel := a.tr.Tf("log.saved.action.apply_named", favorite.Name)
-				apply := components.Button(c, "", components.ButtonGhost).
-					Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(0.75)).
+				apply := uikit.Button(c, "", uikit.ButtonGhost).
+					Grow(1).MinWidth(0).Padding(t.Space(0.5), t.Space(1.25)).
 					Label(applyLabel).Tooltip(applyLabel)
 				apply.Children(func() {
 					ui.Row(c).FillWidth().Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Play()).Size(13, 13).TextColor(t.TextMuted)
+						uikit.Icon(c, icons.Play()).Size(13, 13).TextColor(t.TextMuted)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 							ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-								components.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								uikit.Text(c, favorite.Name).Bold().FontSize(13).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 								if applied {
-									components.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
+									uikit.Text(c, a.tr.T("log.saved.active")).FontSize(11).TextColor(a.theme.SelectedAccent).SingleLine()
 								}
 							})
-							components.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
+							uikit.Text(c, favorite.Expression).Font(a.theme.MonoFont.Family).FontSize(11.5).
 								TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 						})
 					})
@@ -341,19 +341,19 @@ func (a *App) renderSavedRevsetList(c *ui.Context, p *ProjectUIState, s *RevsetF
 				}
 
 				editLabel := a.tr.Tf("log.saved.action.edit_named", favorite.Name)
-				if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+				if uikit.Button(c, "", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
 					Label(editLabel).Tooltip(editLabel).
 					Children(func() {
-						components.Icon(c, lucide.Pencil()).Size(13, 13).TextColor(t.TextMuted)
+						uikit.Icon(c, icons.Pencil()).Size(13, 13).TextColor(t.TextMuted)
 					}).Clicked() {
 					a.openRevsetFavoriteDialog(p, "", favorite.Name)
 				}
 
 				deleteLabel := a.tr.Tf("log.saved.action.delete_named", favorite.Name)
-				if components.Button(c, "", components.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
+				if uikit.Button(c, "", uikit.ButtonGhost).Size(26, 26).Padding(0).Center().Radius(4).
 					Label(deleteLabel).Tooltip(deleteLabel).
 					Children(func() {
-						components.Icon(c, lucide.Trash()).Size(13, 13).TextColor(t.Danger)
+						uikit.Icon(c, icons.Trash()).Size(13, 13).TextColor(t.Danger)
 					}).Clicked() {
 					a.deleteRevsetFavorite(p, favorite.Name)
 				}
@@ -370,16 +370,16 @@ func (a *App) renderSavedRevsetEditor(c *ui.Context, p *ProjectUIState, s *Revse
 	}
 	ui.Column(c.Key("saved-revset-editor")).FillWidth().Padding(t.Space(2)).Gap(t.Space(1.5)).
 		Background(t.Surface).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
-		components.Text(c, heading).Bold().FontSize(13)
+		uikit.Text(c, heading).Bold().FontSize(13)
 
-		components.Text(c, a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(t.TextMuted)
-		nameInput := components.TextBox(c, &s.Name, components.TextBoxOptions{}).
+		uikit.Text(c, a.tr.T("log.saved.dialog.name")).FontSize(12).TextColor(t.TextMuted)
+		nameInput := uikit.TextBox(c, &s.Name, uikit.TextBoxOptions{}).
 			Label(a.tr.T("log.saved.dialog.name")).
 			Placeholder(a.tr.T("log.saved.dialog.name_placeholder")).
 			FillWidth()
 
-		components.Text(c, a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(t.TextMuted)
-		expressionInput := components.TextBox(c, &s.Expression, components.TextBoxOptions{}).
+		uikit.Text(c, a.tr.T("log.saved.dialog.expression")).FontSize(12).TextColor(t.TextMuted)
+		expressionInput := uikit.TextBox(c, &s.Expression, uikit.TextBoxOptions{}).
 			Label(a.tr.T("log.saved.dialog.expression")).
 			Placeholder(a.tr.T("log.saved.dialog.expression_placeholder")).
 			FillWidth()
@@ -393,23 +393,23 @@ func (a *App) renderSavedRevsetEditor(c *ui.Context, p *ProjectUIState, s *Revse
 		duplicate := name != "" && revsetFavoriteNameUsed(favorites, name, editIdx)
 		switch {
 		case duplicate:
-			components.Text(c, a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, a.tr.T("log.saved.dialog.duplicate")).FontSize(12).TextColor(t.Danger)
 		case s.Err != "":
-			components.Text(c, s.Err).FontSize(12).TextColor(t.Danger)
+			uikit.Text(c, s.Err).FontSize(12).TextColor(t.Danger)
 		case a.cfgPath == "":
-			components.Text(c, a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("log.saved.dialog.readonly")).FontSize(12).TextColor(t.Warning)
 		}
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
 			if editIdx >= 0 {
-				if components.Button(c.Key("saved-revset-new"), a.tr.T("log.saved.dialog.reset"), components.ButtonGhost).Clicked() {
+				if uikit.Button(c.Key("saved-revset-new"), a.tr.T("log.saved.dialog.reset"), uikit.ButtonGhost).Clicked() {
 					s.SelectedName = ""
 					s.Name = ""
 					s.Expression = ""
 					s.Err = ""
 				}
 			}
-			save := components.Button(c.Key("saved-revset-save"), a.tr.T("log.saved.dialog.save"), components.ButtonPrimary).
+			save := uikit.Button(c.Key("saved-revset-save"), a.tr.T("log.saved.dialog.save"), uikit.ButtonPrimary).
 				Disabled(required || duplicate || a.cfgPath == "")
 			if save.Clicked() && !required && !duplicate && a.cfgPath != "" {
 				a.saveRevsetFavorite(p)

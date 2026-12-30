@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -59,16 +59,16 @@ func (a *App) renderTagDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.tag.create_title")
 
-	components.Dialog(c.Key("tag-dialog"), &a.tagDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("tag-dialog"), &a.tagDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(_ ui.Element) {
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.Tag()).Size(16, 16).TextColor(a.theme.Tag)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.Tag()).Size(16, 16).TextColor(a.theme.Tag)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
-		components.Text(c, a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(t.TextMuted)
-		components.Text(c, a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+		uikit.Text(c, a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 
 		p := a.dialogProject(a.tagDlg.ProjectID, &a.tagDlg.Open)
 		if p == nil {
@@ -88,9 +88,9 @@ func (a *App) renderTagDialog(c *ui.Context) {
 			})
 		}
 
-		components.Text(c, a.tr.T("dialog.tag.name_label")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("dialog.tag.name_label")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("tag-dlg-name-wrap").FillWidth().Children(func() {
-			inp := components.TextBox(c.Key("tag-dlg-name"), &a.tagDlg.Name, components.TextBoxOptions{}).
+			inp := uikit.TextBox(c.Key("tag-dlg-name"), &a.tagDlg.Name, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.tag.name_placeholder")).
 				FillWidth().
 				AutoFocus()
@@ -100,10 +100,10 @@ func (a *App) renderTagDialog(c *ui.Context) {
 		})
 
 		if duplicateBlocked {
-			components.Text(c, a.tr.T("dialog.tag.exists_hint")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("dialog.tag.exists_hint")).FontSize(12).TextColor(t.Warning)
 		}
 
-		components.Checkbox(c.Key("tag-dlg-allow-move"), &a.tagDlg.AllowMove, a.tr.T("dialog.tag.allow_move"))
+		uikit.Checkbox(c.Key("tag-dlg-allow-move"), &a.tagDlg.AllowMove, a.tr.T("dialog.tag.allow_move"))
 
 		previewName := name
 		if previewName == "" {
@@ -111,15 +111,15 @@ func (a *App) renderTagDialog(c *ui.Context) {
 		}
 		cmdPreview := jj.FormatCommandPreview(jj.TagSetArgs(previewName, a.tagDlg.TargetCommitID, a.tagDlg.AllowMove)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.tagDlg.Open = false
 			}
 			valid := p != nil && !p.Loading && name != "" && !duplicateBlocked
-			if components.Button(c, a.tr.T("dialog.save"), components.ButtonPrimary).Disabled(!valid).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() {
 				submit()
 			}
 		})

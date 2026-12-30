@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -252,13 +252,13 @@ func isRebaseDropAction(act dropAction) bool {
 func (a *App) renderDropActionDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("drop.title")
-	components.Dialog(c.Key("drop-action-dialog"), &a.dropDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("drop-action-dialog"), &a.dropDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(560)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.GitBranch()).Size(16, 16).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		p := a.dialogProject(a.dropDlg.ProjectID, &a.dropDlg.Open)
@@ -281,16 +281,16 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 		// 4. 渲染命令预览与确认/取消底部按钮。
 		preview := jj.FormatCommandPreview(dropActionArgs(a.dropDlg)...)
 		ui.Column(c).FillWidth().Padding(t.Space(1.5)).Background(a.theme.ConsoleBg).Border(1, t.Border).Radius(t.Radius).Children(func() {
-			components.Text(c, preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+			uikit.Text(c, preview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
 		})
 
 		selectedEnabled := srcOK && targetRev != nil && dropActionEnabled(a.dropDlg.Action, srcs, *targetRev)
 		missingSquashMsg := a.dropDlg.Action == dropSquash && !a.dropDlg.UseDestMessage && strings.TrimSpace(a.dropDlg.Message) == ""
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(2)).Children(func() {
-			if components.Button(c, a.tr.T("dialog.cancel"), components.ButtonSecondary).Clicked() {
+			if uikit.Button(c, a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
 				a.dropDlg.Open = false
 			}
-			if components.Button(c.Key("drop-confirm-btn"), a.tr.T("drop.confirm"), components.ButtonPrimary).
+			if uikit.Button(c.Key("drop-confirm-btn"), a.tr.T("drop.confirm"), uikit.ButtonPrimary).
 				Disabled(!selectedEnabled || missingSquashMsg).Clicked() {
 				st := a.dropDlg
 				a.lastDropAction = st.Action
@@ -303,20 +303,20 @@ func (a *App) renderDropActionDialog(c *ui.Context) {
 
 func (a *App) renderDropSummary(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	components.Text(c, a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, a.tr.Tf("drop.sources", len(a.dropDlg.SourceIDs))).FontSize(12).TextColor(t.TextMuted)
 	ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
 		limit := min(len(a.dropDlg.SourceIDs), 5)
 		for i := 0; i < limit; i++ {
 			id := a.dropDlg.SourceIDs[i]
-			components.Text(c, p.revisionLabel(id)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
+			uikit.Text(c, p.revisionLabel(id)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
 		}
 		if extra := len(a.dropDlg.SourceIDs) - limit; extra > 0 {
-			components.Text(c, fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, fmt.Sprintf("…+%d", extra)).FontSize(12).TextColor(t.TextMuted)
 		}
 	})
 
-	components.Text(c, a.tr.T("drop.target")).FontSize(12).TextColor(t.TextMuted)
-	components.Text(c, p.revisionLabel(a.dropDlg.TargetID)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
+	uikit.Text(c, a.tr.T("drop.target")).FontSize(12).TextColor(t.TextMuted)
+	uikit.Text(c, p.revisionLabel(a.dropDlg.TargetID)).Font(a.theme.MonoFont.Family).FontSize(12).SingleLine().Ellipsis("…")
 }
 
 func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK bool, targetRev *jj.Revision) {
@@ -326,9 +326,9 @@ func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK b
 			action := act
 			enabled := srcOK && targetRev != nil && dropActionEnabled(action, srcs, *targetRev)
 			selected := a.dropDlg.Action == action
-			variant := components.ButtonOutline
+			variant := uikit.ButtonOutline
 			if selected {
-				variant = components.ButtonPrimary
+				variant = uikit.ButtonPrimary
 			}
 			actTitle := a.tr.T("drop.act." + string(action))
 			actHint := a.tr.T("drop.act." + string(action) + ".hint")
@@ -336,7 +336,7 @@ func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK b
 			if selected {
 				hintClr = t.AccentText.Alpha(0.85)
 			}
-			btn := components.Button(c.Key("drop-act-"+string(action)), "", variant).
+			btn := uikit.Button(c.Key("drop-act-"+string(action)), "", variant).
 				Label(actTitle).
 				FillWidth().
 				Justify(ui.Start).
@@ -347,8 +347,8 @@ func (a *App) renderDropActionOptions(c *ui.Context, srcs []jj.Revision, srcOK b
 				})
 			btn.Children(func() {
 				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					components.Text(c, actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
-					components.Text(c, actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
+					uikit.Text(c, actTitle).Bold().FontSize(13).SingleLine().Ellipsis("…")
+					uikit.Text(c, actHint).FontSize(11).TextColor(hintClr).SingleLine().Ellipsis("…")
 				})
 			})
 		}
@@ -359,20 +359,20 @@ func (a *App) renderDropActionFields(c *ui.Context) {
 	t := c.Theme()
 	switch {
 	case isRebaseDropAction(a.dropDlg.Action):
-		components.Checkbox(c.Key("drop-skip-emptied"), &a.dropDlg.SkipEmptied, a.tr.T("drop.skip_emptied"))
+		uikit.Checkbox(c.Key("drop-skip-emptied"), &a.dropDlg.SkipEmptied, a.tr.T("drop.skip_emptied"))
 	case a.dropDlg.Action == dropSquash:
-		components.Checkbox(c.Key("drop-use-dest"), &a.dropDlg.UseDestMessage, a.tr.T("drop.use_dest_msg"))
+		uikit.Checkbox(c.Key("drop-use-dest"), &a.dropDlg.UseDestMessage, a.tr.T("drop.use_dest_msg"))
 		if !a.dropDlg.UseDestMessage {
 			ui.Column(c).Key("drop-squash-msg-wrap").FillWidth().Children(func() {
-				components.TextBox(c, &a.dropDlg.Message, components.TextBoxOptions{Multiline: true}).
+				uikit.TextBox(c, &a.dropDlg.Message, uikit.TextBoxOptions{Multiline: true}).
 					Placeholder(a.tr.T("dialog.squash.msg_placeholder")).
 					Lines(3, 5).FillWidth()
 			})
 		}
 	case a.dropDlg.Action == dropMerge:
-		components.Text(c, a.tr.T("drop.merge_desc")).FontSize(12).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("drop.merge_desc")).FontSize(12).TextColor(t.TextMuted)
 		ui.Column(c).Key("drop-merge-desc-wrap").FillWidth().Children(func() {
-			components.TextBox(c, &a.dropDlg.MergeDesc, components.TextBoxOptions{}).
+			uikit.TextBox(c, &a.dropDlg.MergeDesc, uikit.TextBoxOptions{}).
 				Placeholder(a.tr.T("dialog.merge.desc_placeholder")).FillWidth()
 		})
 	}

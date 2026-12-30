@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/components/command"
+	"jjgo/internal/uikit"
+	"jjgo/internal/uikit/command"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -72,7 +72,7 @@ type Options struct {
 	AppVersion           string
 }
 
-// App 持有应用状态、多项目工作区管理器以及原生 MyGo + Onevra UI。
+// App 持有应用状态、多项目工作区管理器以及原生 MyGo UI。
 type App struct {
 	importUI             githubImportState
 	cfgPath              string
@@ -263,7 +263,7 @@ func NewApp(opts Options) *App {
 	if opts.ConfigLoadError != nil {
 		a.cfgPath = ""
 		a.configLoadError = opts.ConfigLoadError.Error()
-		a.pushToast(components.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
+		a.pushToast(uikit.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
 	}
 	return a
 }
@@ -348,14 +348,14 @@ func (a *App) ViewToastInset(c *ui.Context) float32 {
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(a.ResolveFrameTheme(c))
 	a.PaintWindowBackground(c)
-	components.WithDialogWindowDrag(c, 0, func() {
+	uikit.WithDialogWindowDrag(c, 0, func() {
 		a.ViewContent(c)
 	})
 	toastInset := a.ViewToastInset(c)
 	if !a.inShell {
 		toastInset += 43
 	}
-	components.Toasts(c, components.ToastOptions{Placement: components.ToastTopEnd, Inset: toastInset})
+	uikit.Toasts(c, uikit.ToastOptions{Placement: uikit.ToastTopEnd, Inset: toastInset})
 }
 
 // ViewContent 渲染项目标签栏、工具栏、当前视图、控制台、状态栏与对话框。
@@ -498,7 +498,7 @@ func (a *App) installProjectNavShortcuts(c *ui.Context, p *ProjectUIState) {
 		if p.ActiveView == ViewFiles && p.FileActivePath != "" && !p.FileEditorBusy {
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil && !doc.Editor.ReadOnly && doc.Editor.Buffer.Modified() {
 				a.saveWorkspaceFile(p, p.FileActivePath, func() {
-					a.pushToast(components.ToastSuccess, a.tr.T("files.save"))
+					a.pushToast(uikit.ToastSuccess, a.tr.T("files.save"))
 				})
 			}
 		}
@@ -589,7 +589,7 @@ func (a *App) appendCommandLog(entry jj.CommandLogEntry) {
 
 func (a *App) checkForUpdates() {
 	if a.onCheckForUpdates == nil {
-		a.pushToast(components.ToastInfo, a.tr.T("settings.update.unavailable_toast"))
+		a.pushToast(uikit.ToastInfo, a.tr.T("settings.update.unavailable_toast"))
 		return
 	}
 	a.onCheckForUpdates()
@@ -748,7 +748,7 @@ func (a *App) openRepoTerminal(p *ProjectUIState) {
 	a.goBG(func() {
 		if err := launch(repoDir, configuredCmd); err != nil {
 			a.postUI(func() {
-				a.pushToast(components.ToastError, a.tr.Tf("err.open_terminal_failed", err))
+				a.pushToast(uikit.ToastError, a.tr.Tf("err.open_terminal_failed", err))
 			})
 		}
 	})

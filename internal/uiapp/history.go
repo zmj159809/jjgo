@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	uquery "jjgo/internal/uiapp/query"
 )
@@ -237,16 +237,16 @@ func (a *App) renderHistoryDialog(c *ui.Context) {
 	if s.query.filePath != "" {
 		title = a.tr.T("history.file")
 	}
-	components.Dialog(c.Key("history-dialog"), &s.open, components.DialogOptions{Label: title}, func(panel ui.Element) {
+	uikit.Dialog(c.Key("history-dialog"), &s.open, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
 		panel.Width(960).Height(610)
 		ui.Row(c.Key("history-header")).FillWidth().AlignItems(ui.Center).Gap(t.Space(2)).Children(func() {
-			components.Text(c, title).Bold().FontSize(16).Shrink(0)
+			uikit.Text(c, title).Bold().FontSize(16).Shrink(0)
 			target := s.query.filePath
 			if target == "" {
 				target = historyChangeLabel(s, s.query.commitID)
 			}
-			components.Text(c, target).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			components.Button(c.Key("history-close"), a.tr.T("dialog.close"), components.ButtonSecondary).OnClick(func() {
+			uikit.Text(c, target).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Button(c.Key("history-close"), a.tr.T("dialog.close"), uikit.ButtonSecondary).OnClick(func() {
 				a.closeHistoryDialog()
 			})
 		})
@@ -268,18 +268,18 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 	t := c.Theme()
 	switch {
 	case s.loading:
-		components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
 		return
 	case s.err != nil:
-		components.Text(c, s.err.Error()).TextColor(t.Danger).Padding(t.Space(2))
+		uikit.Text(c, s.err.Error()).TextColor(t.Danger).Padding(t.Space(2))
 		return
 	case len(s.rows) == 0:
-		components.Text(c, a.tr.T("history.none")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("history.none")).TextColor(t.TextMuted).Padding(t.Space(2))
 		return
 	}
 	count := len(s.rows)
 	if s.hasMore {
-		components.Text(c, a.tr.Tf("history.limited", count)).TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2))
+		uikit.Text(c, a.tr.Tf("history.limited", count)).TextColor(t.TextMuted).Padding(t.Space(1), t.Space(2))
 	}
 	s.list.Selected, s.list.RowHeight, s.list.SelectionColor = &s.row, 60, t.Selection
 	list := ui.List(c.Key("history-revisions"), &s.list, count).FillWidth().Grow(1).MinHeight(0).
@@ -300,10 +300,10 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 			}
 		}
 		ui.Column(c).FillWidth().Padding(t.Space(0.5), t.Space(1)).Gap(t.Space(0.3)).Children(func() {
-			components.Text(c, summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
-			components.Text(c, entry.DisplayChangeID()+"  "+entry.Time).
+			uikit.Text(c, summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
+			uikit.Text(c, entry.DisplayChangeID()+"  "+entry.Time).
 				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
-			components.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+			uikit.Text(c, meta).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 		})
 	})
 	list.OnChange(func() {
@@ -313,7 +313,7 @@ func (a *App) renderHistoryEntries(c *ui.Context, s *historyDialogState) {
 	})
 	if s.hasMore {
 		ui.Row(c.Key("history-load-more-wrap")).FillWidth().Padding(t.Space(1)).Justify(ui.Center).Children(func() {
-			components.Button(c.Key("history-load-more"), a.tr.Tf("history.load_more", historyLimit), components.ButtonOutline).
+			uikit.Button(c.Key("history-load-more"), a.tr.Tf("history.load_more", historyLimit), uikit.ButtonOutline).
 				Disabled(s.loading).OnClick(func() {
 				s.limit += historyLimit
 				a.reloadHistoryEntries(false)
@@ -337,12 +337,12 @@ func (a *App) renderHistoryDetail(c *ui.Context, s *historyDialogState) {
 	d := s.detail
 	if s.query.filePath != "" && (s.row >= 0 || s.blame) {
 		ui.Row(c.Key("history-file-modes")).FillWidth().Padding(t.Space(1)).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-			components.Button(c.Key("history-diff-mode"), a.tr.T("history.diff"), components.ButtonOutline).
+			uikit.Button(c.Key("history-diff-mode"), a.tr.T("history.diff"), uikit.ButtonOutline).
 				Disabled(!s.blame).OnClick(func() { s.blame = false; a.loadHistoryDetail() })
-			components.Button(c.Key("history-blame-mode"), a.tr.T("history.blame"), components.ButtonOutline).
+			uikit.Button(c.Key("history-blame-mode"), a.tr.T("history.blame"), uikit.ButtonOutline).
 				Disabled(s.blame).OnClick(func() { s.blame = true; a.loadHistoryDetail() })
 			if d != nil {
-				components.Text(c, historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
+				uikit.Text(c, historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(t.TextMuted).SingleLine()
 			}
 		})
 	} else if s.row >= 0 && s.row < len(s.rows) && (s.base != "" || len(s.rows) > 1) {
@@ -353,19 +353,19 @@ func (a *App) renderHistoryDetail(c *ui.Context, s *historyDialogState) {
 	}
 	switch {
 	case d.loading:
-		components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted).Padding(t.Space(2))
 	case d.err != nil:
 		ui.Scroll(c).Fill().Padding(t.Space(2)).Children(func() {
-			components.Text(c, d.err.Error()).TextColor(t.Danger)
+			uikit.Text(c, d.err.Error()).TextColor(t.Danger)
 		})
 	case s.blame:
 		a.renderHistoryAttribution(c, d)
 	case s.query.filePath == "" && s.base == "":
-		components.Text(c, a.tr.T("history.first_version")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("history.first_version")).TextColor(t.TextMuted).Padding(t.Space(2))
 	case d.patch.Truncated:
-		components.Text(c, a.tr.T("history.too_large")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("history.too_large")).TextColor(t.TextMuted).Padding(t.Space(2))
 	case len(d.patches) == 0:
-		components.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("diff.empty_patch")).TextColor(t.TextMuted).Padding(t.Space(2))
 	default:
 		a.renderHistoryPatch(c, d)
 	}
@@ -395,23 +395,23 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 		return
 	}
 	ui.Row(c.Key("history-predecessor")).FillWidth().Padding(t.Space(1)).Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-		components.Text(c, a.tr.T("history.predecessor")).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.T("history.predecessor")).TextColor(t.TextMuted)
 		if len(options) == 1 {
 			if s.base == "" {
-				components.Button(c.Key("history-select-single"), historyChangeLabel(s, options[0]), components.ButtonOutline).
+				uikit.Button(c.Key("history-select-single"), historyChangeLabel(s, options[0]), uikit.ButtonOutline).
 					OnClick(func() { s.base = options[0]; a.loadHistoryDetail() })
 				return
 			}
-			components.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
+			uikit.Text(c, historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
 			return
 		}
-		picker := components.Select(c.Key("history-predecessor-select"), &s.base)
+		pickerTrigger, picker := uikit.Select(c.Key("history-predecessor-select"), &s.base)
 		triggerLabel := a.tr.T("history.select_target")
 		if s.base != "" {
 			triggerLabel = historyChangeLabel(s, s.base)
 		}
-		picker.Trigger.Children(func() {
-			components.Text(c, triggerLabel).Font(a.theme.MonoFont.Family)
+		pickerTrigger.Children(func() {
+			uikit.Text(c, triggerLabel).Font(a.theme.MonoFont.Family)
 		})
 		picker.Popup(func(_ ui.Element) {
 			for _, candidate := range options {
@@ -420,11 +420,11 @@ func (a *App) renderHistoryPredecessor(c *ui.Context, s *historyDialogState) {
 					label += " (" + a.tr.T("history.direct_pred") + ")"
 				}
 				picker.Item(candidate).Children(func() {
-					components.Text(c, label).Font(a.theme.MonoFont.Family)
+					uikit.Text(c, label).Font(a.theme.MonoFont.Family)
 				})
 			}
 		})
-		picker.Trigger.OnChange(func() { a.loadHistoryDetail() })
+		pickerTrigger.OnChange(func() { a.loadHistoryDetail() })
 	})
 }
 
@@ -432,24 +432,24 @@ func (a *App) renderHistoryPatch(c *ui.Context, d *historyDetail) {
 	t := c.Theme()
 	patch := d.patches[d.patchIndex]
 	if len(d.patches) > 1 {
-		picker := components.Select(c.Key("history-patch-select"), &d.patchIndex)
-		picker.Trigger.FillWidth().Children(func() {
-			components.Text(c, a.historyPatchLabel(patch)).SingleLine().Ellipsis("…")
+		pickerTrigger, picker := uikit.Select(c.Key("history-patch-select"), &d.patchIndex)
+		pickerTrigger.FillWidth().Children(func() {
+			uikit.Text(c, a.historyPatchLabel(patch)).SingleLine().Ellipsis("…")
 		})
 		picker.Popup(func(_ ui.Element) {
 			for i, option := range d.patches {
 				picker.Item(i).Children(func() {
-					components.Text(c, a.historyPatchLabel(option)).SingleLine().Ellipsis("…")
+					uikit.Text(c, a.historyPatchLabel(option)).SingleLine().Ellipsis("…")
 				})
 			}
 		})
-		picker.Trigger.OnChange(func() { d.diff.SetPatch(d.patches[d.patchIndex]) })
+		pickerTrigger.OnChange(func() { d.diff.SetPatch(d.patches[d.patchIndex]) })
 	}
 	switch {
 	case patch.Binary:
-		components.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T("diff.binary_notice")).TextColor(t.TextMuted).Padding(t.Space(2))
 	case len(patch.Hunks) == 0:
-		components.Text(c, a.historyPatchLabel(patch)).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.historyPatchLabel(patch)).TextColor(t.TextMuted).Padding(t.Space(2))
 	default:
 		d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, a.theme.Editor, a.theme.MonoFont
 		editor.DiffView(c.Key("history-patch"), &d.diff).Fill().MinHeight(0)
@@ -484,7 +484,7 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 		message = "history.no_lines"
 	}
 	if message != "" {
-		components.Text(c, a.tr.T(message)).TextColor(t.TextMuted).Padding(t.Space(2))
+		uikit.Text(c, a.tr.T(message)).TextColor(t.TextMuted).Padding(t.Space(2))
 		return
 	}
 	d.lines.RowHeight = 24
@@ -517,11 +517,11 @@ func (a *App) renderHistoryAttribution(c *ui.Context, d *historyDetail) {
 				a.closeHistoryDialog()
 				a.jumpToRevisionByID(proj, commitID, changeID)
 			}).Children(func() {
-				components.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
+				uikit.Text(c, value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
 			})
 			return
 		}
-		components.Text(c, value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
+		uikit.Text(c, value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
 	}).Fill().MinHeight(0)
 }
 

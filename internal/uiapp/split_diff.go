@@ -8,8 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/uiapp/diffmodel"
 )
 
@@ -514,7 +514,7 @@ func (a *App) syncCompactSplitDiffHeaders(s *splitDiffState, oldCount, newCount 
 			e.Height(splitDiffHunkBannerHeight).Padding(0, t.Space(2)).
 				Background(t.Background).Border(1, a.theme.SubtleBorder).
 				AlignItems(ui.Center).Children(func() {
-				components.Text(c, text).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				uikit.Text(c, text).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 			})
 		}
 		if hdr.OldLine >= 0 && hdr.OldLine < oldCount {
@@ -574,8 +574,8 @@ func (a *App) syncFullFileSplitDiffGaps(s *splitDiffState, oldBuf, newBuf *edito
 				}
 				btn.Children(func() {
 					ui.Row(c.Key(fmt.Sprintf("split-fold-%s-%d", side, gapIdx))).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
-						components.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+						uikit.Icon(c, icons.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+						uikit.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 					})
 				})
 				if btn.Clicked() {
@@ -874,7 +874,7 @@ func (a *App) renderSplitGutterLineNumbers(c *ui.Context, s *splitDiffState, sid
 			Absolute().Left(leftX).Top(y).Width(numW).Height(rowH).
 			Justify(ui.End).AlignItems(ui.Center).Padding(0, 4, 0, 2).
 			Children(func() {
-				components.Text(c, strconv.Itoa(fileNo)).
+				uikit.Text(c, strconv.Itoa(fileNo)).
 					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
 					TextColor(t.TextMuted).SingleLine()
 			})
@@ -953,7 +953,7 @@ func (a *App) renderSplitGutterPartialControls(
 			iconCol = t.TextMuted
 		}
 		btn.Children(func() {
-			components.Icon(c, lucide.ChevronsRight()).Size(12, 12).TextColor(iconCol)
+			uikit.Icon(c, icons.ChevronsRight()).Size(12, 12).TextColor(iconCol)
 		})
 		if !splitLocked && btn.Clicked() {
 			a.requestRevertSplitChunk(p, afterRev, selectedFile, chunk)

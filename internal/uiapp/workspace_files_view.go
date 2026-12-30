@@ -3,8 +3,8 @@ package uiapp
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -33,37 +33,37 @@ func (a *App) renderWorkspaceFilesView(c *ui.Context, p *ProjectUIState) {
 					}
 					ui.Row(c.Key("workspace-file-pill-"+path)).Padding(1, 4).Gap(2).AlignItems(ui.Center).
 						Background(bg).Border(1, border).Radius(t.Radius).Children(func() {
-						components.Button(c.Key("workspace-file-tab-"+path), workspaceFileDisplayName(path, doc.Editor.Buffer.Modified()), components.ButtonGhost).
+						uikit.Button(c.Key("workspace-file-tab-"+path), workspaceFileDisplayName(path, doc.Editor.Buffer.Modified()), uikit.ButtonGhost).
 							Padding(t.Space(0.4), t.Space(1.25)).OnClick(func() { a.requestWorkspaceFile(p, path) })
-						components.Button(c.Key("workspace-file-close-"+path), "", components.ButtonGhost).
+						uikit.Button(c.Key("workspace-file-close-"+path), "", uikit.ButtonGhost).
 							Size(18, 18).Padding(0).Center().Radius(9).
-							Children(func() { components.Icon(c, lucide.X()).Size(11, 11).TextColor(t.TextMuted) }).
+							Children(func() { uikit.Icon(c, icons.X()).Size(11, 11).TextColor(t.TextMuted) }).
 							OnClick(func() { a.closeWorkspaceFileTab(p, path) })
 					})
 				}
 				ui.Spacer(c)
 				doc := p.FileDocuments[p.FileActivePath]
-				if doc != nil && components.Button(c.Key("workspace-file-save"), a.tr.T("files.save"), components.ButtonSecondary).
+				if doc != nil && uikit.Button(c.Key("workspace-file-save"), a.tr.T("files.save"), uikit.ButtonSecondary).
 					Disabled(p.FileEditorBusy || doc.Editor.ReadOnly || !doc.Editor.Buffer.Modified()).Clicked() {
 					a.saveWorkspaceFile(p, p.FileActivePath, nil)
 				}
 			})
 			ui.Box(c).FillWidth().Height(1).Background(a.theme.PanelDivider)
 			if p.FileEditorErr != "" {
-				components.Text(c, p.FileEditorErr).TextColor(t.Danger).Padding(t.Space(1), t.Space(2))
+				uikit.Text(c, p.FileEditorErr).TextColor(t.Danger).Padding(t.Space(1), t.Space(2))
 			}
 			if doc := p.FileDocuments[p.FileActivePath]; doc != nil {
 				doc.Editor.Theme = a.theme.Editor
 				doc.Editor.Font = a.theme.MonoFont
 				if doc.ReadOnlyNote != "" {
-					components.Text(c, doc.ReadOnlyNote).TextColor(t.Warning).Padding(t.Space(1), t.Space(2))
+					uikit.Text(c, doc.ReadOnlyNote).TextColor(t.Warning).Padding(t.Space(1), t.Space(2))
 				}
 				ui.Box(c).FillWidth().Grow(1).MinHeight(0).Padding(t.Space(1)).Children(func() {
 					editor.View(c.Key("editor-"+p.FileActivePath), &doc.Editor).Fill()
 				})
 			} else {
 				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Children(func() {
-					components.Text(c, a.tr.T("files.select")).TextColor(t.TextMuted)
+					uikit.Text(c, a.tr.T("files.select")).TextColor(t.TextMuted)
 				})
 			}
 		})
@@ -89,23 +89,23 @@ func (a *App) renderWorkspaceFileSidebar(c *ui.Context, p *ProjectUIState) {
 			hdr.Background(t.Background)
 		}
 		hdr.Children(func() {
-			components.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
-			add := components.Button(c.Key("workspace-add"), a.tr.T("files.action.add"), components.ButtonGhost).Disabled(p.FileActions.busy || p.FileTreeLoading || p.Loading)
-			components.MenuButton(c, add, func(m *components.Menu) { a.renderWorkspaceAddMenu(m, p) })
-			if components.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), components.ButtonGhost).Disabled(p.FileActions.busy).Clicked() {
+			uikit.Text(c, a.tr.T("files.heading")).Bold().FontSize(13).Grow(1)
+			add := uikit.Button(c.Key("workspace-add"), a.tr.T("files.action.add"), uikit.ButtonGhost).Disabled(p.FileActions.busy || p.FileTreeLoading || p.Loading)
+			uikit.MenuButton(c, add, func(m *uikit.Menu) { a.renderWorkspaceAddMenu(m, p) })
+			if uikit.Button(c.Key("workspace-files-refresh"), a.tr.T("files.refresh"), uikit.ButtonGhost).Disabled(p.FileActions.busy).Clicked() {
 				a.loadWorkspaceFileTree(p, true)
 			}
 		})
 		a.renderWorkspaceFileActionStatus(c, p)
 		if p.FileTreeErr != "" {
-			components.Text(c, p.FileTreeErr).TextColor(t.Danger)
+			uikit.Text(c, p.FileTreeErr).TextColor(t.Danger)
 		}
 		if p.FileTreeLoading {
-			components.Text(c, a.tr.T("files.loading")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("files.loading")).TextColor(t.TextMuted)
 			return
 		}
 		if len(p.BrowserTreeData.roots) == 0 {
-			components.Text(c, a.tr.T("files.empty")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("files.empty")).TextColor(t.TextMuted)
 			return
 		}
 		a.renderWorkspaceFileTree(c, p)
@@ -129,11 +129,11 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 		a.attachWorkspaceFileMenu(services, row, p, item, isDir)
 		row.Children(func() {
 			if isDir {
-				components.Icon(c, lucide.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.FolderOpen()).Size(13, 13).TextColor(t.TextMuted)
 			} else {
-				components.Icon(c, lucide.FileText()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.FileText()).Size(13, 13).TextColor(t.TextMuted)
 			}
-			label := components.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			label := uikit.Text(c, p.BrowserTreeData.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 			var status string
 			tone := t.TextMuted
 			switch p.BrowserTreeData.statuses[item] {
@@ -144,7 +144,7 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 			}
 			if status != "" {
 				label.TextColor(tone)
-				components.Text(c, status).SingleLine().Shrink(0).FontSize(11).Padding(1, 5).Radius(4).
+				uikit.Text(c, status).SingleLine().Shrink(0).FontSize(11).Padding(1, 5).Radius(4).
 					TextColor(tone.Mix(t.Text, 0.3)).Background(t.Surface.Mix(tone, 0.14))
 			}
 		})
@@ -160,21 +160,21 @@ func (a *App) renderWorkspaceFileTree(c *ui.Context, p *ProjectUIState) {
 
 func (a *App) renderWorkspaceFilePrompt(c *ui.Context, p *ProjectUIState) {
 	t := c.Theme()
-	components.Dialog(c.Key("workspace-file-unsaved-dialog"), &p.FilePromptOpen, components.DialogOptions{
+	uikit.Dialog(c.Key("workspace-file-unsaved-dialog"), &p.FilePromptOpen, uikit.DialogOptions{
 		Label: a.tr.T("files.unsaved.title"),
 	}, func(_ ui.Element) {
-		components.Text(c, a.tr.Tf("files.unsaved.message", p.FilePromptTarget)).TextColor(t.TextMuted)
+		uikit.Text(c, a.tr.Tf("files.unsaved.message", p.FilePromptTarget)).TextColor(t.TextMuted)
 		if p.FileEditorErr != "" {
-			components.Text(c, p.FileEditorErr).TextColor(t.Danger)
+			uikit.Text(c, p.FileEditorErr).TextColor(t.Danger)
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1)).Children(func() {
-			if components.Button(c.Key("workspace-file-cancel"), a.tr.T("files.unsaved.cancel"), components.ButtonSecondary).Disabled(p.FileEditorBusy).AutoFocus().Clicked() {
+			if uikit.Button(c.Key("workspace-file-cancel"), a.tr.T("files.unsaved.cancel"), uikit.ButtonSecondary).Disabled(p.FileEditorBusy).AutoFocus().Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "cancel")
 			}
-			if components.Button(c.Key("workspace-file-discard"), a.tr.T("files.unsaved.discard"), components.ButtonOutline).Disabled(p.FileEditorBusy).Clicked() {
+			if uikit.Button(c.Key("workspace-file-discard"), a.tr.T("files.unsaved.discard"), uikit.ButtonOutline).Disabled(p.FileEditorBusy).Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "discard")
 			}
-			if components.Button(c.Key("workspace-file-save-continue"), a.tr.T("files.unsaved.save"), components.ButtonPrimary).Disabled(p.FileEditorBusy).Clicked() {
+			if uikit.Button(c.Key("workspace-file-save-continue"), a.tr.T("files.unsaved.save"), uikit.ButtonPrimary).Disabled(p.FileEditorBusy).Clicked() {
 				a.resolveWorkspaceFilePrompt(p, "save")
 			}
 		})

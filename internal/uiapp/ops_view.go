@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/theme"
 	"jjgo/internal/uiapp/query"
@@ -115,7 +115,7 @@ func (a *App) renderOperationsView(c *ui.Context, p *ProjectUIState) {
 
 			if len(view.PageOps) == 0 {
 				ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
-					components.Text(c, a.tr.T("ops.snapshots.all_hidden")).TextColor(t.TextMuted)
+					uikit.Text(c, a.tr.T("ops.snapshots.all_hidden")).TextColor(t.TextMuted)
 				})
 				return
 			}
@@ -136,16 +136,16 @@ func (a *App) renderOpsEmptyState(c *ui.Context, p *ProjectUIState) {
 	ui.Column(c).Key("ops-view-empty").Fill().Center().Gap(t.Space(2)).Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
 		switch {
 		case p.OpsPagination.LoadingAll:
-			components.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("status.loading")).TextColor(t.TextMuted)
 		case p.OpsPagination.LoadErr != "":
 			errText := a.tr.Tf("ops.load_recent_err", p.OpsPagination.LoadErr)
-			components.Text(c, errText).FontSize(12).TextColor(t.Danger).MaxWidth(420).Tooltip(errText)
-			components.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), components.ButtonOutline).
+			uikit.Text(c, errText).FontSize(12).TextColor(t.Danger).MaxWidth(420).Tooltip(errText)
+			uikit.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(2)).OnClick(func() {
 				a.loadRecentOperations(p)
 			})
 		default:
-			components.Text(c, a.tr.T("ops.empty")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("ops.empty")).TextColor(t.TextMuted)
 		}
 	})
 }
@@ -153,37 +153,37 @@ func (a *App) renderOpsEmptyState(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderOpsLeftHeader(c *ui.Context, p *ProjectUIState, view *query.OpsPageView) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Padding(t.Space(1.5), t.Space(2.5)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
-		components.Icon(c, lucide.RotateCcwClock()).Size(14, 14).TextColor(a.theme.SelectedAccent)
-		components.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
+		uikit.Icon(c, icons.RotateCcwClock()).Size(14, 14).TextColor(a.theme.SelectedAccent)
+		uikit.Text(c, a.tr.T("ops.title")).Bold().FontSize(13)
 		if p.chunkRevert.syncing || len(p.chunkRevert.pending) > 0 {
 			msg := a.tr.T("status.syncing_ops")
 			if n := len(p.chunkRevert.pending); n > 0 {
 				msg = a.tr.Tf("status.syncing_ops_queued", n)
 			}
-			components.Text(c.Key("ops-syncing-hint"), msg).FontSize(12).TextColor(a.theme.SelectedAccent).SingleLine()
+			uikit.Text(c.Key("ops-syncing-hint"), msg).FontSize(12).TextColor(a.theme.SelectedAccent).SingleLine()
 		}
 		ui.Spacer(c)
 		if view.SnapshotCount > 0 {
 			toggleLabel := a.tr.Tf("ops.snapshots.show", view.SnapshotCount)
-			toggleVariant := components.ButtonOutline
+			toggleVariant := uikit.ButtonOutline
 			if p.OpsShowSnapshots {
 				toggleLabel = a.tr.Tf("ops.snapshots.hide", view.SnapshotCount)
-				toggleVariant = components.ButtonSecondary
+				toggleVariant = uikit.ButtonSecondary
 			}
-			components.Button(c.Key("ops-toggle-snapshots"), toggleLabel, toggleVariant).
+			uikit.Button(c.Key("ops-toggle-snapshots"), toggleLabel, toggleVariant).
 				Padding(t.Space(0.5), t.Space(1.75)).OnClick(func() {
 				p.OpsShowSnapshots = !p.OpsShowSnapshots
 			})
 		}
-		if components.Button(c.Key("ops-undo"), a.tr.T("toolbar.undo"), components.ButtonOutline).
+		if uikit.Button(c.Key("ops-undo"), a.tr.T("toolbar.undo"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
 			a.execUndo(p)
 		}
-		if components.Button(c.Key("ops-redo"), a.tr.T("toolbar.redo"), components.ButtonOutline).
+		if uikit.Button(c.Key("ops-redo"), a.tr.T("toolbar.redo"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(2)).Disabled(p.Loading).Clicked() {
 			a.execRedo(p)
 		}
-		if components.Button(c.Key("ops-abandon-all"), a.tr.T("ops.abandon_all_btn"), components.ButtonOutline).
+		if uikit.Button(c.Key("ops-abandon-all"), a.tr.T("ops.abandon_all_btn"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(2)).
 			TextColor(t.Danger).
 			Disabled(p.Loading || !hasAbandonableOperations(p)).Clicked() {
@@ -255,16 +255,16 @@ func (a *App) renderOpsTable(c *ui.Context, p *ProjectUIState, pageOps []jj.Oper
 					clr = a.theme.SelectedAccent
 				}
 			}
-			el := components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
+			el := uikit.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).TextColor(clr).SingleLine()
 			if op.Current {
 				el.Bold()
 			}
 		case 1:
 			a.renderOpDescCell(c, op)
 		case 2:
-			components.Text(c, op.User).TextColor(mutedOrText).SingleLine().Ellipsis("…")
+			uikit.Text(c, op.User).TextColor(mutedOrText).SingleLine().Ellipsis("…")
 		case 3:
-			components.Text(c, query.ShortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
+			uikit.Text(c, query.ShortTime(op.Time)).Font(a.theme.MonoFont.Family).TextColor(mutedOrText).SingleLine()
 		}
 	}).FillWidth().Grow(1).MinHeight(0)
 
@@ -309,11 +309,11 @@ func (a *App) renderOpsUnitButtons(c *ui.Context, p *ProjectUIState) {
 	}
 	for _, u := range units {
 		unit := u.unit
-		variant := components.ButtonOutline
+		variant := uikit.ButtonOutline
 		if p.OpsPagination.TimeUnit == unit {
-			variant = components.ButtonSecondary
+			variant = uikit.ButtonSecondary
 		}
-		components.Button(c.Key("ops-unit-"+u.key), u.label, variant).
+		uikit.Button(c.Key("ops-unit-"+u.key), u.label, variant).
 			Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
 			if p.OpsPagination.TimeUnit != unit {
 				p.OpsPagination.TimeUnit = unit
@@ -335,7 +335,7 @@ func (a *App) renderOpsPeriodSelector(c *ui.Context, p *ProjectUIState, view *qu
 	if view.ActiveBucketIndex > 0 {
 		prevKey = view.Buckets[view.ActiveBucketIndex-1].Key
 	}
-	components.Button(c.Key("ops-period-prev"), "‹", components.ButtonOutline).
+	uikit.Button(c.Key("ops-period-prev"), "‹", uikit.ButtonOutline).
 		Padding(t.Space(0.5), t.Space(1.25)).
 		Label(a.tr.T("ops.period.prev")).Tooltip(a.tr.T("ops.period.prev")).
 		Disabled(prevKey == "").OnClick(func() {
@@ -346,11 +346,11 @@ func (a *App) renderOpsPeriodSelector(c *ui.Context, p *ProjectUIState, view *qu
 		}
 	})
 
-	periodSel := components.Select(c.Key("ops-period-select"), &p.OpsPagination.SelectedBucket)
-	periodSel.Trigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(2)).
+	periodSelTrigger, periodSel := uikit.Select(c.Key("ops-period-select"), &p.OpsPagination.SelectedBucket)
+	periodSelTrigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(2)).
 		Label(a.tr.T("ops.period.select")).
 		Children(func() {
-			components.Text(c, bucketLabel(view.ActiveBucket)).FontSize(12).SingleLine().Ellipsis("…")
+			uikit.Text(c, bucketLabel(view.ActiveBucket)).FontSize(12).SingleLine().Ellipsis("…")
 		})
 	periodSel.Popup(func(panel ui.Element) {
 		panel.MaxHeight(240)
@@ -358,12 +358,12 @@ func (a *App) renderOpsPeriodSelector(c *ui.Context, p *ProjectUIState, view *qu
 			for _, b := range view.Buckets {
 				bucket := b
 				periodSel.Item(bucket.Key).Children(func() {
-					components.Text(c, bucketLabel(bucket)).FontSize(12).SingleLine()
+					uikit.Text(c, bucketLabel(bucket)).FontSize(12).SingleLine()
 				})
 			}
 		})
 	})
-	if periodSel.Trigger.Changed() {
+	if periodSelTrigger.Changed() {
 		p.OpsPagination.Page = 1
 		p.OpList.ScrollTo(0, ui.Start)
 		view = a.cachedOpsPageViewPtr(p)
@@ -374,7 +374,7 @@ func (a *App) renderOpsPeriodSelector(c *ui.Context, p *ProjectUIState, view *qu
 		nextKey = view.Buckets[view.ActiveBucketIndex+1].Key
 	}
 	canLoadMorePeriod := nextKey == "" && p.OpsPagination.HasMore && !p.OpsPagination.LoadingAll
-	components.Button(c.Key("ops-period-next"), "›", components.ButtonOutline).
+	uikit.Button(c.Key("ops-period-next"), "›", uikit.ButtonOutline).
 		Padding(t.Space(0.5), t.Space(1.25)).
 		Label(a.tr.T("ops.period.next")).Tooltip(a.tr.T("ops.period.next")).
 		Disabled(nextKey == "" && !canLoadMorePeriod).OnClick(func() {
@@ -398,15 +398,15 @@ func (a *App) renderOpsLoadStatus(c *ui.Context, p *ProjectUIState) {
 		if p.OpsPagination.LoadingKind == query.OpsLoadMore {
 			loadingKey = "ops.loading_more"
 		}
-		components.Text(c, a.tr.T(loadingKey)).FontSize(12).TextColor(t.TextMuted).SingleLine()
+		uikit.Text(c, a.tr.T(loadingKey)).FontSize(12).TextColor(t.TextMuted).SingleLine()
 	case p.OpsPagination.LoadErr != "":
 		errKey := "ops.load_err"
 		if p.OpsPagination.FailedKind == query.OpsLoadMore {
 			errKey = "ops.load_more_err"
 		}
 		errText := a.tr.Tf(errKey, p.OpsPagination.LoadErr)
-		components.Text(c, errText).FontSize(12).TextColor(t.Danger).SingleLine().Ellipsis("…").MaxWidth(220).Tooltip(errText)
-		components.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), components.ButtonOutline).
+		uikit.Text(c, errText).FontSize(12).TextColor(t.Danger).SingleLine().Ellipsis("…").MaxWidth(220).Tooltip(errText)
+		uikit.Button(c.Key("ops-load-retry"), a.tr.T("ops.load_retry"), uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
 			if p.OpsPagination.FailedKind == query.OpsLoadMore {
 				a.loadMoreOperations(p, p.OpsPagination.FailedIntent)
@@ -417,8 +417,8 @@ func (a *App) renderOpsLoadStatus(c *ui.Context, p *ProjectUIState) {
 	case p.OpsPagination.HasMore:
 		hint := a.tr.Tf("ops.loaded_recent", len(p.Operations))
 		ui.Row(c).Shrink(0).Gap(t.Space(1.5)).AlignItems(ui.Center).Children(func() {
-			components.Text(c, hint).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Tooltip(hint)
-			components.Button(c.Key("ops-load-all"), a.tr.T("ops.load_all"), components.ButtonOutline).
+			uikit.Text(c, hint).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Tooltip(hint)
+			uikit.Button(c.Key("ops-load-all"), a.tr.T("ops.load_all"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.5)).OnClick(func() {
 				a.loadAllOperations(p)
 			})
@@ -443,15 +443,15 @@ func (a *App) renderOpsAbandonBackupBar(c *ui.Context, p *ProjectUIState) {
 		AlignItems(ui.Center).
 		Background(a.theme.SelectedAccent.Alpha(0.10)).
 		Children(func() {
-			components.Icon(c, lucide.RotateCcwClock()).Size(13, 13).TextColor(a.theme.SelectedAccent).Shrink(0)
-			components.Text(c, msg).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
-			if components.Button(c.Key("ops-abandon-rollback"), a.tr.T("ops.abandon.rollback_btn"), components.ButtonSecondary).
+			uikit.Icon(c, icons.RotateCcwClock()).Size(13, 13).TextColor(a.theme.SelectedAccent).Shrink(0)
+			uikit.Text(c, msg).FontSize(12).TextColor(t.Text).Grow(1).MinWidth(0)
+			if uikit.Button(c.Key("ops-abandon-rollback"), a.tr.T("ops.abandon.rollback_btn"), uikit.ButtonSecondary).
 				Padding(t.Space(0.5), t.Space(1.75)).
 				Tooltip(a.tr.T("ops.abandon.rollback_tip")).
 				Disabled(p.Loading).Clicked() {
 				a.execOpRollback(p)
 			}
-			if components.Button(c.Key("ops-abandon-dismiss"), a.tr.T("ops.abandon.dismiss_btn"), components.ButtonOutline).
+			if uikit.Button(c.Key("ops-abandon-dismiss"), a.tr.T("ops.abandon.dismiss_btn"), uikit.ButtonOutline).
 				Padding(t.Space(0.5), t.Space(1.75)).
 				Disabled(p.Loading).Clicked() {
 				p.OpsAbandonBackup = nil
@@ -466,7 +466,7 @@ func (a *App) renderOpsPaginationBar(c *ui.Context, p *ProjectUIState, view *que
 	ui.Row(c.Key("ops-pagination-bar")).FillWidth().Padding(t.Space(1), t.Space(2)).Gap(t.Space(1.5)).AlignItems(ui.Center).Background(t.Background).Children(func() {
 		// 1. 渲染当页范围与时间跨度摘要。
 		summary := a.formatOpsPaginationSummary(p, view)
-		components.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Tooltip(summary)
+		uikit.Text(c, summary).FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Tooltip(summary)
 		// 2. 渲染翻页按钮、页码跳转与每页条数选择器。
 		a.renderOpsPaginationControls(c, p, view)
 	})
@@ -497,14 +497,14 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 		nextPage := min(view.TotalPages, view.Page+1)
 		lastPage := view.TotalPages
 
-		components.Button(c.Key("ops-page-first"), "«", components.ButtonOutline).
+		uikit.Button(c.Key("ops-page-first"), "«", uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.25)).
 			Label(a.tr.T("ops.page.first")).Tooltip(a.tr.T("ops.page.first")).
 			Disabled(view.Page <= 1).OnClick(func() {
 			p.OpsPagination.Page = 1
 			p.OpList.ScrollTo(0, ui.Start)
 		})
-		components.Button(c.Key("ops-page-prev"), "‹", components.ButtonOutline).
+		uikit.Button(c.Key("ops-page-prev"), "‹", uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.25)).
 			Label(a.tr.T("ops.page.prev")).Tooltip(a.tr.T("ops.page.prev")).
 			Disabled(view.Page <= 1).OnClick(func() {
@@ -512,12 +512,12 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 			p.OpList.ScrollTo(0, ui.Start)
 		})
 
-		pageSel := components.Select(c.Key("ops-page-select"), &p.OpsPagination.Page)
-		pageSel.Trigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(1.75)).
+		pageSelTrigger, pageSel := uikit.Select(c.Key("ops-page-select"), &p.OpsPagination.Page)
+		pageSelTrigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(1.75)).
 			Label(a.tr.T("ops.page.select")).
 			Disabled(view.TotalPages <= 1).
 			Children(func() {
-				components.Text(c, a.tr.Tf("ops.page.indicator", view.Page, view.TotalPages)).FontSize(12).SingleLine()
+				uikit.Text(c, a.tr.Tf("ops.page.indicator", view.Page, view.TotalPages)).FontSize(12).SingleLine()
 			})
 		pageSel.Popup(func(panel ui.Element) {
 			panel.MaxHeight(240)
@@ -528,12 +528,12 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 						itemLabel = fmt.Sprintf("%d · %s", ps.Page, ps.TimeRange)
 					}
 					pageSel.Item(ps.Page).Children(func() {
-						components.Text(c, itemLabel).FontSize(12).SingleLine()
+						uikit.Text(c, itemLabel).FontSize(12).SingleLine()
 					})
 				}
 			})
 		})
-		pageSel.Trigger.OnChange(func() {
+		pageSelTrigger.OnChange(func() {
 			p.OpList.ScrollTo(0, ui.Start)
 		})
 
@@ -541,7 +541,7 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 			p.OpsPagination.HasMore &&
 			!p.OpsPagination.LoadingAll &&
 			(p.OpsPagination.TimeUnit == query.OpsTimeAll || view.ActiveBucketIndex == len(view.Buckets)-1)
-		components.Button(c.Key("ops-page-next"), "›", components.ButtonOutline).
+		uikit.Button(c.Key("ops-page-next"), "›", uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.25)).
 			Label(a.tr.T("ops.page.next")).Tooltip(a.tr.T("ops.page.next")).
 			Disabled(view.Page >= view.TotalPages && !canLoadMorePage).OnClick(func() {
@@ -552,7 +552,7 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 				a.loadMoreOperations(p, query.OpsLoadIntentNextPage)
 			}
 		})
-		components.Button(c.Key("ops-page-last"), "»", components.ButtonOutline).
+		uikit.Button(c.Key("ops-page-last"), "»", uikit.ButtonOutline).
 			Padding(t.Space(0.5), t.Space(1.25)).
 			Label(a.tr.T("ops.page.last")).Tooltip(a.tr.T("ops.page.last")).
 			Disabled(view.Page >= view.TotalPages).OnClick(func() {
@@ -560,20 +560,20 @@ func (a *App) renderOpsPaginationControls(c *ui.Context, p *ProjectUIState, view
 			p.OpList.ScrollTo(0, ui.Start)
 		})
 
-		sizeSel := components.Select(c.Key("ops-page-size"), &p.OpsPagination.PageSize)
-		sizeSel.Trigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(1.75)).
+		sizeSelTrigger, sizeSel := uikit.Select(c.Key("ops-page-size"), &p.OpsPagination.PageSize)
+		sizeSelTrigger.Padding(t.Space(0.5), t.Space(6), t.Space(0.5), t.Space(1.75)).
 			Label(a.tr.T("ops.page.size_label")).
 			Children(func() {
-				components.Text(c, a.tr.Tf("ops.page.size", view.PageSize)).FontSize(12).SingleLine()
+				uikit.Text(c, a.tr.Tf("ops.page.size", view.PageSize)).FontSize(12).SingleLine()
 			})
 		sizeSel.Popup(func(_ ui.Element) {
 			for _, sz := range query.OpsPageSizeOptions {
 				sizeSel.Item(sz).Children(func() {
-					components.Text(c, a.tr.Tf("ops.page.size", sz)).FontSize(12).SingleLine()
+					uikit.Text(c, a.tr.Tf("ops.page.size", sz)).FontSize(12).SingleLine()
 				})
 			}
 		})
-		sizeSel.Trigger.OnChange(func() {
+		sizeSelTrigger.OnChange(func() {
 			p.OpsPagination.Page = 1
 			p.OpList.ScrollTo(0, ui.Start)
 		})
@@ -584,19 +584,19 @@ func (a *App) renderOpDescCell(c *ui.Context, op jj.Operation) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Clip().Children(func() {
 		if op.Current {
-			components.Badge(c, a.tr.T("ops.badge.current"), components.BadgeOptions{Tone: components.BadgeAccent})
+			uikit.Badge(c, a.tr.T("ops.badge.current"), uikit.BadgeOptions{Tone: uikit.BadgeAccent})
 		}
 		if op.Snapshot {
-			components.Badge(c, a.tr.T("ops.badge.snapshot"), components.BadgeOptions{Tone: components.BadgeNeutral})
+			uikit.Badge(c, a.tr.T("ops.badge.snapshot"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		}
 		if op.Root {
-			components.Badge(c, a.tr.T("ops.badge.root"), components.BadgeOptions{Tone: components.BadgeNeutral})
+			uikit.Badge(c, a.tr.T("ops.badge.root"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 		}
 		desc := strings.TrimSpace(op.Description)
 		if desc == "" {
 			desc = "-"
 		}
-		el := components.Text(c, desc).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+		el := uikit.Text(c, desc).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if op.Current {
 			el.Bold()
 		}
@@ -608,7 +608,7 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 	op := p.selectedOperation()
 	if op == nil {
 		ui.Column(c).Fill().Center().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Children(func() {
-			components.Text(c, a.tr.T("ops.select_op")).TextColor(t.TextMuted)
+			uikit.Text(c, a.tr.T("ops.select_op")).TextColor(t.TextMuted)
 		})
 		return
 	}
@@ -616,39 +616,39 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 	ui.Column(c).Key("ops-right-pane").Fill().Background(t.Surface).Border(1, t.Border).Radius(panelRadius).Clip().Children(func() {
 		ui.Column(c).FillWidth().Padding(t.Space(2.5)).Gap(t.Space(1.5)).Background(t.Background).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
-				components.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).Bold()
+				uikit.Text(c, op.ShortID()).Font(a.theme.MonoFont.Family).Bold()
 				if op.Current {
-					components.Badge(c, a.tr.T("ops.badge.current"), components.BadgeOptions{Tone: components.BadgeAccent})
+					uikit.Badge(c, a.tr.T("ops.badge.current"), uikit.BadgeOptions{Tone: uikit.BadgeAccent})
 				}
 				if op.WorkspaceName != "" {
-					components.Badge(c, op.WorkspaceName)
+					uikit.Badge(c, op.WorkspaceName)
 				}
 				ui.Spacer(c)
-				if components.Button(c.Key("ops-revert-btn"), a.tr.T("ops.revert_btn"), components.ButtonOutline).
+				if uikit.Button(c.Key("ops-revert-btn"), a.tr.T("ops.revert_btn"), uikit.ButtonOutline).
 					Disabled(p.Loading || op.Root || p.OpID == "").Clicked() {
 					a.promptOpAction(p, *op, true)
 				}
-				if components.Button(c.Key("ops-restore-btn"), a.tr.T("ops.restore_btn"), components.ButtonOutline).
+				if uikit.Button(c.Key("ops-restore-btn"), a.tr.T("ops.restore_btn"), uikit.ButtonOutline).
 					TextColor(t.Danger).
 					Disabled(p.Loading || op.Current || p.OpID == "").Clicked() {
 					a.promptOpAction(p, *op, false)
 				}
 			})
-			components.Text(c, op.Description).Bold()
+			uikit.Text(c, op.Description).Bold()
 			meta := fmt.Sprintf("%s  •  %s (%s)", op.User, op.Time, op.Duration)
-			components.Text(c, meta).FontSize(12).TextColor(t.TextMuted)
+			uikit.Text(c, meta).FontSize(12).TextColor(t.TextMuted)
 		})
 		ui.Box(c).FillWidth().Height(1).Background(t.Border)
 
 		if p.OpShowLoading {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
-				components.Text(c, a.tr.T("ops.loading_detail")).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.T("ops.loading_detail")).TextColor(t.TextMuted)
 			})
 			return
 		}
 		if p.OpShowErr != "" {
 			ui.Column(c).FillWidth().Grow(1).MinHeight(0).Center().Padding(t.Space(4)).Children(func() {
-				components.Text(c, p.OpShowErr).TextColor(t.Danger)
+				uikit.Text(c, p.OpShowErr).TextColor(t.Danger)
 			})
 			return
 		}
@@ -657,7 +657,7 @@ func (a *App) renderOpDetailPane(c *ui.Context, p *ProjectUIState) {
 			if txt == "" {
 				txt = op.ID
 			}
-			components.Text(c, txt).Font(a.theme.MonoFont.Family)
+			uikit.Text(c, txt).Font(a.theme.MonoFont.Family)
 		})
 	})
 }

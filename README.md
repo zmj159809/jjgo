@@ -6,7 +6,7 @@
 <h1 align="center">jjgo</h1>
 
 <p align="center">
-  <strong>基于 Go、MyGo 与 Onevra 构建的跨平台原生 Jujutsu 桌面客户端（Windows / macOS / Linux 三端通用）</strong>
+  <strong>基于 Go 与 MyGo 构建的跨平台原生 Jujutsu 桌面客户端（Windows / macOS / Linux 三端通用）</strong>
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@
 - **围绕工作流组织界面**：日志、工作副本、对比、操作历史、文件与冲突不是互不相干的页面，而是共享同一个项目状态和刷新代次。
 - **危险操作有边界**：提交重写、远端删除、评审同步和操作恢复都有确认、命令预览或 MergeGuard 保护。
 - **评审记录零工作区污染**：评审数据保存在 `refs/jjgo/review`，不会检出到工作区，也不会产生代码改动。
-- **真正的原生桌面体验**：MyGo GPU UI、Onevra 组件、Windows 融合标题栏、多项目标签、文件编辑器和系统级弹窗，不依赖 WebView 包裹整个应用。
+- **真正的原生桌面体验**：MyGo GPU UI、轻量自有组件层、Windows 融合标题栏、多项目标签、文件编辑器和系统级弹窗，不依赖 WebView 包裹整个应用。
 
 ## 操作动图
 
@@ -357,7 +357,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## 架构与目录
 
-`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo + Onevra 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
+`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
 
 完整目录树、模块依赖图、核心数据流与安全不变量已拆分至 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
@@ -389,6 +389,6 @@ UI 测试使用 `ui.NewTester`，真实 `jj` 集成测试会自动创建隔离�
 
 <p align="center">
   Built with <a href="https://github.com/egoist/mygo">MyGo</a>,
-  <a href="https://github.com/oneo-me/onevra">Onevra</a>,
+  <a href="https://lucide.dev">Lucide</a>,
   <a href="https://jj-vcs.github.io/jj/">Jujutsu</a> and Go.
 </p>

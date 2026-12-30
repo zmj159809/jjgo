@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
@@ -227,7 +227,7 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 		HeaderLeading:   app.ViewHeaderLeading,
 		HeaderActions:   app.ViewHeaderActions,
 		Content:         app.ViewContent,
-		Toasts:          components.ToastOptions{Placement: components.ToastTopEnd, Inset: 44},
+		Toasts:          uikit.ToastOptions{Placement: uikit.ToastTopEnd, Inset: 44},
 	})
 	host := &stubWindowShellHost{title: "jjgo"}
 	shell.host = host

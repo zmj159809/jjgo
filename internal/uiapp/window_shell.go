@@ -5,8 +5,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/i18n"
 )
 
@@ -23,7 +23,7 @@ type WindowShellOptions struct {
 	HeaderLeading   func(*ui.Context)
 	HeaderActions   func(*ui.Context)
 	Content         func(*ui.Context)
-	Toasts          components.ToastOptions
+	Toasts          uikit.ToastOptions
 	ToastInset      func(*ui.Context) float32
 }
 
@@ -124,7 +124,7 @@ func (s *WindowShell) headerTitle(c *ui.Context) {
 		return
 	}
 	ui.Row(c).Key("header-title").Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Clip().Children(func() {
-		components.Text(c, title).Bold().SingleLine().Ellipsis("…")
+		uikit.Text(c, title).Bold().SingleLine().Ellipsis("…")
 	})
 }
 
@@ -145,7 +145,7 @@ func (s *WindowShell) View(c *ui.Context) {
 		c.Root().Background(c.Theme().Background)
 	}
 	height := windowShellHeaderHeight(c)
-	components.WithDialogWindowDrag(c, height, func() {
+	uikit.WithDialogWindowDrag(c, height, func() {
 		ui.Column(c).Fill().Clip().Children(func() {
 			ui.Column(c).Key("content").Fill().Padding(height, 0, 0, 0).Children(func() {
 				if s.options.Content != nil {
@@ -185,7 +185,7 @@ func (s *WindowShell) View(c *ui.Context) {
 		}
 		toasts.Inset = inset + height
 	}
-	components.Toasts(c, toasts)
+	uikit.Toasts(c, toasts)
 }
 
 func (s *WindowShell) captionLabel(key, fallback string) string {
@@ -199,25 +199,25 @@ func (s *WindowShell) captionLabel(key, fallback string) string {
 
 func windowCaptionButton(c *ui.Context, key string, icon *ui.SVG, name string) ui.Element {
 	size := max(32, c.Theme().Rem(2))
-	return components.Button(c.Key(key), "", components.ButtonGhost).Label(name).Size(size, size).Padding(0).Children(func() {
-		components.Icon(c, icon).Size(c.Theme().Rem(.875), c.Theme().Rem(.875))
+	return uikit.Button(c.Key(key), "", uikit.ButtonGhost).Label(name).Size(size, size).Padding(0).Children(func() {
+		uikit.Icon(c, icon).Size(c.Theme().Rem(.875), c.Theme().Rem(.875))
 	})
 }
 
 func (s *WindowShell) captionButtons(c *ui.Context) {
 	w := s.host
 	ui.Row(c).Key("window-controls").Shrink(0).Gap(4).Children(func() {
-		if windowCaptionButton(c, "window-minimize", lucide.Minus(), s.captionLabel("window.minimize", "Minimize")).Clicked() && w != nil {
+		if windowCaptionButton(c, "window-minimize", icons.Minus(), s.captionLabel("window.minimize", "Minimize")).Clicked() && w != nil {
 			w.Minimize()
 		}
-		icon, name := lucide.Square(), s.captionLabel("window.maximize", "Maximize")
+		icon, name := icons.Square(), s.captionLabel("window.maximize", "Maximize")
 		if w != nil && w.IsMaximized() {
-			icon, name = lucide.Copy(), s.captionLabel("window.restore", "Restore")
+			icon, name = icons.Copy(), s.captionLabel("window.restore", "Restore")
 		}
 		if windowCaptionButton(c, "window-maximize", icon, name).MaximizeButton().Clicked() && w != nil {
 			w.ToggleMaximize()
 		}
-		if windowCaptionButton(c, "window-close", lucide.X(), s.captionLabel("window.close", "Close")).Clicked() && w != nil {
+		if windowCaptionButton(c, "window-close", icons.X(), s.captionLabel("window.close", "Close")).Clicked() && w != nil {
 			w.Close()
 		}
 	})

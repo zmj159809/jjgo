@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 )
 
@@ -135,16 +135,16 @@ func (a *App) renderRefsSearchBar(c *ui.Context, p *ProjectUIState) {
 	}
 	searchStrip.Children(func() {
 		ui.Column(c).Key("refs-search-wrap").Grow(1).MinWidth(0).Children(func() {
-			components.TextBox(c, &p.RefsSearch, components.TextBoxOptions{
-				LeadingIcon: lucide.Search(),
+			uikit.TextBox(c, &p.RefsSearch, uikit.TextBoxOptions{
+				LeadingIcon: icons.Search(),
 			}).Placeholder(a.tr.T("refs.search_placeholder")).FillWidth()
 		})
-		createBtn := components.Button(c.Key("refs-create-btn"), "", components.ButtonOutline).
+		createBtn := uikit.Button(c.Key("refs-create-btn"), "", uikit.ButtonOutline).
 			Padding(t.Space(0.75), t.Space(1.25)).
 			Label(a.tr.T("refs.create")).
 			Disabled(p.Loading).
 			Children(func() {
-				components.Icon(c, lucide.Plus()).Size(13, 13)
+				uikit.Icon(c, icons.Plus()).Size(13, 13)
 			})
 		if createBtn.Clicked() {
 			target := p.SelectedCommitID
@@ -159,7 +159,7 @@ func (a *App) renderRefsSearchBar(c *ui.Context, p *ProjectUIState) {
 func (a *App) renderRefsWorkspacesSection(c *ui.Context, p *ProjectUIState, workspaces []jj.Workspace) {
 	t := c.Theme()
 	a.renderRefGroupHeaderWithAction(c, "refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
-		"refs-create-ws-btn", a.tr.T("refs.workspace_create"), lucide.Plus(), func() {
+		"refs-create-ws-btn", a.tr.T("refs.workspace_create"), icons.Plus(), func() {
 			target := p.SelectedCommitID
 			if target == "" && p.WorkingCopy != nil {
 				target = p.WorkingCopy.CommitID
@@ -174,7 +174,7 @@ func (a *App) renderRefsWorkspacesSection(c *ui.Context, p *ProjectUIState, work
 		return
 	}
 	if len(workspaces) == 0 {
-		components.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
+		uikit.Text(c, a.tr.T("refs.workspaces_empty")).TextColor(t.TextMuted).FontSize(12)
 		return
 	}
 	for _, ws := range workspaces {
@@ -187,19 +187,19 @@ func (a *App) renderRefsBookmarksSection(c *ui.Context, p *ProjectUIState, refs 
 	a.renderRefGroupHeader(c, "refs-hdr-local", a.tr.T("refs.bookmarks"), len(refs.local), &p.LocalExpanded)
 	if p.LocalExpanded {
 		if len(refs.local) == 0 {
-			components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+			uikit.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 		} else {
 			a.renderBookmarkTree(c, p, "local:", refs.localTree, 0, filtering)
 		}
 	}
 
 	a.renderRefGroupHeaderWithAction(c, "refs-hdr-remote", a.tr.T("refs.remotes"), len(refs.remote), &p.RemotesExpanded,
-		"refs-manage-remotes", a.tr.T("remotes.manage"), lucide.Link(), func() {
+		"refs-manage-remotes", a.tr.T("remotes.manage"), icons.Link(), func() {
 			a.openRemotesDialog(p)
 		})
 	if p.RemotesExpanded {
 		if len(refs.remote) == 0 {
-			components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+			uikit.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 		} else {
 			a.renderBookmarkTree(c, p, "remote:", refs.remoteTree, 0, filtering)
 		}
@@ -212,7 +212,7 @@ func (a *App) renderRefsTagsSection(c *ui.Context, p *ProjectUIState, tags []mer
 		refHeaderAction{
 			key:      "refs-push-tags-btn",
 			label:    a.tr.T("refs.tag_push_all"),
-			icon:     lucide.CloudUpload(),
+			icon:     icons.CloudUpload(),
 			disabled: p.Loading || len(p.localTags()) == 0 || len(p.Remotes) == 0,
 			onAction: func() {
 				a.openPushTagDialog(p, "")
@@ -221,7 +221,7 @@ func (a *App) renderRefsTagsSection(c *ui.Context, p *ProjectUIState, tags []mer
 		refHeaderAction{
 			key:   "refs-create-tag-btn",
 			label: a.tr.T("refs.tag_create"),
-			icon:  lucide.Plus(),
+			icon:  icons.Plus(),
 			onAction: func() {
 				target := p.SelectedCommitID
 				if target == "" && p.WorkingCopy != nil {
@@ -235,7 +235,7 @@ func (a *App) renderRefsTagsSection(c *ui.Context, p *ProjectUIState, tags []mer
 		return
 	}
 	if len(tags) == 0 {
-		components.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
+		uikit.Text(c, a.tr.T("refs.empty")).TextColor(t.TextMuted).FontSize(12)
 		return
 	}
 	for _, tg := range tags {
@@ -271,16 +271,16 @@ func (a *App) renderRefGroupHeaderWithAction(c *ui.Context, key, title string, c
 func (a *App) renderRefGroupHeaderWithActions(c *ui.Context, key, title string, count int, expanded *bool, actions ...refHeaderAction) {
 	t := c.Theme()
 	renderToggle := func(fillWidth bool) {
-		btn := components.Button(c.Key(key), "", components.ButtonGhost).
+		btn := uikit.Button(c.Key(key), "", uikit.ButtonGhost).
 			Padding(t.Space(0.5), t.Space(1)).
 			Children(func() {
 				ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-					icon := lucide.ChevronRight()
+					icon := icons.ChevronRight()
 					if *expanded {
-						icon = lucide.ChevronDown()
+						icon = icons.ChevronDown()
 					}
-					components.Icon(c, icon).Size(12, 12).TextColor(t.TextMuted)
-					components.Text(c, fmt.Sprintf("%s (%d)", title, count)).Bold().FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+					uikit.Icon(c, icon).Size(12, 12).TextColor(t.TextMuted)
+					uikit.Text(c, fmt.Sprintf("%s (%d)", title, count)).Bold().FontSize(12).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 				})
 			})
 		if fillWidth {
@@ -300,13 +300,13 @@ func (a *App) renderRefGroupHeaderWithActions(c *ui.Context, key, title string, 
 		renderToggle(false)
 		for _, act := range actions {
 			action := act
-			actionBtn := components.Button(c.Key(action.key), "", components.ButtonGhost).
+			actionBtn := uikit.Button(c.Key(action.key), "", uikit.ButtonGhost).
 				Size(22, 22).Padding(0).Center().Radius(4).
 				Label(action.label).
 				Tooltip(action.label).
 				Disabled(action.disabled).
 				Children(func() {
-					components.Icon(c, action.icon).Size(12, 12).TextColor(t.TextMuted)
+					uikit.Icon(c, action.icon).Size(12, 12).TextColor(t.TextMuted)
 				})
 			if actionBtn.Clicked() && action.onAction != nil {
 				action.onAction()
@@ -372,9 +372,9 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 	t := c.Theme()
 	services := c.Services()
 	isSelectedTarget := ws.TargetCommitID != "" && ws.TargetCommitID == p.SelectedCommitID
-	variant := components.ButtonGhost
+	variant := uikit.ButtonGhost
 	if isSelectedTarget {
-		variant = components.ButtonSecondary
+		variant = uikit.ButtonSecondary
 	}
 	iconClr := a.theme.Workspace
 	if ws.Current {
@@ -390,25 +390,25 @@ func (a *App) renderWorkspaceRow(c *ui.Context, p *ProjectUIState, ws jj.Workspa
 
 	ui.Row(c.Key("ref-ws-row-" + ws.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		// 1. 渲染工作区主行按钮与点击跳转。
-		row := components.Button(c.Key("ref-ws-"+ws.Name), "", variant).
+		row := uikit.Button(c.Key("ref-ws-"+ws.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).Tooltip(tooltip).
 			Children(func() {
 				ui.Column(c).FillWidth().Gap(t.Space(0.25)).Children(func() {
 					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Layers()).Size(12, 12).TextColor(iconClr)
-						nameEl := components.Text(c, ws.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						uikit.Icon(c, icons.Layers()).Size(12, 12).TextColor(iconClr)
+						nameEl := uikit.Text(c, ws.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						if ws.Current {
 							nameEl.Bold()
-							components.Badge(c.Key("ref-ws-cur-"+ws.Name), a.tr.T("refs.workspace_current"), components.BadgeOptions{
-								Tone: components.BadgeAccent,
+							uikit.Badge(c.Key("ref-ws-cur-"+ws.Name), a.tr.T("refs.workspace_current"), uikit.BadgeOptions{
+								Tone: uikit.BadgeAccent,
 							})
 						}
 						if shortID := ws.ShortChangeID(); shortID != "" {
-							components.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
+							uikit.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 						}
 					})
 					if ws.Root != "" {
-						components.Text(c, ws.Root).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").FillWidth()
+						uikit.Text(c, ws.Root).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").FillWidth()
 					}
 				})
 			})
@@ -436,7 +436,7 @@ func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element
 			m.Separator()
 			if m.Item(a.tr.T("refs.workspace_copy_path")).Chosen() {
 				services.WriteClipboard(ws.Root)
-				a.pushToast(components.ToastSuccess, a.tr.T("toast.copied"))
+				a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 			}
 		}
 		m.Separator()
@@ -456,25 +456,25 @@ func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element
 func (a *App) renderWorkspaceRowActions(c *ui.Context, p *ProjectUIState, ws jj.Workspace) {
 	t := c.Theme()
 	if !ws.Current && ws.Root != "" {
-		openBtn := components.Button(c.Key("ref-ws-open-"+ws.Name), "", components.ButtonGhost).
+		openBtn := uikit.Button(c.Key("ref-ws-open-"+ws.Name), "", uikit.ButtonGhost).
 			Size(22, 22).Padding(0).Center().Radius(4).
 			Label(a.tr.T("refs.workspace_open_tab") + " " + ws.Name).
 			Tooltip(a.tr.T("refs.workspace_open_tab")).
 			Children(func() {
-				components.Icon(c, lucide.ExternalLink()).Size(12, 12).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.ExternalLink()).Size(12, 12).TextColor(t.TextMuted)
 			})
 		if openBtn.Clicked() {
 			a.OpenDirectory(ws.Root)
 		}
 	}
 	if canDeleteWorkspace(ws) {
-		delBtn := components.Button(c.Key("ref-ws-del-"+ws.Name), "", components.ButtonGhost).
+		delBtn := uikit.Button(c.Key("ref-ws-del-"+ws.Name), "", uikit.ButtonGhost).
 			Size(22, 22).Padding(0).Center().Radius(4).
 			Label(a.tr.T("refs.workspace_delete") + " " + ws.Name).
 			Tooltip(a.tr.T("refs.workspace_delete")).
 			Disabled(p.Loading).
 			Children(func() {
-				components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+				uikit.Icon(c, icons.Trash()).Size(12, 12).TextColor(t.Danger)
 			})
 		if delBtn.Clicked() {
 			a.promptWorkspaceDelete(p, ws)
@@ -517,19 +517,19 @@ func (a *App) renderBookmarkTree(c *ui.Context, p *ProjectUIState, prefix string
 	for _, name := range names {
 		key := prefix + name + "/"
 		collapsed := !filtering && p.CollapsedBookmarkFolders[key]
-		button := components.Button(c.Key("bookmark-folder-"+key), "", components.ButtonGhost).
+		button := uikit.Button(c.Key("bookmark-folder-"+key), "", uikit.ButtonGhost).
 			FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Label(name).Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 				if depth > 0 {
 					ui.Box(c).Width(float32(depth) * t.Space(3)).Shrink(0)
 				}
-				chevron := lucide.ChevronDown()
+				chevron := icons.ChevronDown()
 				if collapsed {
-					chevron = lucide.ChevronRight()
+					chevron = icons.ChevronRight()
 				}
-				components.Icon(c, chevron).Size(12, 12)
-				components.Icon(c, lucide.Folder()).Size(13, 13).TextColor(t.TextMuted)
-				components.Text(c, name).SingleLine().Ellipsis("…").MinWidth(0)
+				uikit.Icon(c, chevron).Size(12, 12)
+				uikit.Icon(c, icons.Folder()).Size(13, 13).TextColor(t.TextMuted)
+				uikit.Text(c, name).SingleLine().Ellipsis("…").MinWidth(0)
 			})
 		})
 		button.OnClick(func() {
@@ -564,11 +564,11 @@ func (a *App) renderBookmarkTree(c *ui.Context, p *ProjectUIState, prefix string
 func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark, label string, depth int) {
 	t := c.Theme()
 	_, selected := p.TrackedGraphBookmarks[bm.FullName()]
-	variant := components.ButtonGhost
+	variant := uikit.ButtonGhost
 	if selected {
-		variant = components.ButtonSecondary
+		variant = uikit.ButtonSecondary
 	}
-	row := components.Button(c.Key("ref-bm-"+bm.FullName()), "", variant).
+	row := uikit.Button(c.Key("ref-bm-"+bm.FullName()), "", variant).
 		FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Tooltip(bm.FullName()).
 		Children(func() {
 			ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
@@ -579,22 +579,22 @@ func (a *App) renderBookmarkRow(c *ui.Context, p *ProjectUIState, bm jj.Bookmark
 				if bm.IsRemote() {
 					clr = a.theme.RemoteBookmark
 				}
-				components.Icon(c, lucide.Bookmark()).Size(12, 12).TextColor(clr)
-				components.Text(c, label).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				uikit.Icon(c, icons.Bookmark()).Size(12, 12).TextColor(clr)
+				uikit.Text(c, label).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 				if !bm.Present {
 					if bm.IsRemote() {
-						components.Badge(c, a.tr.T("refs.remote_not_created"), components.BadgeOptions{Tone: components.BadgeNeutral})
+						uikit.Badge(c, a.tr.T("refs.remote_not_created"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
 					} else {
-						components.Badge(c, a.tr.T("refs.deleted_local"), components.BadgeOptions{Tone: components.BadgeWarning})
+						uikit.Badge(c, a.tr.T("refs.deleted_local"), uikit.BadgeOptions{Tone: uikit.BadgeWarning})
 					}
 				} else if bm.Conflict {
-					components.Badge(c, a.tr.T("badge.conflict"), components.BadgeOptions{Tone: components.BadgeDanger})
+					uikit.Badge(c, a.tr.T("badge.conflict"), uikit.BadgeOptions{Tone: uikit.BadgeDanger})
 				} else if bm.IsRemote() {
 					if bm.Tracked {
-						components.Icon(c, lucide.Check()).Size(11, 11).TextColor(a.theme.Bookmark)
+						uikit.Icon(c, icons.Check()).Size(11, 11).TextColor(a.theme.Bookmark)
 					}
 				} else if bm.ShortChangeID() != "" {
-					components.Text(c, bm.ShortChangeID()).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					uikit.Text(c, bm.ShortChangeID()).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				}
 			})
 		})
@@ -778,9 +778,9 @@ func (a *App) tagRowTooltip(m mergedTag) string {
 func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) {
 	t := c.Theme()
 	isSelectedTarget := m.matchesTargetCommit(p.SelectedCommitID)
-	variant := components.ButtonGhost
+	variant := uikit.ButtonGhost
 	if isSelectedTarget {
-		variant = components.ButtonSecondary
+		variant = uikit.ButtonSecondary
 	}
 	iconClr := a.theme.Tag
 	if m.locationKind() == tagLocationRemoteOnly && !m.isLocalDeleted() {
@@ -788,16 +788,16 @@ func (a *App) renderMergedTagRow(c *ui.Context, p *ProjectUIState, m mergedTag) 
 	}
 	ui.Row(c.Key("ref-tag-row-" + m.Name)).FillWidth().Gap(t.Space(0.5)).AlignItems(ui.Center).Children(func() {
 		// 1. 渲染标签主行与状态徽章（冲突、已删、同步范围与远端名）。
-		row := components.Button(c.Key("ref-tag-"+m.Name), "", variant).
+		row := uikit.Button(c.Key("ref-tag-"+m.Name), "", variant).
 			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).
 			Tooltip(a.tagRowTooltip(m)).
 			Children(func() {
 				ui.Column(c).FillWidth().Gap(t.Space(0.5)).Children(func() {
 					ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
-						components.Icon(c, lucide.Tag()).Size(12, 12).TextColor(iconClr)
-						components.Text(c, m.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+						uikit.Icon(c, icons.Tag()).Size(12, 12).TextColor(iconClr)
+						uikit.Text(c, m.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						if shortID := m.primaryShortChangeID(); shortID != "" {
-							components.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
+							uikit.Text(c, shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine()
 						}
 					})
 					a.renderMergedTagBadges(c, m)
@@ -818,43 +818,43 @@ func (a *App) renderMergedTagBadges(c *ui.Context, m mergedTag) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(t.Space(1)).AlignItems(ui.Center).Children(func() {
 		if m.hasConflict() {
-			components.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), components.BadgeOptions{
-				Tone: components.BadgeDanger,
+			uikit.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), uikit.BadgeOptions{
+				Tone: uikit.BadgeDanger,
 			})
 		}
 		if m.isLocalDeleted() {
-			components.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), components.BadgeOptions{
-				Tone: components.BadgeWarning,
+			uikit.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), uikit.BadgeOptions{
+				Tone: uikit.BadgeWarning,
 			})
 			if len(m.Remotes) > 0 {
-				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
-					Tone: components.BadgeAccent,
-					Icon: lucide.Cloud(),
+				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
+					Tone: uikit.BadgeAccent,
+					Icon: icons.Cloud(),
 				})
 			}
 		} else {
 			switch m.locationKind() {
 			case tagLocationBoth:
 				if m.isSyncedWithRemotes() {
-					components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
-						Tone: components.BadgeSuccess,
-						Icon: lucide.CloudCheck(),
+					uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
+						Tone: uikit.BadgeSuccess,
+						Icon: icons.CloudCheck(),
 					})
 				} else {
-					components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), components.BadgeOptions{
-						Tone: components.BadgeWarning,
-						Icon: lucide.CloudAlert(),
+					uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
+						Tone: uikit.BadgeWarning,
+						Icon: icons.CloudAlert(),
 					})
 				}
 			case tagLocationRemoteOnly:
-				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), components.BadgeOptions{
-					Tone: components.BadgeAccent,
-					Icon: lucide.Cloud(),
+				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
+					Tone: uikit.BadgeAccent,
+					Icon: icons.Cloud(),
 				})
 			default:
-				components.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), components.BadgeOptions{
-					Tone: components.BadgeNeutral,
-					Icon: lucide.Laptop(),
+				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), uikit.BadgeOptions{
+					Tone: uikit.BadgeNeutral,
+					Icon: icons.Laptop(),
 				})
 			}
 		}
@@ -865,7 +865,7 @@ func (a *App) renderMergedTagBadges(c *ui.Context, m mergedTag) {
 				remotesText += " · " + a.tr.T("refs.tag_unsynced")
 				remotesClr = t.Warning
 			}
-			components.Text(c, remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(c, remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		}
 	})
 }
@@ -874,13 +874,13 @@ func (a *App) renderMergedTagActions(c *ui.Context, p *ProjectUIState, m mergedT
 	t := c.Theme()
 	if m.Local != nil {
 		tagName := m.Name
-		pushBtn := components.Button(c.Key("ref-tag-push-"+tagName), "", components.ButtonGhost).
+		pushBtn := uikit.Button(c.Key("ref-tag-push-"+tagName), "", uikit.ButtonGhost).
 			Size(22, 22).Padding(0).Center().Radius(4).
 			Label(a.tr.T("refs.tag_push") + " " + tagName).
 			Tooltip(a.tr.T("refs.tag_push")).
 			Disabled(p.Loading || len(p.Remotes) == 0).
 			Children(func() {
-				components.Icon(c, lucide.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
+				uikit.Icon(c, icons.CloudUpload()).Size(12, 12).TextColor(t.TextMuted)
 			})
 		if pushBtn.Clicked() {
 			a.openPushTagDialog(p, tagName)
@@ -889,13 +889,13 @@ func (a *App) renderMergedTagActions(c *ui.Context, p *ProjectUIState, m mergedT
 
 	if m.hasLocalPresent() {
 		tagName := m.Name
-		delBtn := components.Button(c.Key("ref-tag-del-"+tagName), "", components.ButtonGhost).
+		delBtn := uikit.Button(c.Key("ref-tag-del-"+tagName), "", uikit.ButtonGhost).
 			Size(22, 22).Padding(0).Center().Radius(4).
 			Label(a.tr.T("refs.tag_delete") + " " + tagName).
 			Tooltip(a.tr.T("refs.tag_delete")).
 			Disabled(p.Loading).
 			Children(func() {
-				components.Icon(c, lucide.Trash()).Size(12, 12).TextColor(t.Danger)
+				uikit.Icon(c, icons.Trash()).Size(12, 12).TextColor(t.Danger)
 			})
 		if delBtn.Clicked() {
 			a.promptTagDelete(p, tagName)

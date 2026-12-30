@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 )
 
@@ -29,11 +29,11 @@ func (a *App) renderDivergentBanner(c *ui.Context, p *ProjectUIState) {
 	drop := peers[p.DivergentPeer%len(peers)]
 	t := c.Theme()
 	ui.Row(c.Key("divergent-banner")).FillWidth().AlignItems(ui.Center).Wrap().Gap(t.Space(1)).Padding(t.Space(1)).Children(func() {
-		components.Badge(c, a.tr.T("badge.divergent"), components.BadgeOptions{Tone: components.BadgeWarning})
-		components.Button(c.Key("div-keep-choice"), a.tr.Tf("div.keep", keep.DisplayChangeID()), components.ButtonOutline).OnClick(func() { p.DivergentIndex = (p.DivergentIndex + 1) % len(p.Divergent); p.DivergentPeer = 0 })
-		components.Button(c.Key("div-drop-choice"), a.tr.Tf("div.peer", drop.DisplayChangeID()), components.ButtonOutline).Disabled(len(peers) == 1).OnClick(func() { p.DivergentPeer = (p.DivergentPeer + 1) % len(peers) })
-		components.Button(c.Key("div-compare"), a.tr.T("div.compare"), components.ButtonOutline).OnClick(func() { a.openCompare(p, keep.CommitID, drop.CommitID) })
-		components.Button(c.Key("div-abandon"), a.tr.T("div.drop"), components.ButtonOutline).Disabled(p.Loading || drop.Immutable || drop.Root).OnClick(func() { a.confirmDiscardFork(p, keep, drop) })
+		uikit.Badge(c, a.tr.T("badge.divergent"), uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+		uikit.Button(c.Key("div-keep-choice"), a.tr.Tf("div.keep", keep.DisplayChangeID()), uikit.ButtonOutline).OnClick(func() { p.DivergentIndex = (p.DivergentIndex + 1) % len(p.Divergent); p.DivergentPeer = 0 })
+		uikit.Button(c.Key("div-drop-choice"), a.tr.Tf("div.peer", drop.DisplayChangeID()), uikit.ButtonOutline).Disabled(len(peers) == 1).OnClick(func() { p.DivergentPeer = (p.DivergentPeer + 1) % len(peers) })
+		uikit.Button(c.Key("div-compare"), a.tr.T("div.compare"), uikit.ButtonOutline).OnClick(func() { a.openCompare(p, keep.CommitID, drop.CommitID) })
+		uikit.Button(c.Key("div-abandon"), a.tr.T("div.drop"), uikit.ButtonOutline).Disabled(p.Loading || drop.Immutable || drop.Root).OnClick(func() { a.confirmDiscardFork(p, keep, drop) })
 	})
 }
 

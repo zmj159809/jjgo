@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 )
@@ -190,7 +190,7 @@ func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*
 			if !p.Loading {
 				msg := a.tr.T("toast.review_saved")
 				p.ToastMsg = msg
-				a.pushToast(components.ToastSuccess, msg)
+				a.pushToast(uikit.ToastSuccess, msg)
 			}
 		})
 	})
@@ -224,7 +224,7 @@ func (a *App) saveReview(p *ProjectUIState, edit func(*review.Store) error, onSa
 			if !p.Loading {
 				msg := a.tr.T("toast.review_saved")
 				p.ToastMsg = msg
-				a.pushToast(components.ToastSuccess, msg)
+				a.pushToast(uikit.ToastSuccess, msg)
 			}
 		})
 	})
@@ -261,7 +261,7 @@ func (a *App) pushReviewRecords(p *ProjectUIState) {
 			}
 			msg := a.tr.T("toast.review_synced")
 			p.ToastMsg = msg
-			a.pushToast(components.ToastSuccess, msg)
+			a.pushToast(uikit.ToastSuccess, msg)
 		})
 	})
 }
@@ -329,7 +329,7 @@ func (a *App) execPush(p *ProjectUIState, opts jj.GitPushOptions, syncReviews bo
 			} else {
 				msg := a.tr.T("toast.pushed")
 				p.ToastMsg = msg
-				a.pushToast(components.ToastSuccess, msg)
+				a.pushToast(uikit.ToastSuccess, msg)
 			}
 		})
 	})

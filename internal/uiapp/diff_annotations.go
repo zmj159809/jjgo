@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
@@ -444,13 +444,13 @@ func (a *App) renderDiffAnnotations(c *ui.Context, p *ProjectUIState) {
 			label = "diff.annotate.loading"
 		}
 		if s.shown || s.loading {
-			components.Text(c.Key("diff-annotation-instruction"), a.tr.T(label)).TextColor(t.TextMuted).FontSize(11).SingleLine()
+			uikit.Text(c.Key("diff-annotation-instruction"), a.tr.T(label)).TextColor(t.TextMuted).FontSize(11).SingleLine()
 		}
 		if s.mergedParent {
-			components.Text(c, a.tr.T("diff.annotate.merged_parent")).TextColor(t.TextMuted).FontSize(11).SingleLine()
+			uikit.Text(c, a.tr.T("diff.annotate.merged_parent")).TextColor(t.TextMuted).FontSize(11).SingleLine()
 		}
 		if s.err != nil {
-			components.Text(c, a.tr.Tf("diff.annotate.error", s.err)).TextColor(t.Danger).FontSize(11).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(c, a.tr.Tf("diff.annotate.error", s.err)).TextColor(t.Danger).FontSize(11).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		}
 	})
 }
@@ -614,7 +614,7 @@ func (a *App) renderDiffAnnotationBox(c *ui.Context, p *ProjectUIState, key int,
 		})
 	}
 	box.Children(func() {
-		text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+		text := uikit.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 		if target.ChangeID != "" || target.CommitID != "" {
 			text.TextColor(a.theme.SelectedAccent)
 		}
@@ -673,7 +673,7 @@ func (a *App) renderDiffAnnotationColumn(c *ui.Context, p *ProjectUIState, width
 				})
 			}
 			box.Children(func() {
-				text := components.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
+				text := uikit.Text(c, txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…")
 				if target.ChangeID != "" || target.CommitID != "" {
 					text.TextColor(a.theme.SelectedAccent)
 				}

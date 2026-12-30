@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/workspace"
@@ -497,19 +497,19 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	components.Dialog(c.Key("partial-diff"), &s.open, components.DialogOptions{
+	uikit.Dialog(c.Key("partial-diff"), &s.open, uikit.DialogOptions{
 		Label: a.tr.T("partial.title"),
 	}, func(panel ui.Element) {
 		panel.Width(710)
-		components.Text(c, a.tr.T("partial.title")).Bold()
+		uikit.Text(c, a.tr.T("partial.title")).Bold()
 		if s.batch {
 			ui.Scroll(c.Key("partial-batch-list")).FillWidth().MaxHeight(285).Gap(t.Space(1)).Children(func() {
 				for i, change := range s.changes {
-					components.Text(c.Key(fmt.Sprintf("partial-batch-%d", i)), change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+					uikit.Text(c.Key(fmt.Sprintf("partial-batch-%d", i)), change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 				}
 			})
 		} else {
-			components.Text(c, s.change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(c, s.change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
 			ui.Scroll(c.Key("partial-hunks")).FillWidth().MaxHeight(285).Gap(t.Space(1)).Children(func() {
 				for i, hunk := range s.change.Patch.Hunks {
 					ui.Column(c.Key(fmt.Sprintf("partial-hunk-%d", i))).FillWidth().Padding(t.Space(1)).Gap(2).Border(1, t.Border).Children(func() {
@@ -528,18 +528,18 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 								clr = a.theme.Deleted
 							}
 							ui.Row(c.Key(fmt.Sprintf("partial-line-row-%d-%d", i, j))).FillWidth().Gap(t.Space(1)).PaddingStart(t.Space(2)).AlignItems(ui.Center).Children(func() {
-								components.Checkbox(c.Key(fmt.Sprintf("partial-line-%d-%d", i, j)), &lineOn, "").
+								uikit.Checkbox(c.Key(fmt.Sprintf("partial-line-%d-%d", i, j)), &lineOn, "").
 									OnChange(func() { togglePartialLine(&s.change, i, j) })
-								components.Text(c, truncateRunes(line, 180)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(clr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								uikit.Text(c, truncateRunes(line, 180)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(clr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 							})
 						}
 					})
 				}
 			})
 			if selectedLines := partialSelectedLineCount(s.change); selectedLines > 0 {
-				components.Text(c, a.tr.Tf("partial.line_count", selectedLines)).TextColor(t.TextMuted)
+				uikit.Text(c, a.tr.Tf("partial.line_count", selectedLines)).TextColor(t.TextMuted)
 			}
-			components.TextBox(c.Key("partial-message"), &s.change.Message, components.TextBoxOptions{}).
+			uikit.TextBox(c.Key("partial-message"), &s.change.Message, uikit.TextBoxOptions{}).
 				FillWidth().Placeholder(a.tr.T("partial.message"))
 		}
 		stale := false
@@ -551,24 +551,24 @@ func (a *App) renderPartialDialog(c *ui.Context) {
 			stale = p.OpID != s.change.OpID
 		}
 		if stale {
-			components.Text(c, a.tr.T("partial.stale")).TextColor(t.Danger)
+			uikit.Text(c, a.tr.T("partial.stale")).TextColor(t.Danger)
 		}
 		disabled := stale || p.Loading || (!s.batch && !partialFileHasSelection(s.change)) || (s.batch && len(s.changes) == 0)
 		ui.Row(c).FillWidth().Wrap().Justify(ui.End).Gap(t.Space(1)).Children(func() {
-			components.Button(c.Key("partial-cancel"), a.tr.T("dialog.cancel"), components.ButtonSecondary).
+			uikit.Button(c.Key("partial-cancel"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).
 				OnClick(func() { s.open = false })
 			if !s.batch {
-				components.Button(c.Key("partial-add"), a.tr.T("partial.add_to_selection"), components.ButtonSecondary).
+				uikit.Button(c.Key("partial-add"), a.tr.T("partial.add_to_selection"), uikit.ButtonSecondary).
 					Disabled(p.Loading || !partialFileHasSelection(s.change)).OnClick(func() {
 					a.rememberPartialChange(p, s.change)
 					s.open = false
 				})
 			}
-			components.Button(c.Key("partial-restore"), a.tr.T("partial.restore"), components.ButtonOutline).
+			uikit.Button(c.Key("partial-restore"), a.tr.T("partial.restore"), uikit.ButtonOutline).
 				Disabled(disabled).OnClick(func() { a.execPartialDialog(p, jj.PartialRestore) })
-			components.Button(c.Key("partial-squash"), a.tr.T("partial.squash"), components.ButtonOutline).
+			uikit.Button(c.Key("partial-squash"), a.tr.T("partial.squash"), uikit.ButtonOutline).
 				Disabled(disabled || !s.canSquash).OnClick(func() { a.execPartialDialog(p, jj.PartialSquash) })
-			components.Button(c.Key("partial-split"), a.tr.T("partial.split"), components.ButtonPrimary).
+			uikit.Button(c.Key("partial-split"), a.tr.T("partial.split"), uikit.ButtonPrimary).
 				Disabled(disabled).OnClick(func() { a.execPartialDialog(p, jj.PartialSplit) })
 		})
 	})
@@ -1013,7 +1013,7 @@ func (a *App) pumpChunkRevertQueue(p *ProjectUIState) {
 				q.nextCommitID = ""
 				q.needFullRefresh = false
 				p.StatusErr = a.localizeRemoteError(err)
-				a.pushToast(components.ToastError, p.StatusErr)
+				a.pushToast(uikit.ToastError, p.StatusErr)
 				a.drainChunkRevertAfterSync(p)
 				a.RefreshProject(p, true)
 				return

@@ -4,8 +4,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"jjgo/internal/uikit"
+	"jjgo/internal/icons"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 )
@@ -139,20 +139,20 @@ func (a *App) guardNonSelfRewrite(p *ProjectUIState, revset string, onProceed fu
 func (a *App) renderMergeGuardDialog(c *ui.Context) {
 	t := c.Theme()
 	title := a.tr.T("dialog.guard.title")
-	components.Dialog(c.Key("merge-guard-dialog"), &a.guardDlg.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("merge-guard-dialog"), &a.guardDlg.Open, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
 		panel.Width(600)
 		ui.Row(c).Gap(t.Space(2)).AlignItems(ui.Center).Children(func() {
-			components.Icon(c, lucide.ShieldAlert()).Size(18, 18).TextColor(t.Warning)
-			components.Text(c, title).Bold().FontSize(15)
+			uikit.Icon(c, icons.ShieldAlert()).Size(18, 18).TextColor(t.Warning)
+			uikit.Text(c, title).Bold().FontSize(15)
 		})
 
 		res := a.guardDlg.Result
-		components.Text(c, a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
+		uikit.Text(c, a.tr.Tf("dialog.guard.summary", len(res.Issues), res.UnreviewedCount, res.PendingCount, res.StaleCount)).
 			TextColor(t.TextMuted)
 		if res.Truncated {
-			components.Text(c, a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("dialog.guard.truncated")).FontSize(12).TextColor(t.Warning)
 		}
 
 		p := a.dialogProject(a.guardDlg.ProjectID, &a.guardDlg.Open)
@@ -167,9 +167,9 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 				ui.Row(c.Key("guard-issue-"+issue.Revision.CommitID)).FillWidth().Padding(t.Space(1), t.Space(1.5)).
 					Gap(t.Space(2)).AlignItems(ui.Center).Background(t.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).Children(func() {
 					a.renderReviewBadge(c, "", issue.Effective)
-					components.Text(c, formatReviewIssueLine(issue)).Font(a.theme.MonoFont.Family).FontSize(12).
+					uikit.Text(c, formatReviewIssueLine(issue)).Font(a.theme.MonoFont.Family).FontSize(12).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if components.Button(c.Key("guard-jump-"+issue.Revision.CommitID), a.tr.T("dialog.guard.jump"), components.ButtonOutline).
+					if uikit.Button(c.Key("guard-jump-"+issue.Revision.CommitID), a.tr.T("dialog.guard.jump"), uikit.ButtonOutline).
 						Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
 						a.guardDlg.Open = false
 						if p != nil {
@@ -181,10 +181,10 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 		})
 
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Wrap().Children(func() {
-			if components.Button(c.Key("guard-cancel-btn"), a.tr.T("dialog.cancel"), components.ButtonSecondary).AutoFocus().Clicked() {
+			if uikit.Button(c.Key("guard-cancel-btn"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).AutoFocus().Clicked() {
 				a.guardDlg.Open = false
 			}
-			if components.Button(c.Key("guard-ignore-btn"), a.tr.T("dialog.guard.ignore_continue"), components.ButtonOutline).
+			if uikit.Button(c.Key("guard-ignore-btn"), a.tr.T("dialog.guard.ignore_continue"), uikit.ButtonOutline).
 				TextColor(t.Warning).Clicked() {
 				fn := a.guardDlg.OnContinue
 				a.guardDlg.Open = false
@@ -192,7 +192,7 @@ func (a *App) renderMergeGuardDialog(c *ui.Context) {
 					fn()
 				}
 			}
-			if components.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), components.ButtonPrimary).
+			if uikit.Button(c.Key("guard-confirm-all-btn"), a.tr.T("dialog.guard.confirm_all"), uikit.ButtonPrimary).
 				Disabled(p == nil || p.Loading || p.GitRefBackend == nil || p.ReviewBusy).Clicked() {
 				fn := a.guardDlg.OnContinue
 				a.guardDlg.Open = false

@@ -11,7 +11,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components"
+	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
@@ -298,12 +298,12 @@ func (a *App) removeRecentProject(id string) bool {
 	}
 	if a.cfgPath != "" {
 		if err := config.Save(a.cfgPath, next); err != nil {
-			a.pushToast(components.ToastError, a.tr.Tf("toast.recent_remove_failed", err))
+			a.pushToast(uikit.ToastError, a.tr.Tf("toast.recent_remove_failed", err))
 			return false
 		}
 	}
 	a.cfg = next
-	a.pushToast(components.ToastSuccess, a.tr.Tf("toast.recent_removed", name))
+	a.pushToast(uikit.ToastSuccess, a.tr.Tf("toast.recent_removed", name))
 	return true
 }
 
@@ -333,7 +333,7 @@ func (a *App) initRepoInDirectory() {
 					}
 					msg := a.tr.T("toast.repo_initialized")
 					a.globalToast = msg
-					a.pushToast(components.ToastSuccess, msg)
+					a.pushToast(uikit.ToastSuccess, msg)
 					a.activateRepo(clean)
 				})
 			})
@@ -359,20 +359,20 @@ func (a *App) renderWorkspaceOpenIssueDialog(c *ui.Context) {
 		return
 	}
 	t := c.Theme()
-	components.Dialog(c.Key("workspace-open-issue-dialog"), &p.OpenIssue.Open, components.DialogOptions{
+	uikit.Dialog(c.Key("workspace-open-issue-dialog"), &p.OpenIssue.Open, uikit.DialogOptions{
 		Label: a.tr.T("workspace.open_issue.title"),
 	}, func(_ ui.Element) {
-		components.Text(c, a.tr.T("workspace.open_issue.message")).TextColor(t.TextMuted)
-		components.Text(c, p.OpenIssue.Message).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
+		uikit.Text(c, a.tr.T("workspace.open_issue.message")).TextColor(t.TextMuted)
+		uikit.Text(c, p.OpenIssue.Message).Font(a.theme.MonoFont.Family).TextColor(t.Danger)
 		if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
-			components.Text(c, a.tr.T("workspace.open_issue.stale_hint")).TextColor(t.TextMuted)
-			components.Text(c, "jj workspace update-stale").Font(a.theme.MonoFont.Family).TextColor(t.Warning)
+			uikit.Text(c, a.tr.T("workspace.open_issue.stale_hint")).TextColor(t.TextMuted)
+			uikit.Text(c, "jj workspace update-stale").Font(a.theme.MonoFont.Family).TextColor(t.Warning)
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(t.Space(1.5)).Children(func() {
-			components.Button(c, a.tr.T("workspace.open_issue.close"), components.ButtonSecondary).
+			uikit.Button(c, a.tr.T("workspace.open_issue.close"), uikit.ButtonSecondary).
 				OnClick(func() { p.OpenIssue.Open = false })
 			if p.OpenIssue.Kind == openRepoIssueStaleWorkspace {
-				components.Button(c, a.tr.T("workspace.open_issue.repair"), components.ButtonPrimary).
+				uikit.Button(c, a.tr.T("workspace.open_issue.repair"), uikit.ButtonPrimary).
 					Disabled(p.Loading).OnClick(func() { a.updateStaleWorkspace(p) })
 			}
 		})

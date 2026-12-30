@@ -580,7 +580,7 @@ var zhHansMessages = map[string]string{
 	"settings.about.open_data":                  "打开数据目录",
 	"settings.about.copy_diag":                  "复制诊断信息",
 	"settings.about.credits_title":              "技术底座与致谢",
-	"settings.about.credits_body":               "基于 Jujutsu (jj)、Go、MyGo 原生 GPU 界面引擎、Onevra 组件库与 Lucide 矢量图标构建。",
+	"settings.about.credits_body":               "基于 Jujutsu (jj)、Go、MyGo 原生 GPU 界面引擎与 Lucide 矢量图标构建。",
 	"settings.update.title":                     "应用更新",
 	"settings.update.menu":                      "检查更新…",
 	"settings.update.menu_available":            "检查更新…（v%s）",

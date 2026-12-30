@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"github.com/oneo-me/onevra/source/components/command"
+	"jjgo/internal/uikit/command"
 	"jjgo/internal/jj"
 	"jjgo/internal/review"
 	"jjgo/internal/uiapp/query"

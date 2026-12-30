@@ -580,7 +580,7 @@ var enMessages = map[string]string{
 	"settings.about.open_data":                  "Open Data Folder",
 	"settings.about.copy_diag":                  "Copy Diagnostics",
 	"settings.about.credits_title":              "Built With",
-	"settings.about.credits_body":               "Powered by Jujutsu (jj), Go, MyGo native GPU UI, Onevra components, and Lucide icons.",
+	"settings.about.credits_body":               "Powered by Jujutsu (jj), Go, MyGo native GPU UI, and Lucide icons.",
 	"settings.update.title":                     "App Updates",
 	"settings.update.menu":                      "Check for Updates…",
 	"settings.update.menu_available":            "Check for Updates… (v%s)",
