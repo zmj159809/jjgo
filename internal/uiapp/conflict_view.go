@@ -20,127 +20,148 @@ func (a *App) renderConflictView(p *ProjectUIState) {
 		return
 	}
 	s := &p.ConflictUI
-	// 1. 非筛选输入框聚焦时注册冲突视图专属撤销/重做快捷键。
-	if !s.filterHandle.Focused() {
-		a.installConflictUndoShortcuts(p)
+	s.ensureSignals()
+	// 1. 注册冲突视图专属撤销/重做快捷键（筛选输入框聚焦时跳过）。
+	a.installConflictUndoShortcuts(p)
+
+	showSidebar := func() bool {
+		_ = s.revSig.Get()
+		available := (!s.busy || s.fileLoading) && s.loaded && s.rev.CommitID == s.head.Commit && (len(s.files) > 0 || len(s.resolvedFiles) > 0)
+		return available && !s.sidebarCollapsed
 	}
 
-	t := c.Theme()
-	showSidebarAvailable := (!s.busy || s.fileLoading) && s.loaded && s.rev.CommitID == s.head.Commit && (len(s.files) > 0 || len(s.resolvedFiles) > 0)
-
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-view").Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(t.Space(1))).Children(func() {
+	ui.Column().Key("conflict-view").Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+	).Children(func() {
 		// 2. 渲染顶部标题栏（侧栏切换、变更 ID、加载/提示/错误状态）。
-		a.renderConflictHeaderBar(s, showSidebarAvailable)
+		a.renderConflictHeaderBar(s)
 
 		// 3. 按侧栏状态渲染冲突文件侧栏与整文件三栏合并主卡片。
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if showSidebarAvailable && !s.sidebarCollapsed {
+		ui.Show(showSidebar, func() {
 			if p.ConflictSplitRatio < 5 || p.ConflictSplitRatio > 95 {
 				p.ConflictSplitRatio = 20
+				if p.SplitSignals.Conflict != nil {
+					p.SplitSignals.Conflict.Set(20)
+				}
 			}
-			// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep p.ConflictSplitRatio in a *ui.Signal and pass it
-			// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
-			ui.SplitPercent(&p.ConflictSplitRatio, func() {
+			ui.SplitPercent(p.SplitSignals.Conflict, func() {
 				a.renderConflictSidebar(p)
 			}, func() {
 				a.renderConflictMainCard(p)
-			}).Key("conflict-main-split").
-				SplitReset(20).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-			return
-		}
-		ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
-			a.renderConflictMainCard(p)
+			}).Reset(20).Key("conflict-main-split").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		}, func() {
+			ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Children(func() {
+				a.renderConflictMainCard(p)
+			})
 		})
 	})
 }
 
 func (a *App) installConflictUndoShortcuts(p *ProjectUIState) {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyZ, func() {
-		a.undoConflictStep(p)
-	})
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyY, func() {
-		a.redoConflictStep(p)
-	})
-	c.OnWindowShortcut(ui.Ctrl|ui.Shift, ui.KeyZ, func() {
-		a.redoConflictStep(p)
-	})
+	s := &p.ConflictUI
+	guard := func(fn func()) func() {
+		return func() {
+			if s.filterEl.Focused() {
+				return
+			}
+			fn()
+		}
+	}
+	ui.Shortcut(ui.Ctrl, ui.KeyZ, guard(func() { a.undoConflictStep(p) }))
+	ui.Shortcut(ui.Ctrl, ui.KeyY, guard(func() { a.redoConflictStep(p) }))
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyZ, guard(func() { a.redoConflictStep(p) }))
 	if ui.Cmd != ui.Ctrl {
-		c.OnWindowShortcut(ui.Cmd, ui.KeyY, func() {
-			a.redoConflictStep(p)
-		})
-		c.OnWindowShortcut(ui.Cmd, ui.KeyZ, func() {
-			a.undoConflictStep(p)
-		})
-		c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
-			a.redoConflictStep(p)
-		})
+		ui.Shortcut(ui.Cmd, ui.KeyY, guard(func() { a.redoConflictStep(p) }))
+		ui.Shortcut(ui.Cmd, ui.KeyZ, guard(func() { a.undoConflictStep(p) }))
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, guard(func() { a.redoConflictStep(p) }))
 	}
 }
 
-func (a *App) renderConflictHeaderBar(s *conflictUIState, showSidebarAvailable bool) {
+func (a *App) renderConflictHeaderBar(s *conflictUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-header-bar").Style(style.Width(style.Fill), style.Padding(t.Space(1.25), t.Space(2)), style.Gap(t.Space(0.5)), style.Background(style.Palette.
-		Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(panelRadius)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
-			if showSidebarAvailable {
-				icon := icons.PanelLeftClose()
-				tipKey := "conflict.collapseSidebar"
-				if s.sidebarCollapsed {
-					icon = icons.PanelLeftOpen()
-					tipKey = "conflict.expandSidebar"
+	ui.Column().Key("conflict-header-bar").Style(
+		style.Width(style.Fill),
+		style.Background(style.Palette.Surface),
+		style.BorderWidth(1),
+		style.Radius(panelRadius),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(
+				style.Padding(t.Space(1.25), t.Space(2)),
+				style.Gap(t.Space(0.5)),
+				style.BorderColor(a.currentTheme().SubtleBorder),
+			)
+		}),
+	).Children(func() {
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			showSidebarAvailable := (!s.busy || s.fileLoading) && s.loaded && s.rev.CommitID == s.head.Commit && (len(s.files) > 0 || len(s.resolvedFiles) > 0)
+			ui.Row().Style(style.Width(style.Fill), style.Gap(6), style.Align(style.Center)).Children(func() {
+				if showSidebarAvailable {
+					icon := icons.PanelLeftClose()
+					tipKey := "conflict.collapseSidebar"
+					if s.sidebarCollapsed {
+						icon = icons.PanelLeftOpen()
+						tipKey = "conflict.expandSidebar"
+					}
+					uikit.Button("", uikit.ButtonGhost).
+						Key("conflict-sidebar-toggle").
+						Style(style.Width(24), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
+						Label(a.tr.T(tipKey)).
+						Tooltip(a.tr.T(tipKey)).
+						Children(func() {
+							uikit.Icon(icon).Style(style.Width(14), style.Height(14))
+						}).
+						OnClick(func() {
+							s.sidebarCollapsed = !s.sidebarCollapsed
+							s.sidebarSyncPending = true
+							s.bump()
+						})
 				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				btn := uikit.Button(c.Key("conflict-sidebar-toggle"), "", uikit.ButtonGhost).
-					Size(24, 22).Padding(0).Center().Radius(4).
-					Label(a.tr.T(tipKey)).
-					Tooltip(a.tr.T(tipKey)).
-					Children(func() {
-						uikit.Icon(icon).Size(14, 14)
-					})
-				if btn.Clicked() {
-					s.sidebarCollapsed = !s.sidebarCollapsed
-					s.sidebarSyncPending = true
+				uikit.Text(a.tr.T("conflict.title") + "  " + s.rev.DisplayChangeID()).Style(style.FontWeight(style.Bold))
+				if s.fileLoading && s.doc != nil {
+					ui.Spacer()
+					uikit.Text(a.tr.T("conflict.loadingFile")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				}
+			})
+			if s.notice != "" {
+				uikit.Text(s.notice).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
 			}
-			uikit.Text(a.tr.T("conflict.title") + "  " + s.rev.DisplayChangeID()).Bold()
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if s.fileLoading && s.doc != nil {
-				ui.Spacer()
-				uikit.Text(a.tr.T("conflict.loadingFile")).FontSize(12).TextColor(style.Palette.TextMuted).SingleLine()
+			if s.err != "" {
+				uikit.Text(s.err).Style(style.FontSize(12), style.TextColor(style.Palette.Danger))
 			}
 		})
-		if s.notice != "" {
-			uikit.Text(s.notice).FontSize(12).TextColor(style.Palette.TextMuted)
-		}
-		if s.err != "" {
-			uikit.Text(s.err).FontSize(12).TextColor(style.Palette.Danger)
-		}
 	})
 }
 
 func (a *App) renderConflictMainCard(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
 	s := &p.ConflictUI
 	button := func(key string, off bool, fn func()) {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		uikit.Button(c.Key("conflict-"+key), a.tr.T("conflict."+key), uikit.ButtonSecondary).
-			Padding(3, 8).FontSize(11.5).Disabled(off).OnClick(fn)
+		uikit.Button(a.tr.T("conflict."+key), uikit.ButtonSecondary).
+			Key("conflict-"+key).
+			Style(style.Padding(3, 8), style.FontSize(11.5)).
+			Disabled(off).
+			OnClick(fn)
 	}
-	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-main-pane").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(t.Space(2)), style.Gap(t.Space(1)), style.Background(style.Palette.
-		Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(panelRadius), style.Overflow(style.Clip)).
-		Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	ui.Column().Key("conflict-main-pane").Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(style.Palette.Surface),
+		style.BorderWidth(1),
+		style.Radius(panelRadius),
+		style.Overflow(style.Clip),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(
+				style.Padding(t.Space(2)),
+				style.Gap(t.Space(1)),
+				style.BorderColor(a.currentTheme().SubtleBorder),
+			)
+		}),
+	).Children(func() {
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
 			if s.busy && (!s.fileLoading || s.doc == nil) {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					uikit.Text(a.tr.T("conflict.busy"))
@@ -158,7 +179,6 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 				uikit.Text(a.tr.T("conflict.none"))
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if s.rev.CommitID != s.head.Commit {
 				uikit.Text(a.tr.T("conflict.confirmText"))
 				ui.Row().Style(style.Gap(6)).Children(func() {
@@ -180,6 +200,7 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 				if s.block < 0 || s.block >= len(d.blocks) {
 					s.block = 0
 				}
+				d.mergeState.ensureSignals()
 				d.mergeState.ensureInit(d, s.block)
 			}
 
@@ -209,6 +230,7 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 			a.renderConflictBlockToolbar(p, d, ms, loading, button)
 			a.renderConflictMergeEditors(p, d, ms, f)
 		})
+	})
 }
 
 func conflictShortSideLabel(tr *i18n.Translator, labels []string, idx int) string {
@@ -240,7 +262,7 @@ func (a *App) renderConflictDocBadges(f jj.ConflictEntry, d *conflictDocument) {
 	t := c.Theme()
 	switch {
 	case !f.Manual || f.Kind == jj.ConflictUnsupported:
-		renderConflictTagPill("conflict-doc-unsup", a.tr.T("conflict.badgeUnsupported"), style.Palette.Danger, style.Palette.Danger.Alpha(0.14), style.Palette.Danger.Alpha(0.4))
+		renderConflictTagPill("conflict-doc-unsup", a.tr.T("conflict.badgeUnsupported"), t.Danger, t.Danger.Alpha(0.14), t.Danger.Alpha(0.4))
 	case d != nil && d.isMultiSided():
 		n := len(d.sideLabels)
 		if n < 3 {
@@ -252,15 +274,15 @@ func (a *App) renderConflictDocBadges(f jj.ConflictEntry, d *conflictDocument) {
 		col := a.conflictMultiSidedColor(t)
 		renderConflictTagPill("conflict-doc-multi", a.tr.Tf("conflict.badgeMultiSided", n), col, col.Alpha(0.15), col.Alpha(0.45))
 	case d != nil && d.isModifyDelete():
-		renderConflictTagPill("conflict-doc-moddel", a.tr.T("conflict.badgeModDel"), style.Palette.Warning, style.Palette.Warning.Alpha(0.16), style.Palette.Warning.Alpha(0.45))
+		renderConflictTagPill("conflict-doc-moddel", a.tr.T("conflict.badgeModDel"), t.Warning, t.Warning.Alpha(0.16), t.Warning.Alpha(0.45))
 	case d != nil && d.isAddAdd():
-		renderConflictTagPill("conflict-doc-addadd", a.tr.T("conflict.badgeAddAdd"), style.Palette.Accent, style.Palette.Accent.Alpha(0.14), style.Palette.Accent.Alpha(0.4))
+		renderConflictTagPill("conflict-doc-addadd", a.tr.T("conflict.badgeAddAdd"), t.Accent, t.Accent.Alpha(0.14), t.Accent.Alpha(0.4))
 	}
 	if d != nil && d.hasExecMismatch {
-		renderConflictTagPill("conflict-doc-exec", a.tr.T("conflict.badgeExec"), style.Palette.Warning, style.Palette.Warning.Alpha(0.14), style.Palette.Warning.Alpha(0.4))
+		renderConflictTagPill("conflict-doc-exec", a.tr.T("conflict.badgeExec"), t.Warning, t.Warning.Alpha(0.14), t.Warning.Alpha(0.4))
 	}
 	if d != nil && d.hasNoTrailingNewline {
-		renderConflictTagPill("conflict-doc-noeol", a.tr.T("conflict.badgeNoEOL"), style.Palette.TextMuted, style.Palette.TextMuted.Alpha(0.14), style.Palette.TextMuted.Alpha(0.35))
+		renderConflictTagPill("conflict-doc-noeol", a.tr.T("conflict.badgeNoEOL"), t.TextMuted, t.TextMuted.Alpha(0.14), t.TextMuted.Alpha(0.35))
 	}
 }
 
@@ -274,29 +296,35 @@ func (a *App) renderConflictUnsupportedCard(p *ProjectUIState, f jj.ConflictEntr
 
 func (a *App) renderConflictFallbackCard(p *ProjectUIState, msg string, loading bool) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(2.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(style.Palette.Warning.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(style.Palette.Warning.Alpha(0.40)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-unsupported-card").Style(style.Width(style.Fill), style.Padding(t.Space(2.5)), style.Gap(t.Space(1.5)), style.Background(style.Palette.
-		Warning.Alpha(0.10)), style.BorderWidth(1), style.BorderColor(style.Palette.
-		Warning.Alpha(0.40)), style.Radius(8)).Children(func() {
+	ui.Column().Key("conflict-unsupported-card").Style(
+		style.Width(style.Fill),
+		style.BorderWidth(1),
+		style.Radius(8),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(
+				style.Padding(t.Space(2.5)),
+				style.Gap(t.Space(1.5)),
+				style.Background(t.Warning.Alpha(0.10)),
+				style.BorderColor(t.Warning.Alpha(0.40)),
+			)
+		}),
+	).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			uikit.Icon(icons.TriangleAlert()).Size(16, 16).TextColor(style.Palette.Warning).Shrink(0)
-			uikit.Text(msg).FontSize(12.5).TextColor(style.Palette.Text)
+			uikit.Icon(icons.TriangleAlert()).Style(style.Width(16), style.Height(16), style.TextColor(style.Palette.Warning), style.NoShrink(true))
+			uikit.Text(msg).Style(style.FontSize(12.5), style.TextColor(style.Palette.Text))
 		})
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Button(c.Key("conflict-unsupported-external"), a.tr.T("conflict.external"), uikit.ButtonSecondary).
-				Disabled(loading).OnClick(func() { a.finishConflictFile(p, "") })
+			uikit.Button(a.tr.T("conflict.external"), uikit.ButtonSecondary).
+				Key("conflict-unsupported-external").
+				Disabled(loading).
+				OnClick(func() { a.finishConflictFile(p, "") })
 		})
 	})
 }
 
 func (a *App) renderConflictModifyDeleteCard(p *ProjectUIState, f jj.ConflictEntry, d *conflictDocument, loading bool) {
 	c := ui.Current()
-	t := c.Theme()
 	presentIdx := d.presentSideIdx()
 	deletedIdx := 0
 	if presentIdx == 0 && len(d.sideLabels) > 1 {
@@ -307,72 +335,128 @@ func (a *App) renderConflictModifyDeleteCard(p *ProjectUIState, f jj.ConflictEnt
 
 	presentText := conflictSideResultText(d, presentIdx)
 
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-moddel-card").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(t.Space(1.5))).Children(func() {
+	ui.Column().Key("conflict-moddel-card").Style(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
 		// 1. 琥珀色冲突说明横幅。
-		// TODO(mygo 1.0): .Background(style.Palette.Warning.Alpha(0.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(style.Palette.Warning.Alpha(0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("conflict-moddel-banner").Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(8), style.Align(style.Center), style.Background(style.Palette.
-			Warning.Alpha(0.14)), style.BorderWidth(1), style.BorderColor(style.Palette.
-			Warning.Alpha(0.45)), style.Radius(8)).Children(func() {
-			uikit.Icon(icons.TriangleAlert()).Size(15, 15).TextColor(style.Palette.Warning).Shrink(0)
+		ui.Row().Key("conflict-moddel-banner").Style(
+			style.Width(style.Fill),
+			style.Padding(10, 12),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.BorderWidth(1),
+			style.Radius(8),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(
+					style.Background(t.Warning.Alpha(0.14)),
+					style.BorderColor(t.Warning.Alpha(0.45)),
+				)
+			}),
+		).Children(func() {
+			uikit.Icon(icons.TriangleAlert()).Style(style.Width(15), style.Height(15), style.TextColor(style.Palette.Warning), style.NoShrink(true))
 			uikit.Text(a.tr.Tf("conflict.modDelBanner", presentLabel, deletedLabel, f.DescribeConflict())).
-				FontSize(12).TextColor(style.Palette.Text)
+				Style(style.FontSize(12), style.TextColor(style.Palette.Text))
 		})
 
 		// 2. 四项决策按钮：保留现存侧 / 删除文件 / 在三栏中编辑合并 / 外部工具（存在 +x 差异时附可执行位开关）。
 		ui.Row().Key("conflict-moddel-actions").Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Button(c.Key("conflict-moddel-keep"), a.tr.T("conflict.keepPresent"), uikit.ButtonPrimary).
-				Disabled(loading).OnClick(func() {
-				// 不提前修改 d，确保保存失败时卡片仍保持未脏且可切换文件。
-				a.finishConflictText(p, presentText)
-			})
-			uikit.Button(c.Key("conflict-moddel-delete"), a.tr.T("conflict.acceptDelete"), uikit.ButtonSecondary).
-				Disabled(loading).TextColor(style.Palette.Danger).Border(1, style.Palette.Danger.Alpha(0.55)).
+			uikit.Button(a.tr.T("conflict.keepPresent"), uikit.ButtonPrimary).
+				Key("conflict-moddel-keep").
+				Disabled(loading).
+				OnClick(func() {
+					a.finishConflictText(p, presentText)
+				})
+			uikit.Button(a.tr.T("conflict.acceptDelete"), uikit.ButtonSecondary).
+				Key("conflict-moddel-delete").
+				Style(
+					style.BorderWidth(1),
+					style.TextColor(style.Palette.Danger),
+					style.Dynamic(func() style.Attr { return style.BorderColor(c.Theme().Danger.Alpha(0.55)) }),
+				).
+				Disabled(loading).
 				OnClick(func() {
 					a.finishConflictDelete(p)
 				})
-			uikit.Button(c.Key("conflict-moddel-3way"), a.tr.T("conflict.openIn3Way"), uikit.ButtonSecondary).
-				Disabled(loading).OnClick(func() {
-				d.modifyDeleteShowMerge = true
-			})
-			uikit.Button(c.Key("conflict-moddel-external"), a.tr.T("conflict.external"), uikit.ButtonGhost).
-				Disabled(loading).OnClick(func() {
-				a.finishConflictFile(p, "")
-			})
+			uikit.Button(a.tr.T("conflict.openIn3Way"), uikit.ButtonSecondary).
+				Key("conflict-moddel-3way").
+				Disabled(loading).
+				OnClick(func() {
+					d.modifyDeleteShowMerge = true
+					p.ConflictUI.bump()
+				})
+			uikit.Button(a.tr.T("conflict.external"), uikit.ButtonGhost).
+				Key("conflict-moddel-external").
+				Disabled(loading).
+				OnClick(func() {
+					a.finishConflictFile(p, "")
+				})
 			if d.hasExecMismatch {
-				uikit.Checkbox(c.Key("conflict-moddel-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
-					Disabled(loading)
+				execSig := ui.NewSignal(d.targetExecutable)
+				ui.Watch(execSig.Get, func(v, _ bool) { d.targetExecutable = v })
+				uikit.Checkbox(execSig, a.tr.T("conflict.execToggle")).Key("conflict-moddel-exec-toggle").Disabled(loading)
 			}
 		})
 
 		// 3. 左右对照预览卡：现存侧全文 vs 已删除占位提示。
 		ui.Row().Key("conflict-moddel-previews").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(10)).Children(func() {
-			// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("conflict-moddel-present").Style(style.Width(0), style.Grow(1), style.Height(style.Fill), style.MinWidth(0), style.Background(style.Palette.
-				Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(6), style.Overflow(style.Clip)).Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Background(style.Palette.Background), style.BorderWidth(0), style.BorderColor(style.Palette.Border)).Children(func() {
-					uikit.Text(a.tr.Tf("conflict.modDelPresentPane", presentLabel)).Bold().FontSize(11.5).TextColor(a.theme.Added).SingleLine()
+			ui.Column().Key("conflict-moddel-present").Style(
+				style.Width(0),
+				style.Grow(1),
+				style.Height(style.Fill),
+				style.MinWidth(0),
+				style.Background(style.Palette.Surface),
+				style.BorderWidth(1),
+				style.Radius(6),
+				style.Overflow(style.Clip),
+				style.Dynamic(func() style.Attr { return style.BorderColor(a.currentTheme().SubtleBorder) }),
+			).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Background(style.Palette.Background)).Children(func() {
+					uikit.Text(a.tr.Tf("conflict.modDelPresentPane", presentLabel)).Style(
+						style.FontWeight(style.Bold),
+						style.FontSize(11.5),
+						style.TextColor(func() style.Color { return a.currentTheme().Added }),
+						style.SingleLine(true),
+					)
 				})
-				// TODO(mygo 1.0): .Background(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.theme.SubtleBorder))
+				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return a.currentTheme().SubtleBorder }))
 				ui.ScrollView().Key("conflict-moddel-present-scroll").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(8, 10)).Children(func() {
-					uikit.Text(presentText).Font(a.theme.MonoFont.Family).FontSize(12)
+					uikit.Text(presentText).Style(style.Font(func() string { return a.currentTheme().MonoFont.Family }), style.FontSize(12))
 				})
 			})
-			// TODO(mygo 1.0): .Border(style.Palette.Warning.Alpha(0.35)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("conflict-moddel-deleted").Style(style.Width(0), style.Grow(1), style.Height(style.Fill), style.MinWidth(0), style.Background(style.Palette.
-				Background), style.BorderWidth(1), style.BorderColor(style.Palette.
-				Warning.Alpha(0.35)), style.Radius(6), style.Overflow(style.Clip)).Children(func() {
-				// TODO(mygo 1.0): .Background(style.Palette.Warning.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Style(style.Width(style.Fill), style.Padding(6, 10), style.Background(style.Palette.Warning.Alpha(0.08))).Children(func() {
-					uikit.Text(a.tr.Tf("conflict.modDelDeletedPane", deletedLabel)).Bold().FontSize(11.5).TextColor(style.Palette.Warning).SingleLine()
+			ui.Column().Key("conflict-moddel-deleted").Style(
+				style.Width(0),
+				style.Grow(1),
+				style.Height(style.Fill),
+				style.MinWidth(0),
+				style.Background(style.Palette.Background),
+				style.BorderWidth(1),
+				style.Radius(6),
+				style.Overflow(style.Clip),
+				style.Dynamic(func() style.Attr { return style.BorderColor(c.Theme().Warning.Alpha(0.35)) }),
+			).Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill),
+					style.Padding(6, 10),
+					style.Dynamic(func() style.Attr { return style.Background(c.Theme().Warning.Alpha(0.08)) }),
+				).Children(func() {
+					uikit.Text(a.tr.Tf("conflict.modDelDeletedPane", deletedLabel)).Style(
+						style.FontWeight(style.Bold),
+						style.FontSize(11.5),
+						style.TextColor(style.Palette.Warning),
+						style.SingleLine(true),
+					)
 				})
-				// TODO(mygo 1.0): .Background(style.Palette.Warning.Alpha(0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Warning.Alpha(0.25)))
+				ui.Box().Style(
+					style.Width(style.Fill),
+					style.Height(1),
+					style.Dynamic(func() style.Attr { return style.Background(c.Theme().Warning.Alpha(0.25)) }),
+				)
 				ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Padding(16)).Children(func() {
-					uikit.Text(a.tr.T("conflict.absentSide")).FontSize(12.5).TextColor(style.Palette.TextMuted)
+					uikit.Text(a.tr.T("conflict.absentSide")).Style(style.FontSize(12.5), style.TextColor(style.Palette.TextMuted))
 				})
 			})
 		})
@@ -380,7 +464,6 @@ func (a *App) renderConflictModifyDeleteCard(p *ProjectUIState, f jj.ConflictEnt
 }
 
 func (a *App) renderConflictMultiSideSelectors(
-
 	p *ProjectUIState,
 	d *conflictDocument,
 	ms *conflictMergeState,
@@ -388,6 +471,7 @@ func (a *App) renderConflictMultiSideSelectors(
 ) {
 	c := ui.Current()
 	t := c.Theme()
+	th := a.currentTheme()
 	s := &p.ConflictUI
 	b := &d.blocks[s.block]
 	sideCount := len(b.addedSides)
@@ -395,13 +479,13 @@ func (a *App) renderConflictMultiSideSelectors(
 		return
 	}
 	multiCol := a.conflictMultiSidedColor(t)
-	leftCol := a.theme.SelectedAccent
+	leftCol := th.SelectedAccent
 	if leftCol.A == 0 {
-		leftCol = style.Palette.Accent
+		leftCol = t.Accent
 	}
-	rightCol := a.theme.Added
+	rightCol := th.Added
 	if rightCol.A == 0 {
-		rightCol = style.Palette.Success
+		rightCol = t.Success
 	}
 
 	renderTabs := func(prefix string, activeIdx int, activeCol style.Color, isRight bool) {
@@ -416,54 +500,69 @@ func (a *App) renderConflictMultiSideSelectors(
 			if sideIdx == activeIdx {
 				variant = uikit.ButtonSecondary
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			btn := uikit.Button(c.Key(fmt.Sprintf("%s-%d", prefix, sideIdx)), label, variant).
-				Padding(2, 8).FontSize(11).Disabled(loading).Tooltip(fullTip)
+			btnAttrs := []style.Attr{style.Padding(2, 8), style.FontSize(11)}
 			if sideIdx == activeIdx {
-				btn.Background(activeCol.Alpha(0.16)).Border(1, activeCol.Alpha(0.55)).TextColor(activeCol)
+				btnAttrs = append(btnAttrs,
+					style.Background(activeCol.Alpha(0.16)),
+					style.BorderWidth(1),
+					style.BorderColor(activeCol.Alpha(0.55)),
+					style.TextColor(activeCol),
+				)
 			}
-			btn.OnClick(func() {
-				if sideIdx == activeIdx {
-					return
-				}
-				nextLeft, nextRight := b.leftSideIdx, b.rightSideIdx
-				if isRight {
-					if sideIdx == b.leftSideIdx {
-						nextLeft, nextRight = b.rightSideIdx, b.leftSideIdx
-					} else {
-						nextRight = sideIdx
+			uikit.Button(label, variant).
+				Key(fmt.Sprintf("%s-%d", prefix, sideIdx)).
+				Style(btnAttrs...).
+				Disabled(loading).
+				Tooltip(fullTip).
+				OnClick(func() {
+					if sideIdx == activeIdx {
+						return
 					}
-				} else {
-					if sideIdx == b.rightSideIdx {
-						nextLeft, nextRight = b.rightSideIdx, b.leftSideIdx
+					nextLeft, nextRight := b.leftSideIdx, b.rightSideIdx
+					if isRight {
+						if sideIdx == b.leftSideIdx {
+							nextLeft, nextRight = b.rightSideIdx, b.leftSideIdx
+						} else {
+							nextRight = sideIdx
+						}
 					} else {
-						nextLeft = sideIdx
+						if sideIdx == b.rightSideIdx {
+							nextLeft, nextRight = b.rightSideIdx, b.leftSideIdx
+						} else {
+							nextLeft = sideIdx
+						}
 					}
-				}
-				ms.recordUndo(d, s.block)
-				d.switchViewSides(nextLeft, nextRight)
-			})
+					ms.recordUndo(d, s.block)
+					d.switchViewSides(nextLeft, nextRight)
+					s.bump()
+				})
 		}
 	}
 
-	// TODO(mygo 1.0): .Background(multiCol.Alpha(0.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(multiCol.Alpha(0.28)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("conflict-multiside-bar").Style(style.Width(style.Fill), style.Gap(8), style.Wrap(true), style.Align(style.Center), style.Padding(4, 8), style.Background(multiCol.Alpha(0.08)), style.BorderWidth(1), style.BorderColor(multiCol.Alpha(0.28)), style.Radius(6)).Children(func() {
+	ui.Row().Key("conflict-multiside-bar").Style(
+		style.Width(style.Fill),
+		style.Gap(8),
+		style.Wrap(true),
+		style.Align(style.Center),
+		style.Padding(4, 8),
+		style.Background(multiCol.Alpha(0.08)),
+		style.BorderWidth(1),
+		style.BorderColor(multiCol.Alpha(0.28)),
+		style.Radius(6),
+	).Children(func() {
 		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			uikit.Text(a.tr.T("conflict.leftSideLabel")).FontSize(11).Bold().TextColor(leftCol).SingleLine()
+			uikit.Text(a.tr.T("conflict.leftSideLabel")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(leftCol), style.SingleLine(true))
 			renderTabs("conflict-left-side-tab", b.leftSideIdx, leftCol, false)
 		})
-		// TODO(mygo 1.0): .Background(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(1), style.Height(16), style.Background(a.theme.SubtleBorder))
+		ui.Box().Style(style.Width(1), style.Height(16), style.Background(func() style.Color { return a.currentTheme().SubtleBorder }))
 		ui.Row().Style(style.Gap(4), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			uikit.Text(a.tr.T("conflict.rightSideLabel")).FontSize(11).Bold().TextColor(rightCol).SingleLine()
+			uikit.Text(a.tr.T("conflict.rightSideLabel")).Style(style.FontSize(11), style.FontWeight(style.Bold), style.TextColor(rightCol), style.SingleLine(true))
 			renderTabs("conflict-right-side-tab", b.rightSideIdx, rightCol, true)
 		})
 	})
 }
 
 func (a *App) renderConflictFileToolbar(
-
 	p *ProjectUIState,
 	idx int,
 	f jj.ConflictEntry,
@@ -477,11 +576,10 @@ func (a *App) renderConflictFileToolbar(
 	showModDelCard := d != nil && d.isModifyDelete() && !d.modifyDeleteShowMerge
 	ui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		button("prevFile", loading || dirty || idx == 0, func() { a.loadConflictFile(p, idx-1) })
-		uikit.Text(fmt.Sprintf("%d/%d  %s", idx+1, len(s.files), f.Path)).FontSize(12.5).SingleLine()
+		uikit.Text(fmt.Sprintf("%d/%d  %s", idx+1, len(s.files), f.Path)).Style(style.FontSize(12.5), style.SingleLine(true))
 		a.renderConflictDocBadges(f, d)
 		button("nextFile", loading || dirty || idx+1 >= len(s.files), func() { a.loadConflictFile(p, idx+1) })
 		if showModDelCard || !f.Manual {
-			// Modify/Delete 与不支持应用内合并的卡片内已提供明确操作按钮，顶部仅保留文件导航与徽标。
 			return
 		}
 		if d != nil && d.isModifyDelete() && d.modifyDeleteShowMerge {
@@ -496,39 +594,50 @@ func (a *App) renderConflictFileToolbar(
 			}
 			button(foldKey, loading, func() {
 				d.mergeState.setAllGapsExpanded(!allExp)
+				s.bump()
 			})
 		}
 		if d != nil && d.hasExecMismatch {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Checkbox(c.Key("conflict-exec-toggle"), &d.targetExecutable, a.tr.T("conflict.execToggle")).
-				Disabled(loading)
+			execSig := ui.NewSignal(d.targetExecutable)
+			ui.Watch(execSig.Get, func(v, _ bool) { d.targetExecutable = v })
+			uikit.Checkbox(execSig, a.tr.T("conflict.execToggle")).Key("conflict-exec-toggle").Disabled(loading)
 		}
 		if d != nil && d.isMultiSided() {
 			multiCol := a.conflictMultiSidedColor(t)
-			uikit.Button(c.Key("conflict-useBaseAll"), a.tr.T("conflict.useBaseAll"), uikit.ButtonSecondary).
-				Padding(3, 8).FontSize(11.5).Border(1, multiCol.Alpha(0.55)).TextColor(multiCol).
-				Disabled(loading).OnClick(func() {
-				ms := &d.mergeState
-				ms.recordUndo(d, s.block)
-				d.acceptAllBase()
-				s.err = ""
-				// 清空已编辑公共行后强制重建三栏编辑器，确保界面显示与 Save 写盘一致。
-				ms.ready = false
-				ms.sidePanesDirty = false
-			})
+			uikit.Button(a.tr.T("conflict.useBaseAll"), uikit.ButtonSecondary).
+				Key("conflict-useBaseAll").
+				Style(
+					style.Padding(3, 8),
+					style.FontSize(11.5),
+					style.BorderWidth(1),
+					style.BorderColor(multiCol.Alpha(0.55)),
+					style.TextColor(multiCol),
+				).
+				Disabled(loading).
+				OnClick(func() {
+					ms := &d.mergeState
+					ms.recordUndo(d, s.block)
+					d.acceptAllBase()
+					s.err = ""
+					ms.ready = false
+					ms.sidePanesDirty = false
+					ms.bumpModelGen()
+					s.bump()
+				})
 			for _, pair := range [][2]string{{"editor", ":editor"}, {"external", ""}} {
-				button(pair[0], loading || dirty, func() { a.finishConflictFile(p, pair[1]) })
+				tool := pair[1]
+				button(pair[0], loading || dirty, func() { a.finishConflictFile(p, tool) })
 			}
 			return
 		}
 		for _, pair := range [][2]string{{"ours", ":ours"}, {"theirs", ":theirs"}, {"editor", ":editor"}, {"external", ""}} {
-			button(pair[0], loading || dirty || (!f.Manual && (pair[1] == ":ours" || pair[1] == ":theirs")), func() { a.finishConflictFile(p, pair[1]) })
+			tool := pair[1]
+			button(pair[0], loading || dirty || (!f.Manual && (tool == ":ours" || tool == ":theirs")), func() { a.finishConflictFile(p, tool) })
 		}
 	})
 }
 
 func (a *App) renderConflictBackToModDelButton(
-
 	p *ProjectUIState,
 	idx int,
 	f jj.ConflictEntry,
@@ -538,42 +647,54 @@ func (a *App) renderConflictBackToModDelButton(
 	c := ui.Current()
 	s := &p.ConflictUI
 	label := a.tr.T("conflict.backToModDel")
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Button(c.Key("conflict-backToModDel"), "", uikit.ButtonSecondary).
-		Padding(3, 8).FontSize(11.5).
-		Border(1, style.Palette.Warning.Alpha(0.55)).Background(style.Palette.Warning.Alpha(0.10)).TextColor(style.Palette.Warning).
+	uikit.Button("", uikit.ButtonSecondary).
+		Key("conflict-backToModDel").
+		Style(
+			style.Padding(3, 8),
+			style.FontSize(11.5),
+			style.BorderWidth(1),
+			style.TextColor(style.Palette.Warning),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(
+					style.BorderColor(t.Warning.Alpha(0.55)),
+					style.Background(t.Warning.Alpha(0.10)),
+				)
+			}),
+		).
 		Label(label).
 		Tooltip(a.tr.T("conflict.backToModDelTip")).
 		Disabled(loading).
 		Children(func() {
 			ui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-				uikit.Icon(icons.ArrowLeft()).Size(12, 12).TextColor(style.Palette.Warning).Shrink(0)
-				uikit.Text(label).FontSize(11.5).TextColor(style.Palette.Warning).SingleLine()
+				uikit.Icon(icons.ArrowLeft()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning), style.NoShrink(true))
+				uikit.Text(label).Style(style.FontSize(11.5), style.TextColor(style.Palette.Warning), style.SingleLine(true))
 			})
-		}).OnClick(func() {
-		if !dirty {
-			d.modifyDeleteShowMerge = false
-			s.err = ""
-			return
-		}
-		a.confirmDlg = ConfirmDialogState{
-			Open:          true,
-			ProjectID:     p.ID,
-			Title:         a.tr.T("conflict.backToModDelConfirmTitle"),
-			Message:       a.tr.Tf("conflict.backToModDelConfirmMsg", f.Path),
-			DangerWarning: a.tr.T("conflict.backToModDelConfirmWarn"),
-			OnConfirm: func() {
-				if a.projects[p.ID] != p || s.busy || s.fileLoading || s.selected != idx || s.doc != d {
-					return
-				}
-				a.loadConflictFileMode(p, idx, true)
-			},
-		}
-	})
+		}).
+		OnClick(func() {
+			if !dirty {
+				d.modifyDeleteShowMerge = false
+				s.err = ""
+				s.bump()
+				return
+			}
+			a.openConfirmDialog(ConfirmDialogState{
+				Open:          true,
+				ProjectID:     p.ID,
+				Title:         a.tr.T("conflict.backToModDelConfirmTitle"),
+				Message:       a.tr.Tf("conflict.backToModDelConfirmMsg", f.Path),
+				DangerWarning: a.tr.T("conflict.backToModDelConfirmWarn"),
+				OnConfirm: func() {
+					if a.projects[p.ID] != p || s.busy || s.fileLoading || s.selected != idx || s.doc != d {
+						return
+					}
+					a.loadConflictFileMode(p, idx, true)
+				},
+			})
+		})
 }
 
 func (a *App) renderConflictBlockToolbar(
-
 	p *ProjectUIState,
 	d *conflictDocument,
 	ms *conflictMergeState,
@@ -594,6 +715,7 @@ func (a *App) renderConflictBlockToolbar(
 	applySelected := func(right bool) {
 		if !b.hasSelected(right) {
 			s.err = a.tr.T("conflict.noSelection")
+			s.bump()
 			return
 		}
 		ms.recordUndo(d, n)
@@ -601,12 +723,14 @@ func (a *App) renderConflictBlockToolbar(
 		s.err = ""
 		ms.replaceResultBlock(d, n, text)
 		ms.syncBaseline(d, n)
+		s.bump()
 	}
 
 	ui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 		button("prev", loading || n == 0, func() {
 			s.block--
 			ms.pendingScrollBlock = s.block
+			s.bump()
 		})
 		posLabel := a.tr.Tf("conflict.position", n+1, len(d.blocks), remaining)
 		badgeTone := uikit.BadgeWarning
@@ -614,13 +738,13 @@ func (a *App) renderConflictBlockToolbar(
 			posLabel += " ✓"
 			badgeTone = uikit.BadgeSuccess
 		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		uikit.Badge(c.Key(fmt.Sprintf("conflict-block-badge-%d-%d-%v", n, remaining, b.done)), posLabel, uikit.BadgeOptions{
+		uikit.Badge(posLabel, uikit.BadgeOptions{
 			Tone: badgeTone,
-		})
+		}).Key(fmt.Sprintf("conflict-block-badge-%d-%d-%v", n, remaining, b.done))
 		button("next", loading || n+1 == len(d.blocks), func() {
 			s.block++
 			ms.pendingScrollBlock = s.block
+			s.bump()
 		})
 		if d.isMultiSided() {
 			multiCol := a.conflictMultiSidedColor(c.Theme())
@@ -630,6 +754,7 @@ func (a *App) renderConflictBlockToolbar(
 				s.err = ""
 				ms.replaceResultBlock(d, n, bufferText(b.result.Buffer))
 				ms.syncBaseline(d, n)
+				s.bump()
 			})
 			button("acceptCurrentRight", loading, func() {
 				ms.recordUndo(d, n)
@@ -637,16 +762,26 @@ func (a *App) renderConflictBlockToolbar(
 				s.err = ""
 				ms.replaceResultBlock(d, n, bufferText(b.result.Buffer))
 				ms.syncBaseline(d, n)
+				s.bump()
 			})
-			uikit.Button(c.Key("conflict-useBase"), a.tr.T("conflict.useBase"), uikit.ButtonSecondary).
-				Padding(3, 8).FontSize(11.5).Border(1, multiCol.Alpha(0.55)).TextColor(multiCol).
-				Disabled(loading).OnClick(func() {
-				ms.recordUndo(d, n)
-				b.acceptBase()
-				s.err = ""
-				ms.replaceResultBlock(d, n, b.baseChoiceText())
-				ms.syncBaseline(d, n)
-			})
+			uikit.Button(a.tr.T("conflict.useBase"), uikit.ButtonSecondary).
+				Key("conflict-useBase").
+				Style(
+					style.Padding(3, 8),
+					style.FontSize(11.5),
+					style.BorderWidth(1),
+					style.BorderColor(multiCol.Alpha(0.55)),
+					style.TextColor(multiCol),
+				).
+				Disabled(loading).
+				OnClick(func() {
+					ms.recordUndo(d, n)
+					b.acceptBase()
+					s.err = ""
+					ms.replaceResultBlock(d, n, b.baseChoiceText())
+					ms.syncBaseline(d, n)
+					s.bump()
+				})
 		} else {
 			button("acceptleft", loading, func() {
 				ms.recordUndo(d, n)
@@ -654,6 +789,7 @@ func (a *App) renderConflictBlockToolbar(
 				s.err = ""
 				ms.replaceResultBlock(d, n, bufferText(b.left.Buffer))
 				ms.syncBaseline(d, n)
+				s.bump()
 			})
 			button("acceptright", loading, func() {
 				ms.recordUndo(d, n)
@@ -661,6 +797,7 @@ func (a *App) renderConflictBlockToolbar(
 				s.err = ""
 				ms.replaceResultBlock(d, n, bufferText(b.right.Buffer))
 				ms.syncBaseline(d, n)
+				s.bump()
 			})
 		}
 		button("applyLeft", loading || !b.hasSelected(false), func() { applySelected(false) })
@@ -674,28 +811,30 @@ func (a *App) renderConflictBlockToolbar(
 			s.err = ""
 			ms.highlightsDirty = true
 			ms.syncBaseline(d, n)
+			s.bump()
 		})
 		button("save", loading || remaining != 0, func() { a.finishConflictFile(p, "manual") })
 	})
 }
 
 func (a *App) renderConflictMergeEditors(
-
 	p *ProjectUIState,
 	d *conflictDocument,
 	ms *conflictMergeState,
 	f jj.ConflictEntry,
 ) {
+	ms.ensureSignals()
 	c := ui.Current()
 	t := c.Theme()
+	th := a.currentTheme()
 	s := &p.ConflictUI
 	pal := a.buildConflictMergePalette()
-	ms.leftEd.Theme = a.theme.Editor
-	ms.resultEd.Theme = a.theme.Editor
-	ms.rightEd.Theme = a.theme.Editor
-	ms.leftEd.Font = a.theme.MonoFont
-	ms.resultEd.Font = a.theme.MonoFont
-	ms.rightEd.Font = a.theme.MonoFont
+	ms.leftEd.Theme = th.Editor
+	ms.resultEd.Theme = th.Editor
+	ms.rightEd.Theme = th.Editor
+	ms.leftEd.Font = th.MonoFont
+	ms.resultEd.Font = th.MonoFont
+	ms.rightEd.Font = th.MonoFont
 	ms.syncHighlights(d, pal, t.Dark, s.block)
 	a.syncConflictFolds(ms)
 	ms.applyPendingScroll()
@@ -716,17 +855,15 @@ func (a *App) renderConflictMergeEditors(
 	}
 	ui.Row().Key("conflict-pane-headers").Style(style.Width(style.Fill), style.Gap(0), style.Padding(2, 0, 2, 0)).Children(func() {
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
-			uikit.Text(leftHeader).Bold().FontSize(11.5).TextColor(pal.leftMark).SingleLine().Ellipsis("…")
+			uikit.Text(leftHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.leftMark), style.SingleLine(true), style.Ellipsis("…"))
 		})
-		// TODO(mygo 1.0): .Width(leftGM.gutterW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(leftGM.gutterW), style.NoShrink(true))
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
-			uikit.Text(a.tr.T("conflict.result")).Bold().FontSize(11.5).SingleLine()
+			uikit.Text(a.tr.T("conflict.result")).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.SingleLine(true))
 		})
-		// TODO(mygo 1.0): .Width(rightGM.gutterW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(style.Width(rightGM.gutterW), style.NoShrink(true))
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
-			uikit.Text(rightHeader).Bold().FontSize(11.5).TextColor(pal.rightMark).SingleLine().Ellipsis("…")
+			uikit.Text(rightHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.rightMark), style.SingleLine(true), style.Ellipsis("…"))
 		})
 	})
 
@@ -745,33 +882,45 @@ func (a *App) renderConflictMergeEditors(
 	if d.filePath != "" {
 		editorKey = d.filePath
 	}
-	// TODO(mygo 1.0): .Border(pal.border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(pal.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("conflict-merge-root").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(0), style.BorderWidth(1), style.BorderColor(pal.border), style.Radius(6), style.Overflow(style.Clip), style.Background(pal.bg)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		editor.View(c.Key(fmt.Sprintf("conflict-full-left-%s", s.rev.CommitID+"/"+editorKey)), &ms.leftEd).
-			Width(0).Grow(1).FillHeight().MinWidth(0).
-			DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				paintActiveConflictBlockFrame(pt, r, &ms.leftEd, ms.leftRanges[activeIdx], leftBarCol, leftFrameCol, -1)
-			})
-		a.renderConflictRibbonGutter(p, d, ms, pal, false)
-		editor.View(c.Key(fmt.Sprintf("conflict-full-result-%s", s.rev.CommitID+"/"+editorKey)), &ms.resultEd).
-			Width(0).Grow(1).FillHeight().MinWidth(0).
-			DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				paintActiveConflictBlockFrame(pt, r, &ms.resultEd, ms.resultRanges[activeIdx], resBarCol, resFrameCol, 0)
-			})
-		a.renderConflictRibbonGutter(p, d, ms, pal, true)
-		editor.View(c.Key(fmt.Sprintf("conflict-full-right-%s", s.rev.CommitID+"/"+editorKey)), &ms.rightEd).
-			Width(0).Grow(1).FillHeight().MinWidth(0).
-			DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				paintActiveConflictBlockFrame(pt, r, &ms.rightEd, ms.rightRanges[activeIdx], rightBarCol, rightFrameCol, 1)
-			})
+	ui.DynamicOn(ms.modelGenSig.Get, func(_ uint64) {
+		ui.Row().Key("conflict-merge-root").Style(
+			style.Width(style.Fill),
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Gap(0),
+			style.BorderWidth(1),
+			style.BorderColor(pal.border),
+			style.Radius(6),
+			style.Overflow(style.Clip),
+			style.Background(pal.bg),
+		).Children(func() {
+			editor.View(&ms.leftEd).
+				Key(fmt.Sprintf("conflict-full-left-%s", s.rev.CommitID+"/"+editorKey)).
+				Style(style.Width(0), style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).
+				DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					paintActiveConflictBlockFrame(pt, r, &ms.leftEd, ms.leftRanges[activeIdx], leftBarCol, leftFrameCol, -1)
+				})
+			a.renderConflictRibbonGutter(p, d, ms, pal, false)
+			editor.View(&ms.resultEd).
+				Key(fmt.Sprintf("conflict-full-result-%s", s.rev.CommitID+"/"+editorKey)).
+				Style(style.Width(0), style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).
+				DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					paintActiveConflictBlockFrame(pt, r, &ms.resultEd, ms.resultRanges[activeIdx], resBarCol, resFrameCol, 0)
+				})
+			a.renderConflictRibbonGutter(p, d, ms, pal, true)
+			editor.View(&ms.rightEd).
+				Key(fmt.Sprintf("conflict-full-right-%s", s.rev.CommitID+"/"+editorKey)).
+				Style(style.Width(0), style.Grow(1), style.Height(style.Fill), style.MinWidth(0)).
+				DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					paintActiveConflictBlockFrame(pt, r, &ms.rightEd, ms.rightRanges[activeIdx], rightBarCol, rightFrameCol, 1)
+				})
+		})
 	})
 }
 
 func (a *App) attachConflictEditorInput(p *ProjectUIState, ms *conflictMergeState) {
 	s := &p.ConflictUI
-	handleUndoRedo := func(ev ui.InputEvent) bool {
+	handleUndoRedo := func(ev editor.InputEvent) bool {
 		if isConflictUndoInput(ev) {
 			a.undoConflictStep(p)
 			return true
@@ -787,43 +936,43 @@ func (a *App) attachConflictEditorInput(p *ProjectUIState, ms *conflictMergeStat
 			s.block = idx
 			s.err = ""
 			ms.highlightsDirty = true
+			s.bump()
 		}
 	}
-	ms.leftEd.OnInput = func(ev ui.InputEvent) bool {
+	ms.leftEd.OnInput = func(ev editor.InputEvent) bool {
 		if handleUndoRedo(ev) {
 			return true
 		}
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+		if ev.Kind == editor.InputPointerDown && ev.Button == 0 {
 			selectBlockAt(&ms.leftEd, ms.leftRanges, ev.Y)
 		}
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+		if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
 			ms.scrollFromLeft(ms.leftEd.ScrollY() + float64(ev.DY))
 			return true
 		}
 		return false
 	}
-	ms.resultEd.OnInput = func(ev ui.InputEvent) bool {
+	ms.resultEd.OnInput = func(ev editor.InputEvent) bool {
 		if handleUndoRedo(ev) {
 			return true
 		}
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+		if ev.Kind == editor.InputPointerDown && ev.Button == 0 {
 			selectBlockAt(&ms.resultEd, ms.resultRanges, ev.Y)
 		}
-		if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+		if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
 			ms.scrollFromResult(ms.resultEd.ScrollY() + float64(ev.DY))
 			return true
 		}
 		return false
 	}
-	ms.rightEd.OnInput = func(ev ui.InputEvent) bool {
+	ms.rightEd.OnInput = func(ev editor.InputEvent) bool {
 		if handleUndoRedo(ev) {
 			return true
 		}
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+		if ev.Kind == editor.InputPointerDown && ev.Button == 0 {
 			selectBlockAt(&ms.rightEd, ms.rightRanges, ev.Y)
 		}
-		if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+		if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
 			ms.scrollFromRight(ms.rightEd.ScrollY() + float64(ev.DY))
 			return true
 		}

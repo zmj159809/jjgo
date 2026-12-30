@@ -41,9 +41,6 @@ type openRepoIssue struct {
 	Open    bool
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 // ProjectUIState 保存按仓库隔离的 UI、选中项、diff、预览、审核与布局状态。
 // TODO(refactor): 随各视图修改，逐步将视图作用域字段（Log、Working Copy、Compare、Operations、Files）
 // 拆分为对齐 ConflictUI、DoctorUI、OpsPagination、DiffAnnotations 与 Preview 的独立子结构体，
@@ -91,62 +88,81 @@ type ProjectUIState struct {
 	TrackedGraphBookmarks                        map[string]string // bookmark full name → exact JJ revset term
 	CollapsedBookmarkFolders                     map[string]bool
 
-	LogList              ui.ListState
-	LogSelection         ui.Selection[string]
-	logDropHover         string
-	SelectedRow          int
-	SelectedCommitID     string
-	SelectedChangeID     string
-	DescExpandedCommitID string
+	DataRevSig              *ui.Signal[uint64]
+	logTableEl              *ui.TableElement[jj.Revision, string]
+	LogSelection            *ui.Set[string]
+	SelectedCommitIDSig     *ui.Signal[string]
+	LogSearchTextSig        *ui.Signal[string]
+	LogSearchRegexSig       *ui.Signal[bool]
+	LogSearchCaseSig        *ui.Signal[bool]
+	LogSearchDiffSig        *ui.Signal[bool]
+	logDropHover            string
+	logDropHoverSig         *ui.Signal[string]
+	SelectedRow             int
+	SelectedCommitID        string
+	SelectedChangeID        string
+	DescExpandedCommitID    string
+	DescExpandedCommitIDSig *ui.Signal[string]
+	ReviewFilterSig         *ui.Signal[string]
 
-	CompareBaseCommitID string
-	CompareBaseLabel    string
+	CompareBaseCommitID    string
+	CompareBaseCommitIDSig *ui.Signal[string]
+	CompareBaseLabel       string
 
 	ReviewNoteText     string
 	ReviewNoteChangeID string
 	ReviewNoteDirty    bool
+	reviewNoteTextSig  *ui.Signal[string]
+	reviewNoteDirtySig *ui.Signal[bool]
 	reviewCheckPtrs    map[string]*bool
 
 	Files               []jj.ChangedFile
-	FileTree            ui.OutlineState[string]
+	FileTreeOpen        *ui.Set[string]
 	FileTreeData        fileTreeData
 	FileSelectedRow     int
 	SelectedFile        string
+	SelectedFileSig     *ui.Signal[string]
 	FilesLoadedOpID     string
 	FilesLoadedCommitID string
 	FingerprintCache    map[string]string
 
 	WCFiles           []jj.ChangedFile
-	WCFileTree        ui.OutlineState[string]
+	WCFileTreeOpen    *ui.Set[string]
 	WCFileTreeData    fileTreeData
 	WCFileSelectedRow int
 	WCSelectedFile    string
+	WCSelectedFileSig *ui.Signal[string]
 	WCDescText        string
+	WCDescTextSig     *ui.Signal[string]
 	WCDescDirty       bool
 	wcCheckPtrs       map[string]*bool
 
-	BrowserTree           ui.OutlineState[string]
-	BrowserTreeData       fileTreeData
-	BrowserSelectedRow    int
-	FileTreeLoading       bool
-	FileTreeFolderLoading bool
-	FileTreeErr           string
-	FileTreeGen           uint64
-	FileActions           workspaceFileActions
-	FileSplitRatio        float32
-	FileDocuments         map[string]*workspaceFileDocument
-	FileTabs              []string
-	FileActivePath        string
-	FileEditorErr         string
-	FileEditorBusy        bool
-	FileEditorGen         uint64
-	FilePromptOpen        bool
-	FilePromptTarget      string
-	FilePendingPath       string
-	FileCloseAfterPrompt  bool
+	BrowserTreeOpen        *ui.Set[string]
+	BrowserTreeData        fileTreeData
+	BrowserSelectedRow     int
+	BrowserSelectedPathSig *ui.Signal[string]
+	FileTreeLoading        bool
+	FileTreeFolderLoading  bool
+	FileTreeErr            string
+	FileTreeGen            uint64
+	FileActions            workspaceFileActions
+	FileSplitRatio         float32
+	FileDocuments          map[string]*workspaceFileDocument
+	FileTabs               []string
+	FileActivePath         string
+	FileEditorErr          string
+	FileEditorBusy         bool
+	FileEditorGen          uint64
+	FilePromptOpen         bool
+	FilePromptOpenSig      *ui.Signal[bool]
+	FilePromptTarget       string
+	FilePendingPath        string
+	FileCloseAfterPrompt   bool
 
 	CompareFromInput       string
+	CompareFromInputSig    *ui.Signal[string]
 	CompareToInput         string
+	CompareToInputSig      *ui.Signal[string]
 	CompareFromRev         string
 	CompareToRev           string
 	CompareFromMeta        *jj.Revision
@@ -157,18 +173,23 @@ type ProjectUIState struct {
 	CompareAllRevsErr      string
 	CompareAllRevsGen      uint64
 	CompareFromPickerOpen  bool
+	CompareFromPickerSig   *ui.Signal[bool]
 	CompareToPickerOpen    bool
-	CompareFromPickerState command.State
-	CompareToPickerState   command.State
+	CompareToPickerSig     *ui.Signal[bool]
+	CompareFromPickerState *command.State
+	CompareToPickerState   *command.State
 	CompareFiles           []jj.ChangedFile
-	CompareFileTree        ui.OutlineState[string]
+	CompareFileTreeOpen    *ui.Set[string]
 	CompareFileTreeData    fileTreeData
 	CompareFileFilter      string
+	CompareFileFilterSig   *ui.Signal[string]
 	CompareFileStatus      string
+	CompareFileStatusSig   *ui.Signal[string]
 	CompareFilteredTree    fileTreeData
 	compareFilterKey       compareFilterCacheKey
 	CompareFileSelectedRow int
 	CompareSelectedFile    string
+	CompareSelectedFileSig *ui.Signal[string]
 	CompareSplitRatio      float32
 	CompareLoading         bool
 	CompareErr             string
@@ -177,9 +198,10 @@ type ProjectUIState struct {
 	comparePickerItems     []command.Item
 	comparePickerLookup    map[string]string
 
-	OpList           ui.ListState
+	opTableEl        *ui.TableElement[jj.Operation, string]
 	OpSelectedRow    int
 	SelectedOpID     string
+	SelectedOpIDSig  *ui.Signal[string]
 	OpShowText       string
 	OpShowLoading    bool
 	OpShowErr        string
@@ -209,12 +231,18 @@ type ProjectUIState struct {
 	SplitSignals       splitRatioSignals
 	savedSplitRatios   [9]float32
 
-	RefsSearch         string
-	refsCache          refsSidebarCache
-	WorkspacesExpanded bool
-	LocalExpanded      bool
-	RemotesExpanded    bool
-	TagsExpanded       bool
+	RefsSearch            string
+	RefsSearchSig         *ui.Signal[string]
+	RefsRevSig            *ui.Signal[uint64]
+	refsCache             refsSidebarCache
+	WorkspacesExpanded    bool
+	WorkspacesExpandedSig *ui.Signal[bool]
+	LocalExpanded         bool
+	LocalExpandedSig      *ui.Signal[bool]
+	RemotesExpanded       bool
+	RemotesExpandedSig    *ui.Signal[bool]
+	TagsExpanded          bool
+	TagsExpandedSig       *ui.Signal[bool]
 
 	Loading     bool
 	LoadingSig  *ui.Signal[bool]
@@ -377,6 +405,42 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 		ctx:                    ctx,
 		cancel:                 cancel,
 		ReviewStore:            store,
+		DataRevSig:              ui.NewSignal[uint64](0),
+		LogSelection:            ui.NewSet[string](),
+		SelectedCommitIDSig:     ui.NewSignal(""),
+		LogSearchTextSig:        ui.NewSignal(revsetForPreset(revsetPreset)),
+		LogSearchRegexSig:       ui.NewSignal(false),
+		LogSearchCaseSig:        ui.NewSignal(false),
+		LogSearchDiffSig:        ui.NewSignal(false),
+		logDropHoverSig:         ui.NewSignal(""),
+		DescExpandedCommitIDSig: ui.NewSignal(""),
+		ReviewFilterSig:         ui.NewSignal(""),
+		CompareBaseCommitIDSig:  ui.NewSignal(""),
+		FileTreeOpen:           ui.NewSet[string](),
+		SelectedFileSig:        ui.NewSignal(""),
+		WCFileTreeOpen:         ui.NewSet[string](),
+		WCSelectedFileSig:      ui.NewSignal(""),
+		WCDescTextSig:          ui.NewSignal(""),
+		BrowserTreeOpen:        ui.NewSet[string](),
+		BrowserSelectedPathSig: ui.NewSignal(""),
+		FilePromptOpenSig:      ui.NewSignal(false),
+		CompareFromInputSig:    ui.NewSignal(""),
+		CompareToInputSig:      ui.NewSignal(""),
+		CompareFromPickerSig:   ui.NewSignal(false),
+		CompareToPickerSig:     ui.NewSignal(false),
+		CompareFromPickerState: command.NewState(),
+		CompareToPickerState:   command.NewState(),
+		CompareFileTreeOpen:    ui.NewSet[string](),
+		CompareFileFilterSig:   ui.NewSignal(""),
+		CompareFileStatusSig:   ui.NewSignal(""),
+		CompareSelectedFileSig: ui.NewSignal(""),
+		SelectedOpIDSig:        ui.NewSignal(""),
+		RefsSearchSig:          ui.NewSignal(""),
+		RefsRevSig:             ui.NewSignal[uint64](0),
+		WorkspacesExpandedSig:  ui.NewSignal(true),
+		LocalExpandedSig:       ui.NewSignal(true),
+		RemotesExpandedSig:     ui.NewSignal(true),
+		TagsExpandedSig:        ui.NewSignal(true),
 		LoadingSig:             ui.NewSignal(false),
 		ActiveView:             activeView,
 		ActiveViewSig:          ui.NewSignal(activeView),
@@ -415,6 +479,50 @@ func newProjectUIState(proj *workspace.Project, store *review.Store, diffLayout 
 	p.SplitSignals = newSplitRatioSignals(p)
 	p.savedSplitRatios = p.splitRatioSnapshot()
 	return p
+}
+
+func (p *ProjectUIState) bumpData() {
+	if p == nil {
+		return
+	}
+	bumpSignal(&p.DataRevSig)
+	bumpSignal(&p.RefsRevSig)
+}
+
+func (p *ProjectUIState) ensureLogSignals() {
+	ensureSet(&p.LogSelection)
+	ensureSignal(&p.DataRevSig, 0)
+	ensureSignal(&p.SelectedCommitIDSig, p.SelectedCommitID)
+	ensureSignal(&p.LogSearchTextSig, p.LogSearchText)
+	ensureSignal(&p.LogSearchRegexSig, p.LogSearchRegex)
+	ensureSignal(&p.LogSearchCaseSig, p.LogSearchCase)
+	ensureSignal(&p.LogSearchDiffSig, p.LogSearchDiff)
+	ensureSignal(&p.logDropHoverSig, p.logDropHover)
+	ensureSignal(&p.DescExpandedCommitIDSig, p.DescExpandedCommitID)
+	ensureSignal(&p.ReviewFilterSig, p.ReviewFilter)
+	ensureSignal(&p.CompareBaseCommitIDSig, p.CompareBaseCommitID)
+	ensureSignal(&p.SelectedFileSig, p.SelectedFile)
+	ensureSet(&p.FileTreeOpen)
+}
+
+func (p *ProjectUIState) syncLogSignals() {
+	p.ensureLogSignals()
+	p.SelectedCommitIDSig.Set(p.SelectedCommitID)
+	p.LogSearchTextSig.Set(p.LogSearchText)
+	p.LogSearchRegexSig.Set(p.LogSearchRegex)
+	p.LogSearchCaseSig.Set(p.LogSearchCase)
+	p.LogSearchDiffSig.Set(p.LogSearchDiff)
+	p.DescExpandedCommitIDSig.Set(p.DescExpandedCommitID)
+	p.ReviewFilterSig.Set(p.ReviewFilter)
+	p.CompareBaseCommitIDSig.Set(p.CompareBaseCommitID)
+	p.SelectedFileSig.Set(p.SelectedFile)
+}
+
+func ensureSet[K comparable](set **ui.Set[K]) *ui.Set[K] {
+	if *set == nil {
+		*set = ui.NewSet[K]()
+	}
+	return *set
 }
 
 func (p *ProjectUIState) activeViewValue() ViewKind {
@@ -714,6 +822,12 @@ func (p *ProjectUIState) syncReviewNoteFromStore(rev *jj.Revision) {
 		p.ReviewNoteChangeID = ""
 		p.ReviewNoteText = ""
 		p.ReviewNoteDirty = false
+		if p.reviewNoteTextSig != nil {
+			p.reviewNoteTextSig.Set("")
+		}
+		if p.reviewNoteDirtySig != nil {
+			p.reviewNoteDirtySig.Set(false)
+		}
 		return
 	}
 	if p.ReviewNoteChangeID == rev.ChangeID && p.ReviewNoteDirty {
@@ -721,13 +835,19 @@ func (p *ProjectUIState) syncReviewNoteFromStore(rev *jj.Revision) {
 	}
 	p.ReviewNoteChangeID = rev.ChangeID
 	p.ReviewNoteDirty = false
+	note := ""
 	if p.ReviewStore != nil {
 		if rec, ok := p.ReviewStore.Get(rev.ChangeID); ok {
-			p.ReviewNoteText = rec.Note
-			return
+			note = rec.Note
 		}
 	}
-	p.ReviewNoteText = ""
+	p.ReviewNoteText = note
+	if p.reviewNoteTextSig != nil {
+		p.reviewNoteTextSig.Set(note)
+	}
+	if p.reviewNoteDirtySig != nil {
+		p.reviewNoteDirtySig.Set(false)
+	}
 }
 
 func (p *ProjectUIState) syncWCCheckboxes(files []jj.ChangedFile) {
@@ -1042,6 +1162,9 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 		rev := visRevs[rowIdx]
 		p.SelectedCommitID = rev.CommitID
 		p.SelectedChangeID = rev.ChangeID
+		if p.SelectedCommitIDSig != nil {
+			p.SelectedCommitIDSig.Set(rev.CommitID)
+		}
 		p.syncReviewNoteFromStore(&rev)
 		if p.FilesLoadedOpID != opID || p.FilesLoadedCommitID != rev.CommitID {
 			a.loadRevisionFiles(p, opID, rev.CommitID)
@@ -1049,10 +1172,16 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 	} else {
 		p.SelectedCommitID = ""
 		p.SelectedChangeID = ""
+		if p.SelectedCommitIDSig != nil {
+			p.SelectedCommitIDSig.Set("")
+		}
 		p.syncReviewNoteFromStore(nil)
 		p.Files = nil
 		p.FileTreeData = buildFileTree(nil)
 		p.SelectedFile = ""
+		if p.SelectedFileSig != nil {
+			p.SelectedFileSig.Set("")
+		}
 		p.FilesLoadedOpID = ""
 		p.FilesLoadedCommitID = ""
 		if p.ActiveView == ViewLog {
@@ -1060,6 +1189,7 @@ func (p *ProjectUIState) applyRevisionsAndSelection(opID string, revs []jj.Revis
 			p.Preview.resetContent()
 		}
 	}
+	p.bumpData()
 }
 
 func (p *ProjectUIState) tryPrependFullOperations(opID string, incoming []jj.Operation) bool {
@@ -1133,7 +1263,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.WorkingCopy = snap.WorkingCopy
 	p.WCFiles = snap.WCFiles
 	p.WCFileTreeData = buildFileTree(snap.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(snap.WCFiles)
 	p.Bookmarks = snap.Bookmarks
 	p.Tags = snap.Tags
@@ -1164,6 +1294,9 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 
 	if snap.WorkingCopy != nil && !p.WCDescDirty {
 		p.WCDescText = strings.TrimRight(snap.WorkingCopy.Description, "\r\n")
+		if p.WCDescTextSig != nil {
+			p.WCDescTextSig.Set(p.WCDescText)
+		}
 	}
 
 	p.applyRevisionsAndSelection(snap.OpID, snap.Revisions, snap.GraphRows, snap.LogHasMore, a)
@@ -1183,16 +1316,23 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	if opIdx >= 0 && opIdx < len(p.Operations) {
 		op := p.Operations[opIdx]
 		p.SelectedOpID = op.ID
+		if p.SelectedOpIDSig != nil {
+			p.SelectedOpIDSig.Set(op.ID)
+		}
 		if p.ActiveView == ViewOperations {
 			a.loadOpShow(p, snap.OpID, op.ID)
 		}
 	} else {
 		p.OpSelectedRow = -1
 		p.SelectedOpID = ""
+		if p.SelectedOpIDSig != nil {
+			p.SelectedOpIDSig.Set("")
+		}
 		p.OpShowText = ""
 	}
 
 	if p.ActiveView == ViewOperations && len(p.Operations) == 0 && p.OpsPagination.HasMore {
 		a.ensureRecentOperationsLoaded(p)
 	}
+	p.bumpData()
 }

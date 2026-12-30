@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	s "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/query"
@@ -206,9 +205,16 @@ func (a *App) onSelectLogRevision(p *ProjectUIState, row int, rev jj.Revision) {
 	p.SelectedCommitID = rev.CommitID
 	p.SelectedChangeID = rev.ChangeID
 	p.SelectedFile = ""
+	if p.SelectedCommitIDSig != nil {
+		p.SelectedCommitIDSig.Set(rev.CommitID)
+	}
+	if p.SelectedFileSig != nil {
+		p.SelectedFileSig.Set("")
+	}
 	p.clearLoadedDiff()
 	p.Preview.resetContent()
 	p.syncReviewNoteFromStore(&rev)
+	p.bumpData()
 	a.loadRevisionFiles(p, p.OpID, rev.CommitID)
 }
 
@@ -236,7 +242,7 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 			p.FilesLoadedCommitID = commitID
 			p.Files = files
 			p.FileTreeData = buildFileTree(files)
-			openAllTreeDirs(&p.FileTree, p.FileTreeData)
+			openAllTreeDirs(ensureSet(&p.FileTreeOpen), p.FileTreeData)
 			p.FileSelectedRow = -1
 
 			if len(files) > 0 {
@@ -252,17 +258,23 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 					target = files[0].Path
 				}
 				p.SelectedFile = target
-				a.selectOutlinePath(&p.FileTree, &p.FileSelectedRow, target)
+				if p.SelectedFileSig != nil {
+					p.SelectedFileSig.Set(target)
+				}
 				if p.ActiveView == ViewLog {
 					a.loadRevisionPreview(p, commitID, target, false)
 				}
 			} else {
 				p.SelectedFile = ""
+				if p.SelectedFileSig != nil {
+					p.SelectedFileSig.Set("")
+				}
 				if p.ActiveView == ViewLog {
 					p.clearLoadedDiff()
 					p.Preview.resetContent()
 				}
 			}
+			p.bumpData()
 		})
 	})
 }
@@ -270,9 +282,13 @@ func (a *App) loadRevisionFiles(p *ProjectUIState, opID, commitID string) {
 func (a *App) ensureWorkingCopyDiffSelected(p *ProjectUIState, wcCommitID string) {
 	if len(p.WCFiles) == 0 {
 		p.WCSelectedFile = ""
+		if p.WCSelectedFileSig != nil {
+			p.WCSelectedFileSig.Set("")
+		}
 		p.WCFileSelectedRow = -1
 		p.clearLoadedDiff()
 		p.Preview.resetContent()
+		p.bumpData()
 		return
 	}
 	target := p.WCSelectedFile
@@ -287,21 +303,14 @@ func (a *App) ensureWorkingCopyDiffSelected(p *ProjectUIState, wcCommitID string
 		target = p.WCFiles[0].Path
 	}
 	p.WCSelectedFile = target
-	a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, target)
+	if p.WCSelectedFileSig != nil {
+		p.WCSelectedFileSig.Set(target)
+	}
 	want := diffLoadKey{opID: p.OpID, afterRev: wcCommitID, filePath: target, ignoreWhitespace: p.DiffIgnoreWhitespace}
 	if p.diffLoadedKey != want || p.DiffResult == nil || p.DiffErr != "" {
 		a.loadRevisionPreview(p, wcCommitID, target, false)
 	}
-}
-
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-func (a *App) selectOutlinePath(state *ui.OutlineState[string], sel *int, target string) {
-	for i := 0; i < state.Rows(); i++ {
-		if state.Item(i) == target {
-			*sel = i
-			return
-		}
-	}
+	p.bumpData()
 }
 
 func (a *App) loadRevisionPreview(p *ProjectUIState, commitID, filePath string, force bool) {
@@ -370,6 +379,7 @@ func (a *App) loadRecentOperations(p *ProjectUIState) {
 				p.OpsPagination.LoadErr = err.Error()
 				p.OpsPagination.FailedKind = query.OpsLoadRecent
 				p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
+				p.bumpData()
 				return
 			}
 			hasMore := len(ops) > limit
@@ -392,14 +402,21 @@ func (a *App) loadRecentOperations(p *ProjectUIState) {
 			if opIdx >= 0 && opIdx < len(p.Operations) {
 				op := p.Operations[opIdx]
 				p.SelectedOpID = op.ID
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set(op.ID)
+				}
 				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
 					a.loadOpShow(p, opID, op.ID)
 				}
 			} else {
 				p.SelectedOpID = ""
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set("")
+				}
 				p.OpSelectedRow = -1
 				p.OpShowText = ""
 			}
+			p.bumpData()
 		})
 	})
 }
@@ -467,7 +484,9 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 			case query.OpsLoadIntentNextPage:
 				if p.OpsPagination.TimeUnit == prevTimeUnit && newView.ActiveBucket.Key == prevBucketKey && newView.TotalPages > prevTotalPages {
 					p.OpsPagination.Page = prevPage + 1
-					p.OpList.ScrollTo(0, s.Start)
+					if p.opTableEl != nil {
+						p.opTableEl.Rows.ScrollTo(0, s.Start)
+					}
 				}
 			case query.OpsLoadIntentNextPeriod:
 				if p.OpsPagination.TimeUnit == prevTimeUnit && prevTimeUnit != query.OpsTimeAll && p.OpsPagination.SelectedBucket == prevBucketKey {
@@ -475,7 +494,9 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 						if b.Key == prevBucketKey && i+1 < len(newView.Buckets) {
 							p.OpsPagination.SelectedBucket = newView.Buckets[i+1].Key
 							p.OpsPagination.Page = 1
-							p.OpList.ScrollTo(0, s.Start)
+							if p.opTableEl != nil {
+								p.opTableEl.Rows.ScrollTo(0, s.Start)
+							}
 							break
 						}
 					}
@@ -487,14 +508,21 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 			if opIdx >= 0 && opIdx < len(p.Operations) {
 				op := p.Operations[opIdx]
 				p.SelectedOpID = op.ID
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set(op.ID)
+				}
 				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
 					a.loadOpShow(p, opID, op.ID)
 				}
 			} else {
 				p.SelectedOpID = ""
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set("")
+				}
 				p.OpSelectedRow = -1
 				p.OpShowText = ""
 			}
+			p.bumpData()
 		})
 	})
 }
@@ -519,6 +547,7 @@ func (a *App) loadAllOperations(p *ProjectUIState) {
 	p.OpsPagination.FailedKind = query.OpsLoadNone
 	p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
 	p.OpsPagination.LoadErr = ""
+	p.bumpData()
 
 	a.goBG(func() {
 		ops, err := client.OpLog(ctx, opID, 0)
@@ -532,6 +561,7 @@ func (a *App) loadAllOperations(p *ProjectUIState) {
 				p.OpsPagination.LoadErr = err.Error()
 				p.OpsPagination.FailedKind = query.OpsLoadAll
 				p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
+				p.bumpData()
 				return
 			}
 			p.Operations = ops
@@ -546,14 +576,21 @@ func (a *App) loadAllOperations(p *ProjectUIState) {
 			if opIdx >= 0 && opIdx < len(p.Operations) {
 				op := p.Operations[opIdx]
 				p.SelectedOpID = op.ID
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set(op.ID)
+				}
 				if p.ActiveView == ViewOperations && (op.ID != prevSelected || (p.OpShowText == "" && !p.OpShowLoading)) {
 					a.loadOpShow(p, opID, op.ID)
 				}
 			} else {
 				p.SelectedOpID = ""
+				if p.SelectedOpIDSig != nil {
+					p.SelectedOpIDSig.Set("")
+				}
 				p.OpSelectedRow = -1
 				p.OpShowText = ""
 			}
+			p.bumpData()
 		})
 	})
 }
@@ -566,6 +603,7 @@ func (a *App) loadOpShow(p *ProjectUIState, opID, targetOpID string) {
 	gen := p.OpShowGen
 	p.OpShowLoading = true
 	p.OpShowErr = ""
+	p.bumpData()
 	client := p.Project.Client
 	ctx := p.bgContext()
 
@@ -579,9 +617,10 @@ func (a *App) loadOpShow(p *ProjectUIState, opID, targetOpID string) {
 			if err != nil {
 				p.OpShowErr = err.Error()
 				p.OpShowText = ""
-				return
+			} else {
+				p.OpShowText = out
 			}
-			p.OpShowText = out
+			p.bumpData()
 		})
 	})
 }

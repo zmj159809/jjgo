@@ -14,8 +14,11 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 		return
 	}
 	if commitID != "" {
-		p.ActiveView = ViewLog
+		p.setActiveViewValue(ViewLog)
 		p.ReviewFilter = ""
+		if p.ReviewFilterSig != nil {
+			p.ReviewFilterSig.Set("")
+		}
 		for i, r := range p.Revisions {
 			if r.CommitID == commitID {
 				a.onSelectLogRevision(p, i, r)
@@ -24,24 +27,26 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 		}
 	}
 	if revsetFallback != "" {
-		p.ActiveView = ViewLog
+		p.setActiveViewValue(ViewLog)
 		p.RevsetPreset = ""
 		p.TrackedGraphBookmarks = nil
 		p.RevsetQuery = revsetFallback
 		p.LogSearchText, p.LogSearchRegex = revsetFallback, false
 		p.SelectedCommitID = commitID
+		p.syncLogSignals()
+		p.bumpData()
 		a.RefreshLogOnly(p)
 	}
 }
 
 func (a *App) openDescribeDialog(p *ProjectUIState, rev jj.Revision) {
-	a.describeDlg = DescribeDialogState{
+	a.setDescribeDialog(DescribeDialogState{
 		Open:      true,
 		ProjectID: p.ID,
 		CommitID:  rev.CommitID,
 		ChangeID:  rev.DisplayChangeID(),
 		Message:   strings.TrimRight(rev.Description, "\r\n"),
-	}
+	})
 }
 
 func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
@@ -53,7 +58,7 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 		summary = a.tr.T("log.no_description")
 	}
 	target := fmt.Sprintf("%s — %s", rev.DisplayChangeID(), summary)
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.abandon_title"),
@@ -68,7 +73,7 @@ func (a *App) promptAbandon(p *ProjectUIState, rev jj.Revision) {
 				return client.Abandon(ctx, rev.CommitID)
 			})
 		},
-	}
+	})
 }
 
 func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string) {
@@ -85,7 +90,7 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 		affected = []string{filePath}
 		paths = []string{filePath}
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          title,
@@ -100,14 +105,14 @@ func (a *App) promptRestore(p *ProjectUIState, rev jj.Revision, filePath string)
 				return client.Restore(ctx, rev.CommitID, paths...)
 			})
 		},
-	}
+	})
 }
 
 func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
 	if p == nil {
 		return
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.bookmark_delete_title"),
@@ -122,14 +127,14 @@ func (a *App) promptBookmarkDelete(p *ProjectUIState, bm jj.Bookmark) {
 				return client.BookmarkDelete(ctx, bm.Name)
 			})
 		},
-	}
+	})
 }
 
 func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
 	if p == nil {
 		return
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.danger.bookmark_forget_title"),
@@ -144,7 +149,7 @@ func (a *App) promptBookmarkForget(p *ProjectUIState, bm jj.Bookmark) {
 				return client.BookmarkForget(ctx, bm.Name, false)
 			})
 		},
-	}
+	})
 }
 
 func (a *App) promptParallelize(p *ProjectUIState) {
@@ -170,7 +175,7 @@ func (a *App) promptParallelize(p *ProjectUIState) {
 	for i, id := range ids {
 		labels[i] = p.revisionLabel(id)
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.parallelize.title"),
@@ -181,7 +186,7 @@ func (a *App) promptParallelize(p *ProjectUIState) {
 			p.LogSelection.Clear()
 			a.execParallelize(p, ids)
 		},
-	}
+	})
 }
 
 func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
@@ -200,7 +205,7 @@ func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
 	}
 	expected := p.OpID
 	stale := a.tr.T("ops.stale")
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open: true, Title: a.tr.T(title), Message: a.tr.T(message),
 		Affected:       []string{fmt.Sprintf("%s — %s", op.ShortID(), op.Description)},
 		CommandPreview: jj.FormatCommandPreview(args...),
@@ -224,7 +229,7 @@ func (a *App) promptOpAction(p *ProjectUIState, op jj.Operation, revert bool) {
 				return apply(client, ctx, op.ID)
 			})
 		},
-	}
+	})
 }
 
 func (a *App) promptOpAbandon(p *ProjectUIState, op jj.Operation) {
@@ -310,7 +315,7 @@ func (a *App) promptOpAbandonTarget(
 	}
 	expected := p.OpID
 	stale := a.tr.T("ops.stale")
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T(titleKey),
@@ -374,5 +379,5 @@ func (a *App) promptOpAbandonTarget(
 				}
 			})
 		},
-	}
+	})
 }

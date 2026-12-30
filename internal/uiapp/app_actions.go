@@ -363,18 +363,25 @@ func (a *App) applyWCRestoreUndoFast(p *ProjectUIState, plan *undoRedoPlan, out 
 	a.mergeSyncedOperations(p, out.syncRes)
 	p.WCFiles = out.syncRes.WCFiles
 	p.WCFileTreeData = buildFileTree(out.syncRes.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(out.syncRes.WCFiles)
 
 	if out.targetFile == "" {
 		p.WCSelectedFile = ""
+		if p.WCSelectedFileSig != nil {
+			p.WCSelectedFileSig.Set("")
+		}
 		p.WCFileSelectedRow = -1
 		p.clearLoadedDiff()
 		p.Preview.resetContent()
+		p.bumpData()
 		return
 	}
 	p.WCSelectedFile = out.targetFile
-	a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, out.targetFile)
+	if p.WCSelectedFileSig != nil {
+		p.WCSelectedFileSig.Set(out.targetFile)
+	}
+	p.bumpData()
 	if !plan.wantSplitModel || p.Preview.Mode != PreviewDiff || p.DiffLayout != editor.DiffSplit {
 		a.ensureWorkingCopyDiffSelected(p, out.syncRes.WorkingCopy.CommitID)
 		return

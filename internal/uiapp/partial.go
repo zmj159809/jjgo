@@ -24,6 +24,22 @@ type partialDialog struct {
 	changes   []jj.PartialChange
 	canSquash bool
 	excerpts  []string
+	openSig   *ui.Signal[bool]
+	revSig    *ui.Signal[uint64]
+	msgSig    *ui.Signal[string]
+}
+
+func (a *App) ensurePartialDialogSignals() {
+	d := &a.partialDlg
+	ensureSignal(&d.openSig, d.open)
+	ensureSignal(&d.revSig, 0)
+	ensureSignal(&d.msgSig, d.change.Message)
+}
+
+func (a *App) closePartialDialog() {
+	a.ensurePartialDialogSignals()
+	a.partialDlg.open = false
+	a.partialDlg.openSig.Set(false)
 }
 
 func partialRevision(p *ProjectUIState, rev, path string) *jj.Revision {
@@ -67,7 +83,13 @@ func (a *App) openPartialDialog(p *ProjectUIState, commitID, path string) {
 	for i, hunk := range patch.Hunks {
 		dlg.excerpts[i] = partialHunkExcerpt(hunk)
 	}
+	a.ensurePartialDialogSignals()
+	openSig, revSig, msgSig := a.partialDlg.openSig, a.partialDlg.revSig, a.partialDlg.msgSig
+	dlg.openSig, dlg.revSig, dlg.msgSig = openSig, revSig, msgSig
 	a.partialDlg = dlg
+	msgSig.Set(dlg.change.Message)
+	revSig.Set(revSig.Peek() + 1)
+	openSig.Set(true)
 }
 
 func clonePartialChange(change jj.PartialChange) jj.PartialChange {
@@ -287,6 +309,7 @@ func (a *App) setWCFileChecked(p *ProjectUIState, path string, checked bool) {
 	}
 	a.deletePartialSelection(p.ID, path)
 	*p.wcCheckPtr(path) = checked
+	p.bumpData()
 }
 
 func (a *App) setWCDirChecked(p *ProjectUIState, dir string, checked bool) {
@@ -297,6 +320,7 @@ func (a *App) setWCDirChecked(p *ProjectUIState, dir string, checked bool) {
 		a.deletePartialSelection(p.ID, path)
 	}
 	p.setWCDirChecked(dir, checked)
+	p.bumpData()
 }
 
 func (a *App) setAllWCChecked(p *ProjectUIState, checked bool) {
@@ -307,6 +331,7 @@ func (a *App) setAllWCChecked(p *ProjectUIState, checked bool) {
 		a.deletePartialSelection(p.ID, f.Path)
 	}
 	p.setAllWCChecked(checked)
+	p.bumpData()
 }
 
 func (a *App) openPartialBatchDialog(p *ProjectUIState) {
@@ -336,12 +361,18 @@ func (a *App) openPartialBatchDialog(p *ProjectUIState) {
 		parent := p.findRevisionByCommitID(rev.Parents[0])
 		canSquash = parent == nil || !parent.Immutable
 	}
-	a.partialDlg = partialDialog{open: true, batch: true, projectID: p.ID, changes: changes, canSquash: canSquash}
+	a.ensurePartialDialogSignals()
+	openSig, revSig, msgSig := a.partialDlg.openSig, a.partialDlg.revSig, a.partialDlg.msgSig
+	a.partialDlg = partialDialog{open: true, batch: true, projectID: p.ID, changes: changes, canSquash: canSquash, openSig: openSig, revSig: revSig, msgSig: msgSig}
+	msgSig.Set("")
+	revSig.Set(revSig.Peek() + 1)
+	openSig.Set(true)
 }
 
 func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) {
 	if !partialFileHasSelection(change) {
 		a.deletePartialSelection(p.ID, change.Path)
+		p.bumpData()
 		return
 	}
 	if a.partialSelections == nil {
@@ -351,6 +382,7 @@ func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) 
 		a.partialSelections[p.ID] = make(map[string]jj.PartialChange)
 	}
 	a.partialSelections[p.ID][change.Path] = clonePartialChange(change)
+	p.bumpData()
 }
 
 func (a *App) partialSelectionCount(projectID string) int {
@@ -371,7 +403,11 @@ func (a *App) partialSelectionCount(projectID string) int {
 func (a *App) clearPartialSelections(projectID string) {
 	delete(a.partialSelections, projectID)
 	if a.partialDlg.projectID == projectID {
-		a.partialDlg = partialDialog{}
+		a.ensurePartialDialogSignals()
+		openSig, revSig, msgSig := a.partialDlg.openSig, a.partialDlg.revSig, a.partialDlg.msgSig
+		a.partialDlg = partialDialog{openSig: openSig, revSig: revSig, msgSig: msgSig}
+		openSig.Set(false)
+		revSig.Set(revSig.Peek() + 1)
 	}
 }
 
@@ -489,99 +525,172 @@ func partialHunkExcerpt(hunk editor.PatchHunk) string {
 }
 
 func (a *App) renderPartialDialog() {
-	c := ui.Current()
+	a.ensurePartialDialogSignals()
 	s := &a.partialDlg
-	if !s.open {
-		return
-	}
-	p := a.dialogProject(s.projectID, &s.open)
-	if p == nil {
-		return
-	}
-	t := c.Theme()
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("partial-diff"), &s.open, uikit.DialogOptions{
+	c := ui.Current()
+	ui.Watch(s.openSig.Get, func(open, _ bool) {
+		a.partialDlg.open = open
+	})
+	ui.Watch(s.msgSig.Get, func(msg, _ string) {
+		a.partialDlg.change.Message = msg
+	})
+
+	uikit.Dialog(s.openSig, uikit.DialogOptions{
 		Label: a.tr.T("partial.title"),
 	}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(710)
-		uikit.Text(a.tr.T("partial.title")).Bold()
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if s.batch {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.ScrollView().Key("partial-batch-list").Style(style.Width(style.Fill), style.MaxHeight(285), style.Gap(t.Space(1))).Children(func() {
-				for i, change := range s.changes {
-					uikit.Text(c.Key(fmt.Sprintf("partial-batch-%d", i)), change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-				}
-			})
-		} else {
-			uikit.Text(s.change.Path).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.ScrollView().Key("partial-hunks").Style(style.Width(style.Fill), style.MaxHeight(285), style.Gap(t.Space(1))).Children(func() {
-				for i, hunk := range s.change.Patch.Hunks {
-					// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Column().Key(fmt.Sprintf("partial-hunk-%d", i)).Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(2), style.BorderWidth(1), style.BorderColor(style.Palette.Border)).Children(func() {
-						label := a.tr.Tf("partial.range", hunk.OldStart, hunk.NewStart)
-						hunkState := partialHunkCheckState(s.change, i)
-						// TODO(mygo 1.0): ui.CheckboxState takes a signal in 1.0, not a pointer: keep hunkState in a *ui.Signal and pass it
-						ui.CheckboxState(&hunkState, label).Key(fmt.Sprintf("partial-hunk-chk-%d", i)).
-							OnChange(func() { setPartialHunkSelected(&s.change, i, hunkState == ui.CheckOn) })
-						hunkAll := i < len(s.change.Selected) && s.change.Selected[i]
-						for j, line := range hunk.Lines {
-							if !isChangedPatchLine(line) {
-								continue
-							}
-							lineOn := hunkAll || (i < len(s.change.SelectedLines) && j < len(s.change.SelectedLines[i]) && s.change.SelectedLines[i][j])
-							clr := a.theme.Added
-							if strings.HasPrefix(line, "-") {
-								clr = a.theme.Deleted
-							}
-							// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							// TODO(mygo 1.0): .PaddingStart(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.PaddingStart(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Row().Key(fmt.Sprintf("partial-line-row-%d-%d", i, j)).Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.PaddingStart(t.Space(2)), style.Align(style.Center)).Children(func() {
-								uikit.Checkbox(c.Key(fmt.Sprintf("partial-line-%d-%d", i, j)), &lineOn, "").
-									OnChange(func() { togglePartialLine(&s.change, i, j) })
-								uikit.Text(truncateRunes(line, 180)).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(clr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-							})
-						}
-					})
-				}
-			})
-			if selectedLines := partialSelectedLineCount(s.change); selectedLines > 0 {
-				uikit.Text(a.tr.Tf("partial.line_count", selectedLines)).TextColor(style.Palette.TextMuted)
+		panel.Key("partial-diff").Style(style.Width(710))
+		uikit.Text(a.tr.T("partial.title")).Style(style.FontWeight(style.Bold))
+
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			p := a.dialogProjectForOpen(s.projectID, s.openSig)
+			if p == nil {
+				return
 			}
-			uikit.TextBox(c.Key("partial-message"), &s.change.Message, uikit.TextBoxOptions{}).
-				FillWidth().Placeholder(a.tr.T("partial.message"))
-		}
-		stale := false
-		if s.batch {
-			for _, change := range s.changes {
-				stale = stale || p.OpID != change.OpID
-			}
-		} else {
-			stale = p.OpID != s.change.OpID
-		}
-		if stale {
-			uikit.Text(a.tr.T("partial.stale")).TextColor(style.Palette.Danger)
-		}
-		disabled := stale || p.Loading || (!s.batch && !partialFileHasSelection(s.change)) || (s.batch && len(s.changes) == 0)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.End), style.Gap(t.Space(1))).Children(func() {
-			uikit.Button(c.Key("partial-cancel"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).
-				OnClick(func() { s.open = false })
-			if !s.batch {
-				uikit.Button(c.Key("partial-add"), a.tr.T("partial.add_to_selection"), uikit.ButtonSecondary).
-					Disabled(p.Loading || !partialFileHasSelection(s.change)).OnClick(func() {
-					a.rememberPartialChange(p, s.change)
-					s.open = false
+			if s.batch {
+				ui.ScrollView().Key("partial-batch-list").Style(
+					style.Width(style.Fill),
+					style.MaxHeight(285),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
+					for i, change := range s.changes {
+						uikit.Text(change.Path).
+							Key(fmt.Sprintf("partial-batch-%d", i)).
+							Style(style.Font(func() string { return a.currentTheme().MonoFont.Family }), style.SingleLine(true), style.Ellipsis("…"))
+					}
 				})
+			} else {
+				uikit.Text(s.change.Path).Style(
+					style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					style.SingleLine(true),
+					style.Ellipsis("…"),
+				)
+				ui.ScrollView().Key("partial-hunks").Style(
+					style.Width(style.Fill),
+					style.MaxHeight(285),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
+					for i, hunk := range s.change.Patch.Hunks {
+						hunkIdx := i
+						h := hunk
+						ui.Column().Key(fmt.Sprintf("partial-hunk-%d", hunkIdx)).Style(
+							style.Width(style.Fill),
+							style.Gap(2),
+							style.BorderWidth(1),
+							style.BorderColor(style.Palette.Border),
+							style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(1)) }),
+						).Children(func() {
+							label := a.tr.Tf("partial.range", h.OldStart, h.NewStart)
+							hunkSig := ui.NewSignal(partialHunkCheckState(s.change, hunkIdx))
+							first := true
+							ui.Watch(hunkSig.Get, func(val, _ ui.CheckState) {
+								if first {
+									first = false
+									return
+								}
+								setPartialHunkSelected(&s.change, hunkIdx, val == ui.CheckOn)
+								s.revSig.Set(s.revSig.Peek() + 1)
+							})
+							ui.CheckboxState(hunkSig, label).Key(fmt.Sprintf("partial-hunk-chk-%d", hunkIdx))
+
+							hunkAll := hunkIdx < len(s.change.Selected) && s.change.Selected[hunkIdx]
+							for j, line := range h.Lines {
+								if !isChangedPatchLine(line) {
+									continue
+								}
+								lineIdx := j
+								ln := line
+								lineOn := hunkAll || (hunkIdx < len(s.change.SelectedLines) && lineIdx < len(s.change.SelectedLines[hunkIdx]) && s.change.SelectedLines[hunkIdx][lineIdx])
+								isDel := strings.HasPrefix(ln, "-")
+								ui.Row().Key(fmt.Sprintf("partial-line-row-%d-%d", hunkIdx, lineIdx)).Style(
+									style.Width(style.Fill),
+									style.Align(style.Center),
+									style.Dynamic(func() style.Attr {
+										t := c.Theme()
+										return style.Of(style.Gap(t.Space(1)), style.PaddingStart(t.Space(2)))
+									}),
+								).Children(func() {
+									lineSig := ui.NewSignal(lineOn)
+									firstLine := true
+									ui.Watch(lineSig.Get, func(_, _ bool) {
+										if firstLine {
+											firstLine = false
+											return
+										}
+										togglePartialLine(&s.change, hunkIdx, lineIdx)
+										s.revSig.Set(s.revSig.Peek() + 1)
+									})
+									uikit.Checkbox(lineSig, "").Key(fmt.Sprintf("partial-line-%d-%d", hunkIdx, lineIdx))
+									uikit.Text(truncateRunes(ln, 180)).Style(
+										style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+										style.FontSize(12),
+										style.SingleLine(true),
+										style.Ellipsis("…"),
+										style.Grow(1),
+										style.MinWidth(0),
+										style.TextColor(func() style.Color {
+											if isDel {
+												return a.currentTheme().Deleted
+											}
+											return a.currentTheme().Added
+										}),
+									)
+								})
+							}
+						})
+					}
+				})
+				if selectedLines := partialSelectedLineCount(s.change); selectedLines > 0 {
+					uikit.Text(a.tr.Tf("partial.line_count", selectedLines)).Style(style.TextColor(style.Palette.TextMuted))
+				}
 			}
-			uikit.Button(c.Key("partial-restore"), a.tr.T("partial.restore"), uikit.ButtonOutline).
-				Disabled(disabled).OnClick(func() { a.execPartialDialog(p, jj.PartialRestore) })
-			uikit.Button(c.Key("partial-squash"), a.tr.T("partial.squash"), uikit.ButtonOutline).
-				Disabled(disabled || !s.canSquash).OnClick(func() { a.execPartialDialog(p, jj.PartialSquash) })
-			uikit.Button(c.Key("partial-split"), a.tr.T("partial.split"), uikit.ButtonPrimary).
-				Disabled(disabled).OnClick(func() { a.execPartialDialog(p, jj.PartialSplit) })
+			stale := false
+			if s.batch {
+				for _, change := range s.changes {
+					stale = stale || p.OpID != change.OpID
+				}
+			} else {
+				stale = p.OpID != s.change.OpID
+			}
+			if stale {
+				uikit.Text(a.tr.T("partial.stale")).Style(style.TextColor(style.Palette.Danger))
+			}
+			disabled := stale || p.Loading || (!s.batch && !partialFileHasSelection(s.change)) || (s.batch && len(s.changes) == 0)
+			if !s.batch {
+				uikit.TextInput(s.msgSig).Key("partial-message").
+					Placeholder(a.tr.T("partial.message")).
+					Style(style.Width(style.Fill))
+			}
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.Wrap(true),
+				style.Justify(style.End),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
+				uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).
+					Key("partial-cancel").
+					OnClick(func() { a.closePartialDialog() })
+				if !s.batch {
+					uikit.Button(a.tr.T("partial.add_to_selection"), uikit.ButtonSecondary).
+						Key("partial-add").
+						Disabled(p.Loading || !partialFileHasSelection(s.change)).
+						OnClick(func() {
+							a.rememberPartialChange(p, s.change)
+							a.closePartialDialog()
+						})
+				}
+				uikit.Button(a.tr.T("partial.restore"), uikit.ButtonOutline).
+					Key("partial-restore").
+					Disabled(disabled).
+					OnClick(func() { a.execPartialDialog(p, jj.PartialRestore) })
+				uikit.Button(a.tr.T("partial.squash"), uikit.ButtonOutline).
+					Key("partial-squash").
+					Disabled(disabled || !s.canSquash).
+					OnClick(func() { a.execPartialDialog(p, jj.PartialSquash) })
+				uikit.Button(a.tr.T("partial.split"), uikit.ButtonPrimary).
+					Key("partial-split").
+					Disabled(disabled).
+					OnClick(func() { a.execPartialDialog(p, jj.PartialSplit) })
+			})
 		})
 	})
 }
@@ -641,7 +750,7 @@ func (a *App) execPartialDialog(p *ProjectUIState, action jj.PartialAction) {
 			changes[i].Message = s.change.Message
 		}
 	}
-	s.open = false
+	a.closePartialDialog()
 	toast := "toast.restored"
 	switch action {
 	case jj.PartialSplit:
@@ -730,6 +839,7 @@ func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, 
 		*p.wcCheckPtr(path) = false
 		a.rememberPartialChange(p, ch)
 	}
+	p.bumpData()
 }
 
 // requestRevertSplitChunk 响应双栏 Diff 中 >> 单块还原按钮。
@@ -763,7 +873,7 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch di
 	if lineRange != "" {
 		affected = fmt.Sprintf("%s (%s)", path, lineRange)
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("diff.revert_chunk_title"),
@@ -772,13 +882,13 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch di
 		DontAskLabel:   a.tr.T("diff.revert_chunk_dont_ask"),
 		DontAskChecked: false,
 		OnConfirm: func() {
-			if a.confirmDlg.DontAskChecked {
+			if a.confirmDlg.dontAskSig != nil && a.confirmDlg.dontAskSig.Peek() {
 				a.cfg.SkipChunkRevertConfirm = true
 				a.saveConfigQuietly()
 			}
 			a.execRevertSplitChunk(p, change, oldRange)
 		},
-	}
+	})
 }
 
 func formatSplitChunkLineRange(m diffmodel.Model, ch diffmodel.Chunk) string {
@@ -920,26 +1030,33 @@ func (a *App) removeOptimisticCleanWCFile(p *ProjectUIState, path string) {
 	}
 	p.WCFiles = nextFiles
 	p.WCFileTreeData = buildFileTree(nextFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(nextFiles)
 	if len(nextFiles) == 0 {
 		p.WCSelectedFile = ""
+		if p.WCSelectedFileSig != nil {
+			p.WCSelectedFileSig.Set("")
+		}
 		p.WCFileSelectedRow = -1
 		p.clearLoadedDiff()
 		p.Preview.resetContent()
+		p.bumpData()
 		return
 	}
 	if p.WCSelectedFile == path {
 		nextIdx := min(max(0, removedIdx), len(nextFiles)-1)
 		target := nextFiles[nextIdx].Path
 		p.WCSelectedFile = target
-		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, target)
+		if p.WCSelectedFileSig != nil {
+			p.WCSelectedFileSig.Set(target)
+		}
 		if p.WorkingCopy != nil {
 			a.loadRevisionPreview(p, p.WorkingCopy.CommitID, target, false)
 		}
-	} else {
-		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
+	} else if p.WCSelectedFileSig != nil {
+		p.WCSelectedFileSig.Set(p.WCSelectedFile)
 	}
+	p.bumpData()
 }
 
 func (a *App) enqueueChunkRevert(p *ProjectUIState, change jj.PartialChange, expectedDisk, targetDisk string) {
@@ -1075,8 +1192,9 @@ func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopyS
 	a.mergeSyncedOperations(p, res)
 	p.WCFiles = res.WCFiles
 	p.WCFileTreeData = buildFileTree(res.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(res.WCFiles)
+	p.bumpData()
 
 	// 4. 在工作副本视图中保留已就绪的双栏 Diff（仅刷新键与归属）或回退重选。
 	a.syncWCActiveDiffAfterRevert(p, res)
@@ -1169,7 +1287,9 @@ func (a *App) syncWCActiveDiffAfterRevert(p *ProjectUIState, res workspace.Worki
 	}
 	if inWC && !p.DiffLoading && p.DiffResult != nil && p.DiffResult.Path == p.WCSelectedFile &&
 		p.SplitDiff.ready() && p.SplitDiff.model.FilePath == p.WCSelectedFile {
-		a.selectOutlinePath(&p.WCFileTree, &p.WCFileSelectedRow, p.WCSelectedFile)
+		if p.WCSelectedFileSig != nil {
+			p.WCSelectedFileSig.Set(p.WCSelectedFile)
+		}
 		p.diffLoadedKey = diffLoadKey{
 			opID:             res.OpID,
 			afterRev:         res.WorkingCopy.CommitID,
@@ -1181,6 +1301,7 @@ func (a *App) syncWCActiveDiffAfterRevert(p *ProjectUIState, res workspace.Worki
 		if p.DiffAnnotations.shown {
 			a.refreshDiffAnnotationsSilent(p)
 		}
+		p.bumpData()
 		return
 	}
 	a.ensureWorkingCopyDiffSelected(p, res.WorkingCopy.CommitID)

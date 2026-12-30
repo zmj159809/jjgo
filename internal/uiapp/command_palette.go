@@ -12,31 +12,45 @@ import (
 	"jjgo/internal/uikit/command"
 )
 
+func (a *App) setCmdPaletteOpen(open bool) {
+	sig := ensureSignal(&a.cmdPaletteOpenSig, false)
+	a.cmdPaletteOpen = open
+	sig.Set(open)
+}
+
 func (a *App) openCommandPalette() {
-	a.cmdPaletteOpen = true
-	a.cmdPaletteState.Query = ""
+	if a.cmdPaletteState == nil {
+		a.cmdPaletteState = command.NewState()
+	}
+	a.cmdPaletteState.Query.Set("")
 	a.cmdPaletteState.Focus()
+	a.setCmdPaletteOpen(true)
 }
 
 func (a *App) renderCommandPalette() {
-	c := ui.Current()
-	var items []command.Item
-	if a.cmdPaletteOpen {
-		items = a.buildCommandItems(a.activeProject())
+	openSig := ensureSignal(&a.cmdPaletteOpenSig, a.cmdPaletteOpen)
+	if a.cmdPaletteState == nil {
+		a.cmdPaletteState = command.NewState()
 	}
+	ui.Watch(openSig.Get, func(open, _ bool) { a.cmdPaletteOpen = open })
+
+	items := ui.NewMemoFunc(func() []command.Item {
+		if !openSig.Get() {
+			return nil
+		}
+		return a.buildCommandItems(a.activeProjectReactive())
+	}, nil)
 	title := a.tr.T("palette.title")
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 	command.CommandDialog(
-		c.Key("global-command-palette"),
-		&a.cmdPaletteOpen,
-		&a.cmdPaletteState,
+		openSig,
+		a.cmdPaletteState,
 		items,
 		command.Options{
 			SearchLabel: title,
 			Placeholder: a.tr.T("palette.placeholder"),
 			OnActivate: func(id string) {
-				a.cmdPaletteOpen = false
+				a.setCmdPaletteOpen(false)
 				a.executeCommandID(id)
 			},
 		},
@@ -187,7 +201,7 @@ func (a *App) executeCommandID(id string) {
 	case id == "repo:open":
 		a.promptOpenDirectory()
 	case id == "repo:github":
-		a.importUI.open = true
+		a.openGitHubImportDialog()
 	case id == "repo:init":
 		a.initRepoInDirectory()
 	case strings.HasPrefix(id, "switch-proj:"):
@@ -219,8 +233,7 @@ func (a *App) executeCommandID(id string) {
 	case id == "jj:refresh" && p != nil && !p.Loading:
 		a.RefreshProject(p, true)
 	case id == "jj:doctor" && p != nil:
-		p.DoctorUI.Open = true
-		a.checkDoctor(p)
+		a.openDoctorDialog(p)
 	case id == "jj:remotes" && p != nil:
 		a.openRemotesDialog(p)
 	case strings.HasPrefix(id, "bm:") && p != nil && !p.Loading:

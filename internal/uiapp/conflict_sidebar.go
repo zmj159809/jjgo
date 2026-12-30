@@ -135,7 +135,7 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 
 	// 4. 构建文件树、默认展开目录并汇总各目录的冲突/已解决计数。
 	tree := buildFileTree(changed)
-	openAllTreeDirs(&s.fileTree, tree)
+	openAllTreeDirs(ensureSet(&s.fileTreeOpen), tree)
 	dirCounts := countConflictDirStatuses(items, len(tree.dirs))
 
 	// 5. 写入缓存副本并标记侧栏需要重新同步选中行。
@@ -268,50 +268,73 @@ func (s *conflictUIState) conflictActiveFileAllDone() bool {
 func (a *App) renderConflictSidebar(p *ProjectUIState) {
 	c := ui.Current()
 	s := &p.ConflictUI
-	t := c.Theme()
-	cache := s.ensureConflictSidebarCache()
-	counts := cache.counts
-	selectedPath := s.selectedConflictPath()
-	activeAllDone := s.conflictActiveFileAllDone()
-	filtered := strings.TrimSpace(s.fileFilter) != "" || s.fileStatusFilter != conflictFilterAll
+	s.ensureSignals()
+	ui.Watch(s.fileFilterSig.Get, func(val, prev string) {
+		if val == prev {
+			return
+		}
+		s.fileFilter = val
+		s.sidebarSyncPending = true
+		s.bump()
+	})
 
-	headerLabel := a.tr.Tf("conflict.filesHeader", counts.all)
-	if filtered {
-		headerLabel = a.tr.Tf("conflict.filesHeaderFiltered", counts.matched, counts.all)
-	}
-
-	selectItem := func(info conflictSidebarItem) {
-		a.selectConflictSidebarItem(p, info)
-	}
-
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-sidebar").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(panelRadius), style.Overflow(style.Clip)).Children(func() {
-		// 1. 渲染侧栏标题与文件树/平铺视图切换按钮。
-		a.renderConflictSidebarHeader(s, headerLabel)
-		// 2. 渲染搜索框与状态筛选按钮组。
-		a.renderConflictSidebarFilters(s, counts)
+	ui.Column().Key("conflict-sidebar").Style(
+		style.Width(style.Fill),
+		style.Height(style.Fill),
+		style.Background(style.Palette.Surface),
+		style.BorderWidth(1),
+		style.Radius(panelRadius),
+		style.Overflow(style.Clip),
+		style.Dynamic(func() style.Attr { return style.BorderColor(a.currentTheme().SubtleBorder) }),
+	).Children(func() {
+		// 1. 渲染侧栏标题与筛选框（输入框保持挂载避免键入时失焦）。
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			cache := s.ensureConflictSidebarCache()
+			counts := cache.counts
+			filtered := strings.TrimSpace(s.fileFilter) != "" || s.fileStatusFilter != conflictFilterAll
+			headerLabel := a.tr.Tf("conflict.filesHeader", counts.all)
+			if filtered {
+				headerLabel = a.tr.Tf("conflict.filesHeaderFiltered", counts.matched, counts.all)
+			}
+			a.renderConflictSidebarHeader(s, headerLabel)
+		})
+		a.renderConflictSidebarFilters(s)
 
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 
-		// 3. 空状态显示提示；否则按当前视图模式渲染文件树或平铺列表。
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(cache.items) == 0 {
-			emptyKey := "conflict.filterEmpty"
-			if s.fileStatusFilter == conflictFilterResolved && counts.resolved == 0 {
-				emptyKey = "conflict.noResolved"
+		// 2. 空状态显示提示；否则按当前视图模式渲染文件树或平铺列表。
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			cache := s.ensureConflictSidebarCache()
+			counts := cache.counts
+			selectedPath := s.selectedConflictPath()
+			activeAllDone := s.conflictActiveFileAllDone()
+			selectItem := func(info conflictSidebarItem) {
+				a.selectConflictSidebarItem(p, info)
 			}
-			// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("conflict-sidebar-empty").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Padding(t.Space(3))).Children(func() {
-				uikit.Text(a.tr.T(emptyKey)).FontSize(12).TextColor(style.Palette.TextMuted)
-			})
-			return
-		}
+			if len(cache.items) == 0 {
+				emptyKey := "conflict.filterEmpty"
+				if s.fileStatusFilter == conflictFilterResolved && counts.resolved == 0 {
+					emptyKey = "conflict.noResolved"
+				}
+				ui.Column().Key("conflict-sidebar-empty").Style(
+					style.Width(style.Fill),
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(3)) }),
+				).Children(func() {
+					uikit.Text(a.tr.T(emptyKey)).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+				})
+				return
+			}
 
-		if s.fileViewMode == conflictFileViewTree {
-			a.renderConflictFileTree(s, cache, selectedPath, activeAllDone, selectItem)
-		} else {
-			a.renderConflictFileFlat(s, cache, selectedPath, activeAllDone, selectItem)
-		}
+			if s.fileViewMode == conflictFileViewTree {
+				a.renderConflictFileTree(s, cache, selectedPath, activeAllDone, selectItem)
+			} else {
+				a.renderConflictFileFlat(s, cache, selectedPath, activeAllDone, selectItem)
+			}
+		})
 	})
 }
 
@@ -319,11 +342,13 @@ func (a *App) selectConflictSidebarItem(p *ProjectUIState, info conflictSidebarI
 	s := &p.ConflictUI
 	if s.busy {
 		s.sidebarSyncPending = true
+		s.bump()
 		return
 	}
 	if info.resolved {
 		s.notice = a.tr.Tf("conflict.resolvedNotice", info.path)
 		s.sidebarSyncPending = true
+		s.bump()
 		return
 	}
 	if info.fileIndex < 0 || info.fileIndex == s.selected {
@@ -333,103 +358,134 @@ func (a *App) selectConflictSidebarItem(p *ProjectUIState, info conflictSidebarI
 	a.loadConflictFile(p, info.fileIndex)
 	if !s.fileLoading && s.selected == prev {
 		s.sidebarSyncPending = true
+		s.bump()
 	}
 }
 
 func (a *App) renderConflictSidebarHeader(s *conflictUIState, headerLabel string) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("conflict-sidebar-header").Style(style.Width(style.Fill), style.Padding(t.Space(1.25), t.Space(2)), style.Gap(t.Space(1)), style.Align(style.Center), style.Background(style.Palette.
-		Background)).Children(func() {
-		uikit.Text(headerLabel).Bold().FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+	ui.Row().Key("conflict-sidebar-header").Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Background(style.Palette.Background),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Gap(t.Space(1)))
+		}),
+	).Children(func() {
+		uikit.Text(headerLabel).Style(style.FontWeight(style.Bold), style.FontSize(12), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 		modeBtn := func(key, tipKey string, icon *ui.SVG, mode conflictFileViewMode) {
 			variant := uikit.ButtonGhost
 			if s.fileViewMode == mode {
 				variant = uikit.ButtonSecondary
 			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			btn := uikit.Button(c.Key(key), "", variant).
-				Size(24, 22).Padding(0).Center().Radius(4).
+			uikit.Button("", variant).
+				Key(key).
+				Style(style.Width(24), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
 				Label(a.tr.T(tipKey)).
 				Tooltip(a.tr.T(tipKey)).
 				Children(func() {
-					uikit.Icon(icon).Size(13, 13)
+					uikit.Icon(icon).Style(style.Width(13), style.Height(13))
+				}).
+				OnClick(func() {
+					if s.fileViewMode != mode {
+						s.fileViewMode = mode
+						s.sidebarSyncPending = true
+						s.bump()
+					}
 				})
-			if btn.Clicked() && s.fileViewMode != mode {
-				s.fileViewMode = mode
-				s.sidebarSyncPending = true
-			}
 		}
 		modeBtn("conflict-view-tree", "conflict.viewTree", icons.FolderTree(), conflictFileViewTree)
 		modeBtn("conflict-view-flat", "conflict.viewFlat", icons.List(), conflictFileViewFlat)
 	})
 }
 
-func (a *App) renderConflictSidebarFilters(s *conflictUIState, counts conflictSidebarCounts) {
+func (a *App) renderConflictSidebarFilters(s *conflictUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("conflict-sidebar-filters").Style(style.Width(style.Fill), style.Padding(t.Space(1), t.Space(2)), style.Gap(t.Space(1)), style.Background(style.Palette.
-		Background)).Children(func() {
-		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(0.75)), style.Align(style.Center)).Children(func() {
+	ui.Column().Key("conflict-sidebar-filters").Style(
+		style.Width(style.Fill),
+		style.Background(style.Palette.Background),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(style.Padding(t.Space(1), t.Space(2)), style.Gap(t.Space(1)))
+		}),
+	).Children(func() {
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.75)) }),
+		).Children(func() {
 			ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				uikit.TextBox(c.Key("conflict-filter-input"), &s.fileFilter, uikit.TextBoxOptions{
+				uikit.TextInput(s.fileFilterSig, uikit.TextInputOptions{
 					LeadingIcon: icons.Search(),
-				}).Bind(&s.filterHandle).
+				}).Key("conflict-filter-input").
+					Ref(&s.filterEl).
 					Label(a.tr.T("conflict.filterPlaceholder")).
 					Placeholder(a.tr.T("conflict.filterPlaceholder")).
-					FillWidth()
+					Style(style.Width(style.Fill))
 			})
-			if s.fileFilter != "" {
-				clearBtn := uikit.Button(c.Key("conflict-filter-clear"), "", uikit.ButtonGhost).
-					Size(22, 22).Padding(0).Center().Radius(4).
+			ui.Show(func() bool { return s.fileFilterSig.Get() != "" }, func() {
+				uikit.Button("", uikit.ButtonGhost).
+					Key("conflict-filter-clear").
+					Style(style.Width(22), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
 					Label(a.tr.T("conflict.clearFilter")).
 					Tooltip(a.tr.T("conflict.clearFilter")).
 					Children(func() {
-						uikit.Icon(icons.X()).Size(12, 12).TextColor(style.Palette.TextMuted)
-					})
-				if clearBtn.Clicked() {
-					s.fileFilter = ""
-					s.sidebarSyncPending = true
-				}
-			}
-		})
-		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("conflict-status-filters").Style(style.Width(style.Fill), style.Gap(t.Space(0.75)), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			for _, st := range []struct {
-				key    string
-				filter conflictFileStatusFilter
-				label  string
-			}{
-				{"conflict-status-all", conflictFilterAll, a.tr.Tf("conflict.statusAll", counts.all)},
-				{"conflict-status-unresolved", conflictFilterUnresolved, a.tr.Tf("conflict.statusUnresolved", counts.unresolved)},
-				{"conflict-status-resolved", conflictFilterResolved, a.tr.Tf("conflict.statusResolved", counts.resolved)},
-			} {
-				variant := uikit.ButtonGhost
-				if s.fileStatusFilter == st.filter {
-					variant = uikit.ButtonSecondary
-				}
-				filter := st.filter
-				uikit.Button(c.Key(st.key), st.label, variant).
-					Padding(t.Space(0.3), t.Space(1.25)).FontSize(11).
+						uikit.Icon(icons.X()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+					}).
 					OnClick(func() {
-						if s.fileStatusFilter != filter {
-							s.fileStatusFilter = filter
-							s.sidebarSyncPending = true
-						}
+						s.fileFilter = ""
+						s.fileFilterSig.Set("")
+						s.sidebarSyncPending = true
+						s.bump()
 					})
-			}
+			})
+		})
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			counts := s.ensureConflictSidebarCache().counts
+			ui.Row().Key("conflict-status-filters").Style(
+				style.Width(style.Fill),
+				style.Wrap(true),
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.75)) }),
+			).Children(func() {
+				for _, st := range []struct {
+					key    string
+					filter conflictFileStatusFilter
+					label  string
+				}{
+					{"conflict-status-all", conflictFilterAll, a.tr.Tf("conflict.statusAll", counts.all)},
+					{"conflict-status-unresolved", conflictFilterUnresolved, a.tr.Tf("conflict.statusUnresolved", counts.unresolved)},
+					{"conflict-status-resolved", conflictFilterResolved, a.tr.Tf("conflict.statusResolved", counts.resolved)},
+				} {
+					variant := uikit.ButtonGhost
+					if s.fileStatusFilter == st.filter {
+						variant = uikit.ButtonSecondary
+					}
+					filter := st.filter
+					uikit.Button(st.label, variant).
+						Key(st.key).
+						Style(
+							style.FontSize(11),
+							style.Dynamic(func() style.Attr {
+								t := c.Theme()
+								return style.Padding(t.Space(0.3), t.Space(1.25))
+							}),
+						).
+						OnClick(func() {
+							if s.fileStatusFilter != filter {
+								s.fileStatusFilter = filter
+								s.sidebarSyncPending = true
+								s.bump()
+							}
+						})
+				}
+			})
 		})
 	})
 }
 
-// TODO(mygo 1.0): ui.Selection is gone: a multiple selection is a *ui.Set[K] (ui.NewSet[K]()) given to the collection's .SelectMany, one row a *ui.Signal[K] given to .Select
-func findConflictOutlineRow(tree fileTreeData, open *ui.Selection[string], target string) int {
+func findConflictOutlineRow(tree fileTreeData, open *ui.Set[string], target string) int {
 	if target == "" {
 		return -1
 	}
@@ -441,7 +497,7 @@ func findConflictOutlineRow(tree fileTreeData, open *ui.Selection[string], targe
 				return row
 			}
 			row++
-			if tree.isDir(item) && open.Has(item) {
+			if tree.isDir(item) && open != nil && open.PeekHas(item) {
 				if found := walk(tree.childrenOf(item)); found >= 0 {
 					return found
 				}
@@ -453,7 +509,6 @@ func findConflictOutlineRow(tree fileTreeData, open *ui.Selection[string], targe
 }
 
 func (a *App) renderConflictFileTree(
-
 	s *conflictUIState,
 	cache *conflictSidebarCache,
 	selectedPath string,
@@ -461,36 +516,57 @@ func (a *App) renderConflictFileTree(
 	selectItem func(conflictSidebarItem),
 ) {
 	c := ui.Current()
-	t := c.Theme()
 	tree := cache.tree
+	openSet := ensureSet(&s.fileTreeOpen)
+	selSig := ensureSignal(&s.selectedPathSig, selectedPath)
 	if s.sidebarSyncPending {
-		s.fileTreeRow = findConflictOutlineRow(tree, &s.fileTree.Open, selectedPath)
+		s.fileTreeRow = findConflictOutlineRow(tree, openSet, selectedPath)
+		selSig.Set(selectedPath)
 		s.sidebarSyncPending = false
 	}
-	openBefore := s.fileTree.Open.Len()
-	s.fileTree.List.RowHeight = 24
-	s.fileTree.List.Selected = &s.fileTreeRow
-	s.fileTree.List.SelectionColor = style.Palette.Selection
 
-	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-	out := ui.Outline(&s.fileTree, tree.roots, tree.childrenOf, func(item string) {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	firstSel := true
+	ui.Watch(selSig.Get, func(itemPath, _ string) {
+		if firstSel {
+			firstSel = false
+			return
+		}
+		if itemPath == "" || tree.isDir(itemPath) {
+			return
+		}
+		if info, ok := cache.byPath[itemPath]; ok {
+			selectItem(info)
+		}
+	})
+
+	ui.Tree(tree.roots, func(item string) string { return item }, tree.childrenOf, func(item string, _ ui.TreeRow) {
 		if tree.isDir(item) {
-			folderIcon := icons.Folder()
-			if s.fileTree.Open.Has(item) {
-				folderIcon = icons.FolderOpen()
-			}
 			dc := cache.dirCounts[item]
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Padding(0, 4, 0, 0), style.Align(style.Center)).Children(func() {
-				uikit.Icon(folderIcon).Size(13, 13).TextColor(style.Palette.TextMuted).Shrink(0)
-				uikit.Text(tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.Padding(0, 4, 0, 0),
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
+				ui.DynamicOn(func() bool { return openSet.Has(item) }, func(isOpen bool) {
+					folderIcon := icons.Folder()
+					if isOpen {
+						folderIcon = icons.FolderOpen()
+					}
+					uikit.Icon(folderIcon).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+				})
+				uikit.Text(tree.baseName(item)).Style(style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if dc[0] > 0 {
-					uikit.Text(fmt.Sprintf("%d", dc[0])).
-						Font(a.theme.MonoFont.Family).FontSize(11).Bold().
-						TextColor(a.theme.Conflict).SingleLine().Shrink(0)
+					uikit.Text(fmt.Sprintf("%d", dc[0])).Style(
+						style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+						style.FontSize(11),
+						style.FontWeight(style.Bold),
+						style.TextColor(func() style.Color { return a.currentTheme().Conflict }),
+						style.SingleLine(true),
+						style.NoShrink(true),
+					)
 				} else if dc[1] > 0 {
-					uikit.Icon(icons.Check()).Size(12, 12).TextColor(a.theme.Added).Shrink(0)
+					uikit.Icon(icons.Check()).Style(style.Width(12), style.Height(12), style.TextColor(func() style.Color { return a.currentTheme().Added }), style.NoShrink(true))
 				}
 			})
 			return
@@ -503,26 +579,12 @@ func (a *App) renderConflictFileTree(
 		isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
 		noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
 		a.renderConflictSidebarFileRow(info, false, isActive, isPendingSave, noEOL)
-	}).Key("conflict-file-tree").
+	}).Expanded(openSet).Select(selSig).RowHeight(24).
+		Key("conflict-file-tree").
 		Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if out.Changed() && s.fileTreeRow >= 0 && s.fileTreeRow < s.fileTree.Rows() {
-		itemPath := s.fileTree.Item(s.fileTreeRow)
-		if !tree.isDir(itemPath) {
-			if info, ok := cache.byPath[itemPath]; ok {
-				selectItem(info)
-			}
-		}
-	}
-	if s.fileTree.Open.Len() != openBefore {
-		s.fileTreeRow = findConflictOutlineRow(tree, &s.fileTree.Open, selectedPath)
-		s.sidebarSyncPending = true
-	}
 }
 
 func (a *App) renderConflictFileFlat(
-
 	s *conflictUIState,
 	cache *conflictSidebarCache,
 	selectedPath string,
@@ -530,6 +592,7 @@ func (a *App) renderConflictFileFlat(
 	selectItem func(conflictSidebarItem),
 ) {
 	items := cache.items
+	selSig := ensureSignal(&s.selectedPathSig, selectedPath)
 	if s.sidebarSyncPending {
 		s.fileFlatRow = -1
 		if selectedPath != "" {
@@ -540,36 +603,42 @@ func (a *App) renderConflictFileFlat(
 				}
 			}
 		}
+		selSig.Set(selectedPath)
 		s.sidebarSyncPending = false
 	}
 
-	s.fileFlatList.RowHeight = 26
-	s.fileFlatList.Selected = &s.fileFlatRow
-	s.fileFlatList.SelectionColor = style.Palette.Selection
-
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
-	// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
-	list := ui.List(&s.fileFlatList, len(items)).Key("conflict-file-flat").
-		Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).
-		ItemKey(func(i int) any { return items[i].path }).
-		Rows(func(row ui.ListRow) {
-			info := items[row.Index]
-			isActive := !info.resolved && strings.TrimPrefix(info.path, "/") == selectedPath
-			isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
-			noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
-			a.renderConflictSidebarFileRow(info, true, isActive, isPendingSave, noEOL)
-		})
-	list.OnChange(func() {
-		if s.fileFlatRow >= 0 && s.fileFlatRow < len(items) {
-			selectItem(items[s.fileFlatRow])
+	firstSel := true
+	ui.Watch(selSig.Get, func(itemPath, _ string) {
+		if firstSel {
+			firstSel = false
+			return
+		}
+		if itemPath == "" {
+			return
+		}
+		for _, it := range items {
+			if strings.TrimPrefix(it.path, "/") == itemPath || it.path == itemPath {
+				selectItem(it)
+				return
+			}
 		}
 	})
+
+	ui.List(items, func(it conflictSidebarItem) string {
+		return strings.TrimPrefix(it.path, "/")
+	}, func(info conflictSidebarItem, _ ui.ListRow) {
+		isActive := !info.resolved && strings.TrimPrefix(info.path, "/") == selectedPath
+		isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
+		noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
+		a.renderConflictSidebarFileRow(info, true, isActive, isPendingSave, noEOL)
+	}).Select(selSig).RowHeight(26).
+		Key("conflict-file-flat").
+		Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 }
 
 func renderConflictTagPill(key, label string, fg, bg, border style.Color) {
 	ui.Row().Key(key).Style(style.Padding(1, 5), style.Radius(4), style.Background(bg), style.BorderWidth(1), style.BorderColor(border), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		uikit.Text(label).FontSize(10).Bold().TextColor(fg).SingleLine()
+		uikit.Text(label).Style(style.FontSize(10), style.FontWeight(style.Bold), style.TextColor(fg), style.SingleLine(true))
 	})
 }
 
@@ -581,7 +650,6 @@ func (a *App) conflictMultiSidedColor(t *ui.Theme) style.Color {
 }
 
 func (a *App) renderConflictSidebarFileRow(
-
 	info conflictSidebarItem,
 	showDir bool,
 	isActive bool,
@@ -589,7 +657,6 @@ func (a *App) renderConflictSidebarFileRow(
 	noEOL bool,
 ) {
 	c := ui.Current()
-	t := c.Theme()
 	norm := strings.TrimPrefix(info.path, "/")
 	base := path.Base(norm)
 	dir := path.Dir(norm)
@@ -608,49 +675,51 @@ func (a *App) renderConflictSidebarFileRow(
 		tip = info.path + " — " + info.detail
 	}
 
-	// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	row := ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(0.75)), style.Padding(0, 6, 0, 2), style.Align(style.Center)).Tooltip(tip)
+	row := ui.Row().Style(
+		style.Width(style.Fill),
+		style.Padding(0, 6, 0, 2),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.75)) }),
+	).Tooltip(tip)
 	row.Children(func() {
 		ui.Row().Style(style.Width(14), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 			switch {
 			case info.resolved:
-				uikit.Icon(icons.Check()).Size(12, 12).TextColor(a.theme.Added)
+				uikit.Icon(icons.Check()).Style(style.Width(12), style.Height(12), style.TextColor(func() style.Color { return a.currentTheme().Added }))
 			case !info.manual || info.kind == jj.ConflictUnsupported:
-				uikit.Icon(icons.TriangleAlert()).Size(12, 12).TextColor(style.Palette.Warning)
+				uikit.Icon(icons.TriangleAlert()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Warning))
 			case info.kind == jj.ConflictModifyDelete:
 				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
 			case info.kind == jj.ConflictMultiSided:
-				// TODO(mygo 1.0): .Background(a.conflictMultiSidedColor(t)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(a.conflictMultiSidedColor(t)))
+				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(func() style.Color { return a.conflictMultiSidedColor(c.Theme()) }))
 			case info.kind == jj.ConflictAddAdd:
 				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Accent))
 			case info.kind == jj.ConflictExecutableMode:
 				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(style.Palette.Warning))
 			default:
-				// TODO(mygo 1.0): .Background(a.theme.Conflict) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(a.theme.Conflict))
+				ui.Box().Style(style.Width(7), style.Height(7), style.Radius(4), style.Background(func() style.Color { return a.currentTheme().Conflict }))
 			}
 		})
-		name := uikit.Text(base).SingleLine().Ellipsis("…").MinWidth(48)
+		nameAttrs := []style.Attr{style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(48)}
 		if isActive {
-			name.Bold()
+			nameAttrs = append(nameAttrs, style.FontWeight(style.Bold))
 		}
 		if info.resolved {
-			name.TextColor(style.Palette.TextMuted)
+			nameAttrs = append(nameAttrs, style.TextColor(style.Palette.TextMuted))
 		}
 		if showDir && dir != "." && dir != "" {
-			name.Shrink(1)
-			uikit.Text(dir + "/").FontSize(11).TextColor(style.Palette.TextMuted).
-				SingleLine().Ellipsis("…").Grow(1).Shrink(3).MinWidth(0)
+			nameAttrs = append(nameAttrs, style.Shrink(1))
+			uikit.Text(base).Style(nameAttrs...)
+			uikit.Text(dir + "/").Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(3), style.MinWidth(0))
 		} else {
-			name.Grow(1)
+			nameAttrs = append(nameAttrs, style.Grow(1))
+			uikit.Text(base).Style(nameAttrs...)
 		}
 		if !info.resolved {
 			a.renderConflictSidebarBadges(info, noEOL && !pendingSave, pendingSave)
 		}
 		if pendingSave {
-			uikit.Text(a.tr.T("conflict.pendingSave")).
-				FontSize(10.5).TextColor(style.Palette.Warning).SingleLine().Shrink(0)
+			uikit.Text(a.tr.T("conflict.pendingSave")).Style(style.FontSize(10.5), style.TextColor(style.Palette.Warning), style.SingleLine(true), style.NoShrink(true))
 		}
 	})
 }
@@ -662,11 +731,11 @@ func (a *App) renderConflictSidebarBadges(info conflictSidebarItem, noEOL, pendi
 	primaryShown := true
 	switch {
 	case !info.manual || info.kind == jj.ConflictUnsupported:
-		renderConflictTagPill(prefix+"-unsup", a.tr.T("conflict.badgeUnsupported"), style.Palette.Danger, style.Palette.Danger.Alpha(0.14), style.Palette.Danger.Alpha(0.4))
+		renderConflictTagPill(prefix+"-unsup", a.tr.T("conflict.badgeUnsupported"), t.Danger, t.Danger.Alpha(0.14), t.Danger.Alpha(0.4))
 	case info.kind == jj.ConflictModifyDelete:
-		renderConflictTagPill(prefix+"-moddel", a.tr.T("conflict.badgeModDel"), style.Palette.Warning, style.Palette.Warning.Alpha(0.16), style.Palette.Warning.Alpha(0.45))
+		renderConflictTagPill(prefix+"-moddel", a.tr.T("conflict.badgeModDel"), t.Warning, t.Warning.Alpha(0.16), t.Warning.Alpha(0.45))
 	case info.kind == jj.ConflictAddAdd:
-		renderConflictTagPill(prefix+"-addadd", a.tr.T("conflict.badgeAddAdd"), style.Palette.Accent, style.Palette.Accent.Alpha(0.14), style.Palette.Accent.Alpha(0.4))
+		renderConflictTagPill(prefix+"-addadd", a.tr.T("conflict.badgeAddAdd"), t.Accent, t.Accent.Alpha(0.14), t.Accent.Alpha(0.4))
 	case info.kind == jj.ConflictMultiSided:
 		n := info.addedCount
 		if n < 3 {
@@ -675,14 +744,14 @@ func (a *App) renderConflictSidebarBadges(info conflictSidebarItem, noEOL, pendi
 		col := a.conflictMultiSidedColor(t)
 		renderConflictTagPill(prefix+"-multi", a.tr.Tf("conflict.badgeMultiSided", n), col, col.Alpha(0.15), col.Alpha(0.45))
 	case info.kind == jj.ConflictExecutableMode:
-		renderConflictTagPill(prefix+"-exec", a.tr.T("conflict.badgeExec"), style.Palette.Warning, style.Palette.Warning.Alpha(0.16), style.Palette.Warning.Alpha(0.45))
+		renderConflictTagPill(prefix+"-exec", a.tr.T("conflict.badgeExec"), t.Warning, t.Warning.Alpha(0.16), t.Warning.Alpha(0.45))
 	default:
 		primaryShown = false
 	}
 	if !pendingSave && info.hasExecMismatch && info.kind != jj.ConflictExecutableMode && info.manual {
-		renderConflictTagPill(prefix+"-execm", a.tr.T("conflict.badgeExec"), style.Palette.Warning, style.Palette.Warning.Alpha(0.12), style.Palette.Warning.Alpha(0.35))
+		renderConflictTagPill(prefix+"-execm", a.tr.T("conflict.badgeExec"), t.Warning, t.Warning.Alpha(0.12), t.Warning.Alpha(0.35))
 	}
 	if noEOL && !(primaryShown && info.hasExecMismatch) {
-		renderConflictTagPill(prefix+"-noeol", a.tr.T("conflict.badgeNoEOL"), style.Palette.TextMuted, style.Palette.TextMuted.Alpha(0.14), style.Palette.TextMuted.Alpha(0.35))
+		renderConflictTagPill(prefix+"-noeol", a.tr.T("conflict.badgeNoEOL"), t.TextMuted, t.TextMuted.Alpha(0.14), t.TextMuted.Alpha(0.35))
 	}
 }

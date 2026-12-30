@@ -122,10 +122,10 @@ func (a *App) openDirectoryInternal(dir string, restoring bool) {
 					a.activateRepoInternal(root, restoring)
 				case jj.RepoKindGit:
 					if !restoring && !a.colocateDlg.Open {
-						a.colocateDlg = ColocateDialogState{
+						a.setColocateDialog(ColocateDialogState{
 							Open: true,
 							Dir:  root,
-						}
+						})
 					}
 				default:
 					if !restoring {

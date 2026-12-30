@@ -47,6 +47,29 @@ type githubPullDialog struct {
 	generation, checkGeneration uint64
 	cancel, cancelChecks        context.CancelFunc
 	backend                     githubPullBackend
+	openSig                     *ui.Signal[bool]
+	remoteSig                   *ui.Signal[githubPullRemote]
+	filterSig                   *ui.Signal[string]
+	patSig                      *ui.Signal[string]
+	headSig                     *ui.Signal[githubPullBranch]
+	baseSig                     *ui.Signal[string]
+	titleSig                    *ui.Signal[string]
+	bodySig                     *ui.Signal[string]
+	composingSig                *ui.Signal[bool]
+	revSig                      *ui.Signal[uint64]
+}
+
+func (s *githubPullDialog) ensureSignals() {
+	ensureSignal(&s.openSig, s.open)
+	ensureSignal(&s.remoteSig, s.remote)
+	ensureSignal(&s.filterSig, s.filter)
+	ensureSignal(&s.patSig, s.pat)
+	ensureSignal(&s.headSig, s.head)
+	ensureSignal(&s.baseSig, s.base)
+	ensureSignal(&s.titleSig, s.title)
+	ensureSignal(&s.bodySig, s.body)
+	ensureSignal(&s.composingSig, s.composing)
+	ensureSignal(&s.revSig, 0)
 }
 
 func githubPullRemotes(remotes []jj.Remote) []githubPullRemote {
@@ -80,9 +103,13 @@ func githubPullBranches(bookmarks []jj.Bookmark, remotes []githubPullRemote) []g
 func (a *App) openGitHubPullDialog(p *ProjectUIState) {
 	a.cancelGitHubPullDialog()
 	s := &a.pullDlg
+	s.ensureSignals()
 	s.open, s.projectID, s.filter = true, p.ID, "open"
+	s.filterSig.Set("open")
 	remotes := githubPullRemotes(p.Remotes)
 	if len(remotes) == 0 {
+		s.revSig.Set(s.revSig.Peek() + 1)
+		s.openSig.Set(true)
 		return
 	}
 	s.remote = remotes[0]
@@ -92,16 +119,47 @@ func (a *App) openGitHubPullDialog(p *ProjectUIState) {
 			break
 		}
 	}
+	s.remoteSig.Set(s.remote)
+	s.revSig.Set(s.revSig.Peek() + 1)
+	s.openSig.Set(true)
 	a.loadGitHubPulls(p, 1)
 }
 
 func (a *App) cancelGitHubPullDialog() {
 	s := &a.pullDlg
+	s.ensureSignals()
 	if s.cancel != nil {
 		s.cancel()
 	}
 	s.clearSelection()
-	*s = githubPullDialog{generation: s.generation + 1, checkGeneration: s.checkGeneration, backend: s.backend}
+	openSig, remoteSig, filterSig, patSig := s.openSig, s.remoteSig, s.filterSig, s.patSig
+	headSig, baseSig, titleSig, bodySig := s.headSig, s.baseSig, s.titleSig, s.bodySig
+	composingSig, revSig := s.composingSig, s.revSig
+	*s = githubPullDialog{
+		generation:      s.generation + 1,
+		checkGeneration: s.checkGeneration,
+		backend:         s.backend,
+		openSig:         openSig,
+		remoteSig:       remoteSig,
+		filterSig:       filterSig,
+		patSig:          patSig,
+		headSig:         headSig,
+		baseSig:         baseSig,
+		titleSig:        titleSig,
+		bodySig:         bodySig,
+		composingSig:    composingSig,
+		revSig:          revSig,
+	}
+	openSig.Set(false)
+	remoteSig.Set(githubPullRemote{})
+	filterSig.Set("")
+	patSig.Set("")
+	headSig.Set(githubPullBranch{})
+	baseSig.Set("")
+	titleSig.Set("")
+	bodySig.Set("")
+	composingSig.Set(false)
+	revSig.Set(revSig.Peek() + 1)
 }
 
 func (s *githubPullDialog) clearSelection() {
@@ -132,6 +190,7 @@ func (a *App) beginGitHubPullJob(p *ProjectUIState) (context.Context, uint64) {
 	s.cancel = cancel
 	s.busy = true
 	s.err = ""
+	bumpSignal(&s.revSig)
 	return ctx, s.generation
 }
 
@@ -146,16 +205,21 @@ func (a *App) finishGitHubPullJob(p *ProjectUIState, generation uint64, err erro
 	if err != nil {
 		s.err = err.Error()
 	}
+	bumpSignal(&s.revSig)
 	return err == nil
 }
 
 func (a *App) loadGitHubPulls(p *ProjectUIState, page int) {
 	s := &a.pullDlg
+	s.ensureSignals()
 	if !s.open || s.busy || s.remote.name == "" {
 		return
 	}
 	s.clearSelection()
-	backend, repo, filter, pat, sealed := s.service(), s.remote.source.Name, s.filter, s.pat, a.cfg.EncryptedGitHubPAT
+	filter := s.filterSig.Peek()
+	pat := s.patSig.Peek()
+	s.filter, s.pat = filter, pat
+	backend, repo, sealed := s.service(), s.remote.source.Name, a.cfg.EncryptedGitHubPAT
 	ctx, generation := a.beginGitHubPullJob(p)
 	a.goBG(func() {
 		auth, err := backend.Authenticate(ctx, pat, sealed, true)
@@ -167,6 +231,7 @@ func (a *App) loadGitHubPulls(p *ProjectUIState, page int) {
 		a.postUI(func() {
 			if a.finishGitHubPullJob(p, generation, err) {
 				s.rows, s.next, s.page, s.auth = rows, next, page, auth
+				bumpSignal(&s.revSig)
 			}
 		})
 	})
@@ -177,6 +242,7 @@ func (a *App) selectGitHubPull(p *ProjectUIState, pull gh.PullRequest) {
 	s.clearSelection()
 	s.selected = pull
 	s.checks = a.tr.T("pull.checking")
+	bumpSignal(&s.revSig)
 	ctx, cancel := context.WithTimeout(p.bgContext(), 30*time.Second)
 	s.cancelChecks = cancel
 	backend, auth, repo, generation := s.service(), s.auth, s.remote.source.Name, s.checkGeneration
@@ -198,6 +264,7 @@ func (a *App) selectGitHubPull(p *ProjectUIState, pull gh.PullRequest) {
 					s.checks += " · " + a.tr.T("pull.checks_partial")
 				}
 			}
+			bumpSignal(&s.revSig)
 		})
 	})
 }
@@ -209,10 +276,12 @@ func (a *App) checkoutGitHubPull(p *ProjectUIState) {
 	}
 	if p.WCDescDirty {
 		s.err = a.tr.T("pull.dirty_description")
+		bumpSignal(&s.revSig)
 		return
 	}
 	if a.blockIfDirtyDraft(p) {
 		s.err = p.StatusErr
+		bumpSignal(&s.revSig)
 		return
 	}
 	backend, auth, remote, pull := s.service(), s.auth, s.remote.source, s.selected
@@ -232,11 +301,18 @@ func (a *App) checkoutGitHubPull(p *ProjectUIState) {
 
 func (a *App) createGitHubPull(p *ProjectUIState) {
 	s := &a.pullDlg
-	if !s.open || s.busy || !s.composing || s.head.name == "" || strings.TrimSpace(s.title) == "" || strings.TrimSpace(s.base) == "" {
+	s.ensureSignals()
+	head := s.headSig.Peek()
+	base := s.baseSig.Peek()
+	title := s.titleSig.Peek()
+	body := s.bodySig.Peek()
+	pat := s.patSig.Peek()
+	s.head, s.base, s.title, s.body, s.pat = head, base, title, body, pat
+	if !s.open || s.busy || !s.composing || head.name == "" || strings.TrimSpace(title) == "" || strings.TrimSpace(base) == "" {
 		return
 	}
-	draft := gh.PullRequestDraft{HeadRepo: s.head.remote.source.Name, Head: s.head.name, Base: strings.TrimSpace(s.base), Title: s.title, Body: s.body}
-	backend, repo, pat, sealed := s.service(), s.remote.source.Name, s.pat, a.cfg.EncryptedGitHubPAT
+	draft := gh.PullRequestDraft{HeadRepo: head.remote.source.Name, Head: head.name, Base: strings.TrimSpace(base), Title: title, Body: body}
+	backend, repo, sealed := s.service(), s.remote.source.Name, a.cfg.EncryptedGitHubPAT
 	ctx, generation := a.beginGitHubPullJob(p)
 	a.goBG(func() {
 		auth, err := backend.Authenticate(ctx, pat, sealed, false)
@@ -250,7 +326,11 @@ func (a *App) createGitHubPull(p *ProjectUIState) {
 			}
 			s.created = created
 			s.composing = false
+			s.composingSig.Set(false)
 			s.title, s.body = "", ""
+			s.titleSig.Set("")
+			s.bodySig.Set("")
+			bumpSignal(&s.revSig)
 			a.loadGitHubPulls(p, 1)
 		})
 	})
@@ -259,200 +339,272 @@ func (a *App) createGitHubPull(p *ProjectUIState) {
 func (a *App) renderGitHubPullDialog() {
 	c := ui.Current()
 	s := &a.pullDlg
-	t, tr := c.Theme(), a.tr.T
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("github-pull-dialog"), &s.open, uikit.DialogOptions{
-		Label: tr("pull.title"), DisableBackdropClose: s.busy && s.composing, DisableEscapeClose: s.busy && s.composing,
+	s.ensureSignals()
+	tr := a.tr.T
+
+	ui.Watch(s.openSig.Get, func(open, prev bool) {
+		s.open = open
+		if prev && !open && s.projectID != "" {
+			a.cancelGitHubPullDialog()
+		}
+	})
+	ui.Watch(s.patSig.Get, func(v, _ string) { s.pat = v })
+	ui.Watch(s.baseSig.Get, func(v, _ string) { s.base = v })
+	ui.Watch(s.titleSig.Get, func(v, _ string) { s.title = v })
+	ui.Watch(s.bodySig.Get, func(v, _ string) { s.body = v })
+	ui.Watch(s.headSig.Get, func(v, _ githubPullBranch) { s.head = v })
+	ui.Watch(s.composingSig.Get, func(v, _ bool) { s.composing = v })
+
+	uikit.Dialog(s.openSig, uikit.DialogOptions{
+		Label: tr("pull.title"), DisableBackdropClose: true, DisableEscapeClose: true,
 	}, func(panel ui.Element) {
-		p := a.dialogProject(s.projectID, &s.open)
+		p := a.dialogProjectForOpen(s.projectID, s.openSig)
 		if p == nil {
 			return
 		}
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(680).Padding(t.Space(3)).Gap(t.Space(2))
+		panel.Key("github-pull-dialog").Style(
+			style.Width(680),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(style.Padding(t.Space(3)), style.Gap(t.Space(2)))
+			}),
+		)
+		busy := func() bool { _ = s.revSig.Get(); return s.busy }
+		busyComposing := func() bool {
+			_ = s.revSig.Get()
+			return s.busy && s.composingSig.Get()
+		}
+		panel.OverlayShortcut(0, ui.KeyEscape, func() {
+			if !busyComposing() {
+				a.cancelGitHubPullDialog()
+			}
+		})
 		remotes := githubPullRemotes(p.Remotes)
-		remoteValid := slices.Contains(remotes, s.remote)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("pull-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(1))).Children(func() {
-			uikit.Text(tr("pull.title")).Bold().Grow(1)
-			uikit.Button(c.Key("pull-close"), tr("dialog.close"), uikit.ButtonSecondary).
-				Disabled(s.busy && s.composing).OnClick(a.cancelGitHubPullDialog)
+
+		ui.Row().Key("pull-header").Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
+			uikit.Text(tr("pull.title")).Style(style.FontWeight(style.Bold), style.Grow(1))
+			uikit.Button(tr("dialog.close"), uikit.ButtonSecondary).Key("pull-close").
+				Disabled(busyComposing).OnClick(a.cancelGitHubPullDialog)
 		})
 		if len(remotes) == 0 {
-			uikit.Text(tr("pull.no_remote")).TextColor(style.Palette.TextMuted)
+			uikit.Text(tr("pull.no_remote")).Style(style.TextColor(style.Palette.TextMuted))
 			return
 		}
-		remoteSelectTrigger, remoteSelect := uikit.Select(c.Key("pull-remote"), &s.remote)
-		remoteSelectTrigger.FillWidth().Label(tr("pull.target")).Disabled(s.busy).Children(func() {
-			label := tr("pull.target")
-			if remoteValid {
-				label = s.remote.name + " · " + s.remote.source.Name
-			}
-			uikit.Text(label).SingleLine().Ellipsis("…")
+
+		remoteSelectTrigger, remoteSelect := uikit.Select(s.remoteSig)
+		remoteSelectTrigger.Key("pull-remote").Style(style.Width(style.Fill)).Label(tr("pull.target")).Disabled(busy).Children(func() {
+			uikit.Text(func() string {
+				rem := s.remoteSig.Get()
+				if slices.Contains(remotes, rem) {
+					return rem.name + " · " + rem.source.Name
+				}
+				return tr("pull.target")
+			}).Style(style.SingleLine(true), style.Ellipsis("…"))
 		})
 		remoteSelect.Popup(func(_ ui.Element) {
 			for _, remote := range remotes {
+				remote := remote
 				remoteSelect.Item(remote).Children(func() { uikit.Text(remote.name + " · " + remote.source.Name) })
 			}
 		})
-		if remoteSelectTrigger.Changed() && !s.busy {
-			s.rows, s.page, s.next = nil, 0, false
-			s.created = gh.PullRequest{}
-			s.composing = false
-			a.loadGitHubPulls(p, 1)
-		}
-		if !remoteValid {
-			return
-		}
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.pat in a *ui.Signal and pass it
-		ui.TextInput(&s.pat).Placeholder(tr("gh.pat")).Password(true).ReadOnly(s.busy).Key("pull-pat").Label(tr("gh.pat")).Style(style.Width(style.Fill))
-		if s.err != "" {
-			uikit.Text(s.err).TextColor(style.Palette.Danger)
-		}
-		if s.busy {
-			uikit.Text(tr("gh.working")).TextColor(style.Palette.TextMuted)
-		}
-		if s.created.Number > 0 {
-			uikit.Button(c.Key("pull-created"), a.tr.Tf("pull.created", s.created.Number), uikit.ButtonSecondary).
-				OnClick(func() { services.OpenURL(s.created.URL(s.remote.source.Name)) })
-		}
-		if s.composing {
-			a.renderGitHubPullDraft(p, githubPullBranches(p.Bookmarks, remotes))
-		} else {
-			a.renderGitHubPullList(p)
-		}
+		ui.Watch(s.remoteSig.Get, func(rem, _ githubPullRemote) {
+			s.remote = rem
+			if !s.busy && slices.Contains(remotes, rem) {
+				s.rows, s.page, s.next = nil, 0, false
+				s.created = gh.PullRequest{}
+				s.composing = false
+				s.composingSig.Set(false)
+				bumpSignal(&s.revSig)
+				a.loadGitHubPulls(p, 1)
+			}
+		})
+
+		ui.Show(func() bool { return slices.Contains(remotes, s.remoteSig.Get()) }, func() {
+			ui.TextInput(s.patSig).Placeholder(tr("gh.pat")).Password(true).ReadOnly(busy).Key("pull-pat").Label(tr("gh.pat")).Style(style.Width(style.Fill))
+			ui.Show(func() bool { _ = s.revSig.Get(); return s.err != "" }, func() {
+				uikit.Text(func() string { _ = s.revSig.Get(); return s.err }).Style(style.TextColor(style.Palette.Danger))
+			})
+			ui.Show(busy, func() {
+				uikit.Text(tr("gh.working")).Style(style.TextColor(style.Palette.TextMuted))
+			})
+			ui.Show(func() bool { _ = s.revSig.Get(); return s.created.Number > 0 }, func() {
+				uikit.Button(func() string {
+					_ = s.revSig.Get()
+					return a.tr.Tf("pull.created", s.created.Number)
+				}, uikit.ButtonSecondary).Key("pull-created").
+					OnClick(func() { c.OpenURL(s.created.URL(s.remote.source.Name)) })
+			})
+			ui.DynamicOn(s.composingSig.Get, func(composing bool) {
+				if composing {
+					a.renderGitHubPullDraft(p, githubPullBranches(p.Bookmarks, remotes))
+				} else {
+					a.renderGitHubPullList(p)
+				}
+			})
+		})
 	})
-	if !s.open && s.projectID != "" {
-		a.cancelGitHubPullDialog()
-	}
 }
 
 func (a *App) renderGitHubPullList(p *ProjectUIState) {
 	c := ui.Current()
 	s := &a.pullDlg
-	t, tr := c.Theme(), a.tr.T
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("pull-list-buttons").Style(style.Width(style.Fill), style.Gap(t.Space(1))).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		filterTrigger, filter := uikit.Select(c.Key("pull-filter"), &s.filter)
-		filterTrigger.Label(tr("pull.filter")).Disabled(s.busy).Children(func() { uikit.Text(tr("pull." + s.filter)) })
+	tr := a.tr.T
+	busy := func() bool { _ = s.revSig.Get(); return s.busy }
+
+	ui.Row().Key("pull-list-buttons").Style(
+		style.Width(style.Fill),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+	).Children(func() {
+		filterTrigger, filter := uikit.Select(s.filterSig)
+		filterTrigger.Key("pull-filter").Label(tr("pull.filter")).Disabled(busy).Children(func() {
+			uikit.Text(func() string {
+				f := s.filterSig.Get()
+				if f == "" {
+					f = "open"
+				}
+				return tr("pull." + f)
+			})
+		})
 		filter.Popup(func(_ ui.Element) {
 			for _, state := range []string{"open", "closed", "all"} {
+				state := state
 				filter.Item(state).Children(func() { uikit.Text(tr("pull." + state)) })
 			}
 		})
-		if filterTrigger.Changed() && !s.busy {
-			s.rows, s.page, s.next = nil, 0, false
-			a.loadGitHubPulls(p, 1)
-		}
-		uikit.Button(c.Key("pull-refresh"), tr("pull.refresh"), uikit.ButtonSecondary).
-			Disabled(s.busy).OnClick(func() { a.loadGitHubPulls(p, 1) })
-		uikit.Button(c.Key("pull-create-mode"), tr("pull.compose"), uikit.ButtonPrimary).
-			Disabled(s.busy).OnClick(func() { s.composing = true; s.err = ""; s.clearSelection() })
-	})
-	if s.page > 0 && len(s.rows) == 0 {
-		uikit.Text(tr("pull.empty")).TextColor(style.Palette.TextMuted)
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if len(s.rows) > 0 {
-		height := min(224, float32(len(s.rows)*36))
-		// TODO(mygo 1.0): .Height(height) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Key("pull-list").Style(style.Width(style.Fill), style.Height(height), style.Gap(t.Space(.5))).Children(func() {
-			for _, pull := range s.rows {
-				label := fmt.Sprintf("#%d %s", pull.Number, pull.Title)
-				button := uikit.Button(c.Key(pull.Number), "", uikit.ButtonSecondary).
-					FillWidth().MinWidth(0).Disabled(s.busy).Label(label).
-					Children(func() { uikit.Text(label).SingleLine().Ellipsis("…") })
-				if s.selected.Number == pull.Number {
-					button.Border(1, style.Palette.Accent)
-				}
-				button.OnClick(func() { a.selectGitHubPull(p, pull) })
+		ui.Watch(s.filterSig.Get, func(f, _ string) {
+			s.filter = f
+			if !s.busy && f != "" {
+				s.rows, s.page, s.next = nil, 0, false
+				bumpSignal(&s.revSig)
+				a.loadGitHubPulls(p, 1)
 			}
 		})
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if s.page > 1 || s.next {
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("pull-pagination").Style(style.Gap(t.Space(1))).Children(func() {
-			uikit.Button(c.Key("pull-prev"), tr("pull.previous"), uikit.ButtonSecondary).
-				Disabled(s.busy || s.page < 2).OnClick(func() { a.loadGitHubPulls(p, s.page-1) })
-			uikit.Button(c.Key("pull-next"), tr("pull.next"), uikit.ButtonSecondary).
-				Disabled(s.busy || !s.next).OnClick(func() { a.loadGitHubPulls(p, s.page+1) })
+		uikit.Button(tr("pull.refresh"), uikit.ButtonSecondary).Key("pull-refresh").
+			Disabled(busy).OnClick(func() { a.loadGitHubPulls(p, 1) })
+		uikit.Button(tr("pull.compose"), uikit.ButtonPrimary).Key("pull-create-mode").
+			Disabled(busy).OnClick(func() {
+			s.composing = true
+			s.err = ""
+			s.clearSelection()
+			s.composingSig.Set(true)
+			bumpSignal(&s.revSig)
 		})
-	}
-	if s.selected.Number == 0 {
-		return
-	}
-	pull := s.selected
-	state := "open"
-	switch {
-	case pull.MergedAt != "":
-		state = "merged"
-	case pull.State == "closed":
-		state = "closed"
-	case pull.Draft:
-		state = "draft"
-	}
-	head := pull.Head.Name
-	if pull.Head.Repo.FullName != "" {
-		head = pull.Head.Repo.FullName + " · " + head
-	}
-	uikit.Text(a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).SingleLine().Ellipsis("…")
-	uikit.Text(s.checks).TextColor(style.Palette.TextMuted)
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("pull-actions").Style(style.Gap(t.Space(1))).Children(func() {
-		uikit.Button(c.Key("pull-browser"), tr("pull.browser"), uikit.ButtonSecondary).
-			OnClick(func() { services.OpenURL(pull.URL(s.remote.source.Name)) })
-		uikit.Button(c.Key("pull-checkout"), tr("pull.checkout"), uikit.ButtonPrimary).
-			Disabled(p.Loading).OnClick(func() { a.checkoutGitHubPull(p) })
+	})
+
+	ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+		if s.page > 0 && len(s.rows) == 0 {
+			uikit.Text(tr("pull.empty")).Style(style.TextColor(style.Palette.TextMuted))
+		}
+		if len(s.rows) > 0 {
+			height := min(224, float32(len(s.rows)*36))
+			ui.ScrollView().Key("pull-list").Style(
+				style.Width(style.Fill),
+				style.Height(height),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(.5)) }),
+			).Children(func() {
+				for _, pull := range s.rows {
+					pull := pull
+					label := fmt.Sprintf("#%d %s", pull.Number, pull.Title)
+					btn := uikit.Button("", uikit.ButtonSecondary).
+						Key(pull.Number).
+						Style(style.Width(style.Fill), style.MinWidth(0)).
+						Disabled(s.busy).Label(label).
+						Children(func() { uikit.Text(label).Style(style.SingleLine(true), style.Ellipsis("…")) })
+					if s.selected.Number == pull.Number {
+						btn.Style(style.BorderWidth(1), style.BorderColor(style.Palette.Accent))
+					}
+					btn.OnClick(func() { a.selectGitHubPull(p, pull) })
+				}
+			})
+		}
+		if s.page > 1 || s.next {
+			ui.Row().Key("pull-pagination").Style(style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) })).Children(func() {
+				uikit.Button(tr("pull.previous"), uikit.ButtonSecondary).Key("pull-prev").
+					Disabled(s.busy || s.page < 2).OnClick(func() { a.loadGitHubPulls(p, s.page-1) })
+				uikit.Button(tr("pull.next"), uikit.ButtonSecondary).Key("pull-next").
+					Disabled(s.busy || !s.next).OnClick(func() { a.loadGitHubPulls(p, s.page+1) })
+			})
+		}
+		if s.selected.Number == 0 {
+			return
+		}
+		pull := s.selected
+		state := "open"
+		switch {
+		case pull.MergedAt != "":
+			state = "merged"
+		case pull.State == "closed":
+			state = "closed"
+		case pull.Draft:
+			state = "draft"
+		}
+		head := pull.Head.Name
+		if pull.Head.Repo.FullName != "" {
+			head = pull.Head.Repo.FullName + " · " + head
+		}
+		uikit.Text(a.tr.Tf("pull.details", tr("pull."+state), pull.User.Login, head, pull.Base.Name)).Style(style.SingleLine(true), style.Ellipsis("…"))
+		uikit.Text(s.checks).Style(style.TextColor(style.Palette.TextMuted))
+		ui.Row().Key("pull-actions").Style(style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) })).Children(func() {
+			uikit.Button(tr("pull.browser"), uikit.ButtonSecondary).Key("pull-browser").
+				OnClick(func() { c.OpenURL(pull.URL(s.remote.source.Name)) })
+			uikit.Button(tr("pull.checkout"), uikit.ButtonPrimary).Key("pull-checkout").
+				Disabled(p.isLoadingValue).OnClick(func() { a.checkoutGitHubPull(p) })
+		})
 	})
 }
 
 func (a *App) renderGitHubPullDraft(p *ProjectUIState, branches []githubPullBranch) {
 	c := ui.Current()
 	s := &a.pullDlg
-	t, tr := c.Theme(), a.tr.T
+	tr := a.tr.T
+	busy := func() bool { _ = s.revSig.Get(); return s.busy }
+
 	if len(branches) == 0 {
-		uikit.Text(tr("pull.no_branches")).TextColor(style.Palette.TextMuted)
+		uikit.Text(tr("pull.no_branches")).Style(style.TextColor(style.Palette.TextMuted))
 	}
-	branchValid := slices.Contains(branches, s.head)
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	branchSelectTrigger, branchSelect := uikit.Select(c.Key("pull-head"), &s.head)
-	branchSelectTrigger.FillWidth().Label(tr("pull.head")).Disabled(s.busy || len(branches) == 0).Children(func() {
-		label := tr("pull.head")
-		if branchValid {
-			label = s.head.name + " @ " + s.head.remote.name
-		}
-		uikit.Text(label).SingleLine().Ellipsis("…")
-	})
+	branchSelectTrigger, branchSelect := uikit.Select(s.headSig)
+	branchSelectTrigger.Key("pull-head").Style(style.Width(style.Fill)).Label(tr("pull.head")).
+		Disabled(func() bool { return busy() || len(branches) == 0 }).
+		Children(func() {
+			uikit.Text(func() string {
+				head := s.headSig.Get()
+				if slices.Contains(branches, head) {
+					return head.name + " @ " + head.remote.name
+				}
+				return tr("pull.head")
+			}).Style(style.SingleLine(true), style.Ellipsis("…"))
+		})
 	branchSelect.Popup(func(panel ui.Element) {
-		// TODO(mygo 1.0): .MaxHeight is an attribute now: put s.MaxHeight(…) in the element's Style, given a signal or a function of the state
-		panel.MaxHeight(240)
+		panel.Style(style.MaxHeight(240))
 		ui.ScrollView().Key("pull-head-choices").Style(style.MaxHeight(224)).Children(func() {
 			for _, branch := range branches {
+				branch := branch
 				branchSelect.Item(branch).Children(func() { uikit.Text(branch.name + " @ " + branch.remote.name) })
 			}
 		})
 	})
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.base in a *ui.Signal and pass it
-	ui.TextInput(&s.base).Placeholder(tr("pull.base")).ReadOnly(s.busy).Key("pull-base").Label(tr("pull.base")).Style(style.Width(style.Fill))
-	// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.title in a *ui.Signal and pass it
-	ui.TextInput(&s.title).Placeholder(tr("pull.subject")).ReadOnly(s.busy).Key("pull-title").Label(tr("pull.subject")).Style(style.Width(style.Fill))
-	uikit.TextBox(c.Key("pull-body"), &s.body, uikit.TextBoxOptions{Multiline: true}).
-		Label(tr("pull.body")).Placeholder(tr("pull.body")).FillWidth().Lines(3, 5).ReadOnly(s.busy)
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("pull-draft-buttons").Style(style.Gap(t.Space(1))).Children(func() {
-		uikit.Button(c.Key("pull-back"), tr("pull.back"), uikit.ButtonSecondary).
-			Disabled(s.busy).OnClick(func() { s.composing = false; s.err = "" })
-		uikit.Button(c.Key("pull-create"), tr("pull.create"), uikit.ButtonPrimary).
-			Disabled(s.busy || !branchValid || strings.TrimSpace(s.base) == "" || strings.TrimSpace(s.title) == "").
+	ui.TextInput(s.baseSig).Placeholder(tr("pull.base")).ReadOnly(busy).Key("pull-base").Label(tr("pull.base")).Style(style.Width(style.Fill))
+	ui.TextInput(s.titleSig).Placeholder(tr("pull.subject")).ReadOnly(busy).Key("pull-title").Label(tr("pull.subject")).Style(style.Width(style.Fill))
+	uikit.TextArea(s.bodySig).
+		Placeholder(tr("pull.body")).Lines(3, 5).ReadOnly(busy).
+		Key("pull-body").Label(tr("pull.body")).Style(style.Width(style.Fill))
+	ui.Row().Key("pull-draft-buttons").Style(style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) })).Children(func() {
+		uikit.Button(tr("pull.back"), uikit.ButtonSecondary).Key("pull-back").
+			Disabled(busy).OnClick(func() {
+			s.composing = false
+			s.err = ""
+			s.composingSig.Set(false)
+			bumpSignal(&s.revSig)
+		})
+		uikit.Button(tr("pull.create"), uikit.ButtonPrimary).Key("pull-create").
+			Disabled(func() bool {
+				return busy() || !slices.Contains(branches, s.headSig.Get()) ||
+					strings.TrimSpace(s.baseSig.Get()) == "" || strings.TrimSpace(s.titleSig.Get()) == ""
+			}).
 			OnClick(func() { a.createGitHubPull(p) })
 	})
 }

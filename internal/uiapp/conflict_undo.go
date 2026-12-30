@@ -48,15 +48,15 @@ type conflictUndoSnapshot struct {
 	activeBlock      int
 }
 
-func isConflictUndoInput(ev ui.InputEvent) bool {
-	return (ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyZ && (ev.Mods == ui.Ctrl || ev.Mods == ui.Cmd)) ||
-		(ev.Kind == ui.InputCommand && ev.Text == "undo")
+func isConflictUndoInput(ev editor.InputEvent) bool {
+	return (ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyZ && (ev.Mods == ui.Ctrl || ev.Mods == ui.Cmd)) ||
+		(ev.Kind == editor.InputCommand && ev.Text == "undo")
 }
 
-func isConflictRedoInput(ev ui.InputEvent) bool {
-	return (ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyY && (ev.Mods == ui.Ctrl || ev.Mods == ui.Cmd)) ||
-		(ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyZ && (ev.Mods == ui.Ctrl|ui.Shift || ev.Mods == ui.Cmd|ui.Shift)) ||
-		(ev.Kind == ui.InputCommand && ev.Text == "redo")
+func isConflictRedoInput(ev editor.InputEvent) bool {
+	return (ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyY && (ev.Mods == ui.Ctrl || ev.Mods == ui.Cmd)) ||
+		(ev.Kind == editor.InputKeyDown && ev.Key == ui.KeyZ && (ev.Mods == ui.Ctrl|ui.Shift || ev.Mods == ui.Cmd|ui.Shift)) ||
+		(ev.Kind == editor.InputCommand && ev.Text == "redo")
 }
 
 func clampConflictBlock(idx, count int) int {

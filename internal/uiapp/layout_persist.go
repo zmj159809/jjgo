@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/config"
 )
@@ -215,7 +216,9 @@ func (a *App) jumpToRevisionByID(p *ProjectUIState, commitID, changeID string) {
 	if matchRow >= 0 {
 		a.setActiveView(p, ViewLog)
 		a.onSelectLogRevision(p, matchRow, visRevs[matchRow])
-		p.LogList.ScrollTo(matchRow, 0)
+		if p.logTableEl != nil {
+			p.logTableEl.Rows.ScrollTo(matchRow, s.Start)
+		}
 		return
 	}
 	// 若被当前筛选或数量上限隐藏，则切换为精确的 revset 查询。
@@ -230,6 +233,8 @@ func (a *App) jumpToRevisionByID(p *ProjectUIState, commitID, changeID string) {
 	p.LogSearchRegex = false
 	p.RevsetQuery = query
 	p.RevsetPreset = ""
+	p.syncLogSignals()
+	p.bumpData()
 	a.setActiveView(p, ViewLog)
 	a.RefreshLogOnly(p)
 }

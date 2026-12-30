@@ -34,14 +34,13 @@ const (
 	SettingsTabAbout
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // SettingsDialogState 保存可编辑偏好设置、实时预览回滚快照与异步 JJ 诊断信息。
 type SettingsDialogState struct {
 	Open    bool
 	WasOpen bool
 	Saved   bool
 	Tab     SettingsTab
-	Scroll  ui.ScrollState
+	Scroll  *ui.ScrollState
 
 	ThemeID           string
 	WindowBackdrop    string
@@ -114,6 +113,110 @@ type SettingsDialogState struct {
 	GHLogin    string
 	GHErr      string
 	ClearPAT   bool
+
+	openSig               *ui.Signal[bool]
+	tabSig                *ui.Signal[SettingsTab]
+	revSig                *ui.Signal[uint64]
+	localeSig             *ui.Signal[string]
+	uiFontFamilySig       *ui.Signal[string]
+	monoFontFamilySig     *ui.Signal[string]
+	bookmarkModeSig       *ui.Signal[string]
+	hideGitRefsSig        *ui.Signal[bool]
+	confirmChunkRevertSig *ui.Signal[bool]
+	annotateChangeIDSig   *ui.Signal[bool]
+	annotateAuthorSig     *ui.Signal[bool]
+	annotateTimeSig       *ui.Signal[bool]
+	jjBinarySig           *ui.Signal[string]
+	jjUserNameSig         *ui.Signal[string]
+	jjUserEmailSig        *ui.Signal[string]
+	jjDiffEditorSig       *ui.Signal[string]
+	jjMergeEditorSig      *ui.Signal[string]
+	cloneDirSig           *ui.Signal[string]
+	logLimitSig           *ui.Signal[string]
+	remoteTimeoutSig      *ui.Signal[string]
+	maxPreviewMBSig       *ui.Signal[string]
+	reviewGuardSig        *ui.Signal[bool]
+	selfAliasesSig        *ui.Signal[string]
+	terminalCmdSig        *ui.Signal[string]
+	shortcutQuerySig      *ui.Signal[string]
+	updateCustomMirrorSig *ui.Signal[string]
+	updateFallbackSig     *ui.Signal[bool]
+	updateAutoCheckSig    *ui.Signal[bool]
+	updateAutoDownloadSig *ui.Signal[bool]
+}
+
+func (d *SettingsDialogState) ensureSignals() {
+	if d.Scroll == nil {
+		d.Scroll = ui.NewScrollState()
+	}
+	ensureSignal(&d.openSig, d.Open)
+	ensureSignal(&d.tabSig, d.Tab)
+	ensureSignal(&d.revSig, 0)
+	ensureSignal(&d.localeSig, d.Locale)
+	ensureSignal(&d.uiFontFamilySig, d.UIFontFamily)
+	ensureSignal(&d.monoFontFamilySig, d.MonoFontFamily)
+	ensureSignal(&d.bookmarkModeSig, d.BookmarkMode)
+	ensureSignal(&d.hideGitRefsSig, d.HideGitTrackingRefs)
+	ensureSignal(&d.confirmChunkRevertSig, d.ConfirmChunkRevert)
+	ensureSignal(&d.annotateChangeIDSig, d.AnnotateShowChangeID)
+	ensureSignal(&d.annotateAuthorSig, d.AnnotateShowAuthor)
+	ensureSignal(&d.annotateTimeSig, d.AnnotateShowTime)
+	ensureSignal(&d.jjBinarySig, d.JJBinary)
+	ensureSignal(&d.jjUserNameSig, d.JJUserName)
+	ensureSignal(&d.jjUserEmailSig, d.JJUserEmail)
+	ensureSignal(&d.jjDiffEditorSig, d.JJDiffEditor)
+	ensureSignal(&d.jjMergeEditorSig, d.JJMergeEditor)
+	ensureSignal(&d.cloneDirSig, d.DefaultCloneDir)
+	ensureSignal(&d.logLimitSig, d.LogLimitText)
+	ensureSignal(&d.remoteTimeoutSig, d.RemoteTimeoutTxt)
+	ensureSignal(&d.maxPreviewMBSig, d.MaxPreviewMBText)
+	ensureSignal(&d.reviewGuardSig, d.ReviewGuardEnabled)
+	ensureSignal(&d.selfAliasesSig, d.SelfAliasesText)
+	ensureSignal(&d.terminalCmdSig, d.TerminalCommand)
+	ensureSignal(&d.shortcutQuerySig, d.ShortcutQuery)
+	ensureSignal(&d.updateCustomMirrorSig, d.UpdateCustomMirror)
+	ensureSignal(&d.updateFallbackSig, d.UpdateFallbackDirect)
+	ensureSignal(&d.updateAutoCheckSig, d.UpdateAutoCheck)
+	ensureSignal(&d.updateAutoDownloadSig, d.UpdateAutoDownload)
+}
+
+func (d *SettingsDialogState) syncSignalsFromFields() {
+	d.ensureSignals()
+	d.tabSig.Set(d.Tab)
+	d.localeSig.Set(d.Locale)
+	d.uiFontFamilySig.Set(d.UIFontFamily)
+	d.monoFontFamilySig.Set(d.MonoFontFamily)
+	d.bookmarkModeSig.Set(d.BookmarkMode)
+	d.hideGitRefsSig.Set(d.HideGitTrackingRefs)
+	d.confirmChunkRevertSig.Set(d.ConfirmChunkRevert)
+	d.annotateChangeIDSig.Set(d.AnnotateShowChangeID)
+	d.annotateAuthorSig.Set(d.AnnotateShowAuthor)
+	d.annotateTimeSig.Set(d.AnnotateShowTime)
+	d.jjBinarySig.Set(d.JJBinary)
+	d.jjUserNameSig.Set(d.JJUserName)
+	d.jjUserEmailSig.Set(d.JJUserEmail)
+	d.jjDiffEditorSig.Set(d.JJDiffEditor)
+	d.jjMergeEditorSig.Set(d.JJMergeEditor)
+	d.cloneDirSig.Set(d.DefaultCloneDir)
+	d.logLimitSig.Set(d.LogLimitText)
+	d.remoteTimeoutSig.Set(d.RemoteTimeoutTxt)
+	d.maxPreviewMBSig.Set(d.MaxPreviewMBText)
+	d.reviewGuardSig.Set(d.ReviewGuardEnabled)
+	d.selfAliasesSig.Set(d.SelfAliasesText)
+	d.terminalCmdSig.Set(d.TerminalCommand)
+	d.shortcutQuerySig.Set(d.ShortcutQuery)
+	d.updateCustomMirrorSig.Set(d.UpdateCustomMirror)
+	d.updateFallbackSig.Set(d.UpdateFallbackDirect)
+	d.updateAutoCheckSig.Set(d.UpdateAutoCheck)
+	d.updateAutoDownloadSig.Set(d.UpdateAutoDownload)
+	d.revSig.Set(d.revSig.Peek() + 1)
+}
+
+func (a *App) closeSettingsDialog() {
+	a.settingsDlg.ensureSignals()
+	a.settingsDlg.Open = false
+	a.settingsDlg.WasOpen = false
+	a.settingsDlg.openSig.Set(false)
 }
 
 func (a *App) openSettingsDialog(tabs ...SettingsTab) {
@@ -138,12 +241,16 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	if curMirror != config.UpdateMirrorAuto && curMirror != config.UpdateMirrorDirect {
 		customMirror = curMirror
 	}
-	nextGen := a.settingsDlg.LoadGen + 1
+	d := &a.settingsDlg
+	d.ensureSignals()
+	prev := *d
+	nextGen := prev.LoadGen + 1
 	a.settingsDlg = SettingsDialogState{
 		Open:                     true,
 		WasOpen:                  true,
 		Saved:                    false,
 		Tab:                      tab,
+		Scroll:                   prev.Scroll,
 		ThemeID:                  a.cfg.ThemeID,
 		WindowBackdrop:           a.cfg.WindowBackdrop,
 		Locale:                   loc,
@@ -188,13 +295,47 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		OrigAnnotateShowTime:     a.cfg.AnnotateShowTime,
 		LoadGen:                  nextGen,
 		JJConfigScope:            scope,
+		openSig:                  prev.openSig,
+		tabSig:                   prev.tabSig,
+		revSig:                   prev.revSig,
+		localeSig:                prev.localeSig,
+		uiFontFamilySig:          prev.uiFontFamilySig,
+		monoFontFamilySig:        prev.monoFontFamilySig,
+		bookmarkModeSig:          prev.bookmarkModeSig,
+		hideGitRefsSig:           prev.hideGitRefsSig,
+		confirmChunkRevertSig:    prev.confirmChunkRevertSig,
+		annotateChangeIDSig:      prev.annotateChangeIDSig,
+		annotateAuthorSig:        prev.annotateAuthorSig,
+		annotateTimeSig:          prev.annotateTimeSig,
+		jjBinarySig:              prev.jjBinarySig,
+		jjUserNameSig:            prev.jjUserNameSig,
+		jjUserEmailSig:           prev.jjUserEmailSig,
+		jjDiffEditorSig:          prev.jjDiffEditorSig,
+		jjMergeEditorSig:         prev.jjMergeEditorSig,
+		cloneDirSig:              prev.cloneDirSig,
+		logLimitSig:              prev.logLimitSig,
+		remoteTimeoutSig:         prev.remoteTimeoutSig,
+		maxPreviewMBSig:          prev.maxPreviewMBSig,
+		reviewGuardSig:           prev.reviewGuardSig,
+		selfAliasesSig:           prev.selfAliasesSig,
+		terminalCmdSig:           prev.terminalCmdSig,
+		shortcutQuerySig:         prev.shortcutQuerySig,
+		updateCustomMirrorSig:    prev.updateCustomMirrorSig,
+		updateFallbackSig:        prev.updateFallbackSig,
+		updateAutoCheckSig:       prev.updateAutoCheckSig,
+		updateAutoDownloadSig:    prev.updateAutoDownloadSig,
 	}
+	a.settingsDlg.Scroll.ScrollTo(0, 0)
+	a.settingsDlg.syncSignalsFromFields()
+	a.settingsDlg.openSig.Set(true)
 	a.loadSettingsDiagnostics()
 }
 
 func (a *App) loadSettingsDiagnostics() {
-	gen := a.settingsDlg.LoadGen
-	bin := strings.TrimSpace(a.settingsDlg.JJBinary)
+	d := &a.settingsDlg
+	d.ensureSignals()
+	gen := d.LoadGen
+	bin := strings.TrimSpace(d.jjBinarySig.Peek())
 	if bin == "" {
 		bin = a.cfg.JJBinary
 	}
@@ -202,13 +343,14 @@ func (a *App) loadSettingsDiagnostics() {
 	if p := a.activeProject(); p != nil {
 		repoDir = p.Path
 	}
-	a.settingsDlg.JJLoading = true
-	a.settingsDlg.JJErr = ""
-	a.settingsDlg.GHChecking = true
-	a.settingsDlg.GHLogin = ""
-	a.settingsDlg.GHErr = ""
+	d.JJLoading = true
+	d.JJErr = ""
+	d.GHChecking = true
+	d.GHLogin = ""
+	d.GHErr = ""
+	bumpSignal(&d.revSig)
 
-	scope := a.settingsDlg.JJConfigScope
+	scope := d.JJConfigScope
 	runner := jj.NewExecRunner(bin)
 	a.goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
@@ -237,9 +379,14 @@ func (a *App) loadSettingsDiagnostics() {
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJConfigPath = snap.ConfigPath
 				a.settingsDlg.JJConfigExists = cfgExists
+				a.settingsDlg.jjUserNameSig.Set(snap.UserName)
+				a.settingsDlg.jjUserEmailSig.Set(snap.UserEmail)
+				a.settingsDlg.jjDiffEditorSig.Set(snap.DiffEditor)
+				a.settingsDlg.jjMergeEditorSig.Set(snap.MergeEditor)
 			} else if verErr == nil {
 				a.settingsDlg.JJErr = cfgErr.Error()
 			}
+			bumpSignal(&a.settingsDlg.revSig)
 		})
 	})
 
@@ -255,41 +402,44 @@ func (a *App) loadSettingsDiagnostics() {
 			a.settingsDlg.GHChecking = false
 			if err != nil {
 				a.settingsDlg.GHErr = err.Error()
-				return
+			} else {
+				a.settingsDlg.GHLogin = auth.Login()
 			}
-			a.settingsDlg.GHLogin = auth.Login()
+			bumpSignal(&a.settingsDlg.revSig)
 		})
 	})
 }
 
 func (a *App) previewSettings() {
-	if a.settingsDlg.ThemeID != "" {
-		a.cfg.ThemeID = a.settingsDlg.ThemeID
+	d := &a.settingsDlg
+	if d.ThemeID != "" {
+		a.cfg.ThemeID = d.ThemeID
 	}
-	a.cfg.WindowBackdrop = a.settingsDlg.WindowBackdrop
-	a.cfg.UIFontFamily = strings.TrimSpace(a.settingsDlg.UIFontFamily)
-	if a.settingsDlg.UIFontSize > 0 {
-		a.cfg.UIFontSize = a.settingsDlg.UIFontSize
+	a.cfg.WindowBackdrop = d.WindowBackdrop
+	a.cfg.UIFontFamily = strings.TrimSpace(d.UIFontFamily)
+	if d.UIFontSize > 0 {
+		a.cfg.UIFontSize = d.UIFontSize
 	}
-	a.cfg.MonoFontFamily = strings.TrimSpace(a.settingsDlg.MonoFontFamily)
-	if a.settingsDlg.MonoFontSize > 0 {
-		a.cfg.MonoFontSize = a.settingsDlg.MonoFontSize
+	a.cfg.MonoFontFamily = strings.TrimSpace(d.MonoFontFamily)
+	if d.MonoFontSize > 0 {
+		a.cfg.MonoFontSize = d.MonoFontSize
 	}
-	if a.settingsDlg.UIZoom > 0 {
-		a.cfg.UIZoom = a.settingsDlg.UIZoom
+	if d.UIZoom > 0 {
+		a.cfg.UIZoom = d.UIZoom
 	}
-	if a.settingsDlg.RowDensity != "" {
-		a.cfg.RowDensity = a.settingsDlg.RowDensity
+	if d.RowDensity != "" {
+		a.cfg.RowDensity = d.RowDensity
 	}
-	a.cfg.HideGitTrackingRefs = a.settingsDlg.HideGitTrackingRefs
-	a.cfg.SkipChunkRevertConfirm = !a.settingsDlg.ConfirmChunkRevert
-	if a.settingsDlg.AnnotateShowChangeID || a.settingsDlg.AnnotateShowAuthor || a.settingsDlg.AnnotateShowTime {
-		a.cfg.AnnotateShowChangeID = a.settingsDlg.AnnotateShowChangeID
-		a.cfg.AnnotateShowAuthor = a.settingsDlg.AnnotateShowAuthor
-		a.cfg.AnnotateShowTime = a.settingsDlg.AnnotateShowTime
+	a.cfg.HideGitTrackingRefs = d.HideGitTrackingRefs
+	a.cfg.SkipChunkRevertConfirm = !d.ConfirmChunkRevert
+	if d.AnnotateShowChangeID || d.AnnotateShowAuthor || d.AnnotateShowTime {
+		a.cfg.AnnotateShowChangeID = d.AnnotateShowChangeID
+		a.cfg.AnnotateShowAuthor = d.AnnotateShowAuthor
+		a.cfg.AnnotateShowTime = d.AnnotateShowTime
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	bumpSignal(&d.revSig)
 }
 
 func (a *App) revertSettingsPreview() {
@@ -311,21 +461,18 @@ func (a *App) revertSettingsPreview() {
 }
 
 func (a *App) applySettings() bool {
-	// 1. 若配置加载失败则处于只读模式，直接回滚预览并提示错误。
 	if a.configLoadError != "" {
 		a.revertSettingsPreview()
 		a.pushToast(uikit.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
 		return false
 	}
 
-	// 2. 收集表单字段并校验自更新镜像地址。
 	prevLogLimit := a.cfg.LogLimit
 	next, ok := a.buildNextSettingsConfig()
 	if !ok {
 		return false
 	}
 
-	// 3. 原子写入配置文件；失败时回滚实时预览。
 	if a.cfgPath != "" {
 		if err := config.Save(a.cfgPath, next); err != nil {
 			a.revertSettingsPreview()
@@ -334,75 +481,78 @@ func (a *App) applySettings() bool {
 		}
 	}
 
-	// 4. 提交生效配置、同步主题/语言/执行器与更新偏好，并按需刷新日志。
 	a.commitAppliedSettings(&next, prevLogLimit)
 	return true
 }
 
 func (a *App) buildNextSettingsConfig() (config.Config, bool) {
+	d := &a.settingsDlg
 	next := a.cfg
-	next.ThemeID = a.settingsDlg.ThemeID
-	next.WindowBackdrop = a.settingsDlg.WindowBackdrop
-	next.UIFontFamily = strings.TrimSpace(a.settingsDlg.UIFontFamily)
-	next.UIFontSize = a.settingsDlg.UIFontSize
-	next.MonoFontFamily = strings.TrimSpace(a.settingsDlg.MonoFontFamily)
-	next.MonoFontSize = a.settingsDlg.MonoFontSize
-	next.UIZoom = a.settingsDlg.UIZoom
-	next.RowDensity = a.settingsDlg.RowDensity
-	next.HideGitTrackingRefs = a.settingsDlg.HideGitTrackingRefs
-	next.SkipChunkRevertConfirm = !a.settingsDlg.ConfirmChunkRevert
-	next.AnnotateShowChangeID = a.settingsDlg.AnnotateShowChangeID
-	next.AnnotateShowAuthor = a.settingsDlg.AnnotateShowAuthor
-	next.AnnotateShowTime = a.settingsDlg.AnnotateShowTime
+	next.ThemeID = d.ThemeID
+	next.WindowBackdrop = d.WindowBackdrop
+	next.UIFontFamily = strings.TrimSpace(d.UIFontFamily)
+	next.UIFontSize = d.UIFontSize
+	next.MonoFontFamily = strings.TrimSpace(d.MonoFontFamily)
+	next.MonoFontSize = d.MonoFontSize
+	next.UIZoom = d.UIZoom
+	next.RowDensity = d.RowDensity
+	next.HideGitTrackingRefs = d.HideGitTrackingRefs
+	next.SkipChunkRevertConfirm = !d.ConfirmChunkRevert
+	next.AnnotateShowChangeID = d.AnnotateShowChangeID
+	next.AnnotateShowAuthor = d.AnnotateShowAuthor
+	next.AnnotateShowTime = d.AnnotateShowTime
 
-	if a.settingsDlg.DefaultDiffLayout == "unified" {
+	if d.DefaultDiffLayout == "unified" {
 		next.DefaultDiffLayout = "unified"
 	} else {
 		next.DefaultDiffLayout = "split"
 	}
-	if a.settingsDlg.BookmarkMode == "edit" {
+	if d.BookmarkMode == "edit" {
 		next.BookmarkSwitchMode = "edit"
 	} else {
 		next.BookmarkSwitchMode = "new"
 	}
-	if bin := strings.TrimSpace(a.settingsDlg.JJBinary); bin != "" {
+	if bin := strings.TrimSpace(d.JJBinary); bin != "" {
 		next.JJBinary = bin
 	}
-	next.TerminalCommand = strings.TrimSpace(a.settingsDlg.TerminalCommand)
-	next.DefaultCloneDir = strings.TrimSpace(a.settingsDlg.DefaultCloneDir)
-	if n, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.LogLimitText)); err == nil && n > 0 {
+	next.TerminalCommand = strings.TrimSpace(d.TerminalCommand)
+	next.DefaultCloneDir = strings.TrimSpace(d.DefaultCloneDir)
+	if n, err := strconv.Atoi(strings.TrimSpace(d.LogLimitText)); err == nil && n > 0 {
 		next.LogLimit = min(n, config.MaxAllowedLogLimit)
 	}
-	if sec, err := strconv.Atoi(strings.TrimSpace(a.settingsDlg.RemoteTimeoutTxt)); err == nil && sec > 0 {
+	if sec, err := strconv.Atoi(strings.TrimSpace(d.RemoteTimeoutTxt)); err == nil && sec > 0 {
 		next.RemoteTimeoutSec = sec
 	}
-	if mb, err := strconv.ParseFloat(strings.TrimSpace(a.settingsDlg.MaxPreviewMBText), 64); err == nil && mb > 0 {
+	if mb, err := strconv.ParseFloat(strings.TrimSpace(d.MaxPreviewMBText), 64); err == nil && mb > 0 {
 		next.MaxPreviewBytes = int64(mb * 1024 * 1024)
 	}
-	next.ReviewGuardEnabled = a.settingsDlg.ReviewGuardEnabled
-	next.SelfEmailAliases = parseAliasesCSV(a.settingsDlg.SelfAliasesText)
+	next.ReviewGuardEnabled = d.ReviewGuardEnabled
+	next.SelfEmailAliases = parseAliasesCSV(d.SelfAliasesText)
 
-	rawMirror := strings.TrimSpace(a.settingsDlg.UpdateMirror)
+	rawMirror := strings.TrimSpace(d.UpdateMirror)
 	if rawMirror == "" {
 		rawMirror = config.UpdateMirrorAuto
 	}
 	normMirror, mirrorErr := config.ValidateUpdateMirror(rawMirror)
 	if mirrorErr != nil {
-		a.settingsDlg.UpdateMirrorErr = a.localizeUpdateMirrorError(mirrorErr)
-		a.settingsDlg.Tab = SettingsTabAbout
+		d.UpdateMirrorErr = a.localizeUpdateMirrorError(mirrorErr)
+		d.Tab = SettingsTabAbout
+		d.tabSig.Set(SettingsTabAbout)
+		bumpSignal(&d.revSig)
 		return next, false
 	}
-	a.settingsDlg.UpdateMirrorErr = ""
-	a.settingsDlg.UpdateMirror = normMirror
+	d.UpdateMirrorErr = ""
+	d.UpdateMirror = normMirror
 	if normMirror != config.UpdateMirrorAuto && normMirror != config.UpdateMirrorDirect {
-		a.settingsDlg.UpdateCustomMirror = normMirror
+		d.UpdateCustomMirror = normMirror
 	} else {
-		a.settingsDlg.UpdateCustomMirror = ""
+		d.UpdateCustomMirror = ""
 	}
+	d.updateCustomMirrorSig.Set(d.UpdateCustomMirror)
 	next.UpdateMirror = normMirror
-	next.UpdateFallbackDirect = a.settingsDlg.UpdateFallbackDirect
-	next.Locale = a.settingsDlg.Locale
-	if a.settingsDlg.ClearPAT {
+	next.UpdateFallbackDirect = d.UpdateFallbackDirect
+	next.Locale = d.Locale
+	if d.ClearPAT {
 		next.EncryptedGitHubPAT = ""
 	}
 	return next, true
@@ -463,12 +613,14 @@ func (a *App) createJJConfigFile() error {
 	}
 	a.settingsDlg.JJConfigPath = path
 	a.settingsDlg.JJConfigExists = true
+	bumpSignal(&a.settingsDlg.revSig)
 	return nil
 }
 
 func (a *App) applyJJConfigFromSettings() {
-	gen := a.settingsDlg.LoadGen
-	scope := a.settingsDlg.JJConfigScope
+	d := &a.settingsDlg
+	gen := d.LoadGen
+	scope := d.JJConfigScope
 	if scope != "repo" {
 		scope = "user"
 	}
@@ -479,20 +631,21 @@ func (a *App) applyJJConfigFromSettings() {
 	if scope == "repo" && repoDir == "" {
 		scope = "user"
 	}
-	bin := strings.TrimSpace(a.settingsDlg.JJBinary)
+	bin := strings.TrimSpace(d.jjBinarySig.Peek())
 	if bin == "" {
 		bin = a.cfg.JJBinary
 	}
-	loaded := a.settingsDlg.JJLoaded
+	loaded := d.JJLoaded
 	values := [][3]string{
-		{"user.name", a.settingsDlg.JJUserName, loaded.UserName},
-		{"user.email", a.settingsDlg.JJUserEmail, loaded.UserEmail},
-		{"ui.diff-editor", a.settingsDlg.JJDiffEditor, loaded.DiffEditor},
-		{"ui.merge-editor", a.settingsDlg.JJMergeEditor, loaded.MergeEditor},
+		{"user.name", d.jjUserNameSig.Peek(), loaded.UserName},
+		{"user.email", d.jjUserEmailSig.Peek(), loaded.UserEmail},
+		{"ui.diff-editor", d.jjDiffEditorSig.Peek(), loaded.DiffEditor},
+		{"ui.merge-editor", d.jjMergeEditorSig.Peek(), loaded.MergeEditor},
 	}
-	a.settingsDlg.JJLoading = true
-	a.settingsDlg.JJErr = ""
-	a.settingsDlg.JJStatusMsg = ""
+	d.JJLoading = true
+	d.JJErr = ""
+	d.JJStatusMsg = ""
+	bumpSignal(&d.revSig)
 	runner := jj.NewExecRunner(bin)
 	a.goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
@@ -539,13 +692,19 @@ func (a *App) applyJJConfigFromSettings() {
 				a.settingsDlg.JJMergeEditor = snap.MergeEditor
 				a.settingsDlg.JJConfigPath = snap.ConfigPath
 				a.settingsDlg.JJConfigExists = cfgExists
+				a.settingsDlg.jjUserNameSig.Set(snap.UserName)
+				a.settingsDlg.jjUserEmailSig.Set(snap.UserEmail)
+				a.settingsDlg.jjDiffEditorSig.Set(snap.DiffEditor)
+				a.settingsDlg.jjMergeEditorSig.Set(snap.MergeEditor)
 			}
 			if err != nil {
 				a.settingsDlg.JJErr = err.Error()
+				bumpSignal(&a.settingsDlg.revSig)
 				return
 			}
 			msg := a.tr.T("toast.jj_config_saved")
 			a.settingsDlg.JJStatusMsg = msg
+			bumpSignal(&a.settingsDlg.revSig)
 			a.pushToast(uikit.ToastSuccess, msg)
 			if p := a.activeProject(); p != nil {
 				a.checkDoctor(p)
@@ -554,95 +713,161 @@ func (a *App) applyJJConfigFromSettings() {
 	})
 }
 
+func (a *App) watchSettingsFieldSignals() {
+	d := &a.settingsDlg
+	ui.Watch(d.openSig.Get, func(open, prev bool) {
+		d.Open = open
+		if prev && !open && !d.Saved {
+			a.revertSettingsPreview()
+		}
+		d.WasOpen = open
+	})
+	ui.Watch(d.tabSig.Get, func(v, _ SettingsTab) { d.Tab = v })
+	ui.Watch(d.localeSig.Get, func(v, _ string) { d.Locale = v })
+	ui.Watch(d.uiFontFamilySig.Get, func(v, _ string) { d.UIFontFamily = v })
+	ui.Watch(d.monoFontFamilySig.Get, func(v, _ string) { d.MonoFontFamily = v })
+	ui.Watch(d.bookmarkModeSig.Get, func(v, _ string) { d.BookmarkMode = v })
+	ui.Watch(d.hideGitRefsSig.Get, func(v, _ bool) { d.HideGitTrackingRefs = v })
+	ui.Watch(d.confirmChunkRevertSig.Get, func(v, _ bool) { d.ConfirmChunkRevert = v })
+	ui.Watch(d.annotateChangeIDSig.Get, func(v, _ bool) { d.AnnotateShowChangeID = v })
+	ui.Watch(d.annotateAuthorSig.Get, func(v, _ bool) { d.AnnotateShowAuthor = v })
+	ui.Watch(d.annotateTimeSig.Get, func(v, _ bool) { d.AnnotateShowTime = v })
+	ui.Watch(d.jjBinarySig.Get, func(v, _ string) { d.JJBinary = v })
+	ui.Watch(d.jjUserNameSig.Get, func(v, _ string) { d.JJUserName = v })
+	ui.Watch(d.jjUserEmailSig.Get, func(v, _ string) { d.JJUserEmail = v })
+	ui.Watch(d.jjDiffEditorSig.Get, func(v, _ string) { d.JJDiffEditor = v })
+	ui.Watch(d.jjMergeEditorSig.Get, func(v, _ string) { d.JJMergeEditor = v })
+	ui.Watch(d.cloneDirSig.Get, func(v, _ string) { d.DefaultCloneDir = v })
+	ui.Watch(d.logLimitSig.Get, func(v, _ string) { d.LogLimitText = v })
+	ui.Watch(d.remoteTimeoutSig.Get, func(v, _ string) { d.RemoteTimeoutTxt = v })
+	ui.Watch(d.maxPreviewMBSig.Get, func(v, _ string) { d.MaxPreviewMBText = v })
+	ui.Watch(d.reviewGuardSig.Get, func(v, _ bool) { d.ReviewGuardEnabled = v })
+	ui.Watch(d.selfAliasesSig.Get, func(v, _ string) { d.SelfAliasesText = v })
+	ui.Watch(d.terminalCmdSig.Get, func(v, _ string) { d.TerminalCommand = v })
+	ui.Watch(d.shortcutQuerySig.Get, func(v, _ string) { d.ShortcutQuery = v })
+	ui.Watch(d.updateCustomMirrorSig.Get, func(v, _ string) { d.UpdateCustomMirror = v })
+	ui.Watch(d.updateFallbackSig.Get, func(v, _ bool) { d.UpdateFallbackDirect = v })
+	ui.Watch(d.updateAutoCheckSig.Get, func(v, _ bool) { d.UpdateAutoCheck = v })
+	ui.Watch(d.updateAutoDownloadSig.Get, func(v, _ bool) { d.UpdateAutoDownload = v })
+}
+
 func (a *App) renderSettingsDialog() {
-	c := ui.Current()
+	d := &a.settingsDlg
+	d.ensureSignals()
+	a.watchSettingsFieldSignals()
+
 	title := a.tr.T("dialog.settings.title")
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("settings-dialog"), &a.settingsDlg.Open, uikit.DialogOptions{
+	uikit.Dialog(d.openSig, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Radius is an attribute now: put s.Radius(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(820).Height(560).Padding(0).Gap(0).Radius(panelRadius + 2).Clip()
+		panel.Key("settings-dialog").Style(
+			s.Width(820),
+			s.Height(560),
+			s.Padding(0),
+			s.Gap(0),
+			s.Radius(panelRadius+2),
+			s.Overflow(s.Clip),
+		)
 
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			// 1. 渲染左侧导航栏。
 			a.renderSettingsNavRail(title)
-			// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(a.theme.PanelDivider))
-			// 2. 渲染右侧内容列（页头、滚动标签内容与底部取消/保存栏）。
+			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 			a.renderSettingsBodyColumn()
 		})
 	})
-
-	// 3. 若弹窗未保存即关闭（如 Escape），必须在此处回滚实时预览快照。
-	if a.settingsDlg.WasOpen && !a.settingsDlg.Open && !a.settingsDlg.Saved {
-		a.revertSettingsPreview()
-	}
-	a.settingsDlg.WasOpen = a.settingsDlg.Open
 }
 
 func (a *App) renderSettingsNavRail(title string) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Background(a.theme.SidebarBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("settings-nav-rail").Style(s.Width(198), s.Height(s.Fill), s.Background(a.theme.SidebarBg), s.Padding(t.Space(3), t.Space(2)), s.Gap(t.Space(2))).Children(func() {
-		// TODO(mygo 1.0): .Padding(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Padding(t.Space(0.5), t.Space(1.5)), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+	d := &a.settingsDlg
+	ui.Column().Key("settings-nav-rail").Style(
+		s.Width(198),
+		s.Height(s.Fill),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Background(a.currentTheme().SidebarBg),
+				s.Padding(t.Space(3), t.Space(2)),
+				s.Gap(t.Space(2)),
+			)
+		}),
+	).Children(func() {
+		ui.Row().Style(
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(s.Padding(t.Space(0.5), t.Space(1.5)), s.Gap(t.Space(2)))
+			}),
+		).Children(func() {
 			a.renderAppLogo(22)
 			ui.Column().Style(s.Gap(0)).Children(func() {
-				uikit.Text(title).Bold().FontSize(14).SingleLine()
-				uikit.Text("jjgo v" + a.appVersion).FontSize(11).TextColor(s.Palette.TextMuted).SingleLine()
+				uikit.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(14), s.SingleLine(true))
+				uikit.Text("jjgo v"+a.appVersion).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 			})
 		})
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 
 		navItem := func(tab SettingsTab, key string, icon *ui.SVG) {
-			active := a.settingsDlg.Tab == tab
-			variant := uikit.ButtonGhost
-			if active {
-				variant = uikit.ButtonToolbar
-			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			btn := uikit.Button(c.Key("settings-nav-"+key), "", variant).
-				FillWidth().Height(34).Padding(0, t.Space(2)).Radius(t.Radius).
-				Label(a.tr.T("settings.tab." + key)).
-				Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-						clr := s.Palette.TextMuted
-						if active {
-							clr = s.Palette.Accent
-						}
-						uikit.Icon(icon).Size(15, 15).TextColor(clr)
-						el := uikit.Text(a.tr.T("settings.tab." + key)).FontSize(13).SingleLine()
-						if active {
-							el.Bold()
-						} else {
-							el.TextColor(s.Palette.TextMuted)
-						}
-						if tab == SettingsTabAbout && a.updateStatus.AvailableVersion != "" {
-							ui.Spacer()
-							ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
-						}
+			ui.DynamicOn(func() bool {
+				_ = d.revSig.Get()
+				return d.tabSig.Get() == tab
+			}, func(active bool) {
+				variant := uikit.ButtonGhost
+				if active {
+					variant = uikit.ButtonToolbar
+				}
+				uikit.Button("", variant).
+					Key("settings-nav-"+key).
+					Style(
+						s.Width(s.Fill),
+						s.Height(34),
+						s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Of(s.Padding(0, t.Space(2)), s.Radius(t.Radius))
+						}),
+					).
+					Label(a.tr.T("settings.tab." + key)).
+					Children(func() {
+						ui.Row().Style(
+							s.Width(s.Fill),
+							s.Align(s.Center),
+							s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+						).Children(func() {
+							clr := s.Palette.TextMuted
+							if active {
+								clr = s.Palette.Accent
+							}
+							uikit.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(clr))
+							attrs := []s.Attr{s.FontSize(13), s.SingleLine(true)}
+							if active {
+								attrs = append(attrs, s.FontWeight(s.Bold))
+							} else {
+								attrs = append(attrs, s.TextColor(s.Palette.TextMuted))
+							}
+							uikit.Text(a.tr.T("settings.tab." + key)).Style(attrs...)
+							if tab == SettingsTabAbout {
+								ui.Show(func() bool {
+									_ = d.revSig.Get()
+									return a.updateStatus.AvailableVersion != ""
+								}, func() {
+									ui.Spacer()
+									ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
+								})
+							}
+						})
+					}).
+					OnClick(func() {
+						d.Tab = tab
+						d.tabSig.Set(tab)
+						d.Scroll.ScrollTo(0, 0)
 					})
-				})
-			btn.OnClick(func() {
-				a.settingsDlg.Tab = tab
-				a.settingsDlg.Scroll.Y = 0
 			})
 		}
 
-		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(0.75))).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+		).Children(func() {
 			navItem(SettingsTabAppearance, "appearance", icons.Palette())
 			navItem(SettingsTabFonts, "fonts", icons.Type())
 			navItem(SettingsTabJujutsu, "jujutsu", icons.GitBranch())
@@ -655,57 +880,70 @@ func (a *App) renderSettingsNavRail(title string) {
 
 func (a *App) renderSettingsBodyColumn() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	ui.Column().Key("settings-body-col").Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		a.renderSettingsTabHeader()
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+		ui.DynamicOn(d.tabSig.Get, func(tab SettingsTab) {
+			a.renderSettingsTabHeader(tab)
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 
-		// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Key("settings-scroll-body").TrackScroll(&a.settingsDlg.Scroll).Style(s.Grow(1), s.Basis(0), s.MinHeight(0), s.Width(s.Fill), s.Padding(t.Space(3)), s.Gap(t.Space(2.5))).Children(func() {
-			switch a.settingsDlg.Tab {
-			case SettingsTabFonts:
-				a.renderSettingsFontsTab()
-			case SettingsTabJujutsu:
-				a.renderSettingsJujutsuTab()
-			case SettingsTabIntegrations:
-				a.renderSettingsIntegrationsTab()
-			case SettingsTabShortcuts:
-				a.renderSettingsShortcutsTab()
-			case SettingsTabAbout:
-				a.renderSettingsAboutTab()
-			default:
-				a.renderSettingsAppearanceTab()
-			}
+		ui.ScrollView().Key("settings-scroll-body").TrackScroll(d.Scroll).Style(
+			s.Grow(1),
+			s.Basis(0),
+			s.MinHeight(0),
+			s.Width(s.Fill),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(s.Padding(t.Space(3)), s.Gap(t.Space(2.5)))
+			}),
+		).Children(func() {
+			ui.DynamicOn(d.tabSig.Get, func(tab SettingsTab) {
+				switch tab {
+				case SettingsTabFonts:
+					a.renderSettingsFontsTab()
+				case SettingsTabJujutsu:
+					a.renderSettingsJujutsuTab()
+				case SettingsTabIntegrations:
+					a.renderSettingsIntegrationsTab()
+				case SettingsTabShortcuts:
+					a.renderSettingsShortcutsTab()
+				case SettingsTabAbout:
+					a.renderSettingsAboutTab()
+				default:
+					a.renderSettingsAppearanceTab()
+				}
+			})
 		})
 
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
-		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("settings-footer").Style(s.Width(s.Fill), s.Padding(t.Space(2), t.Space(3)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
+		ui.Row().Key("settings-footer").Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Background(s.Palette.Surface),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(s.Padding(t.Space(2), t.Space(3)), s.Gap(t.Space(2)))
+			}),
+		).Children(func() {
 			ui.Spacer()
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if uikit.Button(c.Key("settings-cancel-btn"), a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
+			uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Key("settings-cancel-btn").OnClick(func() {
 				a.revertSettingsPreview()
-				a.settingsDlg.Open = false
-			}
-			if uikit.Button(c.Key("settings-save-btn"), a.tr.T("dialog.save"), uikit.ButtonPrimary).Clicked() {
+				a.closeSettingsDialog()
+			})
+			uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Key("settings-save-btn").OnClick(func() {
 				if a.applySettings() {
-					a.settingsDlg.Open = false
+					a.closeSettingsDialog()
 				}
-			}
+			})
 		})
 	})
 }
 
-func (a *App) renderSettingsTabHeader() {
+func (a *App) renderSettingsTabHeader(tab SettingsTab) {
 	c := ui.Current()
-	t := c.Theme()
 	key := "appearance"
 	icon := icons.Palette()
-	switch a.settingsDlg.Tab {
+	switch tab {
 	case SettingsTabFonts:
 		key, icon = "fonts", icons.Type()
 	case SettingsTabJujutsu:
@@ -717,48 +955,66 @@ func (a *App) renderSettingsTabHeader() {
 	case SettingsTabAbout:
 		key, icon = "about", icons.Info()
 	}
-	// TODO(mygo 1.0): .Padding(t.Space(2.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(2.5), t.Space(3)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.Surface)).Children(func() {
-		uikit.Icon(icon).Size(17, 17).TextColor(a.theme.SelectedAccent)
-		// TODO(mygo 1.0): .Gap(t.Space(0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.25))).Children(func() {
-			uikit.Text(a.tr.T("settings.tab." + key)).Bold().FontSize(15).SingleLine()
-			uikit.Text(a.tr.T("settings.tab." + key + "_desc")).FontSize(12).TextColor(s.Palette.TextMuted).SingleLine().Ellipsis("…")
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Background(s.Palette.Surface),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Padding(t.Space(2.5), t.Space(3)), s.Gap(t.Space(2)))
+		}),
+	).Children(func() {
+		uikit.Icon(icon).Style(s.Width(17), s.Height(17), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+		ui.Column().Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.25)) }),
+		).Children(func() {
+			uikit.Text(a.tr.T("settings.tab." + key)).Style(s.FontWeight(s.Bold), s.FontSize(15), s.SingleLine(true))
+			uikit.Text(a.tr.T("settings.tab." + key + "_desc")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }
 
 func (a *App) settingsSectionCard(key, title string, body func()) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(2.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key(key).Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(t.Space(2.5)), s.Gap(t.Space(2)), s.Background(s.Palette.
-		Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(t.Radius)).Children(func() {
+	ui.Column().Key(key).Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Padding(t.Space(2.5)),
+				s.Gap(t.Space(2)),
+				s.BorderColor(a.currentTheme().SubtleBorder),
+				s.Radius(t.Radius),
+			)
+		}),
+	).Children(func() {
 		if title != "" {
-			uikit.Text(title).Bold().FontSize(13)
+			uikit.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(13))
 		}
 		body()
 	})
 }
 
 func (a *App) renderSettingsAppearanceTab() {
-	// 1. 渲染主题预设卡片与 Liquid Glass 窗口材质选项。
 	a.renderSettingsThemeCard()
-	// 2. 渲染语言、界面缩放、行密度与默认 Diff 布局选项。
 	a.renderSettingsLocaleScaleCard()
 }
 
 func (a *App) renderSettingsThemeCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	a.settingsSectionCard("sec-theme", a.tr.T("dialog.settings.theme"), func() {
 		presets := theme.Presets()
 		for row := 0; row < len(presets); row += 3 {
-			// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.25))).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+			).Children(func() {
 				for col := 0; col < 3; col++ {
 					idx := row + col
 					if idx >= len(presets) {
@@ -769,8 +1025,10 @@ func (a *App) renderSettingsThemeCard() {
 				}
 			})
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if theme.IsLiquidGlass(a.settingsDlg.ThemeID) {
+		ui.Show(func() bool {
+			_ = d.revSig.Get()
+			return theme.IsLiquidGlass(d.ThemeID)
+		}, func() {
 			backdropOptions := []struct{ id, key string }{
 				{"", "settings.appearance.backdrop_auto"},
 				{string(theme.BackdropMica), "settings.appearance.backdrop_mica"},
@@ -788,97 +1046,135 @@ func (a *App) renderSettingsThemeCard() {
 				}
 				backdropHint = "settings.appearance.backdrop_hint_mac"
 			}
-			selected := backdropPreference(a.settingsDlg.WindowBackdrop)
-			// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
-			uikit.Text(a.tr.T("settings.appearance.backdrop")).FontSize(12).TextColor(s.Palette.TextMuted)
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("settings-backdrop-row").Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true)).Children(func() {
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
+			uikit.Text(a.tr.T("settings.appearance.backdrop")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Row().Key("settings-backdrop-row").Style(
+				s.Width(s.Fill),
+				s.Wrap(true),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
 				for _, opt := range backdropOptions {
-					variant := uikit.ButtonOutline
-					if opt.id == selected {
-						variant = uikit.ButtonPrimary
-					}
-					// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-					if uikit.Button(c.Key("backdrop-"+opt.id), a.tr.T(opt.key), variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-						a.settingsDlg.WindowBackdrop = opt.id
-						a.previewSettings()
-					}
+					opt := opt
+					ui.DynamicOn(func() bool {
+						_ = d.revSig.Get()
+						return opt.id == backdropPreference(d.WindowBackdrop)
+					}, func(active bool) {
+						variant := uikit.ButtonOutline
+						if active {
+							variant = uikit.ButtonPrimary
+						}
+						uikit.Button(a.tr.T(opt.key), variant).
+							Key("backdrop-" + opt.id).
+							Style(s.Dynamic(func() s.Attr {
+								t := c.Theme()
+								return s.Padding(t.Space(0.75), t.Space(1.75))
+							})).
+							OnClick(func() {
+								d.WindowBackdrop = opt.id
+								a.previewSettings()
+							})
+					})
 				}
 			})
-			uikit.Text(a.tr.T(backdropHint)).FontSize(11.5).TextColor(s.Palette.TextMuted)
-		}
+			uikit.Text(a.tr.T(backdropHint)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+		})
 	})
 }
 
 func (a *App) renderSettingsThemePresetCard(pr theme.PresetInfo) {
 	c := ui.Current()
-	t := c.Theme()
-	selected := a.settingsDlg.ThemeID == pr.ID
-	cardBorder := a.theme.SubtleBorder
-	if selected {
-		cardBorder = s.Palette.Accent
+	d := &a.settingsDlg
+	selected := func() bool {
+		_ = d.revSig.Get()
+		return d.ThemeID == pr.ID
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	btn := uikit.Button(c.Key("theme-card-"+pr.ID), "", uikit.ButtonGhost).
-		Grow(1).Basis(0).Padding(t.Space(1.25), t.Space(1.5)).Radius(t.Radius).
-		Background(s.Palette.Background).Border(1, cardBorder).
+	uikit.Button("", uikit.ButtonGhost).
+		Key("theme-card-"+pr.ID).
+		Style(
+			s.Grow(1),
+			s.Basis(0),
+			s.Background(s.Palette.Background),
+			s.BorderWidth(1),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				border := a.currentTheme().SubtleBorder
+				if selected() {
+					border = t.Accent
+				}
+				return s.Of(
+					s.Padding(t.Space(1.25), t.Space(1.5)),
+					s.Radius(t.Radius),
+					s.BorderColor(border),
+				)
+			}),
+		).
 		Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.25)), s.Align(s.Center)).Children(func() {
-				// 迷你色板预览：跟随系统的主题采用左浅右深双色块，避免与固定浅色/深色混淆
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+			).Children(func() {
 				if theme.FollowsSystem(pr.ID) {
 					lightBg, lightSurf, lightAcc, _ := theme.PresetPreview(pr.ID, false)
 					darkBg, darkSurf, darkAcc, _ := theme.PresetPreview(pr.ID, true)
-					// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(33), s.Height(20), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(4), s.Overflow(s.Clip)).Children(func() {
-						// TODO(mygo 1.0): .Background(lightBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(
+						s.Width(33), s.Height(20), s.NoShrink(true),
+						s.BorderWidth(1), s.Radius(4), s.Overflow(s.Clip),
+						s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
+					).Children(func() {
 						ui.Row().Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Background(lightBg), s.Padding(2.5, 2), s.Gap(1.5), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							// TODO(mygo 1.0): .Background(lightSurf) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(s.Width(6), s.Height(13), s.Radius(2), s.Background(lightSurf))
-							// TODO(mygo 1.0): .Background(lightAcc) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(s.Width(4), s.Height(13), s.Radius(2), s.Background(lightAcc))
 						})
-						// TODO(mygo 1.0): .Background(darkBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Row().Style(s.Grow(1), s.Basis(0), s.Height(s.Fill), s.Background(darkBg), s.Padding(2.5, 2), s.Gap(1.5), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							// TODO(mygo 1.0): .Background(darkSurf) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(s.Width(6), s.Height(13), s.Radius(2), s.Background(darkSurf))
-							// TODO(mygo 1.0): .Background(darkAcc) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Box().Style(s.Width(4), s.Height(13), s.Radius(2), s.Background(darkAcc))
 						})
 					})
 				} else {
 					bg, surf, acc, txt := theme.PresetPreview(pr.ID, false)
-					// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(33), s.Height(20), s.NoShrink(true), s.Padding(2.5), s.Gap(2), s.Background(bg), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(4), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						// TODO(mygo 1.0): .Background(surf) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(
+						s.Width(33), s.Height(20), s.NoShrink(true),
+						s.Padding(2.5), s.Gap(2), s.Background(bg),
+						s.BorderWidth(1), s.Radius(4),
+						s.Align(s.Center), s.Justify(s.Center),
+						s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
+					).Children(func() {
 						ui.Box().Style(s.Width(9), s.Height(13), s.Radius(2), s.Background(surf))
-						// TODO(mygo 1.0): .Background(acc) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(9), s.Height(13), s.Radius(2), s.Background(acc))
-						// TODO(mygo 1.0): .Background(txt) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Box().Style(s.Width(4), s.Height(13), s.Radius(2), s.Background(txt))
 					})
 				}
-				el := uikit.Text(a.tr.T(pr.LabelKey)).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-				if selected {
-					el.Bold()
-					uikit.Icon(icons.Check()).Size(13, 13).TextColor(a.theme.SelectedAccent)
-				}
+				uikit.Text(a.tr.T(pr.LabelKey)).Style(
+					s.FontSize(12), s.Grow(1), s.MinWidth(0),
+					s.SingleLine(true), s.Ellipsis("…"),
+					s.Dynamic(func() s.Attr {
+						if selected() {
+							return s.FontWeight(s.Bold)
+						}
+						return s.FontWeight(s.Regular)
+					}),
+				)
+				ui.Show(selected, func() {
+					uikit.Icon(icons.Check()).Style(s.Width(13), s.Height(13), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+				})
 			})
+		}).
+		OnClick(func() {
+			d.ThemeID = pr.ID
+			a.previewSettings()
 		})
-	if btn.Clicked() {
-		a.settingsDlg.ThemeID = pr.ID
-		a.previewSettings()
-	}
 }
 
 func (a *App) renderSettingsLocaleScaleCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
+	btnPad := s.Dynamic(func() s.Attr {
+		t := c.Theme()
+		return s.Padding(t.Space(0.75), t.Space(1.75))
+	})
 	a.settingsSectionCard("sec-locale-scale", a.tr.T("dialog.settings.locale"), func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		locSelTrigger, locSel := uikit.Select(c.Key("settings-locale-select"), &a.settingsDlg.Locale)
+		locSelTrigger, locSel := uikit.Select(d.localeSig)
 		locLabel := func(v string) string {
 			switch v {
 			case i18n.LocaleZhHans:
@@ -889,73 +1185,87 @@ func (a *App) renderSettingsLocaleScaleCard() {
 				return a.tr.T("dialog.settings.locale_system")
 			}
 		}
-		locSelTrigger.FillWidth().Children(func() {
-			uikit.Text(locLabel(a.settingsDlg.Locale)).SingleLine()
+		locSelTrigger.Key("settings-locale-select").Style(s.Width(s.Fill)).Children(func() {
+			uikit.Text(func() string { return locLabel(d.localeSig.Get()) }).Style(s.SingleLine(true))
 		})
 		locSel.Popup(func(_ ui.Element) {
 			for _, v := range []string{"", i18n.LocaleZhHans, i18n.LocaleEn} {
-				item := locSel.Item(v)
-				item.Children(func() { uikit.Text(locLabel(v)).SingleLine() })
+				v := v
+				locSel.Item(v).Children(func() { uikit.Text(locLabel(v)).Style(s.SingleLine(true)) })
 			}
 		})
 
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 
-		// 界面缩放
-		uikit.Text(a.tr.T("settings.appearance.zoom")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true)).Children(func() {
+		uikit.Text(a.tr.T("settings.appearance.zoom")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
 			for _, z := range []float32{0.85, 0.90, 1.00, 1.10, 1.25} {
 				zoom := z
-				active := a.settingsDlg.UIZoom >= zoom-0.02 && a.settingsDlg.UIZoom <= zoom+0.02
-				variant := uikit.ButtonOutline
-				if active {
-					variant = uikit.ButtonPrimary
-				}
 				label := fmt.Sprintf("%d%%", int(zoom*100+0.5))
-				if uikit.Button(c.Key("zoom-"+label), label, variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-					a.settingsDlg.UIZoom = zoom
-					a.previewSettings()
-				}
+				ui.DynamicOn(func() bool {
+					_ = d.revSig.Get()
+					return d.UIZoom >= zoom-0.02 && d.UIZoom <= zoom+0.02
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonPrimary
+					}
+					uikit.Button(label, variant).Key("zoom-" + label).Style(btnPad).OnClick(func() {
+						d.UIZoom = zoom
+						a.previewSettings()
+					})
+				})
 			}
 		})
 
-		// 行密度
-		uikit.Text(a.tr.T("settings.appearance.density")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-			for _, d := range []struct{ id, key string }{
+		uikit.Text(a.tr.T("settings.appearance.density")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+			for _, item := range []struct{ id, key string }{
 				{"compact", "settings.appearance.density_compact"},
 				{"comfortable", "settings.appearance.density_comfortable"},
 				{"spacious", "settings.appearance.density_spacious"},
 			} {
-				variant := uikit.ButtonOutline
-				if a.settingsDlg.RowDensity == d.id {
-					variant = uikit.ButtonPrimary
-				}
-				if uikit.Button(c.Key("density-"+d.id), a.tr.T(d.key), variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-					a.settingsDlg.RowDensity = d.id
-					a.previewSettings()
-				}
+				item := item
+				ui.DynamicOn(func() bool {
+					_ = d.revSig.Get()
+					return d.RowDensity == item.id
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonPrimary
+					}
+					uikit.Button(a.tr.T(item.key), variant).Key("density-" + item.id).Style(btnPad).OnClick(func() {
+						d.RowDensity = item.id
+						a.previewSettings()
+					})
+				})
 			}
 		})
 
-		// 默认 Diff 布局
-		uikit.Text(a.tr.T("settings.appearance.diff_layout")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-			for _, l := range []struct{ id, key string }{
+		uikit.Text(a.tr.T("settings.appearance.diff_layout")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+			for _, item := range []struct{ id, key string }{
 				{"split", "diff.layout.split"},
 				{"unified", "diff.layout.unified"},
 			} {
-				variant := uikit.ButtonOutline
-				if a.settingsDlg.DefaultDiffLayout == l.id {
-					variant = uikit.ButtonPrimary
-				}
-				if uikit.Button(c.Key("diff-def-"+l.id), a.tr.T(l.key), variant).Padding(t.Space(0.75), t.Space(1.75)).Clicked() {
-					a.settingsDlg.DefaultDiffLayout = l.id
-				}
+				item := item
+				ui.DynamicOn(func() bool {
+					_ = d.revSig.Get()
+					return d.DefaultDiffLayout == item.id
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonPrimary
+					}
+					uikit.Button(a.tr.T(item.key), variant).Key("diff-def-" + item.id).Style(btnPad).OnClick(func() {
+						d.DefaultDiffLayout = item.id
+						bumpSignal(&d.revSig)
+					})
+				})
 			}
 		})
 	})
@@ -970,6 +1280,7 @@ type settingsFontCardSpec struct {
 	incKey      string
 	defaultFont string
 	family      *string
+	familySig   *ui.Signal[string]
 	size        *float32
 	minSize     float32
 	maxSize     float32
@@ -977,11 +1288,11 @@ type settingsFontCardSpec struct {
 }
 
 func (a *App) renderSettingsFontsTab() {
-	baseTheme := theme.Resolve(a.settingsDlg.ThemeID, a.theme.Dark)
+	d := &a.settingsDlg
+	baseTheme := theme.Resolve(d.ThemeID, a.currentTheme().Dark)
 	defaultUIFont := baseTheme.UI.Font
 	defaultMonoFont := baseTheme.MonoFont.Family
 
-	// 1. 渲染界面字体配置卡片。
 	a.renderSettingsFontCard(&settingsFontCardSpec{
 		cardKey:     "sec-ui-font",
 		titleKey:    "settings.fonts.ui_section",
@@ -990,8 +1301,9 @@ func (a *App) renderSettingsFontsTab() {
 		decKey:      "ui-font-dec",
 		incKey:      "ui-font-inc",
 		defaultFont: defaultUIFont,
-		family:      &a.settingsDlg.UIFontFamily,
-		size:        &a.settingsDlg.UIFontSize,
+		family:      &d.UIFontFamily,
+		familySig:   d.uiFontFamilySig,
+		size:        &d.UIFontSize,
 		minSize:     11,
 		maxSize:     18,
 		presets: []struct{ label, val string }{
@@ -1000,7 +1312,6 @@ func (a *App) renderSettingsFontsTab() {
 			{"Microsoft YaHei UI", "Microsoft YaHei UI"},
 		},
 	})
-	// 2. 渲染等宽字体配置卡片。
 	a.renderSettingsFontCard(&settingsFontCardSpec{
 		cardKey:     "sec-mono-font",
 		titleKey:    "settings.fonts.mono_section",
@@ -1009,8 +1320,9 @@ func (a *App) renderSettingsFontsTab() {
 		decKey:      "mono-font-dec",
 		incKey:      "mono-font-inc",
 		defaultFont: defaultMonoFont,
-		family:      &a.settingsDlg.MonoFontFamily,
-		size:        &a.settingsDlg.MonoFontSize,
+		family:      &d.MonoFontFamily,
+		familySig:   d.monoFontFamilySig,
+		size:        &d.MonoFontSize,
 		minSize:     10,
 		maxSize:     20,
 		presets: []struct{ label, val string }{
@@ -1020,53 +1332,74 @@ func (a *App) renderSettingsFontsTab() {
 			{"Consolas", "Consolas, Microsoft YaHei UI"},
 		},
 	})
-	// 3. 渲染实时预览与恢复默认按钮。
 	a.renderSettingsFontPreviewCard(defaultUIFont, defaultMonoFont)
 }
 
 func (a *App) renderSettingsFontCard(spec *settingsFontCardSpec) {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	a.settingsSectionCard(spec.cardKey, a.tr.T(spec.titleKey), func() {
-		uikit.Text(a.tr.T("settings.fonts.family")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true)).Children(func() {
+		uikit.Text(a.tr.T("settings.fonts.family")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
 			for _, preset := range spec.presets {
-				current := strings.TrimSpace(*spec.family)
-				variant := uikit.ButtonOutline
-				if current == preset.val {
-					variant = uikit.ButtonPrimary
-				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if uikit.Button(c.Key(spec.presetKey+preset.label), preset.label, variant).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					*spec.family = preset.val
-					a.previewSettings()
-				}
+				preset := preset
+				ui.DynamicOn(func() bool {
+					return strings.TrimSpace(spec.familySig.Get()) == preset.val
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonPrimary
+					}
+					uikit.Button(preset.label, variant).
+						Key(spec.presetKey + preset.label).
+						Style(s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.5), t.Space(1.5))
+						})).
+						OnClick(func() {
+							*spec.family = preset.val
+							spec.familySig.Set(preset.val)
+							a.previewSettings()
+						})
+				})
 			}
 		})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				inp := uikit.TextBox(c.Key(spec.inputKey), spec.family, uikit.TextBoxOptions{}).
-					Placeholder(spec.defaultFont).FillWidth()
-				if inp.Changed() {
-					a.previewSettings()
-				}
+				uikit.TextInput(spec.familySig).Key(spec.inputKey).
+					Placeholder(spec.defaultFont).
+					Style(s.Width(s.Fill)).
+					OnChange(func() {
+						*spec.family = spec.familySig.Peek()
+						a.previewSettings()
+					})
 			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
-				uikit.Text(a.tr.T("settings.fonts.size")).FontSize(12).TextColor(s.Palette.TextMuted)
-				if uikit.Button(c.Key(spec.decKey), "-", uikit.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(*spec.size <= spec.minSize).Clicked() {
-					*spec.size = max(spec.minSize, *spec.size-0.5)
-					a.previewSettings()
-				}
-				uikit.Text(fmt.Sprintf("%.1f", *spec.size)).Font(a.theme.MonoFont.Family).Width(36)
-				if uikit.Button(c.Key(spec.incKey), "+", uikit.ButtonOutline).Size(26, 26).Padding(0).Center().
-					Disabled(*spec.size >= spec.maxSize).Clicked() {
-					*spec.size = min(spec.maxSize, *spec.size+0.5)
-					a.previewSettings()
-				}
+			ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+				uikit.Text(a.tr.T("settings.fonts.size")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				stepBtnStyle := s.Of(s.Width(26), s.Height(26), s.Padding(0), s.Align(s.Center), s.Justify(s.Center))
+				uikit.Button("-", uikit.ButtonOutline).Key(spec.decKey).Style(stepBtnStyle).
+					Disabled(func() bool { _ = d.revSig.Get(); return *spec.size <= spec.minSize }).
+					OnClick(func() {
+						*spec.size = max(spec.minSize, *spec.size-0.5)
+						a.previewSettings()
+					})
+				uikit.Text(func() string { _ = d.revSig.Get(); return fmt.Sprintf("%.1f", *spec.size) }).
+					Style(s.Font(mono), s.Width(36))
+				uikit.Button("+", uikit.ButtonOutline).Key(spec.incKey).Style(stepBtnStyle).
+					Disabled(func() bool { _ = d.revSig.Get(); return *spec.size >= spec.maxSize }).
+					OnClick(func() {
+						*spec.size = min(spec.maxSize, *spec.size+0.5)
+						a.previewSettings()
+					})
 			})
 		})
 	})
@@ -1074,82 +1407,113 @@ func (a *App) renderSettingsFontCard(spec *settingsFontCardSpec) {
 
 func (a *App) renderSettingsFontPreviewCard(defaultUIFont, defaultMonoFont string) {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
+	uiFam := func() string {
+		if v := strings.TrimSpace(d.uiFontFamilySig.Get()); v != "" {
+			return v
+		}
+		return defaultUIFont
+	}
+	monoFam := func() string {
+		if v := strings.TrimSpace(d.monoFontFamilySig.Get()); v != "" {
+			return v
+		}
+		return defaultMonoFont
+	}
+	uiSz := func() float32 { _ = d.revSig.Get(); return d.UIFontSize }
+	monoSz := func() float32 { _ = d.revSig.Get(); return d.MonoFontSize }
+
 	a.settingsSectionCard("sec-font-preview", a.tr.T("settings.fonts.preview_title"), func() {
-		uiFamily := strings.TrimSpace(a.settingsDlg.UIFontFamily)
-		if uiFamily == "" {
-			uiFamily = defaultUIFont
-		}
-		monoFamily := strings.TrimSpace(a.settingsDlg.MonoFontFamily)
-		if monoFamily == "" {
-			monoFamily = defaultMonoFont
-		}
-		uikit.Text(a.tr.T("settings.fonts.preview_ui")).Font(uiFamily).FontSize(a.settingsDlg.UIFontSize)
-		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(2)), s.Gap(t.Space(0.75)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(t.Radius)).Children(func() {
-			uikit.Text("qpvuntsm  @  feat: refine desktop typography & layout").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).Bold().TextColor(a.theme.SelectedAccent)
-			uikit.Text("- base.FontSize = 13").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).TextColor(a.theme.Deleted)
-			uikit.Text("+ base.FontSize = cfg.UIFontSize // 0123456789").Font(monoFamily).FontSize(a.settingsDlg.MonoFontSize).TextColor(a.theme.Added)
+		uikit.Text(a.tr.T("settings.fonts.preview_ui")).Style(s.Font(uiFam), s.FontSize(uiSz))
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.BorderWidth(1),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(
+					s.Padding(t.Space(2)),
+					s.Gap(t.Space(0.75)),
+					s.Background(a.currentTheme().ConsoleBg),
+					s.BorderColor(a.currentTheme().SubtleBorder),
+					s.Radius(t.Radius),
+				)
+			}),
+		).Children(func() {
+			uikit.Text("qpvuntsm  @  feat: refine desktop typography & layout").Style(
+				s.Font(monoFam), s.FontSize(monoSz), s.FontWeight(s.Bold),
+				s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }),
+			)
+			uikit.Text("- base.FontSize = 13").Style(
+				s.Font(monoFam), s.FontSize(monoSz),
+				s.TextColor(func() s.Color { return a.currentTheme().Deleted }),
+			)
+			uikit.Text("+ base.FontSize = cfg.UIFontSize // 0123456789").Style(
+				s.Font(monoFam), s.FontSize(monoSz),
+				s.TextColor(func() s.Color { return a.currentTheme().Added }),
+			)
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if uikit.Button(c.Key("fonts-reset-btn"), a.tr.T("settings.fonts.reset"), uikit.ButtonOutline).Clicked() {
-				a.settingsDlg.UIFontFamily = ""
-				a.settingsDlg.UIFontSize = config.DefaultUIFontSize
-				a.settingsDlg.MonoFontFamily = ""
-				a.settingsDlg.MonoFontSize = config.DefaultMonoFontSize
+			uikit.Button(a.tr.T("settings.fonts.reset"), uikit.ButtonOutline).Key("fonts-reset-btn").OnClick(func() {
+				d.UIFontFamily = ""
+				d.UIFontSize = config.DefaultUIFontSize
+				d.MonoFontFamily = ""
+				d.MonoFontSize = config.DefaultMonoFontSize
+				d.uiFontFamilySig.Set("")
+				d.monoFontFamilySig.Set("")
 				a.previewSettings()
-			}
+			})
 		})
 	})
 }
 
 func (a *App) renderSettingsJujutsuTab() {
-	// 1. 渲染 JJ 可执行文件路径与版本检测卡片。
 	a.renderSettingsJJEnvCard()
-	// 2. 渲染 JJ 用户/仓库级配置读写卡片。
 	a.renderSettingsJJConfigCard()
-	// 3. 渲染行为偏好、归属字段、默认克隆目录与性能上限卡片。
 	a.renderSettingsJJBehaviorCard()
 }
 
 func (a *App) renderSettingsJJEnvCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	a.settingsSectionCard("sec-jj-env", a.tr.T("settings.jj.env_section"), func() {
-		uikit.Text(a.tr.T("dialog.settings.jj_binary")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
+		uikit.Text(a.tr.T("dialog.settings.jj_binary")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+		).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				uikit.TextBox(c.Key("settings-jj-bin"), &a.settingsDlg.JJBinary, uikit.TextBoxOptions{}).FillWidth()
+				uikit.TextInput(d.jjBinarySig).Key("settings-jj-bin").Style(s.Width(s.Fill))
 			})
-			if uikit.Button(c.Key("settings-jj-detect"), a.tr.T("settings.jj.detect"), uikit.ButtonSecondary).
-				Disabled(a.settingsDlg.JJLoading).Clicked() {
-				a.settingsDlg.LoadGen++
-				a.loadSettingsDiagnostics()
+			uikit.Button(a.tr.T("settings.jj.detect"), uikit.ButtonSecondary).Key("settings-jj-detect").
+				Disabled(func() bool { _ = d.revSig.Get(); return d.JJLoading }).
+				OnClick(func() {
+					d.LoadGen++
+					a.loadSettingsDiagnostics()
+				})
+		})
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			if d.JJVersion != "" {
+				uikit.Badge(d.JJVersion, uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+			} else if d.JJErr != "" {
+				uikit.Text(d.JJErr).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+			} else {
+				uikit.Text(a.tr.T("settings.jj.version_unknown")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
 		})
-		if a.settingsDlg.JJVersion != "" {
-			uikit.Badge(a.settingsDlg.JJVersion, uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
-		} else if a.settingsDlg.JJErr != "" {
-			uikit.Text(a.settingsDlg.JJErr).FontSize(12).TextColor(s.Palette.Danger)
-		} else {
-			uikit.Text(a.tr.T("settings.jj.version_unknown")).FontSize(12).TextColor(s.Palette.TextMuted)
-		}
 	})
 }
 
 func (a *App) renderSettingsJJConfigCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	a.settingsSectionCard("sec-jj-cfg", a.tr.T("settings.jj.config_section"), func() {
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
-			uikit.Text(a.tr.T("settings.jj.scope")).FontSize(12).TextColor(s.Palette.TextMuted)
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+		).Children(func() {
+			uikit.Text(a.tr.T("settings.jj.scope")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			for _, sc := range []struct {
 				id, key string
 				dis     bool
@@ -1157,95 +1521,107 @@ func (a *App) renderSettingsJJConfigCard() {
 				{"user", "settings.jj.scope_user", false},
 				{"repo", "settings.jj.scope_repo", a.activeProject() == nil},
 			} {
-				variant := uikit.ButtonOutline
-				if a.settingsDlg.JJConfigScope == sc.id {
-					variant = uikit.ButtonPrimary
-				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if uikit.Button(c.Key("jj-scope-"+sc.id), a.tr.T(sc.key), variant).
-					Disabled(sc.dis).Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					if a.settingsDlg.JJConfigScope != sc.id {
-						a.settingsDlg.JJConfigScope = sc.id
-						a.settingsDlg.LoadGen++
-						a.loadSettingsDiagnostics()
+				sc := sc
+				ui.DynamicOn(func() bool {
+					_ = d.revSig.Get()
+					return d.JJConfigScope == sc.id
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonPrimary
 					}
-				}
+					uikit.Button(a.tr.T(sc.key), variant).
+						Key("jj-scope-" + sc.id).
+						Disabled(sc.dis).
+						Style(s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.5), t.Space(1.5))
+						})).
+						OnClick(func() {
+							if d.JJConfigScope != sc.id {
+								d.JJConfigScope = sc.id
+								d.LoadGen++
+								a.loadSettingsDiagnostics()
+							}
+						})
+				})
 			}
 		})
 
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("settings.jj.user_name")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("jj-cfg-name"), &a.settingsDlg.JJUserName, uikit.TextBoxOptions{}).FillWidth()
+		fieldPair := func(k1, l1 string, s1 *ui.Signal[string], k2, l2 string, s2 *ui.Signal[string]) {
+			ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) })).Children(func() {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Text(a.tr.T(l1)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					uikit.TextInput(s1).Key(k1).Style(s.Width(s.Fill))
+				})
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Text(a.tr.T(l2)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					uikit.TextInput(s2).Key(k2).Style(s.Width(s.Fill))
+				})
 			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("settings.jj.user_email")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("jj-cfg-email"), &a.settingsDlg.JJUserEmail, uikit.TextBoxOptions{}).FillWidth()
-			})
-		})
-
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("settings.jj.diff_editor")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("jj-cfg-diff-ed"), &a.settingsDlg.JJDiffEditor, uikit.TextBoxOptions{}).FillWidth()
-			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("settings.jj.merge_editor")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("jj-cfg-merge-ed"), &a.settingsDlg.JJMergeEditor, uikit.TextBoxOptions{}).FillWidth()
-			})
-		})
-
-		if a.settingsDlg.JJStatusMsg != "" {
-			uikit.Text(a.settingsDlg.JJStatusMsg).FontSize(12).TextColor(s.Palette.Success)
 		}
+		fieldPair("jj-cfg-name", "settings.jj.user_name", d.jjUserNameSig, "jj-cfg-email", "settings.jj.user_email", d.jjUserEmailSig)
+		fieldPair("jj-cfg-diff-ed", "settings.jj.diff_editor", d.jjDiffEditorSig, "jj-cfg-merge-ed", "settings.jj.merge_editor", d.jjMergeEditorSig)
 
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Wrap(true)).Children(func() {
-			if uikit.Button(c.Key("jj-cfg-apply"), a.tr.T("settings.jj.apply_config"), uikit.ButtonPrimary).
-				Disabled(a.settingsDlg.JJLoading).Clicked() {
-				a.applyJJConfigFromSettings()
+		ui.Show(func() bool { _ = d.revSig.Get(); return d.JJStatusMsg != "" }, func() {
+			uikit.Text(func() string { _ = d.revSig.Get(); return d.JJStatusMsg }).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+		})
+
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+		).Children(func() {
+			uikit.Button(a.tr.T("settings.jj.apply_config"), uikit.ButtonPrimary).Key("jj-cfg-apply").
+				Disabled(func() bool { _ = d.revSig.Get(); return d.JJLoading }).
+				OnClick(a.applyJJConfigFromSettings)
+			openDisabled := func() bool {
+				_ = d.revSig.Get()
+				return d.JJLoading || strings.TrimSpace(d.JJConfigPath) == ""
 			}
-			cfgPath := strings.TrimSpace(a.settingsDlg.JJConfigPath)
-			openDisabled := a.settingsDlg.JJLoading || cfgPath == ""
-			openLabel := a.tr.T("settings.jj.open_config")
-			if !openDisabled && !a.settingsDlg.JJConfigExists {
-				openLabel = a.tr.T("settings.jj.create_config")
+			openLabel := func() string {
+				_ = d.revSig.Get()
+				if !openDisabled() && !d.JJConfigExists {
+					return a.tr.T("settings.jj.create_config")
+				}
+				return a.tr.T("settings.jj.open_config")
 			}
-			if uikit.Button(c.Key("jj-cfg-open"), openLabel, uikit.ButtonOutline).
-				Disabled(openDisabled).Clicked() {
-				if cfgPath == "" {
-					a.pushToast(uikit.ToastError, "jj config path is unavailable")
-					return
-				}
-				if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
-					a.settingsDlg.JJConfigExists = false
-					a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("settings.jj.create_config_title"), Message: a.tr.T("settings.jj.create_config_msg"), OnConfirm: func() {
-						if err := a.createJJConfigFile(); err != nil {
-							a.pushToast(uikit.ToastError, err.Error())
-							return
-						}
-						if err := a.execLaunchPath(cfgPath, false, true); err != nil {
-							a.pushToast(uikit.ToastError, err.Error())
-						}
-					}}
-					return
-				}
-				if err := a.execLaunchPath(cfgPath, false, true); err != nil {
-					a.pushToast(uikit.ToastError, err.Error())
-				}
-			}
+			uikit.Button(openLabel, uikit.ButtonOutline).Key("jj-cfg-open").
+				Disabled(openDisabled).
+				OnClick(func() {
+					cfgPath := strings.TrimSpace(d.JJConfigPath)
+					if cfgPath == "" {
+						a.pushToast(uikit.ToastError, "jj config path is unavailable")
+						return
+					}
+					if _, err := os.Stat(cfgPath); errors.Is(err, os.ErrNotExist) {
+						d.JJConfigExists = false
+						bumpSignal(&d.revSig)
+						a.openConfirmDialog(ConfirmDialogState{
+							Open:    true,
+							Title:   a.tr.T("settings.jj.create_config_title"),
+							Message: a.tr.T("settings.jj.create_config_msg"),
+							OnConfirm: func() {
+								if err := a.createJJConfigFile(); err != nil {
+									a.pushToast(uikit.ToastError, err.Error())
+									return
+								}
+								if err := a.execLaunchPath(cfgPath, false, true); err != nil {
+									a.pushToast(uikit.ToastError, err.Error())
+								}
+							},
+						})
+						return
+					}
+					if err := a.execLaunchPath(cfgPath, false, true); err != nil {
+						a.pushToast(uikit.ToastError, err.Error())
+					}
+				})
 			if p := a.activeProject(); p != nil {
-				if uikit.Button(c.Key("jj-cfg-doctor"), a.tr.T("settings.jj.open_doctor"), uikit.ButtonOutline).Clicked() {
-					a.settingsDlg.Open = false
-					p.DoctorUI.Open = true
-					a.checkDoctor(p)
-				}
+				uikit.Button(a.tr.T("settings.jj.open_doctor"), uikit.ButtonOutline).Key("jj-cfg-doctor").OnClick(func() {
+					a.closeSettingsDialog()
+					a.openDoctorDialog(p)
+				})
 			}
 		})
 	})
@@ -1253,153 +1629,171 @@ func (a *App) renderSettingsJJConfigCard() {
 
 func (a *App) renderSettingsJJBehaviorCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	a.settingsSectionCard("sec-jj-behavior", a.tr.T("settings.jj.behavior_section"), func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		chk := uikit.Checkbox(c.Key("settings-hide-git-refs"), &a.settingsDlg.HideGitTrackingRefs, a.tr.T("settings.jj.hide_git_refs"))
-		if chk.Changed() {
+		uikit.Checkbox(d.hideGitRefsSig, a.tr.T("settings.jj.hide_git_refs")).Key("settings-hide-git-refs")
+		ui.Watch(d.hideGitRefsSig.Get, func(v, _ bool) {
+			d.HideGitTrackingRefs = v
 			a.previewSettings()
-		}
-		revertChk := uikit.Checkbox(c.Key("settings-confirm-chunk-revert"), &a.settingsDlg.ConfirmChunkRevert, a.tr.T("settings.jj.confirm_chunk_revert"))
-		if revertChk.Changed() {
+		})
+		uikit.Checkbox(d.confirmChunkRevertSig, a.tr.T("settings.jj.confirm_chunk_revert")).Key("settings-confirm-chunk-revert")
+		ui.Watch(d.confirmChunkRevertSig.Get, func(v, _ bool) {
+			d.ConfirmChunkRevert = v
 			a.previewSettings()
-		}
-
-		uikit.Text(a.tr.T("settings.jj.annotate_fields")).FontSize(12).TextColor(s.Palette.TextMuted)
-		annEnabled := 0
-		for _, on := range []bool{a.settingsDlg.AnnotateShowChangeID, a.settingsDlg.AnnotateShowAuthor, a.settingsDlg.AnnotateShowTime} {
-			if on {
-				annEnabled++
-			}
-		}
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Wrap(true)).Children(func() {
-			annCheck := func(key, labelKey string, val *bool) {
-				cb := uikit.Checkbox(c.Key(key), val, a.tr.T(labelKey)).Disabled(*val && annEnabled <= 1)
-				if cb.Changed() {
-					a.previewSettings()
-				}
-			}
-			annCheck("settings-ann-change-id", "diff.annotate.field_change_id", &a.settingsDlg.AnnotateShowChangeID)
-			annCheck("settings-ann-author", "diff.annotate.field_author", &a.settingsDlg.AnnotateShowAuthor)
-			annCheck("settings-ann-time", "diff.annotate.field_time", &a.settingsDlg.AnnotateShowTime)
 		})
 
-		uikit.Text(a.tr.T("dialog.settings.bm_mode")).FontSize(12).TextColor(s.Palette.TextMuted)
-		bmSelTrigger, bmSel := uikit.Select(c.Key("settings-bm-mode-select"), &a.settingsDlg.BookmarkMode)
+		uikit.Text(a.tr.T("settings.jj.annotate_fields")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		annCount := func() int {
+			n := 0
+			if d.annotateChangeIDSig.Get() {
+				n++
+			}
+			if d.annotateAuthorSig.Get() {
+				n++
+			}
+			if d.annotateTimeSig.Get() {
+				n++
+			}
+			return n
+		}
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			annCheck := func(key, labelKey string, sig *ui.Signal[bool], target *bool) {
+				uikit.Checkbox(sig, a.tr.T(labelKey)).Key(key).Disabled(func() bool {
+					return sig.Get() && annCount() <= 1
+				})
+				ui.Watch(sig.Get, func(v, _ bool) {
+					*target = v
+					a.previewSettings()
+				})
+			}
+			annCheck("settings-ann-change-id", "diff.annotate.field_change_id", d.annotateChangeIDSig, &d.AnnotateShowChangeID)
+			annCheck("settings-ann-author", "diff.annotate.field_author", d.annotateAuthorSig, &d.AnnotateShowAuthor)
+			annCheck("settings-ann-time", "diff.annotate.field_time", d.annotateTimeSig, &d.AnnotateShowTime)
+		})
+
+		uikit.Text(a.tr.T("dialog.settings.bm_mode")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		bmSelTrigger, bmSel := uikit.Select(d.bookmarkModeSig)
 		bmLabel := func(v string) string {
 			if v == "edit" {
 				return a.tr.T("dialog.settings.bm_mode_edit")
 			}
 			return a.tr.T("dialog.settings.bm_mode_new")
 		}
-		bmSelTrigger.FillWidth().Children(func() {
-			uikit.Text(bmLabel(a.settingsDlg.BookmarkMode)).SingleLine()
+		bmSelTrigger.Key("settings-bm-mode-select").Style(s.Width(s.Fill)).Children(func() {
+			uikit.Text(func() string { return bmLabel(d.bookmarkModeSig.Get()) }).Style(s.SingleLine(true))
 		})
 		bmSel.Popup(func(_ ui.Element) {
 			for _, v := range []string{"new", "edit"} {
-				item := bmSel.Item(v)
-				item.Children(func() { uikit.Text(bmLabel(v)).SingleLine() })
+				v := v
+				bmSel.Item(v).Children(func() { uikit.Text(bmLabel(v)).Style(s.SingleLine(true)) })
 			}
 		})
 
-		uikit.Text(a.tr.T("settings.jj.clone_dir")).FontSize(12).TextColor(s.Palette.TextMuted)
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5))).Children(func() {
+		uikit.Text(a.tr.T("settings.jj.clone_dir")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-				uikit.TextBox(c.Key("settings-clone-dir"), &a.settingsDlg.DefaultCloneDir, uikit.TextBoxOptions{}).FillWidth()
+				uikit.TextInput(d.cloneDirSig).Key("settings-clone-dir").Style(s.Width(s.Fill))
 			})
-			if uikit.Button(c.Key("settings-clone-browse"), a.tr.T("settings.jj.browse"), uikit.ButtonOutline).Clicked() {
+			uikit.Button(a.tr.T("settings.jj.browse"), uikit.ButtonOutline).Key("settings-clone-browse").OnClick(func() {
 				a.goBG(func() {
 					dir, err := a.openDirDialog()
 					a.postUI(func() {
 						if err == nil && strings.TrimSpace(dir) != "" {
-							a.settingsDlg.DefaultCloneDir = filepath.Clean(dir)
+							clean := filepath.Clean(dir)
+							d.DefaultCloneDir = clean
+							d.cloneDirSig.Set(clean)
 						}
 					})
 				})
-			}
+			})
 		})
 
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2))).Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("dialog.settings.log_limit")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("settings-log-limit"), &a.settingsDlg.LogLimitText, uikit.TextBoxOptions{}).FillWidth()
-			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("dialog.settings.remote_timeout")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("settings-remote-timeout"), &a.settingsDlg.RemoteTimeoutTxt, uikit.TextBoxOptions{}).FillWidth()
-			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-				uikit.Text(a.tr.T("settings.jj.max_preview_mb")).FontSize(12).TextColor(s.Palette.TextMuted)
-				uikit.TextBox(c.Key("settings-max-preview"), &a.settingsDlg.MaxPreviewMBText, uikit.TextBoxOptions{}).FillWidth()
-			})
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) })).Children(func() {
+			numCol := func(key, labelKey string, sig *ui.Signal[string]) {
+				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Text(a.tr.T(labelKey)).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					uikit.TextInput(sig).Key(key).Style(s.Width(s.Fill))
+				})
+			}
+			numCol("settings-log-limit", "dialog.settings.log_limit", d.logLimitSig)
+			numCol("settings-remote-timeout", "dialog.settings.remote_timeout", d.remoteTimeoutSig)
+			numCol("settings-max-preview", "settings.jj.max_preview_mb", d.maxPreviewMBSig)
 		})
 	})
 }
 
 func (a *App) renderSettingsIntegrationsTab() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 
 	a.settingsSectionCard("sec-int-gh", a.tr.T("settings.int.github_title"), func() {
-		if a.settingsDlg.GHChecking {
-			uikit.Text(a.tr.T("settings.int.gh_checking")).FontSize(12).TextColor(s.Palette.TextMuted)
-		} else if a.settingsDlg.GHLogin != "" {
-			uikit.Badge(a.tr.Tf("settings.int.gh_connected", a.settingsDlg.GHLogin), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
-		} else {
-			uikit.Text(a.tr.T("settings.int.gh_unavailable")).FontSize(12).TextColor(s.Palette.TextMuted)
-		}
-		if a.cfg.EncryptedGitHubPAT != "" && !a.settingsDlg.ClearPAT {
-			uikit.Text(a.tr.T("settings.int.pat_saved")).FontSize(12).TextColor(s.Palette.Success)
-		} else {
-			uikit.Text(a.tr.T("settings.int.pat_empty")).FontSize(12).TextColor(s.Palette.TextMuted)
-		}
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5))).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if uikit.Button(c.Key("settings-open-gh"), a.tr.T("settings.int.open_import"), uikit.ButtonOutline).Clicked() {
-				a.settingsDlg.Open = false
-				a.importUI.open = true
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			if d.GHChecking {
+				uikit.Text(a.tr.T("settings.int.gh_checking")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			} else if d.GHLogin != "" {
+				uikit.Badge(a.tr.Tf("settings.int.gh_connected", d.GHLogin), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+			} else {
+				uikit.Text(a.tr.T("settings.int.gh_unavailable")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
-			if a.cfg.EncryptedGitHubPAT != "" && !a.settingsDlg.ClearPAT {
-				if uikit.Button(c.Key("settings-clear-pat"), a.tr.T("settings.int.clear_pat"), uikit.ButtonOutline).TextColor(s.Palette.Danger).Clicked() {
-					a.settingsDlg.ClearPAT = true
+			hasPAT := a.cfg.EncryptedGitHubPAT != "" && !d.ClearPAT
+			if hasPAT {
+				uikit.Text(a.tr.T("settings.int.pat_saved")).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
+			} else {
+				uikit.Text(a.tr.T("settings.int.pat_empty")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			}
+			ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+				uikit.Button(a.tr.T("settings.int.open_import"), uikit.ButtonOutline).Key("settings-open-gh").OnClick(func() {
+					a.closeSettingsDialog()
+					a.openGitHubImportDialog()
+				})
+				if hasPAT {
+					uikit.Button(a.tr.T("settings.int.clear_pat"), uikit.ButtonOutline).
+						Key("settings-clear-pat").
+						Style(s.TextColor(s.Palette.Danger)).
+						OnClick(func() {
+							d.ClearPAT = true
+							bumpSignal(&d.revSig)
+						})
 				}
-			}
+			})
 		})
 	})
 
 	a.settingsSectionCard("sec-int-safety", a.tr.T("settings.int.safety_title"), func() {
-		uikit.Checkbox(c.Key("settings-review-guard"), &a.settingsDlg.ReviewGuardEnabled, a.tr.T("dialog.settings.review_guard"))
-		uikit.Text(a.tr.T("review.git_store_help")).FontSize(12).TextColor(s.Palette.TextMuted).FillWidth()
-		uikit.Text(a.tr.T("dialog.settings.self_aliases")).FontSize(12).TextColor(s.Palette.TextMuted)
-		uikit.TextBox(c.Key("settings-self-aliases"), &a.settingsDlg.SelfAliasesText, uikit.TextBoxOptions{}).
-			Placeholder(a.tr.T("dialog.settings.self_aliases_placeholder")).FillWidth()
-		uikit.Text(a.tr.T("settings.int.safety_hint")).FontSize(12).TextColor(s.Palette.TextMuted)
+		uikit.Checkbox(d.reviewGuardSig, a.tr.T("dialog.settings.review_guard")).Key("settings-review-guard")
+		uikit.Text(a.tr.T("review.git_store_help")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+		uikit.Text(a.tr.T("dialog.settings.self_aliases")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		uikit.TextInput(d.selfAliasesSig).Key("settings-self-aliases").
+			Placeholder(a.tr.T("dialog.settings.self_aliases_placeholder")).Style(s.Width(s.Fill))
+		uikit.Text(a.tr.T("settings.int.safety_hint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 	})
 
 	a.settingsSectionCard("sec-int-terminal", a.tr.T("settings.int.terminal_title"), func() {
-		uikit.Text(a.tr.T("settings.int.terminal_cmd")).FontSize(12).TextColor(s.Palette.TextMuted)
-		uikit.TextBox(c.Key("settings-terminal-cmd"), &a.settingsDlg.TerminalCommand, uikit.TextBoxOptions{}).
-			Placeholder(a.tr.T("settings.int.terminal_placeholder")).FillWidth()
-		uikit.Text(a.tr.T("settings.int.terminal_hint")).FontSize(12).TextColor(s.Palette.TextMuted).FillWidth()
+		uikit.Text(a.tr.T("settings.int.terminal_cmd")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		uikit.TextInput(d.terminalCmdSig).Key("settings-terminal-cmd").
+			Placeholder(a.tr.T("settings.int.terminal_placeholder")).Style(s.Width(s.Fill))
+		uikit.Text(a.tr.T("settings.int.terminal_hint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
 	})
 }
 
 func (a *App) renderSettingsShortcutsTab() {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("sec-shortcuts-wrap").Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(t.Space(2))).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		uikit.TextBox(c.Key("settings-shortcut-search"), &a.settingsDlg.ShortcutQuery, uikit.TextBoxOptions{
+	d := &a.settingsDlg
+	mono := func() string { return a.currentTheme().MonoFont.Family }
+
+	ui.Column().Key("sec-shortcuts-wrap").Style(
+		s.Width(s.Fill),
+		s.NoShrink(true),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+	).Children(func() {
+		uikit.TextInput(d.shortcutQuerySig, uikit.TextInputOptions{
 			LeadingIcon: icons.Search(),
-		}).Placeholder(a.tr.T("settings.shortcuts.search")).FillWidth()
+		}).Key("settings-shortcut-search").
+			Placeholder(a.tr.T("settings.shortcuts.search")).Style(s.Width(s.Fill))
 
 		type scGroup struct {
 			titleKey string
@@ -1438,37 +1832,47 @@ func (a *App) renderSettingsShortcutsTab() {
 			}},
 		}
 
-		query := strings.ToLower(strings.TrimSpace(a.settingsDlg.ShortcutQuery))
-		keyQuery := strings.ReplaceAll(query, " ", "")
-		matchedAny := false
-		for _, grp := range groups {
-			var filtered [][2]string
-			for _, it := range grp.items {
-				label := a.tr.T(it[0])
-				if query == "" || strings.Contains(strings.ToLower(label), query) || strings.Contains(strings.ReplaceAll(strings.ToLower(it[1]), " ", ""), keyQuery) {
-					filtered = append(filtered, it)
+		ui.DynamicOn(d.shortcutQuerySig.Get, func(raw string) {
+			query := strings.ToLower(strings.TrimSpace(raw))
+			keyQuery := strings.ReplaceAll(query, " ", "")
+			matchedAny := false
+			for _, grp := range groups {
+				var filtered [][2]string
+				for _, it := range grp.items {
+					label := a.tr.T(it[0])
+					if query == "" || strings.Contains(strings.ToLower(label), query) || strings.Contains(strings.ReplaceAll(strings.ToLower(it[1]), " ", ""), keyQuery) {
+						filtered = append(filtered, it)
+					}
 				}
-			}
-			if len(filtered) == 0 {
-				continue
-			}
-			matchedAny = true
-			a.settingsSectionCard("sc-grp-"+grp.titleKey, a.tr.T(grp.titleKey), func() {
-				for _, it := range filtered {
-					// TODO(mygo 1.0): .Padding(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(0.5), 0), s.Align(s.Center)).Children(func() {
-						uikit.Text(a.tr.T(it[0])).FontSize(12.5).Grow(1).MinWidth(0)
-						// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Row().Style(s.Padding(2, 8), s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(5)).Children(func() {
-							uikit.Text(it[1]).Font(a.theme.MonoFont.Family).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
+				if len(filtered) == 0 {
+					continue
+				}
+				matchedAny = true
+				a.settingsSectionCard("sc-grp-"+grp.titleKey, a.tr.T(grp.titleKey), func() {
+					for _, it := range filtered {
+						ui.Row().Style(
+							s.Width(s.Fill),
+							s.Align(s.Center),
+							s.Dynamic(func() s.Attr { return s.Padding(c.Theme().Space(0.5), 0) }),
+						).Children(func() {
+							uikit.Text(a.tr.T(it[0])).Style(s.FontSize(12.5), s.Grow(1), s.MinWidth(0))
+							ui.Row().Style(
+								s.Padding(2, 8),
+								s.Background(s.Palette.Background),
+								s.BorderWidth(1),
+								s.Radius(5),
+								s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
+							).Children(func() {
+								uikit.Text(it[1]).Style(s.Font(mono), s.FontSize(11.5), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }), s.SingleLine(true))
+							})
 						})
-					})
-				}
-			})
-		}
-		if !matchedAny {
-			uikit.Text(a.tr.T("settings.shortcuts.empty")).TextColor(s.Palette.TextMuted)
-		}
+					}
+				})
+			}
+			if !matchedAny {
+				uikit.Text(a.tr.T("settings.shortcuts.empty")).Style(s.TextColor(s.Palette.TextMuted))
+			}
+		})
 	})
 }
 
@@ -1490,69 +1894,70 @@ func (a *App) localizeUpdateMirrorError(err error) string {
 }
 
 func (a *App) renderSettingsAboutTab() {
-	c := ui.Current()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	// 1. 渲染自更新状态、自动检查偏好与镜像测速卡片。
 	a.renderSettingsAboutUpdatesCard()
-	// 2. 渲染应用简介、诊断信息与致谢卡片。
-	a.renderSettingsAboutInfoCards(services)
+	a.renderSettingsAboutInfoCards()
 }
 
 func (a *App) renderSettingsAboutUpdatesCard() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
 	a.settingsSectionCard("sec-about-updates", a.tr.T("settings.update.title"), func() {
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-			switch {
-			case a.updateStatus.AvailableVersion != "":
-				uikit.Badge(a.tr.Tf("settings.update.status_available", a.updateStatus.AvailableVersion), uikit.BadgeOptions{Tone: uikit.BadgeAccent})
-			case !a.updateStatus.Enabled:
-				uikit.Badge(a.tr.T("settings.update.status_dev"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
-			default:
-				uikit.Badge(a.tr.T("settings.update.status_uptodate"), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Wrap(true),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				switch {
+				case a.updateStatus.AvailableVersion != "":
+					uikit.Badge(a.tr.Tf("settings.update.status_available", a.updateStatus.AvailableVersion), uikit.BadgeOptions{Tone: uikit.BadgeAccent})
+				case !a.updateStatus.Enabled:
+					uikit.Badge(a.tr.T("settings.update.status_dev"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
+				default:
+					uikit.Badge(a.tr.T("settings.update.status_uptodate"), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+				}
+				ui.Spacer()
+				uikit.Button(a.tr.T("settings.update.check_now"), uikit.ButtonPrimary).
+					Key("update-check-now").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.75), t.Space(2))
+					})).
+					OnClick(a.checkForUpdates)
+			})
+
+			lastCheckText := a.tr.T("settings.update.last_check_never")
+			if !a.updateStatus.LastCheck.IsZero() {
+				lastCheckText = a.tr.Tf("settings.update.last_check", a.updateStatus.LastCheck.Local().Format("2006-01-02 15:04"))
 			}
-			ui.Spacer()
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if uikit.Button(c.Key("update-check-now"), a.tr.T("settings.update.check_now"), uikit.ButtonPrimary).
-				Padding(t.Space(0.75), t.Space(2)).Clicked() {
-				a.checkForUpdates()
+			uikit.Text(lastCheckText).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			if !a.updateStatus.Enabled {
+				uikit.Text(a.tr.T("settings.update.dev_hint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 			}
 		})
 
-		lastCheckText := a.tr.T("settings.update.last_check_never")
-		if !a.updateStatus.LastCheck.IsZero() {
-			lastCheckText = a.tr.Tf("settings.update.last_check", a.updateStatus.LastCheck.Local().Format("2006-01-02 15:04"))
-		}
-		uikit.Text(lastCheckText).FontSize(12).TextColor(s.Palette.TextMuted)
-		if !a.updateStatus.Enabled {
-			uikit.Text(a.tr.T("settings.update.dev_hint")).FontSize(11.5).TextColor(s.Palette.TextMuted)
-		}
-
-		// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Wrap(true)).Children(func() {
-			cbCheck := uikit.Checkbox(c.Key("update-auto-check"), &a.settingsDlg.UpdateAutoCheck, a.tr.T("settings.update.auto_check")).
-				Disabled(!a.updateStatus.Enabled)
-			if cbCheck.Changed() {
-				a.settingsDlg.UpdatePrefsDirty = true
-			}
-			cbDownload := uikit.Checkbox(c.Key("update-auto-download"), &a.settingsDlg.UpdateAutoDownload, a.tr.T("settings.update.auto_download")).
-				Disabled(!a.updateStatus.Enabled)
-			if cbDownload.Changed() {
-				a.settingsDlg.UpdatePrefsDirty = true
-			}
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(3)) }),
+		).Children(func() {
+			disabled := func() bool { _ = d.revSig.Get(); return !a.updateStatus.Enabled }
+			uikit.Checkbox(d.updateAutoCheckSig, a.tr.T("settings.update.auto_check")).Key("update-auto-check").Disabled(disabled)
+			ui.Watch(d.updateAutoCheckSig.Get, func(_, _ bool) { d.UpdatePrefsDirty = true })
+			uikit.Checkbox(d.updateAutoDownloadSig, a.tr.T("settings.update.auto_download")).Key("update-auto-download").Disabled(disabled)
+			ui.Watch(d.updateAutoDownloadSig.Get, func(_, _ bool) { d.UpdatePrefsDirty = true })
 		})
 
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 		a.renderSettingsUpdateMirrorsSection()
 	})
 }
 
 func (a *App) renderSettingsUpdateMirrorsSection() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	presets := config.BuiltInUpdateMirrors()
 	activeLabel := func(raw string) string {
 		if raw == "" {
@@ -1569,145 +1974,208 @@ func (a *App) renderSettingsUpdateMirrorsSection() {
 		return raw
 	}
 
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		uikit.Text(a.tr.T("settings.update.mirror_title")).Bold().FontSize(12.5)
-		if lbl := activeLabel(a.updateStatus.ActiveMirror); lbl != "" {
-			uikit.Text(a.tr.Tf("settings.update.mirror_active", lbl)).FontSize(11.5).TextColor(s.Palette.TextMuted)
-		}
-		ui.Spacer()
-		probeLabel := a.tr.T("settings.update.mirror_probe_btn")
-		if a.updateProbing {
-			probeLabel = a.tr.T("settings.update.mirror_probing")
-		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if uikit.Button(c.Key("update-probe-mirrors"), probeLabel, uikit.ButtonOutline).
-			Padding(t.Space(0.5), t.Space(1.5)).
-			Disabled(a.updateProbing || a.onProbeUpdateMirrors == nil).Clicked() {
-			a.startUpdateMirrorProbe()
-		}
-	})
+	ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Text(a.tr.T("settings.update.mirror_title")).Style(s.FontWeight(s.Bold), s.FontSize(12.5))
+			if lbl := activeLabel(a.updateStatus.ActiveMirror); lbl != "" {
+				uikit.Text(a.tr.Tf("settings.update.mirror_active", lbl)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			}
+			ui.Spacer()
+			probeLabel := a.tr.T("settings.update.mirror_probe_btn")
+			if a.updateProbing {
+				probeLabel = a.tr.T("settings.update.mirror_probing")
+			}
+			uikit.Button(probeLabel, uikit.ButtonOutline).
+				Key("update-probe-mirrors").
+				Style(s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(0.5), t.Space(1.5))
+				})).
+				Disabled(a.updateProbing || a.onProbeUpdateMirrors == nil).
+				OnClick(a.startUpdateMirrorProbe)
+		})
 
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("update-mirror-presets").Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Wrap(true)).Children(func() {
-		presetBtn := func(key, label, targetVal, customVal string, active bool) {
-			variant := uikit.ButtonOutline
-			if active {
-				variant = uikit.ButtonPrimary
+		ui.Row().Key("update-mirror-presets").Style(
+			s.Width(s.Fill),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
+			presetBtn := func(key, label, targetVal, customVal string, active bool) {
+				variant := uikit.ButtonOutline
+				if active {
+					variant = uikit.ButtonPrimary
+				}
+				uikit.Button(label, variant).
+					Key("update-preset-"+key).
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.5))
+					})).
+					OnClick(func() {
+						d.UpdateMirror = targetVal
+						d.UpdateCustomMirror = customVal
+						d.UpdateMirrorErr = ""
+						d.updateCustomMirrorSig.Set(customVal)
+						bumpSignal(&d.revSig)
+					})
 			}
-			if uikit.Button(c.Key("update-preset-"+key), label, variant).
-				Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-				a.settingsDlg.UpdateMirror = targetVal
-				a.settingsDlg.UpdateCustomMirror = customVal
-				a.settingsDlg.UpdateMirrorErr = ""
+			presetBtn("auto", a.tr.T("settings.update.mirror_preset_auto"), config.UpdateMirrorAuto, "", d.UpdateMirror == config.UpdateMirrorAuto)
+			for _, pr := range presets {
+				presetBtn(pr.ID, pr.Label, pr.URL, pr.URL, strings.EqualFold(d.UpdateMirror, pr.URL))
 			}
-		}
-		presetBtn("auto", a.tr.T("settings.update.mirror_preset_auto"), config.UpdateMirrorAuto, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorAuto)
-		for _, pr := range presets {
-			presetBtn(pr.ID, pr.Label, pr.URL, pr.URL, strings.EqualFold(a.settingsDlg.UpdateMirror, pr.URL))
-		}
-		presetBtn("direct", a.tr.T("settings.update.mirror_preset_direct"), config.UpdateMirrorDirect, "", a.settingsDlg.UpdateMirror == config.UpdateMirrorDirect)
-	})
+			presetBtn("direct", a.tr.T("settings.update.mirror_preset_direct"), config.UpdateMirrorDirect, "", d.UpdateMirror == config.UpdateMirrorDirect)
+		})
 
-	probeByURL := make(map[string]UpdateMirrorProbe, len(a.updateStatus.ProbeResults))
-	for _, r := range a.updateStatus.ProbeResults {
-		probeByURL[strings.ToLower(r.URL)] = r
-	}
-	// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("update-probe-cards").Style(s.Width(s.Fill), s.Gap(t.Space(1.25))).Children(func() {
-		for _, pr := range presets {
-			r, hasProbe := probeByURL[strings.ToLower(pr.URL)]
-			isSelected := strings.EqualFold(a.updateStatus.ActiveMirror, pr.URL)
-			border := a.theme.SubtleBorder
-			if isSelected {
-				border = s.Palette.Accent
-			}
-			statusText := a.tr.T("settings.update.mirror_probe_pending")
-			statusColor := s.Palette.TextMuted
-			if hasProbe {
-				if r.Error != "" {
-					statusText = a.tr.T("settings.update.mirror_probe_failed")
-					statusColor = s.Palette.Danger
-				} else {
-					statusText = a.tr.Tf("settings.update.mirror_probe_ms", r.LatencyMS)
-					statusColor = s.Palette.Success
-				}
-			}
-			// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(t.Space(0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("update-probe-card-"+pr.ID).Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Padding(t.Space(1), t.Space(1.5)), s.Gap(t.Space(0.25)), s.Background(s.Palette.
-				Background), s.BorderWidth(1), s.BorderColor(border), s.Radius(t.Radius)).Children(func() {
-				nameEl := uikit.Text(pr.Label).FontSize(11.5).SingleLine().Ellipsis("…")
-				if isSelected {
-					nameEl.Bold()
-				}
-				uikit.Text(statusText).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(statusColor).SingleLine()
-			})
+		probeByURL := make(map[string]UpdateMirrorProbe, len(a.updateStatus.ProbeResults))
+		for _, r := range a.updateStatus.ProbeResults {
+			probeByURL[strings.ToLower(r.URL)] = r
 		}
-	})
-
-	uikit.Text(a.tr.T("settings.update.mirror_custom_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			inp := uikit.TextBox(c.Key("update-mirror-custom"), &a.settingsDlg.UpdateCustomMirror, uikit.TextBoxOptions{}).
-				Placeholder(a.tr.T("settings.update.mirror_custom_placeholder")).FillWidth()
-			if inp.Changed() {
-				trimmed := strings.TrimSpace(a.settingsDlg.UpdateCustomMirror)
-				if trimmed == "" {
-					a.settingsDlg.UpdateMirror = config.UpdateMirrorDirect
-				} else {
-					a.settingsDlg.UpdateMirror = trimmed
+		ui.Row().Key("update-probe-cards").Style(
+			s.Width(s.Fill),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+		).Children(func() {
+			for _, pr := range presets {
+				r, hasProbe := probeByURL[strings.ToLower(pr.URL)]
+				isSelected := strings.EqualFold(a.updateStatus.ActiveMirror, pr.URL)
+				statusText := a.tr.T("settings.update.mirror_probe_pending")
+				statusColor := s.Palette.TextMuted
+				if hasProbe {
+					if r.Error != "" {
+						statusText = a.tr.T("settings.update.mirror_probe_failed")
+						statusColor = s.Palette.Danger
+					} else {
+						statusText = a.tr.Tf("settings.update.mirror_probe_ms", r.LatencyMS)
+						statusColor = s.Palette.Success
+					}
 				}
-				a.settingsDlg.UpdateMirrorErr = ""
+				ui.Column().Key("update-probe-card-"+pr.ID).Style(
+					s.Grow(1),
+					s.Basis(0),
+					s.MinWidth(0),
+					s.Background(s.Palette.Background),
+					s.BorderWidth(1),
+					s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						border := a.currentTheme().SubtleBorder
+						if isSelected {
+							border = t.Accent
+						}
+						return s.Of(
+							s.Padding(t.Space(1), t.Space(1.5)),
+							s.Gap(t.Space(0.25)),
+							s.BorderColor(border),
+							s.Radius(t.Radius),
+						)
+					}),
+				).Children(func() {
+					attrs := []s.Attr{s.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…")}
+					if isSelected {
+						attrs = append(attrs, s.FontWeight(s.Bold))
+					}
+					uikit.Text(pr.Label).Style(attrs...)
+					uikit.Text(statusText).Style(s.Font(mono), s.FontSize(11), s.TextColor(statusColor), s.SingleLine(true))
+				})
 			}
 		})
-		if uikit.Button(c.Key("update-mirror-reset"), a.tr.T("settings.update.mirror_reset"), uikit.ButtonOutline).
-			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-			a.settingsDlg.UpdateMirror = config.UpdateMirrorAuto
-			a.settingsDlg.UpdateCustomMirror = ""
-			a.settingsDlg.UpdateFallbackDirect = true
-			a.settingsDlg.UpdateMirrorErr = ""
-		}
 	})
-	if a.settingsDlg.UpdateMirrorErr != "" {
-		uikit.Text(a.settingsDlg.UpdateMirrorErr).FontSize(12).TextColor(s.Palette.Danger)
-	}
 
-	uikit.Checkbox(c.Key("update-fallback-direct"), &a.settingsDlg.UpdateFallbackDirect, a.tr.T("settings.update.mirror_fallback"))
-	uikit.Text(a.tr.T("settings.update.security_note")).FontSize(11.5).TextColor(s.Palette.TextMuted)
+	uikit.Text(a.tr.T("settings.update.mirror_custom_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			uikit.TextInput(d.updateCustomMirrorSig).Key("update-mirror-custom").
+				Placeholder(a.tr.T("settings.update.mirror_custom_placeholder")).
+				Style(s.Width(s.Fill)).
+				OnChange(func() {
+					trimmed := strings.TrimSpace(d.updateCustomMirrorSig.Peek())
+					if trimmed == "" {
+						d.UpdateMirror = config.UpdateMirrorDirect
+					} else {
+						d.UpdateMirror = trimmed
+					}
+					d.UpdateMirrorErr = ""
+					bumpSignal(&d.revSig)
+				})
+		})
+		uikit.Button(a.tr.T("settings.update.mirror_reset"), uikit.ButtonOutline).
+			Key("update-mirror-reset").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(0.5), t.Space(1.5))
+			})).
+			OnClick(func() {
+				d.UpdateMirror = config.UpdateMirrorAuto
+				d.UpdateCustomMirror = ""
+				d.UpdateFallbackDirect = true
+				d.UpdateMirrorErr = ""
+				d.updateCustomMirrorSig.Set("")
+				d.updateFallbackSig.Set(true)
+				bumpSignal(&d.revSig)
+			})
+	})
+	ui.Show(func() bool { _ = d.revSig.Get(); return d.UpdateMirrorErr != "" }, func() {
+		uikit.Text(func() string { _ = d.revSig.Get(); return d.UpdateMirrorErr }).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+	})
+
+	uikit.Checkbox(d.updateFallbackSig, a.tr.T("settings.update.mirror_fallback")).Key("update-fallback-direct")
+	uikit.Text(a.tr.T("settings.update.security_note")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) renderSettingsAboutInfoCards(services ui.Services) {
+func (a *App) renderSettingsAboutInfoCards() {
 	c := ui.Current()
-	t := c.Theme()
+	d := &a.settingsDlg
+	mono := func() string { return a.currentTheme().MonoFont.Family }
+
 	a.settingsSectionCard("sec-about-hero", "", func() {
-		// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(3)) }),
+		).Children(func() {
 			a.renderAppLogo(56)
-			// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
-				uikit.Text("jjgo").Bold().FontSize(18)
-				uikit.Text(a.tr.T("app.tagline")).TextColor(s.Palette.TextMuted).FontSize(12.5)
+			ui.Column().Style(
+				s.Grow(1),
+				s.MinWidth(0),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.5)) }),
+			).Children(func() {
+				uikit.Text("jjgo").Style(s.FontWeight(s.Bold), s.FontSize(18))
+				uikit.Text(a.tr.T("app.tagline")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12.5))
 				uikit.Badge("v"+a.appVersion, uikit.BadgeOptions{Tone: uikit.BadgeAccent})
 			})
 		})
 	})
 
 	dataDir := a.dataDir
-	jjVer := a.settingsDlg.JJVersion
-	if jjVer == "" {
-		jjVer = a.cfg.JJBinary
+	jjVer := func() string {
+		_ = d.revSig.Get()
+		if d.JJVersion != "" {
+			return d.JJVersion
+		}
+		return a.cfg.JJBinary
 	}
 
 	a.settingsSectionCard("sec-about-diag", a.tr.T("settings.about.diag_title"), func() {
-		row := func(label, val string) {
-			// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-				uikit.Text(label).FontSize(12).TextColor(s.Palette.TextMuted).Width(150)
-				uikit.Text(val).Font(a.theme.MonoFont.Family).FontSize(12).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		row := func(label string, val any) {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				uikit.Text(label).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(150))
+				switch v := val.(type) {
+				case func() string:
+					uikit.Text(v).Style(s.Font(mono), s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				case string:
+					uikit.Text(v).Style(s.Font(mono), s.FontSize(12), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				}
 			})
 		}
 		row(a.tr.T("settings.about.app_version"), a.appVersion)
@@ -1717,26 +2185,28 @@ func (a *App) renderSettingsAboutInfoCards(services ui.Services) {
 			row(a.tr.T("settings.about.data_dir"), dataDir)
 		}
 
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5))).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
 			if dataDir != "" {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if uikit.Button(c.Key("about-open-data"), a.tr.T("settings.about.open_data"), uikit.ButtonOutline).Clicked() {
+				uikit.Button(a.tr.T("settings.about.open_data"), uikit.ButtonOutline).Key("about-open-data").OnClick(func() {
 					if err := a.execLaunchPath(dataDir, true, false); err != nil {
 						a.pushToast(uikit.ToastError, err.Error())
 					}
+				})
+			}
+			uikit.Button(a.tr.T("settings.about.copy_diag"), uikit.ButtonSecondary).Key("about-copy-diag").OnClick(func() {
+				ver := d.JJVersion
+				if ver == "" {
+					ver = a.cfg.JJBinary
 				}
-			}
-			if uikit.Button(c.Key("about-copy-diag"), a.tr.T("settings.about.copy_diag"), uikit.ButtonSecondary).Clicked() {
 				diag := fmt.Sprintf("jjgo: %s\nGo: %s\nOS/Arch: %s/%s\njj: %s\nDataDir: %s",
-					a.appVersion, runtime.Version(), runtime.GOOS, runtime.GOARCH, jjVer, dataDir)
-				services.WriteClipboard(diag)
+					a.appVersion, runtime.Version(), runtime.GOOS, runtime.GOARCH, ver, dataDir)
+				c.WriteClipboard(diag)
 				a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
-			}
+			})
 		})
 	})
 
 	a.settingsSectionCard("sec-about-credits", a.tr.T("settings.about.credits_title"), func() {
-		uikit.Text(a.tr.T("settings.about.credits_body")).FontSize(12.5).TextColor(s.Palette.TextMuted)
+		uikit.Text(a.tr.T("settings.about.credits_body")).Style(s.FontSize(12.5), s.TextColor(s.Palette.TextMuted))
 	})
 }

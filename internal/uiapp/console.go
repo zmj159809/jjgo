@@ -122,6 +122,10 @@ func (a *App) renderStatusBarProjectInfo(p *ProjectUIState) {
 				p.ReviewFilter = "unreviewed"
 				a.setActiveView(p, ViewLog)
 			}
+			if p.ReviewFilterSig != nil {
+				p.ReviewFilterSig.Set(p.ReviewFilter)
+			}
+			p.bumpData()
 		})
 	}
 }

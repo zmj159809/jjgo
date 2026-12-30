@@ -16,15 +16,43 @@ type doctorUIState struct {
 	Identity                 *jj.IdentityReport
 	Err, Selected, Name, URL string
 	previous                 string
+	openSig                  *ui.Signal[bool]
+	selectedSig              *ui.Signal[string]
+	nameSig                  *ui.Signal[string]
+	urlSig                   *ui.Signal[string]
+	revSig                   *ui.Signal[uint64]
+}
+
+func (s *doctorUIState) ensureSignals() {
+	ensureSignal(&s.openSig, s.Open)
+	ensureSignal(&s.selectedSig, s.Selected)
+	ensureSignal(&s.nameSig, s.Name)
+	ensureSignal(&s.urlSig, s.URL)
+	ensureSignal(&s.revSig, 0)
+}
+
+func (a *App) openDoctorDialog(p *ProjectUIState) {
+	if p == nil {
+		return
+	}
+	s := &p.DoctorUI
+	s.ensureSignals()
+	s.Open = true
+	s.revSig.Set(s.revSig.Peek() + 1)
+	s.openSig.Set(true)
+	a.checkDoctor(p)
 }
 
 func (a *App) checkDoctor(p *ProjectUIState) {
 	if p == nil || p.Project == nil || p.DoctorUI.Checking {
 		return
 	}
+	s := &p.DoctorUI
+	s.ensureSignals()
 	client := p.Project.Client
-	p.DoctorUI.Checking = true
-	p.DoctorUI.Err = ""
+	s.Checking = true
+	s.Err = ""
+	s.revSig.Set(s.revSig.Peek() + 1)
 	a.goBG(func() {
 		r, err := client.Doctor(context.Background())
 		a.postUI(func() {
@@ -32,13 +60,15 @@ func (a *App) checkDoctor(p *ProjectUIState) {
 				return
 			}
 			s := &p.DoctorUI
+			s.ensureSignals()
 			s.Checking = false
 			if err != nil {
 				s.Identity = nil
 				s.Err = err.Error()
-				return
+			} else {
+				s.Identity = &r
 			}
-			s.Identity = &r
+			s.revSig.Set(s.revSig.Peek() + 1)
 		})
 	})
 }
@@ -48,153 +78,227 @@ func (a *App) renderDoctor(p *ProjectUIState) {
 	if p == nil {
 		return
 	}
-	t := c.Theme()
 	s := &p.DoctorUI
+	s.ensureSignals()
+	ui.Watch(s.openSig.Get, func(open, _ bool) { s.Open = open })
+	ui.Watch(s.selectedSig.Get, func(v, _ string) { s.Selected = v })
+	ui.Watch(s.nameSig.Get, func(v, _ string) { s.Name = v })
+	ui.Watch(s.urlSig.Get, func(v, _ string) { s.URL = v })
+
 	title := a.tr.T("doctor.title")
 	// 1. 渲染工具栏诊断胶囊按钮。
 	a.renderDoctorTrigger(p, s, title)
 
 	// 2. 渲染诊断对话框（身份检查与远端快速管理）。
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("doctor-dialog"), &s.Open, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(600).Padding(t.Space(3)).Gap(t.Space(2))
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(2)), style.Align(style.Center)).Children(func() {
-			uikit.Icon(icons.ShieldCheck()).Size(17, 17).TextColor(a.theme.SelectedAccent)
-			uikit.Text(title).Bold().FontSize(15)
+	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
+		panel.Key("doctor-dialog").Style(
+			style.Width(600),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(style.Padding(t.Space(3)), style.Gap(t.Space(2)))
+			}),
+		)
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Icon(icons.ShieldCheck()).Style(style.Width(17), style.Height(17), style.TextColor(func() style.Color { return a.currentTheme().SelectedAccent }))
+			uikit.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(15))
 		})
 		a.renderDoctorIdentitySection(p, s)
 		a.renderDoctorRemotesSection(p, s)
-		if p.StatusErr != "" {
-			uikit.Text(p.StatusErr).TextColor(style.Palette.Danger)
-		}
+		ui.Show(func() bool { _ = s.revSig.Get(); return p.StatusErr != "" }, func() {
+			uikit.Text(func() string { _ = s.revSig.Get(); return p.StatusErr }).Style(style.TextColor(style.Palette.Danger))
+		})
 	})
 }
 
 func (a *App) renderDoctorTrigger(p *ProjectUIState, s *doctorUIState, title string) {
 	c := ui.Current()
-	t := c.Theme()
-	label := title
-	unhealthy := s.Identity != nil && !s.Identity.Healthy()
-	if unhealthy {
-		label = a.tr.T("doctor.warning")
+	unhealthy := func() bool {
+		_ = s.revSig.Get()
+		return s.Identity != nil && !s.Identity.Healthy()
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	btn := uikit.Button(c.Key("doctor-open"), "", uikit.ButtonGhost).
-		Height(34).Padding(0, t.Space(2)).
+	label := func() string {
+		if unhealthy() {
+			return a.tr.T("doctor.warning")
+		}
+		return title
+	}
+	btn := uikit.Button("", uikit.ButtonGhost).
+		Key("doctor-open").
+		Style(
+			style.Height(34),
+			style.Dynamic(func() style.Attr { return style.Padding(0, c.Theme().Space(2)) }),
+		).
 		Label(label).Tooltip(title)
 	a.styleCapsule(btn, barRadius, style.Palette.Surface, true).Children(func() {
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-			if unhealthy {
-				uikit.Icon(icons.ShieldAlert()).Size(13, 13).TextColor(style.Palette.Warning)
-				uikit.Text(label).FontSize(12).TextColor(style.Palette.Warning).Bold().SingleLine()
-			} else {
-				uikit.Icon(icons.ShieldCheck()).Size(13, 13).TextColor(style.Palette.Success)
-				uikit.Text(label).FontSize(12).TextColor(style.Palette.TextMuted).SingleLine()
-			}
+		ui.DynamicOn(unhealthy, func(bad bool) {
+			ui.Row().Style(
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
+				if bad {
+					uikit.Icon(icons.ShieldAlert()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Warning))
+					uikit.Text(a.tr.T("doctor.warning")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning), style.FontWeight(style.Bold), style.SingleLine(true))
+				} else {
+					uikit.Icon(icons.ShieldCheck()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Success))
+					uikit.Text(title).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				}
+			})
 		})
 	})
-	if btn.Clicked() {
-		s.Open = true
-		a.checkDoctor(p)
-	}
+	btn.OnClick(func() {
+		a.openDoctorDialog(p)
+	})
 }
 
 func (a *App) renderDoctorIdentitySection(p *ProjectUIState, s *doctorUIState) {
-	c := ui.Current()
-	if s.Err != "" {
-		uikit.Text(s.Err).TextColor(style.Palette.Danger)
-	}
-	if s.Checking {
-		uikit.Text(a.tr.T("status.loading"))
-	} else if r := s.Identity; r != nil {
-		if r.Healthy() {
-			uikit.Text(a.tr.Tf("doctor.identity", r.Name, r.Email))
-		} else {
-			if r.Name == "" {
-				uikit.Text(a.tr.T("doctor.missing_name")).TextColor(style.Palette.Danger)
-			}
-			if r.Email == "" {
-				uikit.Text(a.tr.T("doctor.missing_email")).TextColor(style.Palette.Danger)
+	ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+		if s.Err != "" {
+			uikit.Text(s.Err).Style(style.TextColor(style.Palette.Danger))
+		}
+		if s.Checking {
+			uikit.Text(a.tr.T("status.loading"))
+		} else if r := s.Identity; r != nil {
+			if r.Healthy() {
+				uikit.Text(a.tr.Tf("doctor.identity", r.Name, r.Email))
+			} else {
+				if r.Name == "" {
+					uikit.Text(a.tr.T("doctor.missing_name")).Style(style.TextColor(style.Palette.Danger))
+				}
+				if r.Email == "" {
+					uikit.Text(a.tr.T("doctor.missing_email")).Style(style.TextColor(style.Palette.Danger))
+				}
 			}
 		}
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	if uikit.Button(c.Key("doctor-recheck"), a.tr.T("doctor.recheck"), uikit.ButtonSecondary).Disabled(s.Checking).Clicked() {
-		a.checkDoctor(p)
-	}
+	})
+	uikit.Button(a.tr.T("doctor.recheck"), uikit.ButtonSecondary).
+		Key("doctor-recheck").
+		Disabled(func() bool { _ = s.revSig.Get(); return s.Checking }).
+		OnClick(func() { a.checkDoctor(p) })
 }
 
 func (a *App) renderDoctorRemotesSection(p *ProjectUIState, s *doctorUIState) {
-	c := ui.Current()
-	uikit.Text(a.tr.T("doctor.remotes")).Bold()
-	// 以刷新后的项目快照作为单一事实来源。切勿将过期的选择
-	// 应用到新打开的仓库或已删除的远端。
-	var remote *jj.Remote
-	for i := range p.Remotes {
-		if p.Remotes[i].Name == s.Selected {
-			remote = &p.Remotes[i]
-			break
-		}
-	}
-	if remote == nil {
-		s.Selected = ""
-	}
-	if s.previous != s.Selected {
-		s.Name = ""
-		s.URL = ""
-		if remote != nil {
-			s.Name = remote.Name
-			if jj.RemoteURLSafeForLog(remote.URL) {
-				s.URL = remote.URL
+	uikit.Text(a.tr.T("doctor.remotes")).Style(style.FontWeight(style.Bold))
+
+	findSel := func(sel string) *jj.Remote {
+		for i := range p.Remotes {
+			if p.Remotes[i].Name == sel {
+				return &p.Remotes[i]
 			}
 		}
-		s.previous = s.Selected
+		return nil
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	selTrigger, sel := uikit.Select(c.Key("doctor-selector"), &s.Selected)
-	selLabel := s.Selected
-	if selLabel == "" {
-		selLabel = a.tr.T("doctor.new")
+	syncSelection := func(sel string) {
+		remote := findSel(sel)
+		if remote == nil {
+			sel = ""
+			if s.selectedSig.Peek() != "" {
+				s.selectedSig.Set("")
+			}
+			s.Selected = ""
+		}
+		if s.previous != sel {
+			name, url := "", ""
+			if remote != nil {
+				name = remote.Name
+				if jj.RemoteURLSafeForLog(remote.URL) {
+					url = remote.URL
+				}
+			}
+			s.Name, s.URL = name, url
+			s.nameSig.Set(name)
+			s.urlSig.Set(url)
+			s.previous = sel
+		}
 	}
-	selTrigger.FillWidth().Children(func() { uikit.Text(selLabel) })
+	// 以刷新后的项目快照作为单一事实来源，通过 Watch 在切换选中项或刷新时同步表单。
+	ui.Watch(func() string {
+		_ = s.revSig.Get()
+		return s.selectedSig.Get()
+	}, func(sel, _ string) {
+		syncSelection(sel)
+	})
+	if s.previous != s.selectedSig.Peek() || findSel(s.selectedSig.Peek()) == nil {
+		// 打开对话框初始化时同步一次（不在渲染绑定内执行）
+		syncSelection(s.selectedSig.Peek())
+	}
+
+	selTrigger, sel := uikit.Select(s.selectedSig)
+	selTrigger.Key("doctor-selector").Style(style.Width(style.Fill)).Children(func() {
+		uikit.Text(func() string {
+			if v := s.selectedSig.Get(); v != "" {
+				return v
+			}
+			return a.tr.T("doctor.new")
+		})
+	})
 	sel.Popup(func(_ ui.Element) {
 		sel.Item("").Children(func() { uikit.Text(a.tr.T("doctor.new")) })
 		for _, r := range p.Remotes {
 			sel.Item(r.Name).Children(func() { uikit.Text(r.Name) })
 		}
 	})
-	uikit.TextBox(c.Key("doctor-name"), &s.Name, uikit.TextBoxOptions{}).Placeholder(a.tr.T("doctor.name")).FillWidth()
-	uikit.TextBox(c.Key("doctor-url"), &s.URL, uikit.TextBoxOptions{}).Placeholder(a.tr.T("doctor.url")).FillWidth()
-	name, url := strings.TrimSpace(s.Name), strings.TrimSpace(s.URL)
-	selected := s.Selected
+	uikit.TextInput(s.nameSig).Key("doctor-name").Placeholder(a.tr.T("doctor.name")).Style(style.Width(style.Fill))
+	uikit.TextInput(s.urlSig).Key("doctor-url").Placeholder(a.tr.T("doctor.url")).Style(style.Width(style.Fill))
+
 	ui.Row().Style(style.Width(style.Fill), style.Gap(5), style.Wrap(true)).Children(func() {
-		if remote == nil {
-			if uikit.Button(c.Key("doctor-add"), a.tr.T("doctor.add"), uikit.ButtonPrimary).Disabled(p.Loading || name == "" || url == "").Clicked() {
-				a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteAdd(ctx, name, url) })
-			}
-		} else {
-			if uikit.Button(c.Key("doctor-update"), a.tr.T("doctor.set_url"), uikit.ButtonPrimary).Disabled(p.Loading || url == "" || url == remote.URL).Clicked() {
-				a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteSetURL(ctx, selected, url) })
-			}
-			if uikit.Button(c.Key("doctor-rename"), a.tr.T("doctor.rename"), uikit.ButtonSecondary).Disabled(p.Loading || name == "" || name == selected).Clicked() {
-				a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteRename(ctx, selected, name) })
-			}
-			if uikit.Button(c.Key("doctor-remove"), a.tr.T("doctor.remove"), uikit.ButtonOutline).Disabled(p.Loading).Clicked() {
-				s.Open = false
-				a.confirmDlg = ConfirmDialogState{Open: true, Title: a.tr.T("doctor.remove"), Message: a.tr.T("doctor.remove_warning"), Affected: []string{selected}, CommandPreview: jj.FormatCommandPreview("git", "remote", "remove", "--", selected), OnConfirm: func() {
-					if a.projects[p.ID] == p {
-						a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteRemove(ctx, selected) })
-					}
-				}}
-			}
-		}
-		if uikit.Button(c.Key("doctor-close"), a.tr.T("doctor.close"), uikit.ButtonSecondary).Clicked() {
+		isNew := func() bool { return findSel(s.selectedSig.Get()) == nil }
+		ui.Show(isNew, func() {
+			uikit.Button(a.tr.T("doctor.add"), uikit.ButtonPrimary).Key("doctor-add").
+				Disabled(func() bool {
+					return p.isLoadingValue() || strings.TrimSpace(s.nameSig.Get()) == "" || strings.TrimSpace(s.urlSig.Get()) == ""
+				}).
+				OnClick(func() {
+					name, url := strings.TrimSpace(s.nameSig.Peek()), strings.TrimSpace(s.urlSig.Peek())
+					a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteAdd(ctx, name, url) })
+				})
+		}, func() {
+			uikit.Button(a.tr.T("doctor.set_url"), uikit.ButtonPrimary).Key("doctor-update").
+				Disabled(func() bool {
+					rem := findSel(s.selectedSig.Get())
+					url := strings.TrimSpace(s.urlSig.Get())
+					return p.isLoadingValue() || rem == nil || url == "" || url == rem.URL
+				}).
+				OnClick(func() {
+					selected, url := s.selectedSig.Peek(), strings.TrimSpace(s.urlSig.Peek())
+					a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteSetURL(ctx, selected, url) })
+				})
+			uikit.Button(a.tr.T("doctor.rename"), uikit.ButtonSecondary).Key("doctor-rename").
+				Disabled(func() bool {
+					selected := s.selectedSig.Get()
+					name := strings.TrimSpace(s.nameSig.Get())
+					return p.isLoadingValue() || name == "" || name == selected
+				}).
+				OnClick(func() {
+					selected, name := s.selectedSig.Peek(), strings.TrimSpace(s.nameSig.Peek())
+					a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteRename(ctx, selected, name) })
+				})
+			uikit.Button(a.tr.T("doctor.remove"), uikit.ButtonOutline).Key("doctor-remove").
+				Disabled(p.isLoadingValue).
+				OnClick(func() {
+					selected := s.selectedSig.Peek()
+					s.Open = false
+					s.openSig.Set(false)
+					a.openConfirmDialog(ConfirmDialogState{
+						Open:           true,
+						Title:          a.tr.T("doctor.remove"),
+						Message:        a.tr.T("doctor.remove_warning"),
+						Affected:       []string{selected},
+						CommandPreview: jj.FormatCommandPreview("git", "remote", "remove", "--", selected),
+						OnConfirm: func() {
+							if a.projects[p.ID] == p {
+								a.runWriteOp(p, "doctor.saved", func(ctx context.Context, cl *jj.Client) error { return cl.RemoteRemove(ctx, selected) })
+							}
+						},
+					})
+				})
+		})
+		uikit.Button(a.tr.T("doctor.close"), uikit.ButtonSecondary).Key("doctor-close").OnClick(func() {
 			s.Open = false
-		}
+			s.openSig.Set(false)
+		})
 	})
 }

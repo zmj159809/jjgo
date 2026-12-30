@@ -33,22 +33,34 @@ func graphChangeIDParts(rev jj.Revision) (prefix, rest string) {
 
 func (a *App) renderWelcomeView() {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("welcome-view").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(6))).Children(func() {
-		// TODO(mygo 1.0): .Padding(t.Space(6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(600), s.MaxWidth(600), s.Padding(t.Space(6)), s.Gap(t.Space(4)), s.Background(s.Palette.
-			Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius+4)).Children(func() {
+	ui.Column().Key("welcome-view").Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Align(s.Center),
+		s.Justify(s.Center),
+		s.Dynamic(func() s.Attr { return s.Padding(c.Theme().Space(6)) }),
+	).Children(func() {
+		ui.Column().Style(
+			s.Width(600),
+			s.MaxWidth(600),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1),
+			s.Radius(panelRadius+4),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(
+					s.Padding(t.Space(6)),
+					s.Gap(t.Space(4)),
+					s.BorderColor(a.currentTheme().SubtleBorder),
+				)
+			}),
+		).Children(func() {
 			// 1. 渲染应用标题与主操作按钮组（打开/GitHub 导入/初始化）。
 			a.renderWelcomeHeroActions()
-			// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 			// 2. 渲染最近打开项目列表（移除操作延迟到循环外执行）。
 			a.renderWelcomeRecentProjects()
-			// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
 			// 3. 渲染底部设置与快捷键快捷链接。
 			a.renderWelcomeFooterLinks()
 		})
@@ -57,190 +69,272 @@ func (a *App) renderWelcomeView() {
 
 func (a *App) renderWelcomeHeroActions() {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Gap(t.Space(3)), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(3)) }),
+	).Children(func() {
 		a.renderAppLogo(52)
-		// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(0.5))).Children(func() {
-			uikit.Text(a.tr.T("welcome.heading")).Bold().FontSize(19)
-			uikit.Text(a.tr.T("welcome.desc")).TextColor(s.Palette.TextMuted).FontSize(12.5)
+		ui.Column().Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.5)) }),
+		).Children(func() {
+			uikit.Text(a.tr.T("welcome.heading")).Style(s.FontWeight(s.Bold), s.FontSize(19))
+			uikit.Text(a.tr.T("welcome.desc")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12.5))
 		})
 	})
 
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Wrap(true)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if uikit.Button(c.Key("welcome-open-btn"), "", uikit.ButtonPrimary).
-			Padding(t.Space(1.25), t.Space(2.5)).
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Wrap(true),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
+		uikit.Button("", uikit.ButtonPrimary).
+			Key("welcome-open-btn").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(1.25), t.Space(2.5))
+			})).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Style(s.Gap(t.Space(1.25)), s.Align(s.Center)).Children(func() {
-					uikit.Icon(icons.FolderOpen()).Size(14, 14)
-					uikit.Text(a.tr.T("toolbar.open_local")).Bold().SingleLine()
+				ui.Row().Style(
+					s.Align(s.Center),
+					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+				).Children(func() {
+					uikit.Icon(icons.FolderOpen()).Style(s.Width(14), s.Height(14))
+					uikit.Text(a.tr.T("toolbar.open_local")).Style(s.FontWeight(s.Bold), s.SingleLine(true))
 				})
-			}).Clicked() {
-			a.promptOpenDirectory()
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if uikit.Button(c.Key("welcome-gh-btn"), "", uikit.ButtonSecondary).
-			Padding(t.Space(1.25), t.Space(2.5)).
+			}).
+			OnClick(func() { a.promptOpenDirectory() })
+
+		uikit.Button("", uikit.ButtonSecondary).
+			Key("welcome-gh-btn").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(1.25), t.Space(2.5))
+			})).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Style(s.Gap(t.Space(1.25)), s.Align(s.Center)).Children(func() {
-					uikit.Icon(icons.CloudDownload()).Size(14, 14)
-					uikit.Text(a.tr.T("gh.launch")).SingleLine()
+				ui.Row().Style(
+					s.Align(s.Center),
+					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+				).Children(func() {
+					uikit.Icon(icons.CloudDownload()).Style(s.Width(14), s.Height(14))
+					uikit.Text(a.tr.T("gh.launch")).Style(s.SingleLine(true))
 				})
-			}).Clicked() {
-			a.importUI.open = true
-		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if uikit.Button(c.Key("welcome-init-btn"), "", uikit.ButtonOutline).
-			Padding(t.Space(1.25), t.Space(2.25)).
+			}).
+			OnClick(func() { a.openGitHubImportDialog() })
+
+		uikit.Button("", uikit.ButtonOutline).
+			Key("welcome-init-btn").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(1.25), t.Space(2.25))
+			})).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Style(s.Gap(t.Space(1.25)), s.Align(s.Center)).Children(func() {
-					uikit.Icon(icons.FolderPlus()).Size(14, 14)
-					uikit.Text(a.tr.T("welcome.init_btn")).SingleLine()
+				ui.Row().Style(
+					s.Align(s.Center),
+					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+				).Children(func() {
+					uikit.Icon(icons.FolderPlus()).Style(s.Width(14), s.Height(14))
+					uikit.Text(a.tr.T("welcome.init_btn")).Style(s.SingleLine(true))
 				})
-			}).Clicked() {
-			a.initRepoInDirectory()
-		}
+			}).
+			OnClick(func() { a.initRepoInDirectory() })
 	})
 }
 
 func (a *App) renderWelcomeRecentProjects() {
 	c := ui.Current()
-	t := c.Theme()
-	uikit.Text(a.tr.T("welcome.recent")).Bold().FontSize(13)
-	if len(a.cfg.Projects) == 0 {
-		uikit.Text(a.tr.T("welcome.no_recent")).TextColor(s.Palette.TextMuted)
-		return
-	}
-	removeRecentID := ""
-	// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(1.25))).Children(func() {
-		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		for i, proj := range a.cfg.Projects {
-			if i >= 6 {
-				break
-			}
-			pr := proj
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("recent-row-"+pr.ID).Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				rowBtn := uikit.Button(c.Key("recent-"+pr.ID), "", uikit.ButtonGhost).
-					Grow(1).MinWidth(0).Padding(t.Space(1.25), t.Space(2)).Background(s.Palette.Background).Border(1, a.theme.SubtleBorder).Radius(t.Radius).
-					Children(func() {
-						// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-							uikit.Icon(icons.FolderGit2()).Size(14, 14).TextColor(a.theme.SelectedAccent)
-							uikit.Text(pr.Name).Bold().SingleLine()
-							uikit.Text(pr.Path).TextColor(s.Palette.TextMuted).FontSize(12).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-						})
-					})
-				if rowBtn.Clicked() {
-					a.OpenDirectory(pr.Path)
-				}
-				if a.projects[pr.ID] == nil {
-					removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
-					removeBtn := uikit.Button(c.Key("recent-remove-"+pr.ID), "", uikit.ButtonGhost).
-						Size(34, 34).Padding(0).Center().Radius(t.Radius).
-						Label(removeLabel).
-						Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint"))
-					removeBtn.Children(func() {
-						uikit.Icon(icons.Trash()).Size(13, 13).TextColor(s.Palette.Danger)
-					})
-					if removeBtn.Clicked() {
-						removeRecentID = pr.ID
-					}
-				}
-			})
+	recentRev := ui.NewSignal[uint64](0)
+	uikit.Text(a.tr.T("welcome.recent")).Style(s.FontWeight(s.Bold), s.FontSize(13))
+	ui.DynamicOn(recentRev.Get, func(_ uint64) {
+		if len(a.cfg.Projects) == 0 {
+			uikit.Text(a.tr.T("welcome.no_recent")).Style(s.TextColor(s.Palette.TextMuted))
+			return
 		}
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.25)) }),
+		).Children(func() {
+			for i, proj := range a.cfg.Projects {
+				if i >= 6 {
+					break
+				}
+				pr := proj
+				ui.Row().Key("recent-row-"+pr.ID).Style(
+					s.Width(s.Fill),
+					s.Align(s.Center),
+					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
+					uikit.Button("", uikit.ButtonGhost).
+						Key("recent-"+pr.ID).
+						Style(
+							s.Grow(1),
+							s.MinWidth(0),
+							s.Background(s.Palette.Background),
+							s.BorderWidth(1),
+							s.Dynamic(func() s.Attr {
+								t := c.Theme()
+								return s.Of(
+									s.Padding(t.Space(1.25), t.Space(2)),
+									s.BorderColor(a.currentTheme().SubtleBorder),
+									s.Radius(t.Radius),
+								)
+							}),
+						).
+						Children(func() {
+							ui.Row().Style(
+								s.Width(s.Fill),
+								s.Align(s.Center),
+								s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+							).Children(func() {
+								uikit.Icon(icons.FolderGit2()).Style(s.Width(14), s.Height(14), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+								uikit.Text(pr.Name).Style(s.FontWeight(s.Bold), s.SingleLine(true))
+								uikit.Text(pr.Path).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+							})
+						}).
+						OnClick(func() { a.OpenDirectory(pr.Path) })
+
+					if a.projects[pr.ID] == nil {
+						removeLabel := a.tr.Tf("welcome.remove_recent_named", pr.Name)
+						uikit.Button("", uikit.ButtonGhost).
+							Key("recent-remove-"+pr.ID).
+							Style(
+								s.Width(34),
+								s.Height(34),
+								s.Padding(0),
+								s.Align(s.Center),
+								s.Justify(s.Center),
+								s.Dynamic(func() s.Attr { return s.Radius(c.Theme().Radius) }),
+							).
+							Label(removeLabel).
+							Tooltip(a.tr.T("welcome.remove_recent") + "\n" + a.tr.T("welcome.remove_recent_hint")).
+							Children(func() {
+								uikit.Icon(icons.Trash()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Danger))
+							}).
+							OnClick(func() {
+								a.removeRecentProject(pr.ID)
+								recentRev.Set(recentRev.Peek() + 1)
+							})
+					}
+				})
+			}
+		})
 	})
-	if removeRecentID != "" {
-		a.removeRecentProject(removeRecentID)
-	}
 }
 
 func (a *App) renderWelcomeFooterLinks() {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-		uikit.Text(a.tr.T("welcome.quick_links")).FontSize(12).TextColor(s.Palette.TextMuted)
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+	).Children(func() {
+		uikit.Text(a.tr.T("welcome.quick_links")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 		ui.Spacer()
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if uikit.Button(c.Key("welcome-settings"), a.tr.T("toolbar.settings"), uikit.ButtonGhost).
-			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-			a.openSettingsDialog(SettingsTabAppearance)
-		}
-		if uikit.Button(c.Key("welcome-shortcuts"), a.tr.T("welcome.shortcuts"), uikit.ButtonGhost).
-			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-			a.openSettingsDialog(SettingsTabShortcuts)
-		}
+		uikit.Button(a.tr.T("toolbar.settings"), uikit.ButtonGhost).
+			Key("welcome-settings").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(0.5), t.Space(1.5))
+			})).
+			OnClick(func() { a.openSettingsDialog(SettingsTabAppearance) })
+		uikit.Button(a.tr.T("welcome.shortcuts"), uikit.ButtonGhost).
+			Key("welcome-shortcuts").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(0.5), t.Space(1.5))
+			})).
+			OnClick(func() { a.openSettingsDialog(SettingsTabShortcuts) })
 	})
 }
 
 func (a *App) renderLogView(p *ProjectUIState) {
-	// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep p.RefsSplitRatio in a *ui.Signal and pass it
-	// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
-	ui.SplitPercent(&p.RefsSplitRatio, func() {
+	p.ensureLogSignals()
+	ui.SplitPercent(p.SplitSignals.Refs, func() {
 		a.renderRefsSidebar(p)
 	}, func() {
-		// TODO(mygo 1.0): ui.SplitPercent takes a signal in 1.0, not a pointer: keep p.LogSplitRatio in a *ui.Signal and pass it
-		ui.SplitPercent(&p.LogSplitRatio, func() {
+		ui.SplitPercent(p.SplitSignals.Log, func() {
 			a.renderLogCenterPane(p)
 		}, func() {
 			a.renderLogRightPane(p)
-		}).Key("log-main-split").
-			SplitReset(56).Style(s.Width(s.Fill), s.Height(s.Fill))
-	}).Key("repository-sidebar-split").
-		SplitReset(20).Style(s.Width(s.Fill), s.Height(s.Fill))
+		}).Reset(56).Key("log-main-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+	}).Reset(20).Key("repository-sidebar-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+}
+
+type logCenterData struct {
+	revs      []jj.Revision
+	graph     []jj.GraphRow
+	graphByID map[string]jj.GraphRow
 }
 
 func (a *App) renderLogCenterPane(p *ProjectUIState) {
+	p.ensureLogSignals()
+	logData := ui.NewMemoFunc(func() logCenterData {
+		_ = p.DataRevSig.Get()
+		_ = p.ReviewFilterSig.Get()
+		revs, graph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
+		byID := make(map[string]jj.GraphRow, len(revs))
+		for i, rev := range revs {
+			if i < len(graph) {
+				byID[rev.CommitID] = graph[i]
+			}
+		}
+		return logCenterData{revs: revs, graph: graph, graphByID: byID}
+	}, func(_, _ logCenterData) bool { return false })
+
 	c := ui.Current()
-	t := c.Theme()
-	p.logDropHover = ""
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("log-left-pane").Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius), s.Overflow(s.Clip)).Children(func() {
+	ui.Column().Key("log-left-pane").Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.Radius(panelRadius),
+		s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr { return s.BorderColor(a.currentTheme().SubtleBorder) }),
+	).Children(func() {
 		// 1. 渲染搜索框、正则/大小写/Diff 开关、预设、收藏、审核筛选与多选操作横幅。
 		a.renderLogToolbarAndBanners(p)
 
 		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
-		// 2. 获取可见修订与泳道图；若为空则显示提示并按需保留分页栏。
-		visRevs, visGraph := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if len(visRevs) == 0 {
-			// TODO(mygo 1.0): .Padding(t.Space(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Padding(t.Space(4))).Children(func() {
-				uikit.Text(a.tr.T("log.empty_revs")).TextColor(s.Palette.TextMuted)
+		// 2. 可见修订为空时显示占位提示，否则渲染日志泳道表。
+		ui.Show(func() bool {
+			return len(logData.Get().revs) > 0
+		}, func() {
+			a.renderLogTable(p, logData)
+		}, func() {
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Grow(1),
+				s.MinHeight(0),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Dynamic(func() s.Attr { return s.Padding(c.Theme().Space(4)) }),
+			).Children(func() {
+				uikit.Text(a.tr.T("log.empty_revs")).Style(s.TextColor(s.Palette.TextMuted))
 			})
-			if p.LogHasMore {
-				a.renderLogPaginationBar(p)
-			}
-			return
-		}
+		})
 
-		// 3. 配置拖拽、右键菜单并渲染日志泳道表。
-		a.renderLogTable(p, visRevs, visGraph)
-
-		// 4. 若仍有更多历史修订则渲染底部分页栏。
-		if p.LogHasMore {
+		// 3. 若仍有更多历史修订则渲染底部分页栏。
+		ui.Show(func() bool {
+			_ = p.DataRevSig.Get()
+			return p.LogHasMore
+		}, func() {
 			a.renderLogPaginationBar(p)
-		}
+		})
 	})
 }
 
 func (a *App) renderLogToolbarAndBanners(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
 	// 单独绑定草稿：watcher 刷新不得提交输入到一半的表达式。
 	apply := func() {
-		queryStr := query.LogSearchRevsetWithScope(p.LogSearchText, p.LogSearchRegex, p.LogSearchCase, p.LogSearchDiff)
+		queryStr := query.LogSearchRevsetWithScope(
+			p.LogSearchTextSig.Peek(),
+			p.LogSearchRegexSig.Peek(),
+			p.LogSearchCaseSig.Peek(),
+			p.LogSearchDiffSig.Peek(),
+		)
 		if queryStr == p.RevsetQuery && len(p.TrackedGraphBookmarks) == 0 {
 			return
 		}
@@ -250,11 +344,17 @@ func (a *App) renderLogToolbarAndBanners(p *ProjectUIState) {
 		if queryStr == "" {
 			p.RevsetPreset = "default"
 		}
+		p.bumpData()
 		a.RefreshLogOnly(p)
 	}
-	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(2)), s.Gap(t.Space(1.5)), s.Background(s.Palette.Background)).Children(func() {
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Background(s.Palette.Background),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Padding(t.Space(2)), s.Gap(t.Space(1.5)))
+		}),
+	).Children(func() {
 		a.renderLogSearchRow(p, apply)
 		a.renderLogFilterRow(p)
 		a.renderLogSelectionBanner(p)
@@ -263,53 +363,97 @@ func (a *App) renderLogToolbarAndBanners(p *ProjectUIState) {
 
 func (a *App) renderLogSearchRow(p *ProjectUIState, apply func()) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
+	ui.Watch(p.LogSearchTextSig.Get, func(v, _ string) { p.LogSearchText = v })
+	ui.Watch(p.LogSearchRegexSig.Get, func(v, _ bool) { p.LogSearchRegex = v })
+	ui.Watch(p.LogSearchCaseSig.Get, func(v, _ bool) { p.LogSearchCase = v })
+	ui.Watch(p.LogSearchDiffSig.Get, func(v, _ bool) { p.LogSearchDiff = v })
+	ui.Watch(p.ReviewFilterSig.Get, func(v, _ string) { p.ReviewFilter = v })
+	ui.Watch(p.CompareBaseCommitIDSig.Get, func(v, _ string) { p.CompareBaseCommitID = v })
+	ui.Watch(p.DescExpandedCommitIDSig.Get, func(v, _ string) { p.DescExpandedCommitID = v })
+
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
 		ui.Column().Key("revset-search-wrap").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			inp := uikit.TextBox(&p.LogSearchText, uikit.TextBoxOptions{
+			uikit.TextInput(p.LogSearchTextSig, uikit.TextInputOptions{
 				LeadingIcon: icons.Search(),
-			}).Bind(&a.logSearchHandle).Placeholder(a.tr.T("log.search_placeholder")).FillWidth()
-			if inp.Submitted() {
-				apply()
-			}
+			}).
+				Placeholder(a.tr.T("log.search_placeholder")).
+				OnSubmit(apply).
+				Ref(&a.logSearchEl).
+				Style(s.Width(s.Fill))
 		})
-		toggle := func(key, label string, on *bool) {
-			v := uikit.ButtonGhost
-			if *on {
-				v = uikit.ButtonPrimary
-			}
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Button(c.Key(key), label, v).Tooltip(a.tr.T(key)).Padding(t.Space(1), t.Space(1.5)).OnClick(func() { *on = !*on; apply() })
+		toggle := func(key, label string, sig *ui.Signal[bool]) {
+			ui.DynamicOn(sig.Get, func(on bool) {
+				v := uikit.ButtonGhost
+				if on {
+					v = uikit.ButtonPrimary
+				}
+				uikit.Button(label, v).
+					Key(key).
+					Tooltip(a.tr.T(key)).
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(1), t.Space(1.5))
+					})).
+					OnClick(func() {
+						sig.Set(!sig.Peek())
+						apply()
+					})
+			})
 		}
-		toggle("log.regex", ".*", &p.LogSearchRegex)
-		toggle("log.case", "Aa", &p.LogSearchCase)
-		toggle("log.diff_search", "Diff", &p.LogSearchDiff)
-		if !p.LogSearchRegex && !p.LogSearchDiff && query.IsLogRevset(p.LogSearchText) {
-			run := uikit.Button(c.Key("apply-revset"), "Revset", uikit.ButtonOutline).Tooltip(a.tr.T("log.run_revset"))
-			if run.Clicked() {
-				apply()
-			}
-		}
-		if p.LogSearchText != "" || p.RevsetQuery != "" {
-			if uikit.Button(a.tr.T("log.search_clear"), uikit.ButtonGhost).Padding(t.Space(1), t.Space(2)).Clicked() {
-				p.TrackedGraphBookmarks = nil
-				p.LogLimitOverride = 0
-				p.RevsetQuery, p.LogSearchText = "", ""
-				p.RevsetPreset = "default"
-				a.RefreshLogOnly(p)
-			}
-		}
+		toggle("log.regex", ".*", p.LogSearchRegexSig)
+		toggle("log.case", "Aa", p.LogSearchCaseSig)
+		toggle("log.diff_search", "Diff", p.LogSearchDiffSig)
+
+		ui.Show(func() bool {
+			return !p.LogSearchRegexSig.Get() && !p.LogSearchDiffSig.Get() && query.IsLogRevset(p.LogSearchTextSig.Get())
+		}, func() {
+			uikit.Button("Revset", uikit.ButtonOutline).
+				Key("apply-revset").
+				Tooltip(a.tr.T("log.run_revset")).
+				OnClick(apply)
+		})
+
+		ui.Show(func() bool {
+			_ = p.DataRevSig.Get()
+			return p.LogSearchTextSig.Get() != "" || p.RevsetQuery != ""
+		}, func() {
+			uikit.Button(a.tr.T("log.search_clear"), uikit.ButtonGhost).
+				Style(s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(1), t.Space(2))
+				})).
+				OnClick(func() {
+					p.TrackedGraphBookmarks = nil
+					p.LogLimitOverride = 0
+					p.RevsetQuery = ""
+					p.LogSearchText = ""
+					p.LogSearchTextSig.Set("")
+					p.RevsetPreset = "default"
+					p.bumpData()
+					a.RefreshLogOnly(p)
+				})
+		})
 	})
 }
 
 func (a *App) renderLogFilterRow(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("log-left-filters").Style(s.Grow(1), s.MinWidth(0), s.Gap(t.Space(1)), s.Wrap(true), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
+		ui.Row().Key("log-left-filters").Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.Wrap(true),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
 			presets := []struct {
 				id     string
 				revset string
@@ -322,53 +466,79 @@ func (a *App) renderLogFilterRow(p *ProjectUIState) {
 				{"conflicts", "conflicts()", a.tr.T("log.preset.conflicts")},
 			}
 			for _, pr := range presets {
-				active := p.RevsetPreset == pr.id && len(p.TrackedGraphBookmarks) == 0
-				variant := uikit.ButtonOutline
-				if active {
-					variant = uikit.ButtonSecondary
-				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				btn := uikit.Button(c.Key("preset-"+pr.id), pr.label, variant).Padding(t.Space(0.5), t.Space(1.75))
-				if pr.revset != "" {
-					btn.Tooltip(pr.revset)
-				}
-				if btn.Clicked() {
-					p.TrackedGraphBookmarks = nil
-					p.LogLimitOverride = 0
-					if active && pr.id != "default" {
-						p.RevsetPreset = "default"
-						p.RevsetQuery = ""
-						p.LogSearchText, p.LogSearchRegex = "", false
-					} else {
-						p.RevsetPreset = pr.id
-						p.RevsetQuery = pr.revset
-						p.LogSearchText, p.LogSearchRegex = pr.revset, false
+				preset := pr
+				ui.DynamicOn(func() bool {
+					_ = p.DataRevSig.Get()
+					return p.RevsetPreset == preset.id && len(p.TrackedGraphBookmarks) == 0
+				}, func(active bool) {
+					variant := uikit.ButtonOutline
+					if active {
+						variant = uikit.ButtonSecondary
 					}
-					a.RefreshLogOnly(p)
-				}
+					btn := uikit.Button(preset.label, variant).
+						Key("preset-"+preset.id).
+						Style(s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.5), t.Space(1.75))
+						})).
+						OnClick(func() {
+							p.TrackedGraphBookmarks = nil
+							p.LogLimitOverride = 0
+							if active && preset.id != "default" {
+								p.RevsetPreset = "default"
+								p.RevsetQuery = ""
+								p.LogSearchText = ""
+								p.LogSearchRegex = false
+							} else {
+								p.RevsetPreset = preset.id
+								p.RevsetQuery = preset.revset
+								p.LogSearchText = preset.revset
+								p.LogSearchRegex = false
+							}
+							p.LogSearchTextSig.Set(p.LogSearchText)
+							p.LogSearchRegexSig.Set(false)
+							p.bumpData()
+							a.RefreshLogOnly(p)
+						})
+					if preset.revset != "" {
+						btn.Tooltip(preset.revset)
+					}
+				})
 			}
 			a.renderSavedRevsetMenu(p)
-			if n := len(p.TrackedGraphBookmarks); n != 0 {
-				uikit.Button(c.Key("clear-bookmark-filter"), a.tr.Tf("refs.clear_filter", n), uikit.ButtonSecondary).
+			ui.DynamicOn(func() int {
+				_ = p.DataRevSig.Get()
+				return len(p.TrackedGraphBookmarks)
+			}, func(n int) {
+				if n == 0 {
+					return
+				}
+				uikit.Button(a.tr.Tf("refs.clear_filter", n), uikit.ButtonSecondary).
+					Key("clear-bookmark-filter").
 					OnClick(func() {
 						p.TrackedGraphBookmarks = nil
 						p.LogLimitOverride = 0
+						p.bumpData()
 						a.RefreshLogOnly(p)
 					})
-			}
+			})
 		})
 
 		a.renderLogReviewControls(p)
 	})
 }
 
+type logReviewControlsKey struct {
+	filter     string
+	loading    bool
+	busy       bool
+	hasStore   bool
+	hasRemotes bool
+	hasBackend bool
+}
+
 func (a *App) renderLogReviewControls(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	activeFilter := p.ReviewFilter
-	if activeFilter == "all" || activeFilter == "stale" {
-		activeFilter = ""
-	}
 	reviewFilters := []struct {
 		id    string
 		label string
@@ -378,185 +548,290 @@ func (a *App) renderLogReviewControls(p *ProjectUIState) {
 		{"pending", a.tr.T("review.filter.pending")},
 		{"confirmed", a.tr.T("review.filter.confirmed")},
 	}
-	activeFilterLabel := ""
-	for _, rf := range reviewFilters {
-		if rf.id == activeFilter {
-			activeFilterLabel = rf.label
-			break
+	ui.DynamicOn(func() logReviewControlsKey {
+		_ = p.DataRevSig.Get()
+		f := p.ReviewFilterSig.Get()
+		if f == "all" || f == "stale" {
+			f = ""
 		}
-	}
-	filterActive := activeFilterLabel != ""
-	syncDisabled := p.Loading || p.ReviewBusy || p.ReviewStore == nil || len(p.Remotes) == 0
+		return logReviewControlsKey{
+			filter:     f,
+			loading:    p.isLoadingValue(),
+			busy:       p.ReviewBusy,
+			hasStore:   p.ReviewStore != nil,
+			hasRemotes: len(p.Remotes) > 0,
+			hasBackend: p.GitRefBackend != nil,
+		}
+	}, func(k logReviewControlsKey) {
+		activeFilterLabel := ""
+		for _, rf := range reviewFilters {
+			if rf.id == k.filter {
+				activeFilterLabel = rf.label
+				break
+			}
+		}
+		filterActive := activeFilterLabel != ""
+		syncDisabled := k.loading || k.busy || !k.hasStore || !k.hasRemotes
 
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("log-review-controls").Style(s.NoShrink(true), s.Gap(t.Space(1)), s.Align(s.Center)).Children(func() {
-		filterVariant := uikit.ButtonGhost
-		filterText := a.tr.T("review.filter_placeholder")
-		if filterActive {
-			filterVariant = uikit.ButtonSecondary
-			filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
-		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		filterBtn := uikit.Button(c.Key("rev-filter-menu"), "", filterVariant).
-			Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
-			Label(filterText).
-			Tooltip(filterText)
-		if !filterActive {
-			bg := s.Palette.Surface
-			if !filterBtn.IsDisabled() {
-				switch {
-				case filterBtn.Pressed():
-					bg = s.Palette.SurfacePressed
-				case filterBtn.Hovered():
-					bg = s.Palette.SurfaceHover
-				}
+		ui.Row().Key("log-review-controls").Style(
+			s.NoShrink(true),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
+			filterVariant := uikit.ButtonGhost
+			filterText := a.tr.T("review.filter_placeholder")
+			if filterActive {
+				filterVariant = uikit.ButtonSecondary
+				filterText = a.tr.T("review.filter_prefix") + ": " + activeFilterLabel
 			}
-			filterBtn.Background(bg).Border(1, a.theme.SubtleBorder)
-		}
-		filterBtn.Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
-				iconClr := s.Palette.TextMuted
-				if filterActive {
-					iconClr = a.theme.SelectedAccent
-				}
-				uikit.Icon(icons.ShieldCheck()).Size(12, 12).TextColor(iconClr)
-				uikit.Text(filterText).FontSize(12).SingleLine()
-				uikit.Icon(icons.ChevronDown()).Size(11, 11).TextColor(s.Palette.TextMuted)
-			})
-		})
-		uikit.MenuButton(filterBtn, func(m *uikit.Menu) {
-			for _, rf := range reviewFilters {
-				label := rf.label
-				if rf.id == activeFilter {
-					label = "✓ " + label
-				}
-				if m.Item(label).Chosen() {
-					if p.ReviewFilter == rf.id {
-						p.ReviewFilter = ""
-					} else {
-						p.ReviewFilter = rf.id
-					}
-				}
-			}
-		})
-
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if p.GitRefBackend != nil {
-			syncTooltip := a.tr.T("review.sync_button")
-			if len(p.Remotes) == 0 {
-				syncTooltip = a.tr.T("review.push_no_remote")
-			}
-			uikit.Button(c.Key("rev-sync-btn"), "", uikit.ButtonGhost).
-				Height(26).Padding(0, t.Space(1.5)).Radius(t.Radius).
-				Border(1, a.theme.SubtleBorder).Background(s.Palette.Surface).
-				Disabled(syncDisabled).
-				Label(a.tr.T("review.sync_button")).
-				Tooltip(syncTooltip).
+			filterBtn := uikit.Button("", filterVariant).
+				Key("rev-filter-menu").
+				Style(
+					s.Height(26),
+					s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						attrs := []s.Attr{s.Padding(0, t.Space(1.5)), s.Radius(t.Radius)}
+						if !filterActive {
+							attrs = append(attrs,
+								s.Background(s.Palette.Surface),
+								s.BorderWidth(1),
+								s.BorderColor(a.currentTheme().SubtleBorder),
+							)
+						}
+						return s.Of(attrs...)
+					}),
+				).
+				Label(filterText).
+				Tooltip(filterText).
 				Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
-						uikit.Icon(icons.CloudUpload()).Size(12, 12).TextColor(s.Palette.TextMuted)
-						uikit.Text(a.tr.T("review.sync_button")).FontSize(12).SingleLine()
+					ui.Row().Style(
+						s.Align(s.Center),
+						s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+					).Children(func() {
+						uikit.Icon(icons.ShieldCheck()).Style(
+							s.Width(12),
+							s.Height(12),
+							s.TextColor(func() s.Color {
+								if filterActive {
+									return a.currentTheme().SelectedAccent
+								}
+								return c.Theme().TextMuted
+							}),
+						)
+						uikit.Text(filterText).Style(s.FontSize(12), s.SingleLine(true))
+						uikit.Icon(icons.ChevronDown()).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
 					})
-				}).
-				OnClick(func() { a.pushReviewRecords(p) })
-		}
+				})
+			uikit.MenuButton(filterBtn, func(m *uikit.Menu) {
+				for _, rf := range reviewFilters {
+					rf := rf
+					label := rf.label
+					if rf.id == k.filter {
+						label = "✓ " + label
+					}
+					m.Item(label).OnClick(func() {
+						if p.ReviewFilterSig.Peek() == rf.id {
+							p.ReviewFilter = ""
+							p.ReviewFilterSig.Set("")
+						} else {
+							p.ReviewFilter = rf.id
+							p.ReviewFilterSig.Set(rf.id)
+						}
+						p.bumpData()
+					})
+				}
+			})
+
+			if k.hasBackend {
+				syncTooltip := a.tr.T("review.sync_button")
+				if !k.hasRemotes {
+					syncTooltip = a.tr.T("review.push_no_remote")
+				}
+				uikit.Button("", uikit.ButtonGhost).
+					Key("rev-sync-btn").
+					Style(
+						s.Height(26),
+						s.BorderWidth(1),
+						s.Background(s.Palette.Surface),
+						s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Of(
+								s.Padding(0, t.Space(1.5)),
+								s.Radius(t.Radius),
+								s.BorderColor(a.currentTheme().SubtleBorder),
+							)
+						}),
+					).
+					Disabled(syncDisabled).
+					Label(a.tr.T("review.sync_button")).
+					Tooltip(syncTooltip).
+					Children(func() {
+						ui.Row().Style(
+							s.Align(s.Center),
+							s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+						).Children(func() {
+							uikit.Icon(icons.CloudUpload()).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+							uikit.Text(a.tr.T("review.sync_button")).Style(s.FontSize(12), s.SingleLine(true))
+						})
+					}).
+					OnClick(func() { a.pushReviewRecords(p) })
+			}
+		})
 	})
+}
+
+type logSelectionBannerKey struct {
+	cmpFromID string
+	cmpToID   string
+	multiLen  int
+	baseID    string
+	selID     string
 }
 
 func (a *App) renderLogSelectionBanner(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// 固定对比基线或双行/多行多选操作横幅
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
-		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("multi-sel-banner").Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.
-			Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-			Accent), s.Radius(t.Radius)).Children(func() {
-			uikit.Text(fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
-				FontSize(12).Bold().Grow(1).MinWidth(0)
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			if uikit.Button(c.Key("banner-compare-2"), a.tr.T("compare.selected_compare"), uikit.ButtonPrimary).
-				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-				a.openCompare(p, cmpFrom.CommitID, cmpTo.CommitID)
+	ui.DynamicOn(func() logSelectionBannerKey {
+		_ = p.DataRevSig.Get()
+		selLen := p.LogSelection.Len()
+		baseID := p.CompareBaseCommitIDSig.Get()
+		selID := p.SelectedCommitIDSig.Get()
+		if cmpFrom, cmpTo, ok := p.selectedCompareRevisions(); ok {
+			return logSelectionBannerKey{cmpFromID: cmpFrom.CommitID, cmpToID: cmpTo.CommitID}
+		}
+		if selLen > 2 {
+			if chosen := p.selectedRevisionsOldestFirst(); len(chosen) > 2 {
+				return logSelectionBannerKey{multiLen: len(chosen)}
 			}
-			if uikit.Button(c.Key("banner-merge-2"), a.tr.T("compare.selected_merge"), uikit.ButtonOutline).
-				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-				a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID})
+		}
+		return logSelectionBannerKey{baseID: baseID, selID: selID}
+	}, func(k logSelectionBannerKey) {
+		// 固定对比基线或双行/多行多选操作横幅
+		if k.cmpFromID != "" && k.cmpToID != "" {
+			cmpFrom, cmpTo, ok := p.selectedCompareRevisions()
+			if !ok {
+				return
 			}
-			if uikit.Button(c.Key("banner-parallelize-2"), a.tr.T("action.parallelize"), uikit.ButtonOutline).
-				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-				a.promptParallelize(p)
+			ui.Row().Key("multi-sel-banner").Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(s.Palette.Accent),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(2)), s.Radius(t.Radius))
+				}),
+			).Children(func() {
+				uikit.Text(fmt.Sprintf("%s %s ↔ %s", a.tr.T("compare.selected_banner"), cmpFrom.DisplayChangeID(), cmpTo.DisplayChangeID())).
+					Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0))
+				uikit.Button(a.tr.T("compare.selected_compare"), uikit.ButtonPrimary).
+					Key("banner-compare-2").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.75))
+					})).
+					OnClick(func() { a.openCompare(p, cmpFrom.CommitID, cmpTo.CommitID) })
+				uikit.Button(a.tr.T("compare.selected_merge"), uikit.ButtonOutline).
+					Key("banner-merge-2").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.75))
+					})).
+					OnClick(func() { a.openMergeDialogParents(p, []string{cmpFrom.CommitID, cmpTo.CommitID}) })
+				uikit.Button(a.tr.T("action.parallelize"), uikit.ButtonOutline).
+					Key("banner-parallelize-2").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.75))
+					})).
+					OnClick(func() { a.promptParallelize(p) })
+			})
+			return
+		}
+		if k.multiLen > 2 {
+			chosen := p.selectedRevisionsOldestFirst()
+			if len(chosen) <= 2 {
+				return
 			}
-		})
-		return
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if chosen := p.selectedRevisionsOldestFirst(); p.LogSelection.Len() > 2 && len(chosen) > 2 {
-		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("multi-sel-n-banner").Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.
-			Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-			Accent), s.Radius(t.Radius)).Children(func() {
-			uikit.Text(a.tr.Tf("merge.selected_n", len(chosen))).
-				FontSize(12).Bold().Grow(1).MinWidth(0)
-			if uikit.Button(c.Key("banner-merge-n"), a.tr.T("merge.selected_n_btn"), uikit.ButtonPrimary).
-				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-				ids := make([]string, len(chosen))
-				for i, r := range chosen {
-					ids[i] = r.CommitID
+			ui.Row().Key("multi-sel-n-banner").Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(s.Palette.Accent),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(2)), s.Radius(t.Radius))
+				}),
+			).Children(func() {
+				uikit.Text(a.tr.Tf("merge.selected_n", len(chosen))).
+					Style(s.FontSize(12), s.FontWeight(s.Bold), s.Grow(1), s.MinWidth(0))
+				uikit.Button(a.tr.T("merge.selected_n_btn"), uikit.ButtonPrimary).
+					Key("banner-merge-n").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.75))
+					})).
+					OnClick(func() {
+						ids := make([]string, len(chosen))
+						for i, r := range chosen {
+							ids[i] = r.CommitID
+						}
+						a.openMergeDialogParents(p, ids)
+					})
+				uikit.Button(a.tr.T("action.parallelize"), uikit.ButtonOutline).
+					Key("banner-parallelize-n").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.75))
+					})).
+					OnClick(func() { a.promptParallelize(p) })
+			})
+			return
+		}
+		if k.baseID != "" {
+			ui.Row().Key("pinned-base-banner").Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(1),
+				s.BorderColor(s.Palette.Border),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(s.Padding(t.Space(0.75), t.Space(2)), s.Gap(t.Space(2)), s.Radius(t.Radius))
+				}),
+			).Children(func() {
+				uikit.Text(a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).
+					Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
+				if k.selID != "" && k.selID != k.baseID {
+					uikit.Button(a.tr.T("compare.with_base"), uikit.ButtonOutline).
+						Key("banner-cmp-base").
+						Style(s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.5), t.Space(1.5))
+						})).
+						OnClick(func() { a.openCompare(p, k.baseID, k.selID) })
 				}
-				a.openMergeDialogParents(p, ids)
-			}
-			if uikit.Button(c.Key("banner-parallelize-n"), a.tr.T("action.parallelize"), uikit.ButtonOutline).
-				Padding(t.Space(0.5), t.Space(1.75)).Clicked() {
-				a.promptParallelize(p)
-			}
-		})
-		return
-	}
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if p.CompareBaseCommitID != "" {
-		// TODO(mygo 1.0): .Padding(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("pinned-base-banner").Style(s.Width(s.Fill), s.Padding(t.Space(0.75), t.Space(2)), s.Gap(t.Space(2)), s.Align(s.Center), s.Background(s.Palette.
-			Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-			Border), s.Radius(t.Radius)).Children(func() {
-			uikit.Text(a.tr.Tf("compare.base_pinned", p.CompareBaseLabel)).FontSize(12).TextColor(s.Palette.TextMuted).Grow(1).MinWidth(0)
-			if p.SelectedCommitID != "" && p.SelectedCommitID != p.CompareBaseCommitID {
-				if uikit.Button(c.Key("banner-cmp-base"), a.tr.T("compare.with_base"), uikit.ButtonOutline).
-					Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-					a.openCompare(p, p.CompareBaseCommitID, p.SelectedCommitID)
-				}
-			}
-			if uikit.Button(c.Key("banner-clear-base"), a.tr.T("log.search_clear"), uikit.ButtonGhost).
-				Padding(t.Space(0.5), t.Space(1.25)).Clicked() {
-				p.CompareBaseCommitID = ""
-				p.CompareBaseLabel = ""
-			}
-		})
-	}
+				uikit.Button(a.tr.T("log.search_clear"), uikit.ButtonGhost).
+					Key("banner-clear-base").
+					Style(s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Padding(t.Space(0.5), t.Space(1.25))
+					})).
+					OnClick(func() {
+						p.CompareBaseCommitID = ""
+						p.CompareBaseLabel = ""
+						p.CompareBaseCommitIDSig.Set("")
+						p.bumpData()
+					})
+			})
+		}
+	})
 }
 
-func (a *App) renderLogTable(p *ProjectUIState, visRevs []jj.Revision, visGraph []jj.GraphRow) {
-	c := ui.Current()
-	p.LogList.RowHeight = theme.RowHeight(a.cfg.RowDensity)
-	p.LogList.Selected = &p.SelectedRow
-	p.LogList.Selection = &p.LogSelection
-	p.LogList.SelectionColor = s.Palette.Selection
-	p.LogList.Key = func(row int) any {
-		return visRevs[row].CommitID
-	}
-	a.configureLogDrag(p, visRevs)
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	p.LogList.CellMenu = func(m *ui.Menu, row, _ int) {
-		a.buildLogRowContextMenu(m, p, visRevs, row, services)
-	}
-	graphW := graphColumnWidth(visGraph)
+func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData]) {
+	initialGraph := logData.Peek().graph
+	graphW := graphColumnWidth(initialGraph)
 	cols := []ui.TableColumn{
 		{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 52, MaxWidth: 180},
 		{ID: "change", Title: a.tr.T("log.col.change"), Width: 90, MinWidth: 74},
@@ -565,75 +840,122 @@ func (a *App) renderLogTable(p *ProjectUIState, visRevs []jj.Revision, visGraph 
 		{ID: "time", Title: a.tr.T("log.col.time"), Width: 130, MinWidth: 90},
 	}
 
-	// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
-	tbl := ui.Table(&p.LogList, cols, len(visRevs), func(row, col int) {
-		rev := visRevs[row]
-		selected := row == p.SelectedRow || p.LogSelection.Has(rev.CommitID)
-		prefixClr, restClr, summaryClr, metaClr := a.logRowColors(rev, selected)
+	ui.Watch(p.SelectedCommitIDSig.Get, func(commitID, _ string) {
+		if commitID == "" || commitID == p.SelectedCommitID {
+			return
+		}
+		revs := logData.Peek().revs
+		for i, rev := range revs {
+			if rev.CommitID == commitID {
+				a.onSelectLogRevision(p, i, rev)
+				return
+			}
+		}
+	})
+
+	hoverSig := p.logDropHoverSig
+	tbl := ui.Table(func() []jj.Revision {
+		return logData.Get().revs
+	}, func(r jj.Revision) string {
+		return r.CommitID
+	}, cols, func(rev jj.Revision, col int) {
+		isSelected := func() bool {
+			return p.SelectedCommitIDSig.Get() == rev.CommitID || p.LogSelection.Has(rev.CommitID)
+		}
 		cell := ui.Row().Key(fmt.Sprintf("log-drop-%s-%d", rev.CommitID, col)).Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center))
 		cell.Children(func() {
 			switch col {
 			case 0:
-				var gr jj.GraphRow
-				if row < len(visGraph) {
-					gr = visGraph[row]
-				}
-				th := a.theme
 				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(painter *ui.Painter, bounds ui.Rect) {
-					drawGraphCell(painter, bounds, gr, th)
+					gr := logData.Peek().graphByID[rev.CommitID]
+					drawGraphCell(painter, bounds, gr, a.currentTheme())
 				})
 			case 1:
 				prefix, rest := graphChangeIDParts(rev)
-				// TODO(mygo 1.0): .Font(a.theme.MonoFont.Family) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Font(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.RichText(func() {
-					ui.Text(prefix).Style(s.TextColor(prefixClr), s.FontWeight(700))
-					ui.Text(rest).Style(s.TextColor(restClr))
-				}).
-					Style(s.Font(a.theme.MonoFont.Family), s.SingleLine(true), s.Ellipsis("…"))
+				ui.DynamicOn(isSelected, func(selected bool) {
+					prefixClr, restClr, _, _ := a.logRowColors(rev, selected)
+					ui.RichText(func() {
+						ui.Text(prefix).Style(s.TextColor(prefixClr), s.FontWeight(s.Bold))
+						ui.Text(rest).Style(s.TextColor(restClr))
+					}).Style(
+						s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+						s.SingleLine(true),
+						s.Ellipsis("…"),
+					)
+				})
 			case 2:
-				a.renderLogSummaryCell(p, rev, selected, summaryClr)
+				ui.DynamicOn(isSelected, func(selected bool) {
+					_, _, summaryClr, _ := a.logRowColors(rev, selected)
+					a.renderLogSummaryCell(p, rev, selected, summaryClr)
+				})
 			case 3:
 				author := rev.AuthorName
 				if author == "" {
 					author = rev.AuthorEmail
 				}
-				uikit.Text(author).TextColor(metaClr).SingleLine().Ellipsis("…")
+				uikit.Text(author).Style(
+					s.SingleLine(true),
+					s.Ellipsis("…"),
+					s.TextColor(func() s.Color {
+						_, _, _, metaClr := a.logRowColors(rev, isSelected())
+						return metaClr
+					}),
+				)
 			case 4:
-				uikit.Text(query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(metaClr).SingleLine()
+				uikit.Text(query.ShortTime(rev.AuthorTime)).Style(
+					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					s.SingleLine(true),
+					s.TextColor(func() s.Color {
+						_, _, _, metaClr := a.logRowColors(rev, isSelected())
+						return metaClr
+					}),
+				)
 			}
 		})
-		// TODO(mygo 1.0): ui.DragOver is gone: use el.OnDragOver(func(v T, over bool) { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d, ok := ui.DragOver[*logRowDrag](cell); ok && a.dropTargetValid(p, d, rev) {
-			p.logDropHover = rev.CommitID
-		}
 		hoverID := rev.CommitID
-		hoverClr := s.Palette.Accent.Alpha(0.18)
-		cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-			if p.logDropHover == hoverID {
-				painter.Fill(bounds, hoverClr, 0)
+		cell.OnDragOver(func(d *logRowDrag, over bool) {
+			if over && a.dropTargetValid(p, d, rev) {
+				p.logDropHover = hoverID
+				hoverSig.Set(hoverID)
+			} else if !over && hoverSig.Peek() == hoverID {
+				p.logDropHover = ""
+				hoverSig.Set("")
 			}
 		})
-		// TODO(mygo 1.0): ui.Drop is gone: use el.OnDrop(func(v T, at ui.Point) { … })
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if d, ok := ui.Drop[*logRowDrag](cell); ok {
+		cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
+			if hoverSig.Get() == hoverID {
+				painter.Fill(bounds, painter.Theme().Accent.Alpha(0.18), 0)
+			}
+		})
+		cell.OnDrop(func(d *logRowDrag, _ ui.Point) {
+			p.logDropHover = ""
+			hoverSig.Set("")
 			a.openDropActionDialog(p, d, rev)
-		}
-	}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+		})
+	})
 
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if tbl.Changed() && p.SelectedRow >= 0 && p.SelectedRow < len(visRevs) {
-		a.onSelectLogRevision(p, p.SelectedRow, visRevs[p.SelectedRow])
-	}
+	p.logTableEl = tbl
+	tbl.RowHeight(theme.RowHeight(a.cfg.RowDensity))
+	tbl.Select(p.SelectedCommitIDSig)
+	tbl.SelectMany(p.LogSelection)
+	a.configureLogDrag(p, tbl, func() []jj.Revision { return logData.Peek().revs })
+	tbl.CellMenu(func(m *ui.Menu, rev jj.Revision, _ int) {
+		a.buildLogRowContextMenu(m, p, rev)
+	})
+	tbl.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj.Revision, row int, services ui.Services) {
-	if row < 0 || row >= len(visRevs) {
-		return
-	}
-	r := visRevs[row]
+func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, r jj.Revision) {
+	c := ui.Current()
 	if p.SelectedCommitID != r.CommitID {
+		visRevs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
+		row := 0
+		for i, rev := range visRevs {
+			if rev.CommitID == r.CommitID {
+				row = i
+				break
+			}
+		}
 		a.onSelectLogRevision(p, row, r)
 	}
 	m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).OnClick(func() {
@@ -645,12 +967,13 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 	m.Item(a.tr.T("detail.action.describe")).Disabled(p.Loading || r.Immutable).OnClick(func() {
 		a.openDescribeDialog(p, r)
 	})
-	// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-	if r.Conflict && m.Item(a.tr.T("merge.open")).Disabled(p.Loading).Chosen() {
-		a.openConflictView(p, r)
+	if r.Conflict {
+		m.Item(a.tr.T("merge.open")).Disabled(p.Loading).OnClick(func() {
+			a.openConflictView(p, r)
+		})
 	}
 	m.Item(a.tr.T("detail.copy_change")).Disabled(r.ChangeID == "").OnClick(func() {
-		services.WriteClipboard(r.DisplayChangeID())
+		c.WriteClipboard(r.DisplayChangeID())
 		a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 	})
 	wc := p.WorkingCopy
@@ -669,10 +992,11 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 		m.Item(a.tr.T("history.evolution")).Disabled(r.Root || p.OpID == "").OnClick(func() {
 			a.openHistoryDialog(p, r.CommitID, "", false)
 		})
-		// TODO(mygo 1.0): this handler changes p.CompareBaseCommitID, p.CompareBaseLabel, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		m.Item(a.tr.T("compare.set_base")).OnClick(func() {
 			p.CompareBaseCommitID = r.CommitID
 			p.CompareBaseLabel = r.DisplayChangeID()
+			p.CompareBaseCommitIDSig.Set(r.CommitID)
+			p.bumpData()
 		})
 		if p.CompareBaseCommitID != "" && p.CompareBaseCommitID != r.CommitID {
 			m.Item(a.tr.T("compare.with_base")).OnClick(func() {
@@ -720,11 +1044,12 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 			a.openTagCreateDialog(p, r.CommitID)
 		})
 		for _, tg := range p.localTagsForCommit(r.CommitID) {
-			m.Item(a.tr.Tf("refs.tag_push_named", tg.Name)).Disabled(p.Loading || len(p.Remotes) == 0).OnClick(func() {
-				a.openPushTagDialog(p, tg.Name)
+			tgName := tg.Name
+			m.Item(a.tr.Tf("refs.tag_push_named", tgName)).Disabled(p.Loading || len(p.Remotes) == 0).OnClick(func() {
+				a.openPushTagDialog(p, tgName)
 			})
-			m.Item(a.tr.Tf("refs.tag_delete_named", tg.Name)).Disabled(p.Loading).OnClick(func() {
-				a.promptTagDelete(p, tg.Name)
+			m.Item(a.tr.Tf("refs.tag_delete_named", tgName)).Disabled(p.Loading).OnClick(func() {
+				a.promptTagDelete(p, tgName)
 			})
 		}
 	})
@@ -736,56 +1061,83 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, visRevs []jj
 
 func (a *App) renderLogPaginationBar(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
 	step := a.logLoadMoreStep()
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
-	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("log-pagination-bar").Style(s.Width(s.Fill), s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(s.Palette.
-		Background)).Children(func() {
-		uikit.Text(a.tr.Tf("log.truncated_hint", len(p.Revisions))).
-			FontSize(12).TextColor(s.Palette.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if uikit.Button(c.Key("log-load-more"), a.tr.Tf("log.load_more", step), uikit.ButtonOutline).
-			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
-			a.loadMoreLogRevisions(p)
-		}
-		if uikit.Button(c.Key("log-load-all"), a.tr.T("log.load_all"), uikit.ButtonGhost).
-			Padding(t.Space(0.5), t.Space(1.75)).Disabled(p.Loading).Clicked() {
-			a.loadAllLogRevisions(p)
-		}
+	ui.Row().Key("log-pagination-bar").Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Background(s.Palette.Background),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1.5)))
+		}),
+	).Children(func() {
+		ui.DynamicOn(func() int {
+			_ = p.DataRevSig.Get()
+			return len(p.Revisions)
+		}, func(n int) {
+			uikit.Text(a.tr.Tf("log.truncated_hint", n)).
+				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+		})
+		ui.DynamicOn(p.isLoadingValue, func(loading bool) {
+			uikit.Button(a.tr.Tf("log.load_more", step), uikit.ButtonOutline).
+				Key("log-load-more").
+				Style(s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(0.5), t.Space(1.75))
+				})).
+				Disabled(loading).
+				OnClick(func() { a.loadMoreLogRevisions(p) })
+			uikit.Button(a.tr.T("log.load_all"), uikit.ButtonGhost).
+				Key("log-load-all").
+				Style(s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(0.5), t.Space(1.75))
+				})).
+				Disabled(loading).
+				OnClick(func() { a.loadAllLogRevisions(p) })
+		})
 	})
 }
 
 func (a *App) logRowColors(rev jj.Revision, selected bool) (changePrefix, changeRest, summary, meta s.Color) {
-	t := a.theme.UI
+	th := a.currentTheme()
+	t := th.UI
 	if rev.Immutable || rev.Root {
 		if selected {
 			return t.Text.Alpha(0.84), t.TextMuted, t.Text.Alpha(0.84), t.TextMuted
 		}
-		return a.theme.Immutable, a.theme.Immutable.Alpha(0.72), a.theme.Immutable, a.theme.Immutable.Alpha(0.86)
+		return th.Immutable, th.Immutable.Alpha(0.72), th.Immutable, th.Immutable.Alpha(0.86)
 	}
 	if selected {
-		return a.theme.SelectedAccent, t.Text, t.Text, t.Text
+		return th.SelectedAccent, t.Text, t.Text, t.Text
 	}
 	prefix := t.Accent
 	if rev.CurrentWorkingCopy {
-		prefix = a.theme.WorkingCopy
+		prefix = th.WorkingCopy
 	}
 	return prefix, t.TextMuted, t.Text, t.TextMuted
 }
 
 func (a *App) renderLogSummaryCell(p *ProjectUIState, rev jj.Revision, selected bool, summaryClr s.Color) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1)), s.Align(s.Center), s.Overflow(s.Clip)).Children(func() {
+	ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Overflow(s.Clip),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+	).Children(func() {
 		if rev.Immutable || rev.Root {
-			lockClr := a.theme.Immutable
-			if selected {
-				lockClr = s.Palette.TextMuted
-			}
-			uikit.Icon(icons.Lock()).Size(11, 11).TextColor(lockClr).Tooltip(a.tr.T("badge.immutable_hint"))
+			uikit.Icon(icons.Lock()).Style(
+				s.Width(11),
+				s.Height(11),
+				s.TextColor(func() s.Color {
+					if selected {
+						return c.Theme().TextMuted
+					}
+					return a.currentTheme().Immutable
+				}),
+			).Tooltip(a.tr.T("badge.immutable_hint"))
 		}
 		if rev.CurrentWorkingCopy {
 			a.renderCurrentWorkspaceBadge(p)
@@ -826,25 +1178,40 @@ func (a *App) renderLogSummaryCell(p *ProjectUIState, rev jj.Revision, selected 
 			} else {
 				summary = a.tr.T("log.no_description")
 			}
-			emptyClr := s.Palette.TextMuted
-			if rev.Immutable || rev.Root {
-				emptyClr = summaryClr
-			} else if selected {
-				emptyClr = s.Palette.Text
-			}
-			uikit.Text(summary).TextColor(emptyClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(summary).Style(
+				s.SingleLine(true),
+				s.Ellipsis("…"),
+				s.Grow(1),
+				s.MinWidth(0),
+				s.TextColor(func() s.Color {
+					if rev.Immutable || rev.Root {
+						return summaryClr
+					}
+					if selected {
+						return c.Theme().Text
+					}
+					return c.Theme().TextMuted
+				}),
+			)
 		} else {
-			el := uikit.Text(summary).TextColor(summaryClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			weight := s.Regular
 			if rev.CurrentWorkingCopy {
-				el.Bold()
+				weight = s.Bold
 			}
+			uikit.Text(summary).Style(
+				s.TextColor(summaryClr),
+				s.FontWeight(weight),
+				s.SingleLine(true),
+				s.Ellipsis("…"),
+				s.Grow(1),
+				s.MinWidth(0),
+			)
 		}
 	})
 }
 
 func (a *App) renderCurrentWorkspaceBadge(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
 	tooltip := a.tr.T("badge.working_copy")
 	if ws := p.currentWorkspace(); ws != nil {
 		if ws.Root != "" {
@@ -853,43 +1220,68 @@ func (a *App) renderCurrentWorkspaceBadge(p *ProjectUIState) {
 			tooltip = a.tr.Tf("badge.workspace_tooltip", ws.Name)
 		}
 	}
-	// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.theme.WorkingCopy) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.theme.WorkingCopy) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Align(s.Center), s.Gap(t.Space(0.75)), s.NoShrink(true), s.Padding(2, 7), s.Radius(t.Space(3)), s.Background(a.theme.WorkingCopy), s.BorderWidth(1), s.BorderColor(a.theme.WorkingCopy)).
-		Tooltip(tooltip).
-		Children(func() {
-			uikit.Icon(icons.MapPin()).Size(11, 11).TextColor(s.Palette.AccentText).Shrink(0)
-			uikit.Text(a.tr.T("badge.working_copy")).
-				FontSize(t.Rem(0.82)).FontWeight(700).TextColor(s.Palette.AccentText).
-				SingleLine().Unselectable().Shrink(0)
-		})
+	ui.Row().Style(
+		s.Align(s.Center),
+		s.NoShrink(true),
+		s.Padding(2, 7),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			wc := a.currentTheme().WorkingCopy
+			return s.Of(
+				s.Gap(t.Space(0.75)),
+				s.Radius(t.Space(3)),
+				s.Background(wc),
+				s.BorderColor(wc),
+			)
+		}),
+	).Tooltip(tooltip).Children(func() {
+		uikit.Icon(icons.MapPin()).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.AccentText), s.NoShrink(true))
+		uikit.Text(a.tr.T("badge.working_copy")).Style(
+			s.FontSize(func() float32 { return c.Theme().Rem(0.82) }),
+			s.FontWeight(s.Bold),
+			s.TextColor(s.Palette.AccentText),
+			s.SingleLine(true),
+			s.NoShrink(true),
+		).Unselectable()
+	})
 }
 
 func (a *App) renderWorkspaceBadge(name, root string) {
 	c := ui.Current()
-	t := c.Theme()
-	clr := a.theme.Workspace
-	bg := t.Background.Mix(clr, 0.16)
-	fg := clr.Mix(t.Text, 0.25)
-	border := t.Background.Mix(clr, 0.45)
 	tooltip := a.tr.Tf("badge.workspace_tooltip", name)
 	if root != "" {
 		tooltip = a.tr.Tf("badge.workspace_tooltip_path", name, root)
 	}
-	// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Radius(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Radius(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Align(s.Center), s.Gap(t.Space(0.75)), s.NoShrink(true), s.Padding(2, 6), s.Radius(t.Space(3)), s.Background(bg), s.BorderWidth(1), s.BorderColor(border)).
-		Tooltip(tooltip).
-		Children(func() {
-			uikit.Icon(icons.Layers()).Size(11, 11).TextColor(fg).Shrink(0)
-			uikit.Text(name).
-				FontSize(t.Rem(0.82)).FontWeight(600).TextColor(fg).
-				SingleLine().Unselectable().Shrink(0)
-		})
+	fgColor := func() s.Color {
+		t := c.Theme()
+		return a.currentTheme().Workspace.Mix(t.Text, 0.25)
+	}
+	ui.Row().Style(
+		s.Align(s.Center),
+		s.NoShrink(true),
+		s.Padding(2, 6),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			clr := a.currentTheme().Workspace
+			return s.Of(
+				s.Gap(t.Space(0.75)),
+				s.Radius(t.Space(3)),
+				s.Background(t.Background.Mix(clr, 0.16)),
+				s.BorderColor(t.Background.Mix(clr, 0.45)),
+			)
+		}),
+	).Tooltip(tooltip).Children(func() {
+		uikit.Icon(icons.Layers()).Style(s.Width(11), s.Height(11), s.TextColor(fgColor), s.NoShrink(true))
+		uikit.Text(name).Style(
+			s.FontSize(func() float32 { return c.Theme().Rem(0.82) }),
+			s.FontWeight(s.Semibold),
+			s.TextColor(fgColor),
+			s.SingleLine(true),
+			s.NoShrink(true),
+		).Unselectable()
+	})
 }
 
 func (a *App) renderRevisionWorkspaceBadges(p *ProjectUIState, rev jj.Revision) {
@@ -917,24 +1309,42 @@ func (a *App) renderRevisionWorkspaceBadges(p *ProjectUIState, rev jj.Revision) 
 }
 
 func (a *App) renderLogRightPane(p *ProjectUIState) {
-	rev := p.selectedRevision()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if rev == nil {
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius)).Children(func() {
-			uikit.Text(a.tr.T("log.select_revision")).TextColor(s.Palette.TextMuted)
-		})
-		return
-	}
+	ui.DynamicOn(func() string {
+		_ = p.DataRevSig.Get()
+		if sel := p.SelectedCommitIDSig.Get(); sel != "" {
+			return sel
+		}
+		return p.SelectedCommitID
+	}, func(_ string) {
+		rev := p.selectedRevision()
+		if rev == nil {
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Height(s.Fill),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+				s.Background(s.Palette.Surface),
+				s.BorderWidth(1),
+				s.Radius(panelRadius),
+				s.Dynamic(func() s.Attr { return s.BorderColor(a.currentTheme().SubtleBorder) }),
+			).Children(func() {
+				uikit.Text(a.tr.T("log.select_revision")).Style(s.TextColor(s.Palette.TextMuted))
+			})
+			return
+		}
 
-	// TODO(mygo 1.0): ui.SplitVerticalPercent takes a signal in 1.0, not a pointer: keep p.DetailSplitRatio in a *ui.Signal and pass it
-	// TODO(mygo 1.0): SplitReset is a split's .Reset in 1.0, called before Style
-	ui.SplitVerticalPercent(&p.DetailSplitRatio, func() {
-		a.renderRevisionDetailTop(p, *rev)
-	}, func() {
-		a.renderPreviewPaneEx(p, p.parentCommitOf(rev.CommitID), rev.CommitID, p.SelectedFile, false, false, true)
-	}).Key("log-detail-split").
-		SplitReset(40).Style(s.Width(s.Fill), s.Height(s.Fill))
+		curRev := *rev
+		ui.SplitVerticalPercent(p.SplitSignals.Detail, func() {
+			a.renderRevisionDetailTop(p, curRev)
+		}, func() {
+			ui.DynamicOn(func() string {
+				_ = p.DataRevSig.Get()
+				return p.SelectedFileSig.Get()
+			}, func(selFile string) {
+				a.renderPreviewPaneEx(p, p.parentCommitOf(curRev.CommitID), curRev.CommitID, selFile, false, false, true)
+			})
+		}).Reset(40).Key("log-detail-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+	})
 }
 
 const detailDescExpandRuneLimit = 120
@@ -945,9 +1355,6 @@ func isLongRevisionDesc(desc string) bool {
 
 func (a *App) renderRevisionDescription(p *ProjectUIState, rev jj.Revision) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
 	desc := strings.TrimSpace(rev.Description)
 	if desc == "" {
 		uikit.Text(a.tr.T("log.no_description"))
@@ -958,79 +1365,132 @@ func (a *App) renderRevisionDescription(p *ProjectUIState, rev jj.Revision) {
 		return
 	}
 
-	expanded := p.DescExpandedCommitID != "" && p.DescExpandedCommitID == rev.CommitID
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !expanded {
-		summary := desc
-		hasBody := false
-		if nl := strings.IndexByte(desc, '\n'); nl >= 0 {
-			summary = strings.TrimSpace(desc[:nl])
-			hasBody = strings.TrimSpace(desc[nl+1:]) != ""
-		}
-		if summary == "" {
-			summary = desc
-		}
-		// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("revision-desc-collapsed").Style(s.Width(s.Fill), s.Gap(t.Space(0.75))).Children(func() {
-			uikit.Text(summary).MaxLines(2).Ellipsis("…").FillWidth()
-			// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(t.Space(2))).Children(func() {
-				if hasBody {
-					uikit.Text(a.tr.T("detail.desc_folded_hint")).FontSize(11.5).TextColor(s.Palette.TextMuted).SingleLine()
-				} else {
-					ui.Box().Style(s.Grow(1))
-				}
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				uikit.Button(c.Key("revision-desc-toggle"), "", uikit.ButtonGhost).
-					Padding(t.Space(0.25), t.Space(1)).Radius(4).
-					Children(func() {
-						// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
-							uikit.Text(a.tr.T("detail.desc_expand")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
-							uikit.Icon(icons.ChevronDown()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+	ui.DynamicOn(func() bool {
+		return p.DescExpandedCommitIDSig.Get() == rev.CommitID
+	}, func(expanded bool) {
+		if !expanded {
+			summary := desc
+			hasBody := false
+			if nl := strings.IndexByte(desc, '\n'); nl >= 0 {
+				summary = strings.TrimSpace(desc[:nl])
+				hasBody = strings.TrimSpace(desc[nl+1:]) != ""
+			}
+			if summary == "" {
+				summary = desc
+			}
+			ui.Column().Key("revision-desc-collapsed").Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+			).Children(func() {
+				uikit.Text(summary).Style(s.MaxLines(2), s.Ellipsis("…"), s.Width(s.Fill))
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Align(s.Center),
+					s.Justify(s.SpaceBetween),
+					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+				).Children(func() {
+					if hasBody {
+						uikit.Text(a.tr.T("detail.desc_folded_hint")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+					} else {
+						ui.Box().Style(s.Grow(1))
+					}
+					uikit.Button("", uikit.ButtonGhost).
+						Key("revision-desc-toggle").
+						Style(
+							s.Radius(4),
+							s.Dynamic(func() s.Attr {
+								t := c.Theme()
+								return s.Padding(t.Space(0.25), t.Space(1))
+							}),
+						).
+						Children(func() {
+							ui.Row().Style(
+								s.Align(s.Center),
+								s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+							).Children(func() {
+								uikit.Text(a.tr.T("detail.desc_expand")).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }), s.SingleLine(true))
+								uikit.Icon(icons.ChevronDown()).Style(s.Width(12), s.Height(12), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+							})
+						}).
+						OnClick(func() {
+							p.DescExpandedCommitID = rev.CommitID
+							p.DescExpandedCommitIDSig.Set(rev.CommitID)
 						})
-					}).OnClick(func() {
-					p.DescExpandedCommitID = rev.CommitID
 				})
 			})
-		})
-		return
-	}
+			return
+		}
 
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("revision-desc-expanded").Style(s.Width(s.Fill), s.Gap(t.Space(1))).Children(func() {
-		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Key("revision-desc-scroll").
-			Style(s.Width(s.Fill), s.MaxHeight(160), s.Padding(t.Space(1.5), t.Space(2)), s.Background(s.Palette.
-				Background), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(t.Radius)).
-			Children(func() {
+		ui.Column().Key("revision-desc-expanded").Style(
+			s.Width(s.Fill),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
+			ui.ScrollView().Key("revision-desc-scroll").Style(
+				s.Width(s.Fill),
+				s.MaxHeight(160),
+				s.Background(s.Palette.Background),
+				s.BorderWidth(1),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(
+						s.Padding(t.Space(1.5), t.Space(2)),
+						s.BorderColor(a.currentTheme().SubtleBorder),
+						s.Radius(t.Radius),
+					)
+				}),
+			).Children(func() {
 				uikit.Text(desc)
 			})
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.End), s.Gap(t.Space(1))).Children(func() {
-			uikit.Button(c.Key("revision-desc-copy"), "", uikit.ButtonGhost).
-				Padding(t.Space(0.25), t.Space(1)).Radius(4).
-				Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
-						uikit.Icon(icons.Copy()).Size(11, 11).TextColor(s.Palette.TextMuted)
-						uikit.Text(a.tr.T("detail.desc_copy")).FontSize(11.5).TextColor(s.Palette.TextMuted).SingleLine()
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Justify(s.End),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
+				uikit.Button("", uikit.ButtonGhost).
+					Key("revision-desc-copy").
+					Style(
+						s.Radius(4),
+						s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.25), t.Space(1))
+						}),
+					).
+					Children(func() {
+						ui.Row().Style(
+							s.Align(s.Center),
+							s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+						).Children(func() {
+							uikit.Icon(icons.Copy()).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.TextMuted))
+							uikit.Text(a.tr.T("detail.desc_copy")).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
+						})
+					}).
+					OnClick(func() {
+						c.WriteClipboard(desc)
+						a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 					})
-				}).OnClick(func() {
-				services.WriteClipboard(desc)
-				a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
-			})
-			uikit.Button(c.Key("revision-desc-toggle"), "", uikit.ButtonGhost).
-				Padding(t.Space(0.25), t.Space(1)).Radius(4).
-				Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Gap(t.Space(0.75)), s.Align(s.Center)).Children(func() {
-						uikit.Text(a.tr.T("detail.desc_collapse")).FontSize(11.5).TextColor(a.theme.SelectedAccent).SingleLine()
-						uikit.Icon(icons.ChevronUp()).Size(12, 12).TextColor(a.theme.SelectedAccent)
+				uikit.Button("", uikit.ButtonGhost).
+					Key("revision-desc-toggle").
+					Style(
+						s.Radius(4),
+						s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Padding(t.Space(0.25), t.Space(1))
+						}),
+					).
+					Children(func() {
+						ui.Row().Style(
+							s.Align(s.Center),
+							s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
+						).Children(func() {
+							uikit.Text(a.tr.T("detail.desc_collapse")).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }), s.SingleLine(true))
+							uikit.Icon(icons.ChevronUp()).Style(s.Width(12), s.Height(12), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+						})
+					}).
+					OnClick(func() {
+						p.DescExpandedCommitID = ""
+						p.DescExpandedCommitIDSig.Set("")
 					})
-				}).OnClick(func() {
-				p.DescExpandedCommitID = ""
 			})
 		})
 	})
@@ -1038,55 +1498,96 @@ func (a *App) renderRevisionDescription(p *ProjectUIState, rev jj.Revision) {
 
 func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
 	isOther := !review.IsSelf(rev, a.cfg.SelfEmailAliases)
 
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("revision-detail-top").Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(t.Space(1.5))).Children(func() {
+	ui.Column().Key("revision-detail-top").Style(
+		s.Width(s.Fill),
+		s.Height(s.Fill),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
 		// 元数据与操作卡片
-		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(2)), s.Gap(t.Space(1.25)), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius)).Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Wrap(true)).Children(func() {
-				uikit.Text(a.tr.T("detail.change_id") + ": " + rev.DisplayChangeID()).Font(a.theme.MonoFont.Family).Bold()
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				if uikit.Button(c.Key("copy-change-id"), "", uikit.ButtonGhost).
-					Size(22, 22).Padding(0).Center().Radius(4).Tooltip(a.tr.T("detail.copy_change")).
-					Children(func() { uikit.Icon(icons.Copy()).Size(12, 12).TextColor(s.Palette.TextMuted) }).Clicked() {
-					services.WriteClipboard(rev.DisplayChangeID())
-					a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
-				}
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1),
+			s.Radius(panelRadius),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(
+					s.Padding(t.Space(2)),
+					s.Gap(t.Space(1.25)),
+					s.BorderColor(a.currentTheme().SubtleBorder),
+				)
+			}),
+		).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Wrap(true),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+			).Children(func() {
+				uikit.Text(a.tr.T("detail.change_id") + ": " + rev.DisplayChangeID()).Style(
+					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					s.FontWeight(s.Bold),
+				)
+				uikit.Button("", uikit.ButtonGhost).
+					Key("copy-change-id").
+					Style(s.Width(22), s.Height(22), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(4)).
+					Tooltip(a.tr.T("detail.copy_change")).
+					Children(func() {
+						uikit.Icon(icons.Copy()).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted))
+					}).
+					OnClick(func() {
+						c.WriteClipboard(rev.DisplayChangeID())
+						a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
+					})
 				if rev.CurrentWorkingCopy {
 					a.renderCurrentWorkspaceBadge(p)
 				}
 				a.renderRevisionWorkspaceBadges(p, rev)
 				if rev.Immutable {
-					// TODO(mygo 1.0): .Gap(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(s.Padding(2, 7), s.Gap(t.Space(0.75)), s.Align(s.Center), s.Background(s.Palette.
-						Background), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(t.Radius)).
-						Tooltip(a.tr.T("badge.immutable_hint")).Children(func() {
-						uikit.Icon(icons.Lock()).Size(11, 11).TextColor(a.theme.Immutable)
-						uikit.Text(a.tr.T("badge.immutable")).FontSize(11.5).TextColor(a.theme.Immutable).SingleLine()
+					ui.Row().Style(
+						s.Padding(2, 7),
+						s.Align(s.Center),
+						s.Background(s.Palette.Background),
+						s.BorderWidth(1),
+						s.Dynamic(func() s.Attr {
+							t := c.Theme()
+							return s.Of(
+								s.Gap(t.Space(0.75)),
+								s.BorderColor(a.currentTheme().SubtleBorder),
+								s.Radius(t.Radius),
+							)
+						}),
+					).Tooltip(a.tr.T("badge.immutable_hint")).Children(func() {
+						uikit.Icon(icons.Lock()).Style(s.Width(11), s.Height(11), s.TextColor(func() s.Color { return a.currentTheme().Immutable }))
+						uikit.Text(a.tr.T("badge.immutable")).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return a.currentTheme().Immutable }), s.SingleLine(true))
 					})
 				}
 				if rev.Conflict {
-					uikit.Button(c.Key("resolve-selected"), a.tr.T("merge.open"), uikit.ButtonOutline).Disabled(p.Loading).OnClick(func() { a.openConflictView(p, rev) })
+					ui.DynamicOn(p.isLoadingValue, func(loading bool) {
+						uikit.Button(a.tr.T("merge.open"), uikit.ButtonOutline).
+							Key("resolve-selected").
+							Disabled(loading).
+							OnClick(func() { a.openConflictView(p, rev) })
+					})
 				}
 			})
 
-			// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(3)) }),
+			).Children(func() {
 				author := rev.AuthorName
 				if rev.AuthorEmail != "" {
 					author = fmt.Sprintf("%s <%s>", rev.AuthorName, rev.AuthorEmail)
 				}
-				uikit.Text(a.tr.T("detail.author") + ": " + author).TextColor(s.Palette.TextMuted).SingleLine().Ellipsis("…")
-				uikit.Text(query.ShortTime(rev.AuthorTime)).Font(a.theme.MonoFont.Family).TextColor(s.Palette.TextMuted).SingleLine()
+				uikit.Text(a.tr.T("detail.author") + ": " + author).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+				uikit.Text(query.ShortTime(rev.AuthorTime)).Style(
+					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					s.TextColor(s.Palette.TextMuted),
+					s.SingleLine(true),
+				)
 			})
 
 			a.renderRevisionDescription(p, rev)
@@ -1097,20 +1598,40 @@ func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 		}
 
 		// 变更文件 Outline 树
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(a.theme.SubtleBorder), s.Radius(panelRadius), s.Overflow(s.Clip)).Children(func() {
-			// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2.5)), s.Background(s.Palette.Background), s.Align(s.Center)).Children(func() {
-				uikit.Text(a.tr.Tf("detail.files_header", len(p.Files))).Bold().FontSize(12)
-			})
-			// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(a.theme.PanelDivider))
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if len(p.Files) == 0 {
-				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					uikit.Text(a.tr.T("detail.no_files")).TextColor(s.Palette.TextMuted)
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Grow(1),
+			s.MinHeight(0),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1),
+			s.Radius(panelRadius),
+			s.Overflow(s.Clip),
+			s.Dynamic(func() s.Attr { return s.BorderColor(a.currentTheme().SubtleBorder) }),
+		).Children(func() {
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Background(s.Palette.Background),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Padding(t.Space(1.5), t.Space(2.5))
+				}),
+			).Children(func() {
+				ui.DynamicOn(func() int {
+					_ = p.DataRevSig.Get()
+					return len(p.Files)
+				}, func(n int) {
+					uikit.Text(a.tr.Tf("detail.files_header", n)).Style(s.FontWeight(s.Bold), s.FontSize(12))
 				})
-			} else {
+			})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
+			ui.DynamicOn(p.DataRevSig.Get, func(_ uint64) {
+				if len(p.Files) == 0 {
+					ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						uikit.Text(a.tr.T("detail.no_files")).Style(s.TextColor(s.Palette.TextMuted))
+					})
+					return
+				}
 				var checkPtr func(string) *bool
 				var onCheckChanged func(string, bool)
 				if isOther && p.ReviewStore != nil {
@@ -1120,6 +1641,7 @@ func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 					onCheckChanged = func(path string, checked bool) {
 						if p.ReviewBusy || p.ReviewStore == nil {
 							p.invalidateReviewCheckboxes()
+							p.bumpData()
 							return
 						}
 						reviewer := a.currentReviewerIdentity(p)
@@ -1128,27 +1650,28 @@ func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 						}, nil)
 					}
 				}
-				a.renderChangedFileTreeWithHook(&p.FileTree, &p.FileSelectedRow, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, nil, func(path string) {
+				a.renderChangedFileTreeWithHook(ensureSet(&p.FileTreeOpen), p.SelectedFileSig, p.FileTreeData, checkPtr, p.ReviewBusy, onCheckChanged, nil, func(path string) {
 					p.SelectedFile = path
+					if p.SelectedFileSig != nil {
+						p.SelectedFileSig.Set(path)
+					}
 					a.loadRevisionPreview(p, rev.CommitID, path, false)
 				}, func(m *ui.Menu, path string) {
 					a.fileHistoryMenu(m, p, rev.CommitID, path)
 				})
-			}
+			})
 		})
 	})
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 func (a *App) renderChangedFileTree(
-
-	state *ui.OutlineState[string],
-	selRow *int,
+	openSet *ui.Set[string],
+	selSig *ui.Signal[string],
 	tree fileTreeData,
 	checkPtr func(path string) *bool,
 	onSelectFile func(string),
 ) {
-	a.renderChangedFileTreeWithHook(state, selRow, tree, checkPtr, false, nil, nil, onSelectFile, nil)
+	a.renderChangedFileTreeWithHook(openSet, selSig, tree, checkPtr, false, nil, nil, onSelectFile, nil)
 }
 
 type fileTreeCheckState struct {
@@ -1158,11 +1681,9 @@ type fileTreeCheckState struct {
 	total   int
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 func (a *App) renderChangedFileTreeWithHook(
-
-	state *ui.OutlineState[string],
-	selRow *int,
+	openSet *ui.Set[string],
+	selSig *ui.Signal[string],
 	tree fileTreeData,
 	checkPtr func(path string) *bool,
 	checksDisabled bool,
@@ -1171,14 +1692,12 @@ func (a *App) renderChangedFileTreeWithHook(
 	onSelectFile func(string),
 	onFileMenu func(*ui.Menu, string),
 ) {
-	a.renderChangedFileTreeWithState(state, selRow, tree, checkPtr, nil, checksDisabled, onCheckChanged, onDirCheck, onSelectFile, onFileMenu)
+	a.renderChangedFileTreeWithState(openSet, selSig, tree, checkPtr, nil, checksDisabled, onCheckChanged, onDirCheck, onSelectFile, onFileMenu)
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
 func (a *App) renderChangedFileTreeWithState(
-
-	state *ui.OutlineState[string],
-	selRow *int,
+	openSet *ui.Set[string],
+	selSig *ui.Signal[string],
 	tree fileTreeData,
 	checkPtr func(path string) *bool,
 	stateOf func(path string) fileTreeCheckState,
@@ -1189,10 +1708,23 @@ func (a *App) renderChangedFileTreeWithState(
 	onFileMenu func(*ui.Menu, string),
 ) {
 	c := ui.Current()
-	t := c.Theme()
-	state.List.RowHeight = 24
-	state.List.Selected = selRow
-	state.List.SelectionColor = s.Palette.Selection
+	if selSig == nil {
+		selSig = ui.NewSignal("")
+	}
+	if openSet == nil {
+		openSet = ui.NewSet[string]()
+	}
+	firstSel := true
+	ui.Watch(selSig.Get, func(item, _ string) {
+		if firstSel {
+			firstSel = false
+			return
+		}
+		if item != "" && !tree.isDir(item) && onSelectFile != nil {
+			onSelectFile(item)
+		}
+	})
+
 	hasChecks := stateOf != nil || checkPtr != nil
 	resolveState := func(f string) ui.CheckState {
 		if stateOf != nil {
@@ -1203,20 +1735,28 @@ func (a *App) renderChangedFileTreeWithState(
 		}
 		return ui.CheckOff
 	}
-	// TODO(mygo 1.0): ui.Outline is ui.Tree in 1.0: ui.Tree(roots, key, children, func(it T, r ui.TreeRow) { … }); what is open is .Expanded(set), a *ui.Set of keys
-	out := ui.Outline(state, tree.roots, tree.childrenOf, func(item string) {
+
+	ui.Tree(tree.roots, func(item string) string { return item }, tree.childrenOf, func(item string, _ ui.TreeRow) {
 		if tree.isDir(item) {
-			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+			).Children(func() {
 				if hasChecks && onDirCheck != nil {
-					dirState := tree.checkStateUnder(item, resolveState)
-					// TODO(mygo 1.0): ui.CheckboxState takes a signal in 1.0, not a pointer: keep dirState in a *ui.Signal and pass it
-					ui.CheckboxState(&dirState, "").Key("chk-dir-" + item).Disabled(checksDisabled).
-						OnChange(func() { onDirCheck(item, dirState == ui.CheckOn) })
+					dirSig := ui.NewSignal(tree.checkStateUnder(item, resolveState))
+					first := true
+					ui.Watch(dirSig.Get, func(val, _ ui.CheckState) {
+						if first {
+							first = false
+							return
+						}
+						onDirCheck(item, val == ui.CheckOn)
+					})
+					ui.CheckboxState(dirSig, "").Key("chk-dir-" + item).Disabled(checksDisabled)
 				}
-				uikit.Icon(icons.FolderOpen()).Size(13, 13).TextColor(s.Palette.TextMuted)
-				uikit.Text(tree.baseName(item)).SingleLine().Ellipsis("…")
+				uikit.Icon(icons.FolderOpen()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				uikit.Text(tree.baseName(item)).Style(s.SingleLine(true), s.Ellipsis("…"))
 			})
 			return
 		}
@@ -1226,51 +1766,74 @@ func (a *App) renderChangedFileTreeWithState(
 		if stateOf != nil {
 			st = stateOf(item)
 		}
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		row := ui.Row().Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center))
+		row := ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+		)
 		if onFileMenu != nil {
 			row.ContextMenu(func(m *ui.Menu) { onFileMenu(m, item) })
 		}
 		row.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if stateOf != nil {
-				chkState := st.state
-				// TODO(mygo 1.0): ui.CheckboxState takes a signal in 1.0, not a pointer: keep chkState in a *ui.Signal and pass it
-				chk := ui.CheckboxState(&chkState, "").Key("chk-" + item).Disabled(checksDisabled)
-				if onCheckChanged != nil {
-					chk.OnChange(func() { onCheckChanged(item, chkState == ui.CheckOn) })
-				}
+				chkSig := ui.NewSignal(st.state)
+				first := true
+				ui.Watch(chkSig.Get, func(val, _ ui.CheckState) {
+					if first {
+						first = false
+						return
+					}
+					if onCheckChanged != nil {
+						onCheckChanged(item, val == ui.CheckOn)
+					}
+				})
+				ui.CheckboxState(chkSig, "").Key("chk-" + item).Disabled(checksDisabled)
 			} else if checkPtr != nil {
 				ptr := checkPtr(item)
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				chk := uikit.Checkbox(c.Key("chk-"+item), ptr, "").Disabled(checksDisabled)
-				if onCheckChanged != nil {
-					chk.OnChange(func() { onCheckChanged(item, *ptr) })
-				}
+				boolSig := ui.NewSignal(*ptr)
+				first := true
+				ui.Watch(boolSig.Get, func(val, _ bool) {
+					if first {
+						first = false
+						return
+					}
+					*ptr = val
+					if onCheckChanged != nil {
+						onCheckChanged(item, val)
+					}
+				})
+				uikit.Checkbox(boolSig, "").Key("chk-" + item).Disabled(checksDisabled)
 			}
-			uikit.Text(string(cf.Status)).Font(a.theme.MonoFont.Family).Bold().TextColor(statusClr).SingleLine().Width(14)
+			uikit.Text(string(cf.Status)).Style(
+				s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+				s.FontWeight(s.Bold),
+				s.TextColor(statusClr),
+				s.SingleLine(true),
+				s.Width(14),
+			)
 			if st.partial && st.total > 0 {
-				uikit.Text(tree.baseName(item)).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				uikit.Text(c.Key("partial-count-"+item), a.tr.Tf("wc.partial_changes_count", st.sel, st.total)).
-					Italic().FontSize(11).TextColor(s.Palette.TextMuted).SingleLine().Shrink(0)
+				uikit.Text(tree.baseName(item)).Style(s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				uikit.Text(a.tr.Tf("wc.partial_changes_count", st.sel, st.total)).
+					Key("partial-count-" + item).
+					Style(s.Italic(true), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 				ui.Spacer()
 			} else {
-				uikit.Text(tree.baseName(item)).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				uikit.Text(tree.baseName(item)).Style(s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 			}
 			if cf.Added > 0 {
-				uikit.Text(fmt.Sprintf("+%d", cf.Added)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Added).SingleLine()
+				uikit.Text(fmt.Sprintf("+%d", cf.Added)).Style(
+					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					s.TextColor(func() s.Color { return a.currentTheme().Added }),
+					s.SingleLine(true),
+				)
 			}
 			if cf.Deleted > 0 {
-				uikit.Text(fmt.Sprintf("-%d", cf.Deleted)).Font(a.theme.MonoFont.Family).TextColor(a.theme.Deleted).SingleLine()
+				uikit.Text(fmt.Sprintf("-%d", cf.Deleted)).Style(
+					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					s.TextColor(func() s.Color { return a.currentTheme().Deleted }),
+					s.SingleLine(true),
+				)
 			}
 		})
-	}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
-
-	// TODO(mygo 1.0): Changed() is gone: .OnChange(fn) runs after the user changes the widget's value; ui.Watch or ui.Effect on its signal follow the app's writes too
-	if out.Changed() && *selRow >= 0 && *selRow < state.Rows() {
-		item := state.Item(*selRow)
-		if !tree.isDir(item) && onSelectFile != nil {
-			onSelectFile(item)
-		}
-	}
+	}).Expanded(openSet).Select(selSig).RowHeight(24).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 }

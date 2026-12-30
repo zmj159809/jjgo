@@ -173,8 +173,9 @@ type App struct {
 	logSearchEl     ui.Element
 	compareFilterEl ui.Element
 
-	cmdPaletteOpen  bool
-	cmdPaletteState command.State
+	cmdPaletteOpen    bool
+	cmdPaletteOpenSig *ui.Signal[bool]
+	cmdPaletteState   *command.State
 
 	bgWG sync.WaitGroup
 
@@ -305,7 +306,8 @@ func NewApp(opts Options) *App {
 		commandLogsSig:        ui.NewSignalFunc([]jj.CommandLogEntry(nil), nil),
 		selectedLogIDSig:      ui.NewSignal[uint64](0),
 		toastSeqSig:           ui.NewSignal[uint64](0),
-		cmdPaletteState:       *command.NewState(),
+		cmdPaletteOpenSig:     ui.NewSignal(false),
+		cmdPaletteState:       command.NewState(),
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
@@ -415,7 +417,14 @@ func (a *App) SetUpdateStatus(status UpdateStatus) {
 	if a.settingsDlg.Open && !a.settingsDlg.UpdatePrefsDirty {
 		a.settingsDlg.UpdateAutoCheck = status.AutomaticChecks
 		a.settingsDlg.UpdateAutoDownload = status.AutomaticDownloads
+		if a.settingsDlg.updateAutoCheckSig != nil {
+			a.settingsDlg.updateAutoCheckSig.Set(status.AutomaticChecks)
+		}
+		if a.settingsDlg.updateAutoDownloadSig != nil {
+			a.settingsDlg.updateAutoDownloadSig.Set(status.AutomaticDownloads)
+		}
 	}
+	bumpSignal(&a.settingsDlg.revSig)
 }
 
 // Close 释放所有后台仓库监听器并取消在途项目任务。
@@ -838,6 +847,7 @@ func (a *App) startUpdateMirrorProbe() {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	a.updateProbeCancel = cancel
 	a.updateProbing = true
+	bumpSignal(&a.settingsDlg.revSig)
 	probeFn := a.onProbeUpdateMirrors
 	a.goBG(func() {
 		defer cancel()
@@ -850,10 +860,12 @@ func (a *App) startUpdateMirrorProbe() {
 			a.updateProbeCancel = nil
 			a.updateProbing = false
 			if canceled {
+				bumpSignal(&a.settingsDlg.revSig)
 				return
 			}
 			a.updateStatus.ActiveMirror = active
 			a.updateStatus.ProbeResults = slices.Clone(results)
+			bumpSignal(&a.settingsDlg.revSig)
 		})
 	})
 }
@@ -904,50 +916,49 @@ func (a *App) closeProjectDialogs(id string) {
 	}
 	delete(a.partialSelections, id)
 	if a.confirmDlg.ProjectID == id {
-		a.confirmDlg = ConfirmDialogState{}
+		a.closeConfirmDialog()
 	}
 	if a.describeDlg.ProjectID == id {
-		a.describeDlg.Open = false
+		a.closeDescribeDialog()
 	}
 	if a.bookmarkDlg.ProjectID == id {
-		a.bookmarkDlg.Open = false
+		a.closeBookmarkDialog()
 	}
 	if a.tagDlg.ProjectID == id {
-		a.tagDlg.Open = false
+		a.closeTagDialog()
 	}
 	if a.squashDlg.ProjectID == id {
-		a.squashDlg.Open = false
+		a.closeSquashDialog()
 	}
 	if a.splitDlg.ProjectID == id {
-		a.splitDlg.Open = false
+		a.closeSplitDialog()
 	}
 	if a.rebaseDlg.ProjectID == id {
-		a.rebaseDlg.Open = false
+		a.closeRebaseDialog()
 	}
 	if a.duplicateDlg.ProjectID == id {
-		a.duplicateDlg.Open = false
+		a.closeDuplicateDialog()
 	}
 	if a.pushDlg.ProjectID == id {
-		a.pushDlg.Open = false
-		a.cancelPushDryRun()
+		a.closePushDialog()
 	}
 	if a.remotesDlg.ProjectID == id {
-		a.remotesDlg.Open = false
+		a.closeRemotesDialog()
 	}
 	if a.revsetFavDlg.ProjectID == id {
-		a.revsetFavDlg.Open = false
+		a.closeRevsetFavoriteDialog()
 	}
 	if a.mergeDlg.ProjectID == id {
-		a.mergeDlg.Open = false
+		a.closeMergeDialog()
 	}
 	if a.dropDlg.ProjectID == id {
-		a.dropDlg.Open = false
+		a.closeDropActionDialog()
 	}
 	if a.guardDlg.ProjectID == id {
-		a.guardDlg.Open = false
+		a.closeMergeGuardDialog()
 	}
 	if a.wsCreateDlg.ProjectID == id {
-		a.wsCreateDlg.Open = false
+		a.closeWorkspaceCreateDialog()
 	}
 }
 

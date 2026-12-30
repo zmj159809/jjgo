@@ -17,7 +17,6 @@ func (a *App) renderReviewPanel(p *ProjectUIState, rev jj.Revision) {
 	if review.IsSelf(rev, a.cfg.SelfEmailAliases) {
 		return
 	}
-	t := c.Theme()
 	reviewer := a.currentReviewerIdentity(p)
 	canEdit := p.GitRefBackend != nil && !p.ReviewBusy
 	var recPtr *review.Record
@@ -27,21 +26,39 @@ func (a *App) renderReviewPanel(p *ProjectUIState, rev jj.Revision) {
 	_, eff := review.Evaluate(rev, recPtr, a.cfg.SelfEmailAliases)
 	doneFiles, totalFiles := p.ReviewStore.ReviewedFileCount(rev.ChangeID, p.Files)
 
-	// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.reviewBorderColor(eff)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("review-panel").Style(style.Width(style.Fill), style.Padding(t.Space(2)), style.Gap(t.Space(1.25)), style.Background(style.Palette.
-		Surface), style.BorderWidth(1), style.BorderColor(a.reviewBorderColor(eff)), style.Radius(t.Radius)).Children(func() {
+	ui.Column().Key("review-panel").Style(
+		style.Width(style.Fill),
+		style.Background(style.Palette.Surface),
+		style.BorderWidth(1),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(
+				style.Padding(t.Space(2)),
+				style.Gap(t.Space(1.25)),
+				style.BorderColor(a.reviewBorderColor(eff)),
+				style.Radius(t.Radius),
+			)
+		}),
+	).Children(func() {
 		// 1. 若审核存储异常则显示警告条。
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if p.ReviewStoreErr != "" {
-			// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Padding(t.Space(1), t.Space(1.5)), style.Gap(t.Space(2)), style.Align(style.Center), style.Background(style.Palette.
-				Background), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
-				uikit.Icon(icons.TriangleAlert()).Size(13, 13).TextColor(style.Palette.Warning)
-				uikit.Text(a.tr.Tf("review.store_error", p.ReviewStoreErr)).FontSize(12).TextColor(style.Palette.Warning).Grow(1).MinWidth(0)
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.Align(style.Center),
+				style.Background(style.Palette.Background),
+				style.BorderWidth(1),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Of(
+						style.Padding(t.Space(1), t.Space(1.5)),
+						style.Gap(t.Space(2)),
+						style.BorderColor(a.currentTheme().SubtleBorder),
+						style.Radius(t.Radius),
+					)
+				}),
+			).Children(func() {
+				uikit.Icon(icons.TriangleAlert()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Warning))
+				uikit.Text(a.tr.Tf("review.store_error", p.ReviewStoreErr)).Style(style.FontSize(12), style.TextColor(style.Palette.Warning), style.Grow(1), style.MinWidth(0))
 			})
 		}
 		// 2. 渲染标题、状态徽章、进度、三态分段按钮与导出入口。
@@ -50,15 +67,13 @@ func (a *App) renderReviewPanel(p *ProjectUIState, rev jj.Revision) {
 		if eff == review.EffectiveStale && recPtr != nil {
 			a.renderReviewStaleBanner(p, &rev, recPtr)
 		}
-		// TODO(mygo 1.0): .Background(a.theme.PanelDivider) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(a.theme.PanelDivider))
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(func() style.Color { return a.currentTheme().PanelDivider }))
 		// 4. 渲染审核备注输入框与保存按钮。
 		a.renderReviewNoteRow(p, &rev, reviewer, canEdit)
 	})
 }
 
 func (a *App) renderReviewPanelHeader(
-
 	p *ProjectUIState,
 	rev *jj.Revision,
 	eff review.EffectiveStatus,
@@ -67,112 +82,158 @@ func (a *App) renderReviewPanelHeader(
 	canEdit bool,
 ) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1.25)), style.Align(style.Center), style.Wrap(true)).Children(func() {
-		uikit.Icon(icons.ShieldCheck()).Size(13, 13).TextColor(a.reviewStatusColor(eff))
-		uikit.Text(a.tr.T("review.title")).Bold().FontSize(12)
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Wrap(true),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1.25)) }),
+	).Children(func() {
+		uikit.Icon(icons.ShieldCheck()).Style(style.Width(13), style.Height(13), style.TextColor(func() style.Color { return a.reviewStatusColor(eff) }))
+		uikit.Text(a.tr.T("review.title")).Style(style.FontWeight(style.Bold), style.FontSize(12))
 		a.renderReviewBadge("rev-panel-badge", eff)
 
 		if totalFiles > 0 {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Badge(c.Key("rev-files-progress"), a.tr.Tf("review.files_progress", doneFiles, totalFiles), uikit.BadgeOptions{
+			uikit.Badge(a.tr.Tf("review.files_progress", doneFiles, totalFiles), uikit.BadgeOptions{
 				Tone: uikit.BadgeNeutral,
-			})
+			}).Key("rev-files-progress")
 		}
 
 		ui.Spacer()
 
 		// 三态分段按钮：Unreviewed | Confirmed | Pending
-		// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("rev-state-group").Style(style.Padding(2, 3), style.Gap(2), style.Align(style.Center), style.Background(style.Palette.
-			Background), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(t.Radius)).Children(func() {
+		ui.Row().Key("rev-state-group").Style(
+			style.Padding(2, 3),
+			style.Gap(2),
+			style.Align(style.Center),
+			style.Background(style.Palette.Background),
+			style.BorderWidth(1),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(
+					style.BorderColor(a.currentTheme().SubtleBorder),
+					style.Radius(t.Radius),
+				)
+			}),
+		).Children(func() {
 			stateBtn := func(key string, st review.Status, activeMatch review.EffectiveStatus, label string) {
 				variant := uikit.ButtonGhost
 				if eff == activeMatch {
 					variant = uikit.ButtonToolbar
 				}
-				if uikit.Button(c.Key(key), label, variant).Padding(t.Space(0.25), t.Space(1.25)).Radius(t.Radius).Disabled(!canEdit).Clicked() {
-					a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
-						return store.SetStatus(resolved, st, reviewer)
-					}, nil)
-				}
+				uikit.Button(label, variant).
+					Key(key).
+					Style(style.Dynamic(func() style.Attr {
+						t := c.Theme()
+						return style.Of(style.Padding(t.Space(0.25), t.Space(1.25)), style.Radius(t.Radius))
+					})).
+					Disabled(!canEdit).
+					OnClick(func() {
+						a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
+							return store.SetStatus(resolved, st, reviewer)
+						}, nil)
+					})
 			}
 			stateBtn("rev-btn-unreviewed", review.StatusUnreviewed, review.EffectiveUnreviewed, a.tr.T("review.action.unreviewed"))
 			stateBtn("rev-btn-pending", review.StatusPending, review.EffectivePending, a.tr.T("review.action.pending"))
 			stateBtn("rev-btn-confirmed", review.StatusConfirmed, review.EffectiveConfirmed, a.tr.T("review.action.confirmed"))
 		})
 
-		if uikit.Button(c.Key("rev-export-md"), "", uikit.ButtonGhost).
-			Size(24, 24).Padding(0).Center().Radius(4).
+		uikit.Button("", uikit.ButtonGhost).
+			Key("rev-export-md").
+			Style(style.Width(24), style.Height(24), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
 			Label(a.tr.T("review.export_md")).
 			Tooltip(a.tr.T("review.export_md")).
-			Children(func() { uikit.Icon(icons.Copy()).Size(12, 12).TextColor(style.Palette.TextMuted) }).
-			Clicked() {
-			md := review.ExportMarkdown(p.Name, p.Revisions, p.ReviewStore, a.cfg.SelfEmailAliases)
-			c.WriteClipboard(md)
-			msg := a.tr.T("toast.review_exported")
-			p.ToastMsg = msg
-			a.pushToast(uikit.ToastSuccess, msg)
-		}
+			Children(func() {
+				uikit.Icon(icons.Copy()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(func() {
+				md := review.ExportMarkdown(p.Name, p.Revisions, p.ReviewStore, a.cfg.SelfEmailAliases)
+				c.WriteClipboard(md)
+				msg := a.tr.T("toast.review_exported")
+				p.ToastMsg = msg
+				a.pushToast(uikit.ToastSuccess, msg)
+			})
 	})
 }
 
 func (a *App) renderReviewStaleBanner(p *ProjectUIState, rev *jj.Revision, recPtr *review.Record) {
 	c := ui.Current()
-	t := c.Theme()
 	shortOld := recPtr.ReviewedCommitID
 	if len(shortOld) > 8 {
 		shortOld = shortOld[:8]
 	}
-	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(a.theme.ReviewStale) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Padding(t.Space(1), t.Space(1.5)), style.Gap(t.Space(2)), style.Align(style.Center), style.Background(style.Palette.
-		Background), style.BorderWidth(1), style.BorderColor(a.theme.ReviewStale), style.Radius(t.Radius)).Children(func() {
-		uikit.Icon(icons.TriangleAlert()).Size(13, 13).TextColor(a.theme.ReviewStale)
-		uikit.Text(a.tr.Tf("review.stale_banner", shortOld)).FontSize(12).TextColor(a.theme.ReviewStale).Grow(1).MinWidth(0)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if uikit.Button(c.Key("rev-stale-cmp"), a.tr.T("review.stale_compare"), uikit.ButtonOutline).
-			Padding(t.Space(0.5), t.Space(1.5)).Clicked() {
-			a.openCompare(p, recPtr.ReviewedCommitID, rev.CommitID)
-		}
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Background(style.Palette.Background),
+		style.BorderWidth(1),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(
+				style.Padding(t.Space(1), t.Space(1.5)),
+				style.Gap(t.Space(2)),
+				style.BorderColor(a.currentTheme().ReviewStale),
+				style.Radius(t.Radius),
+			)
+		}),
+	).Children(func() {
+		uikit.Icon(icons.TriangleAlert()).Style(style.Width(13), style.Height(13), style.TextColor(func() style.Color { return a.currentTheme().ReviewStale }))
+		uikit.Text(a.tr.Tf("review.stale_banner", shortOld)).Style(style.FontSize(12), style.TextColor(func() style.Color { return a.currentTheme().ReviewStale }), style.Grow(1), style.MinWidth(0))
+		uikit.Button(a.tr.T("review.stale_compare"), uikit.ButtonOutline).
+			Key("rev-stale-cmp").
+			Style(style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Padding(t.Space(0.5), t.Space(1.5))
+			})).
+			OnClick(func() {
+				a.openCompare(p, recPtr.ReviewedCommitID, rev.CommitID)
+			})
 	})
 }
 
 func (a *App) renderReviewNoteRow(p *ProjectUIState, rev *jj.Revision, reviewer string, canEdit bool) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1.5)), style.Align(style.Start)).Children(func() {
+	noteSig := ensureSignal(&p.reviewNoteTextSig, p.ReviewNoteText)
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Start),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
 		ui.Column().Key("rev-note-wrap").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-			inp := uikit.TextBox(&p.ReviewNoteText, uikit.TextBoxOptions{Multiline: true}).
+			uikit.TextArea(noteSig).
 				Placeholder(a.tr.T("review.note_placeholder")).
 				Lines(1, 3).
-				FillWidth()
-			if inp.Changed() {
-				p.ReviewNoteDirty = true
-			}
+				Style(style.Width(style.Fill)).
+				OnChange(func() {
+					p.ReviewNoteText = noteSig.Peek()
+					p.ReviewNoteDirty = true
+				})
 		})
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		if uikit.Button(c.Key("rev-save-note"), a.tr.T("review.save_note"), uikit.ButtonSecondary).
-			Padding(t.Space(0.75), t.Space(1.75)).Disabled(!canEdit).Clicked() {
-			note := p.ReviewNoteText
-			changeID := rev.ChangeID
-			a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
-				return store.SetNote(resolved, note, reviewer)
-			}, func() {
-				if p.ReviewNoteChangeID == changeID && p.ReviewNoteText == note {
-					p.ReviewNoteDirty = false
-					p.syncReviewNoteFromStore(p.selectedRevision())
-				}
+		uikit.Button(a.tr.T("review.save_note"), uikit.ButtonSecondary).
+			Key("rev-save-note").
+			Style(style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Padding(t.Space(0.75), t.Space(1.75))
+			})).
+			Disabled(!canEdit).
+			OnClick(func() {
+				note := noteSig.Peek()
+				p.ReviewNoteText = note
+				changeID := rev.ChangeID
+				a.saveRevisionReview(p, *rev, func(store *review.Store, resolved jj.Revision) error {
+					return store.SetNote(resolved, note, reviewer)
+				}, func() {
+					if p.ReviewNoteChangeID == changeID && p.ReviewNoteText == note {
+						p.ReviewNoteDirty = false
+						p.syncReviewNoteFromStore(p.selectedRevision())
+						noteSig.Set(p.ReviewNoteText)
+					}
+				})
 			})
-		}
 	})
 }
 
 func (a *App) renderReviewBadge(key string, eff review.EffectiveStatus) {
-	c := ui.Current()
 	label := a.reviewStatusLabel(eff)
 	tone := uikit.BadgeNeutral
 	switch eff {
@@ -183,12 +244,10 @@ func (a *App) renderReviewBadge(key string, eff review.EffectiveStatus) {
 	case review.EffectiveStale:
 		tone = uikit.BadgeDanger
 	}
+	b := uikit.Badge(label, uikit.BadgeOptions{Tone: tone})
 	if key != "" {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		uikit.Badge(c.Key(key), label, uikit.BadgeOptions{Tone: tone})
-		return
+		b.Key(key)
 	}
-	uikit.Badge(label, uikit.BadgeOptions{Tone: tone})
 }
 
 func (a *App) reviewStatusLabel(eff review.EffectiveStatus) string {
@@ -205,23 +264,25 @@ func (a *App) reviewStatusLabel(eff review.EffectiveStatus) string {
 }
 
 func (a *App) reviewStatusColor(eff review.EffectiveStatus) style.Color {
+	t := a.currentTheme()
 	switch eff {
 	case review.EffectiveConfirmed:
-		return a.theme.ReviewConfirmed
+		return t.ReviewConfirmed
 	case review.EffectivePending:
-		return a.theme.ReviewPending
+		return t.ReviewPending
 	case review.EffectiveStale:
-		return a.theme.ReviewStale
+		return t.ReviewStale
 	default:
-		return a.theme.ReviewUnreviewed
+		return t.ReviewUnreviewed
 	}
 }
 
 func (a *App) reviewBorderColor(eff review.EffectiveStatus) style.Color {
+	t := a.currentTheme()
 	if eff == review.EffectiveStale {
-		return a.theme.ReviewStale
+		return t.ReviewStale
 	}
-	return a.theme.SubtleBorder
+	return t.SubtleBorder
 }
 
 func formatAliasesCSV(aliases []string) string {
@@ -258,7 +319,7 @@ func formatReviewIssueLine(issue review.MergeIssue) string {
 	}
 	author := issue.Revision.AuthorName
 	if issue.Revision.AuthorEmail != "" {
-		author = fmt.Sprintf("%s <%s>", issue.Revision.AuthorName, issue.Revision.AuthorEmail)
+		author = fmt.Sprintf("%s <%s>", author, issue.Revision.AuthorEmail)
 	}
-	return fmt.Sprintf("%s — %s (%s)", issue.Revision.DisplayChangeID(), summary, author)
+	return fmt.Sprintf("%s  %s  %s", issue.Revision.DisplayChangeID(), summary, author)
 }

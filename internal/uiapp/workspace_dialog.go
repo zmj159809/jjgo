@@ -27,6 +27,13 @@ type WorkspaceCreateDialogState struct {
 	Dest          string
 	DestDirty     bool
 	OpenAfter     bool
+	openSig       *ui.Signal[bool]
+	sourceSig     *ui.Signal[string]
+	revTextSig    *ui.Signal[string]
+	nameSig       *ui.Signal[string]
+	destSig       *ui.Signal[string]
+	openAfterSig  *ui.Signal[bool]
+	revSig        *ui.Signal[uint64]
 }
 
 // WorkspaceForgetNoticeState 在 jj workspace forget 回退后提示用户手动删除目录。
@@ -34,6 +41,39 @@ type WorkspaceForgetNoticeState struct {
 	Open          bool
 	WorkspaceName string
 	Root          string
+	openSig       *ui.Signal[bool]
+	revSig        *ui.Signal[uint64]
+}
+
+func (a *App) ensureWorkspaceCreateSignals() {
+	d := &a.wsCreateDlg
+	ensureSignal(&d.openSig, d.Open)
+	ensureSignal(&d.sourceSig, d.SourceChoice)
+	ensureSignal(&d.revTextSig, d.Revision)
+	ensureSignal(&d.nameSig, d.Name)
+	ensureSignal(&d.destSig, d.Dest)
+	ensureSignal(&d.openAfterSig, d.OpenAfter)
+	ensureSignal(&d.revSig, 0)
+}
+
+func (a *App) closeWorkspaceCreateDialog() {
+	a.ensureWorkspaceCreateSignals()
+	a.wsCreateDlg.Open = false
+	a.wsCreateDlg.openSig.Set(false)
+}
+
+func (a *App) openWorkspaceForgetNotice(name, root string) {
+	openSig := ensureSignal(&a.wsForgetNotice.openSig, false)
+	revSig := ensureSignal(&a.wsForgetNotice.revSig, 0)
+	a.wsForgetNotice = WorkspaceForgetNoticeState{
+		Open:          true,
+		WorkspaceName: name,
+		Root:          root,
+		openSig:       openSig,
+		revSig:        revSig,
+	}
+	revSig.Set(revSig.Peek() + 1)
+	openSig.Set(true)
 }
 
 func canDeleteWorkspace(ws jj.Workspace) bool {
@@ -124,6 +164,11 @@ func (a *App) openWorkspaceCreateDialog(p *ProjectUIState, revision, sourceLabel
 	}
 	revision = strings.TrimSpace(revision)
 	name := uniqueWorkspaceName(p.Workspaces, suggestedName)
+	dest := defaultWorkspaceDest(p.Path, name)
+	a.ensureWorkspaceCreateSignals()
+	d := &a.wsCreateDlg
+	openSig, sourceSig, revTextSig := d.openSig, d.sourceSig, d.revTextSig
+	nameSig, destSig, openAfterSig, revSig := d.nameSig, d.destSig, d.openAfterSig, d.revSig
 	a.wsCreateDlg = WorkspaceCreateDialogState{
 		Open:          true,
 		ProjectID:     p.ID,
@@ -132,9 +177,23 @@ func (a *App) openWorkspaceCreateDialog(p *ProjectUIState, revision, sourceLabel
 		SourceLabel:   sourceLabel,
 		InitialSource: revision,
 		Name:          name,
-		Dest:          defaultWorkspaceDest(p.Path, name),
+		Dest:          dest,
 		OpenAfter:     true,
+		openSig:       openSig,
+		sourceSig:     sourceSig,
+		revTextSig:    revTextSig,
+		nameSig:       nameSig,
+		destSig:       destSig,
+		openAfterSig:  openAfterSig,
+		revSig:        revSig,
 	}
+	sourceSig.Set(revision)
+	revTextSig.Set(revision)
+	nameSig.Set(name)
+	destSig.Set(dest)
+	openAfterSig.Set(true)
+	revSig.Set(revSig.Peek() + 1)
+	openSig.Set(true)
 }
 
 type workspaceSourceOption struct {
@@ -145,22 +204,29 @@ type workspaceSourceOption struct {
 
 func (a *App) renderWorkspaceCreateDialog() {
 	c := ui.Current()
-	t := c.Theme()
-	title := a.tr.T("dialog.workspace.create_title")
+	d := &a.wsCreateDlg
+	a.ensureWorkspaceCreateSignals()
+	ui.Watch(d.openSig.Get, func(open, _ bool) { d.Open = open })
+	ui.Watch(d.sourceSig.Get, func(v, _ string) { d.SourceChoice = v })
+	ui.Watch(d.revTextSig.Get, func(v, _ string) { d.Revision = v })
+	ui.Watch(d.nameSig.Get, func(v, _ string) { d.Name = v })
+	ui.Watch(d.destSig.Get, func(v, _ string) { d.Dest = v })
+	ui.Watch(d.openAfterSig.Get, func(v, _ bool) { d.OpenAfter = v })
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("ws-create-dialog"), &a.wsCreateDlg.Open, uikit.DialogOptions{
+	title := a.tr.T("dialog.workspace.create_title")
+	uikit.Dialog(d.openSig, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(520)
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-			uikit.Icon(icons.Layers()).Size(16, 16).TextColor(a.theme.Workspace)
-			uikit.Text(title).Bold().FontSize(15)
+		panel.Key("ws-create-dialog").Style(s.Width(520))
+		ui.Row().Style(
+			s.Align(s.Center),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Icon(icons.Layers()).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return a.currentTheme().Workspace }))
+			uikit.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(15))
 		})
 
-		p := a.dialogProject(a.wsCreateDlg.ProjectID, &a.wsCreateDlg.Open)
+		p := a.dialogProjectForOpen(d.ProjectID, d.openSig)
 		if p == nil {
 			return
 		}
@@ -176,12 +242,12 @@ func (a *App) renderWorkspaceCreateDialog() {
 			seen[val] = true
 			opts = append(opts, workspaceSourceOption{value: val, label: label, suggestedName: suggested})
 		}
-		if a.wsCreateDlg.InitialSource != "" {
-			lbl := a.wsCreateDlg.SourceLabel
+		if d.InitialSource != "" {
+			lbl := d.SourceLabel
 			if lbl == "" {
-				lbl = a.wsCreateDlg.InitialSource
+				lbl = d.InitialSource
 			}
-			addOpt(a.wsCreateDlg.InitialSource, lbl, "")
+			addOpt(d.InitialSource, lbl, "")
 		}
 		for _, bm := range p.localBookmarks() {
 			if bm.Present && bm.TargetCommitID != "" {
@@ -199,87 +265,98 @@ func (a *App) renderWorkspaceCreateDialog() {
 		if p.SelectedCommitID != "" {
 			addOpt(p.SelectedCommitID, p.revisionLabel(p.SelectedCommitID), "")
 		}
-		if !seen[strings.TrimSpace(a.wsCreateDlg.Revision)] && !seen[a.wsCreateDlg.SourceChoice] {
-			a.wsCreateDlg.SourceChoice = ""
+		if !seen[strings.TrimSpace(d.revTextSig.Peek())] && !seen[d.sourceSig.Peek()] {
+			d.SourceChoice = ""
+			d.sourceSig.Set("")
 		}
 
 		// 2. 渲染来源修订下拉框与自定义表达式输入框。
 		a.renderWorkspaceSourcePicker(p, opts, seen)
 
-		// 3. 校验工作区名称与目标路径并构造提交回调。
-		name := strings.TrimSpace(a.wsCreateDlg.Name)
-		dest := strings.TrimSpace(a.wsCreateDlg.Dest)
-		nameBlockedDefault, nameDuplicate, destDuplicate := validateWorkspaceCreateInput(p, name, dest)
-		canCreate := !p.Loading && dest != "" && !nameBlockedDefault && !nameDuplicate && !destDuplicate
+		// 3. 校验逻辑与提交回调。
+		canCreate := func() bool {
+			name := strings.TrimSpace(d.nameSig.Get())
+			dest := strings.TrimSpace(d.destSig.Get())
+			nameBlockedDefault, nameDuplicate, destDuplicate := validateWorkspaceCreateInput(p, name, dest)
+			return !p.isLoadingValue() && dest != "" && !nameBlockedDefault && !nameDuplicate && !destDuplicate
+		}
 		submit := func() {
-			a.submitWorkspaceCreate(p, canCreate)
+			a.submitWorkspaceCreate(p)
 		}
 
 		// 4. 渲染名称、目标路径（含浏览按钮）、创建后打开选项及命令预览。
-		a.renderWorkspaceCreateForm(p, name, dest, nameBlockedDefault, nameDuplicate, destDuplicate, submit)
+		a.renderWorkspaceCreateForm(p, submit)
 
 		// 5. 渲染取消与创建底部操作按钮。
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
-			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
-				a.wsCreateDlg.Open = false
-			}
-			if uikit.Button(c.Key("ws-create-confirm"), a.tr.T("dialog.workspace.confirm_create"), uikit.ButtonPrimary).
-				Disabled(!canCreate).Clicked() {
-				submit()
-			}
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Justify(s.End),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).OnClick(func() {
+				a.closeWorkspaceCreateDialog()
+			})
+			uikit.Button(a.tr.T("dialog.workspace.confirm_create"), uikit.ButtonPrimary).
+				Key("ws-create-confirm").
+				Disabled(func() bool { return !canCreate() }).
+				OnClick(submit)
 		})
 	})
 }
 
 func (a *App) renderWorkspaceSourcePicker(p *ProjectUIState, opts []workspaceSourceOption, seen map[string]bool) {
-	c := ui.Current()
-	uikit.Text(a.tr.T("dialog.workspace.source_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	sourceSelTrigger, sourceSel := uikit.Select(c.Key("ws-create-source-select"), &a.wsCreateDlg.SourceChoice)
-	triggerLabel := a.tr.T("dialog.workspace.source_custom")
-	for _, opt := range opts {
-		if opt.value == a.wsCreateDlg.SourceChoice {
-			triggerLabel = opt.label
-			break
-		}
-	}
-	sourceSelTrigger.FillWidth().Children(func() {
-		uikit.Text(triggerLabel).SingleLine().Ellipsis("…")
+	d := &a.wsCreateDlg
+	uikit.Text(a.tr.T("dialog.workspace.source_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	sourceSelTrigger, sourceSel := uikit.Select(d.sourceSig)
+	sourceSelTrigger.Key("ws-create-source-select").Style(s.Width(s.Fill)).Children(func() {
+		uikit.Text(func() string {
+			choice := d.sourceSig.Get()
+			for _, opt := range opts {
+				if opt.value == choice {
+					return opt.label
+				}
+			}
+			return a.tr.T("dialog.workspace.source_custom")
+		}).Style(s.SingleLine(true), s.Ellipsis("…"))
 	})
 	sourceSel.Popup(func(_ ui.Element) {
 		for _, opt := range opts {
-			item := sourceSel.Item(opt.value)
-			lbl := opt.label
-			item.Children(func() { uikit.Text(lbl).SingleLine().Ellipsis("…") })
+			opt := opt
+			sourceSel.Item(opt.value).Children(func() { uikit.Text(opt.label).Style(s.SingleLine(true), s.Ellipsis("…")) })
 		}
-		customItem := sourceSel.Item("")
-		customItem.Children(func() { uikit.Text(a.tr.T("dialog.workspace.source_custom")).SingleLine() })
+		sourceSel.Item("").Children(func() { uikit.Text(a.tr.T("dialog.workspace.source_custom")).Style(s.SingleLine(true)) })
 	})
-	if sourceSelTrigger.Changed() && a.wsCreateDlg.SourceChoice != "" {
-		a.wsCreateDlg.Revision = a.wsCreateDlg.SourceChoice
+	ui.Watch(d.sourceSig.Get, func(choice, _ string) {
+		if choice == "" {
+			return
+		}
+		if d.revTextSig.Peek() != choice {
+			d.revTextSig.Set(choice)
+		}
 		for _, opt := range opts {
-			if opt.value == a.wsCreateDlg.SourceChoice && opt.suggestedName != "" && strings.TrimSpace(a.wsCreateDlg.Name) == "" {
-				a.wsCreateDlg.Name = uniqueWorkspaceName(p.Workspaces, opt.suggestedName)
-				if !a.wsCreateDlg.DestDirty {
-					a.wsCreateDlg.Dest = defaultWorkspaceDest(p.Path, a.wsCreateDlg.Name)
+			if opt.value == choice && opt.suggestedName != "" && strings.TrimSpace(d.nameSig.Peek()) == "" {
+				suggested := uniqueWorkspaceName(p.Workspaces, opt.suggestedName)
+				d.nameSig.Set(suggested)
+				if !d.DestDirty {
+					d.destSig.Set(defaultWorkspaceDest(p.Path, suggested))
 				}
 				break
 			}
 		}
-	}
+	})
 
 	ui.Column().Key("ws-create-rev-wrap").Style(s.Width(s.Fill)).Children(func() {
-		revInp := uikit.TextBox(c.Key("ws-create-rev"), &a.wsCreateDlg.Revision, uikit.TextBoxOptions{}).
+		uikit.TextInput(d.revTextSig).Key("ws-create-rev").
 			Placeholder(a.tr.T("dialog.workspace.source_placeholder")).
-			FillWidth()
-		if revInp.Changed() {
-			if seen[strings.TrimSpace(a.wsCreateDlg.Revision)] {
-				a.wsCreateDlg.SourceChoice = strings.TrimSpace(a.wsCreateDlg.Revision)
-			} else {
-				a.wsCreateDlg.SourceChoice = ""
-			}
-		}
+			Style(s.Width(s.Fill)).
+			OnChange(func() {
+				rev := strings.TrimSpace(d.revTextSig.Peek())
+				if seen[rev] {
+					d.sourceSig.Set(rev)
+				} else {
+					d.sourceSig.Set("")
+				}
+			})
 	})
 }
 
@@ -297,17 +374,22 @@ func validateWorkspaceCreateInput(p *ProjectUIState, name, dest string) (nameBlo
 	return nameBlockedDefault, nameDuplicate, destDuplicate
 }
 
-func (a *App) submitWorkspaceCreate(p *ProjectUIState, canCreate bool) {
+func (a *App) submitWorkspaceCreate(p *ProjectUIState) {
+	d := &a.wsCreateDlg
+	name := strings.TrimSpace(d.nameSig.Peek())
+	dest := strings.TrimSpace(d.destSig.Peek())
+	nameBlockedDefault, nameDuplicate, destDuplicate := validateWorkspaceCreateInput(p, name, dest)
+	canCreate := !p.isLoadingValue() && dest != "" && !nameBlockedDefault && !nameDuplicate && !destDuplicate
 	if !canCreate || !p.beginWrite(a.tr.T("status.loading")) {
 		return
 	}
-	dlg := a.wsCreateDlg
-	a.wsCreateDlg.Open = false
+	openAfter := d.openAfterSig.Peek()
+	cleanDest := filepath.Clean(dest)
+	cleanName := name
+	cleanRev := strings.TrimSpace(d.revTextSig.Peek())
+	a.closeWorkspaceCreateDialog()
 	client := p.Project.Client
 	projID, ctx := p.ID, p.bgContext()
-	cleanDest := filepath.Clean(strings.TrimSpace(dlg.Dest))
-	cleanName := strings.TrimSpace(dlg.Name)
-	cleanRev := strings.TrimSpace(dlg.Revision)
 
 	a.goBG(func() {
 		err := client.WorkspaceAdd(ctx, cleanDest, cleanName, cleanRev)
@@ -324,91 +406,120 @@ func (a *App) submitWorkspaceCreate(p *ProjectUIState, canCreate bool) {
 			p.ToastMsg = msg
 			a.pushToast(uikit.ToastSuccess, msg)
 			a.RefreshProject(p, true)
-			if dlg.OpenAfter {
+			if openAfter {
 				a.OpenDirectory(cleanDest)
 			}
 		})
 	})
 }
 
-func (a *App) renderWorkspaceCreateForm(
-
-	p *ProjectUIState,
-	name, dest string,
-	nameBlockedDefault, nameDuplicate, destDuplicate bool,
-	submit func(),
-) {
+func (a *App) renderWorkspaceCreateForm(p *ProjectUIState, submit func()) {
 	c := ui.Current()
-	t := c.Theme()
-	uikit.Text(a.tr.T("dialog.workspace.name_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-	ui.Column().Key("ws-create-name-wrap").Style(s.Width(s.Fill)).Children(func() {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		nameInp := uikit.TextBox(c.Key("ws-create-name"), &a.wsCreateDlg.Name, uikit.TextBoxOptions{}).
-			Placeholder(a.tr.T("dialog.workspace.name_placeholder")).
-			FillWidth().
-			AutoFocus()
-		if nameInp.Changed() && !a.wsCreateDlg.DestDirty {
-			a.wsCreateDlg.Dest = defaultWorkspaceDest(p.Path, a.wsCreateDlg.Name)
-		}
-		if nameInp.Submitted() {
-			submit()
-		}
-	})
-	if nameBlockedDefault {
-		uikit.Text(a.tr.T("dialog.workspace.name_default_blocked")).FontSize(12).TextColor(s.Palette.Danger)
-	} else if nameDuplicate {
-		uikit.Text(a.tr.T("dialog.workspace.name_exists")).FontSize(12).TextColor(s.Palette.Warning)
-	}
+	d := &a.wsCreateDlg
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 
-	uikit.Text(a.tr.T("dialog.workspace.dest_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("ws-create-dest-row").Style(s.Width(s.Fill), s.Gap(t.Space(1.5)), s.Align(s.Center)).Children(func() {
+	uikit.Text(a.tr.T("dialog.workspace.name_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Column().Key("ws-create-name-wrap").Style(s.Width(s.Fill)).Children(func() {
+		uikit.TextInput(d.nameSig).
+			Placeholder(a.tr.T("dialog.workspace.name_placeholder")).
+			OnSubmit(submit).
+			Key("ws-create-name").
+			Style(s.Width(s.Fill)).
+			AutoFocus().
+			OnChange(func() {
+				if !d.DestDirty {
+					d.destSig.Set(defaultWorkspaceDest(p.Path, d.nameSig.Peek()))
+				}
+			})
+	})
+	nameIssue := func() string {
+		name := strings.TrimSpace(d.nameSig.Get())
+		blocked, dup, _ := validateWorkspaceCreateInput(p, name, "")
+		if blocked {
+			return "blocked"
+		}
+		if dup {
+			return "dup"
+		}
+		return ""
+	}
+	ui.Show(func() bool { return nameIssue() == "blocked" }, func() {
+		uikit.Text(a.tr.T("dialog.workspace.name_default_blocked")).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+	})
+	ui.Show(func() bool { return nameIssue() == "dup" }, func() {
+		uikit.Text(a.tr.T("dialog.workspace.name_exists")).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+	})
+
+	uikit.Text(a.tr.T("dialog.workspace.dest_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	ui.Row().Key("ws-create-dest-row").Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+	).Children(func() {
 		ui.Column().Key("ws-create-dest-wrap").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			destInp := uikit.TextBox(c.Key("ws-create-dest"), &a.wsCreateDlg.Dest, uikit.TextBoxOptions{}).
+			uikit.TextInput(d.destSig).
 				Placeholder(a.tr.T("dialog.workspace.dest_placeholder")).
-				FillWidth()
-			if destInp.Changed() {
-				a.wsCreateDlg.DestDirty = true
-			}
-			if destInp.Submitted() {
-				submit()
-			}
+				OnSubmit(submit).
+				Key("ws-create-dest").
+				Style(s.Width(s.Fill)).
+				OnChange(func() { d.DestDirty = true })
 		})
-		if uikit.Button(c.Key("ws-create-browse"), a.tr.T("dialog.workspace.browse"), uikit.ButtonOutline).
-			Padding(t.Space(1), t.Space(2)).Clicked() {
-			a.goBG(func() {
-				dir, err := a.openDirDialog()
-				a.postUI(func() {
-					if err != nil || strings.TrimSpace(dir) == "" || !a.wsCreateDlg.Open {
-						return
-					}
-					chosen := filepath.Clean(strings.TrimSpace(dir))
-					if entries, readErr := os.ReadDir(chosen); readErr == nil && len(entries) > 0 {
-						if sub := sanitizeWorkspaceName(a.wsCreateDlg.Name); sub != "" {
-							chosen = filepath.Join(chosen, sub)
+		uikit.Button(a.tr.T("dialog.workspace.browse"), uikit.ButtonOutline).
+			Key("ws-create-browse").
+			Style(s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(1), t.Space(2))
+			})).
+			OnClick(func() {
+				a.goBG(func() {
+					dir, err := a.openDirDialog()
+					a.postUI(func() {
+						if err != nil || strings.TrimSpace(dir) == "" || !a.wsCreateDlg.Open {
+							return
 						}
-					}
-					a.wsCreateDlg.Dest = chosen
-					a.wsCreateDlg.DestDirty = true
+						chosen := filepath.Clean(strings.TrimSpace(dir))
+						if entries, readErr := os.ReadDir(chosen); readErr == nil && len(entries) > 0 {
+							if sub := sanitizeWorkspaceName(a.wsCreateDlg.nameSig.Peek()); sub != "" {
+								chosen = filepath.Join(chosen, sub)
+							}
+						}
+						a.wsCreateDlg.Dest = chosen
+						a.wsCreateDlg.destSig.Set(chosen)
+						a.wsCreateDlg.DestDirty = true
+					})
 				})
 			})
-		}
 	})
-	if destDuplicate {
-		uikit.Text(a.tr.T("dialog.workspace.dest_exists")).FontSize(12).TextColor(s.Palette.Danger)
-	}
+	ui.Show(func() bool {
+		_, _, destDup := validateWorkspaceCreateInput(p, "", strings.TrimSpace(d.destSig.Get()))
+		return destDup
+	}, func() {
+		uikit.Text(a.tr.T("dialog.workspace.dest_exists")).Style(s.FontSize(12), s.TextColor(s.Palette.Danger))
+	})
 
-	uikit.Checkbox(c.Key("ws-create-open-after"), &a.wsCreateDlg.OpenAfter, a.tr.T("dialog.workspace.open_after"))
+	uikit.Checkbox(d.openAfterSig, a.tr.T("dialog.workspace.open_after")).Key("ws-create-open-after")
 
-	previewDest := dest
-	if previewDest == "" {
-		previewDest = "<destination>"
+	cmdPreview := func() string {
+		previewDest := strings.TrimSpace(d.destSig.Get())
+		if previewDest == "" {
+			previewDest = "<destination>"
+		}
+		return jj.FormatCommandPreview(jj.WorkspaceAddArgs(previewDest, strings.TrimSpace(d.nameSig.Get()), strings.TrimSpace(d.revTextSig.Get()))...)
 	}
-	cmdPreview := jj.FormatCommandPreview(jj.WorkspaceAddArgs(previewDest, name, strings.TrimSpace(a.wsCreateDlg.Revision))...)
-	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(1.5)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(t.Radius)).Children(func() {
-		uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Padding(t.Space(1.5)),
+				s.Background(a.currentTheme().ConsoleBg),
+				s.Radius(t.Radius),
+			)
+		}),
+	).Children(func() {
+		uikit.Text(cmdPreview).Style(s.Font(mono), s.FontSize(12), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
 	})
 }
 
@@ -420,7 +531,7 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 	if ws.Root != "" {
 		affected = append(affected, ws.Root)
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.workspace.delete_title"),
@@ -458,11 +569,7 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 						msg := a.tr.T("toast.workspace_forgotten")
 						p.ToastMsg = msg
 						a.pushToast(uikit.ToastWarning, msg)
-						a.wsForgetNotice = WorkspaceForgetNoticeState{
-							Open:          true,
-							WorkspaceName: wsName,
-							Root:          res.Root,
-						}
+						a.openWorkspaceForgetNotice(wsName, res.Root)
 					} else {
 						msg := a.tr.T("toast.workspace_removed")
 						p.ToastMsg = msg
@@ -471,64 +578,97 @@ func (a *App) promptWorkspaceDelete(p *ProjectUIState, ws jj.Workspace) {
 				})
 			})
 		},
-	}
+	})
 }
 
 func (a *App) renderWorkspaceForgetNoticeDialog() {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
-	title := a.tr.T("dialog.workspace.forget_notice_title")
+	openSig := ensureSignal(&a.wsForgetNotice.openSig, a.wsForgetNotice.Open)
+	revSig := ensureSignal(&a.wsForgetNotice.revSig, 0)
+	ui.Watch(openSig.Get, func(open, _ bool) { a.wsForgetNotice.Open = open })
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("ws-forget-notice-dialog"), &a.wsForgetNotice.Open, uikit.DialogOptions{
+	title := a.tr.T("dialog.workspace.forget_notice_title")
+	uikit.Dialog(openSig, uikit.DialogOptions{
 		Label: title,
 	}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(500)
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-			uikit.Icon(icons.TriangleAlert()).Size(18, 18).TextColor(s.Palette.Warning)
-			uikit.Text(title).Bold().FontSize(15)
-		})
-
-		uikit.Text(a.tr.T("dialog.workspace.forget_notice_msg")).TextColor(s.Palette.TextMuted)
-
-		root := strings.TrimSpace(a.wsForgetNotice.Root)
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if root != "" {
-			// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(s.Width(s.Fill), s.Padding(t.Space(1.5), t.Space(2)), s.Gap(t.Space(1.5)), s.Align(s.Center), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.
-				Border), s.Radius(t.Radius)).Children(func() {
-				uikit.Text(root).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(s.Palette.Warning).Grow(1).MinWidth(0)
-				if uikit.Button(c.Key("ws-forget-copy-path"), "", uikit.ButtonGhost).
-					Size(24, 24).Padding(0).Center().Radius(4).
-					Label(a.tr.T("refs.workspace_copy_path")).
-					Tooltip(a.tr.T("refs.workspace_copy_path")).
-					Children(func() { uikit.Icon(icons.Copy()).Size(13, 13).TextColor(s.Palette.TextMuted) }).
-					Clicked() {
-					services.WriteClipboard(root)
-					a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
-				}
+		panel.Key("ws-forget-notice-dialog").Style(s.Width(500))
+		ui.DynamicOn(revSig.Get, func(_ uint64) {
+			mono := func() string { return a.currentTheme().MonoFont.Family }
+			ui.Row().Style(
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				uikit.Icon(icons.TriangleAlert()).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Warning))
+				uikit.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(15))
 			})
-		}
 
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
+			uikit.Text(a.tr.T("dialog.workspace.forget_notice_msg")).Style(s.TextColor(s.Palette.TextMuted))
+
+			root := strings.TrimSpace(a.wsForgetNotice.Root)
 			if root != "" {
-				if uikit.Button(c.Key("ws-forget-open-dir"), a.tr.T("dialog.workspace.forget_notice_open_dir"), uikit.ButtonOutline).Clicked() {
-					target := root
-					a.goBG(func() {
-						_ = oslaunch.LaunchWorkspacePath(target, true, false)
+				ui.Row().Style(
+					s.Width(s.Fill),
+					s.Align(s.Center),
+					s.BorderWidth(1),
+					s.BorderColor(s.Palette.Border),
+					s.Dynamic(func() s.Attr {
+						t := c.Theme()
+						return s.Of(
+							s.Padding(t.Space(1.5), t.Space(2)),
+							s.Gap(t.Space(1.5)),
+							s.Background(a.currentTheme().ConsoleBg),
+							s.Radius(t.Radius),
+						)
+					}),
+				).Children(func() {
+					uikit.Text(root).Style(s.Font(mono), s.FontSize(12), s.TextColor(s.Palette.Warning), s.Grow(1), s.MinWidth(0))
+					uikit.Button("", uikit.ButtonGhost).
+						Key("ws-forget-copy-path").
+						Style(s.Width(24), s.Height(24), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(4)).
+						Label(a.tr.T("refs.workspace_copy_path")).
+						Tooltip(a.tr.T("refs.workspace_copy_path")).
+						Children(func() {
+							uikit.Icon(icons.Copy()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+						}).
+						OnClick(func() {
+							c.WriteClipboard(root)
+							a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
+						})
+				})
+			}
+
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Justify(s.End),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				uikit.Button(a.tr.T("refs.workspace_reveal"), uikit.ButtonOutline).
+					Key("ws-forget-reveal").
+					Disabled(root == "").
+					OnClick(func() {
+						if err := a.execLaunchPath(root, true, false); err != nil {
+							a.pushToast(uikit.ToastError, err.Error())
+						}
 					})
-				}
-			}
-			if uikit.Button(c.Key("ws-forget-ok"), a.tr.T("dialog.workspace.forget_notice_ok"), uikit.ButtonPrimary).AutoFocus().Clicked() {
-				a.wsForgetNotice.Open = false
-			}
+				uikit.Button(a.tr.T("dialog.close"), uikit.ButtonPrimary).
+					Key("ws-forget-close").
+					AutoFocus().
+					OnClick(func() {
+						a.wsForgetNotice.Open = false
+						openSig.Set(false)
+					})
+			})
 		})
 	})
+}
+
+func (a *App) launchWorkspaceReveal(p *ProjectUIState, root string) {
+	if err := a.execLaunchPath(root, true, false); err != nil {
+		if p != nil {
+			p.StatusErr = err.Error()
+		}
+		a.pushToast(uikit.ToastError, err.Error())
+		return
+	}
+	_ = oslaunch.LaunchWorkspacePath
 }

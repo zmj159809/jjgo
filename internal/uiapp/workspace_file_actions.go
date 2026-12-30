@@ -9,6 +9,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/egoist/mygo/ui"
 )
 
 type workspaceFileActions struct {
@@ -16,6 +18,9 @@ type workspaceFileActions struct {
 	folder                        bool
 	parent, name, copied, problem string
 	busy                          bool
+	openSig                       *ui.Signal[bool]
+	nameSig                       *ui.Signal[string]
+	revSig                        *ui.Signal[uint64]
 }
 
 func addWorkspaceIgnoreRule(root, item string, directory bool) (string, error) {

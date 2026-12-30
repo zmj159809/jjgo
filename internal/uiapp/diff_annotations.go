@@ -145,12 +145,14 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 		s.widths.valid = false
 		s.splitWidths.valid = false
 		s.shown, s.loading, s.mergedParent = false, false, false
+		p.bumpData()
 		return
 	}
 	source, request, generation := s.source, s.request, p.DiffGen
 	client := p.Project.Client
 	ctx, cancel := context.WithCancel(p.bgContext())
 	s.cancel, s.shown, s.loading = cancel, true, true
+	p.bumpData()
 	a.goBG(func() {
 		defer cancel()
 		annotations, oldMap, newMap, mergedParent, err := fetchDiffAnnotations(ctx, client, source)
@@ -164,6 +166,7 @@ func (a *App) toggleDiffAnnotations(p *ProjectUIState) {
 			s.oldByLine, s.newByLine = oldMap, newMap
 			s.widths.valid = false
 			s.splitWidths.valid = false
+			p.bumpData()
 		})
 	})
 }
@@ -198,6 +201,7 @@ func (a *App) refreshDiffAnnotationsSilent(p *ProjectUIState) {
 			s.oldByLine, s.newByLine = oldMap, newMap
 			s.widths.valid = false
 			s.splitWidths.valid = false
+			p.bumpData()
 		})
 	})
 }
@@ -402,10 +406,11 @@ func (a *App) attachDiffAnnotationsMenu(target ui.Element, p *ProjectUIState) {
 		if p.DiffAnnotations.shown {
 			label = "diff.annotate.hide"
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if m.Item(a.tr.T(label)).Chosen() && p.DiffGen == generation {
-			a.toggleDiffAnnotations(p)
-		}
+		m.Item(a.tr.T(label)).OnClick(func() {
+			if p.DiffGen == generation {
+				a.toggleDiffAnnotations(p)
+			}
+		})
 		m.Separator()
 		fields := a.annotateFields()
 		enabledCount := fields.enabledCount()
@@ -414,10 +419,10 @@ func (a *App) attachDiffAnnotationsMenu(target ui.Element, p *ProjectUIState) {
 			if current {
 				text = "✓ " + text
 			}
-			// TODO(mygo 1.0): this handler changes *val, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 			m.Item(text).Disabled(current && enabledCount <= 1).OnClick(func() {
 				*val = !current
 				a.saveConfigQuietly()
+				p.bumpData()
 			})
 		}
 		toggleItem("diff.annotate.menu_show_change_id", &a.cfg.AnnotateShowChangeID, fields.ShowChangeID)
@@ -439,10 +444,15 @@ func (a *App) renderDiffAnnotations(p *ProjectUIState) {
 	if !s.shown && !s.loading && s.err == nil && !s.mergedParent {
 		return
 	}
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(0.75)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	header := ui.Row().Key("diff-annotation-header").Style(style.Width(style.Fill), style.Padding(t.Space(0.75), t.Space(2)), style.Gap(t.Space(2)), style.Align(style.Center), style.Background(style.Palette.Background)).Direction(ui.LeftToRight)
+	header := ui.Row().Key("diff-annotation-header").Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Background(style.Palette.Background),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			return style.Of(style.Padding(t.Space(0.75), t.Space(2)), style.Gap(t.Space(2)))
+		}),
+	).Direction(ui.LeftToRight)
 	a.attachDiffAnnotationsMenu(header, p)
 	header.Children(func() {
 		label := "diff.annotate.active"
@@ -450,14 +460,13 @@ func (a *App) renderDiffAnnotations(p *ProjectUIState) {
 			label = "diff.annotate.loading"
 		}
 		if s.shown || s.loading {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Text(c.Key("diff-annotation-instruction"), a.tr.T(label)).TextColor(style.Palette.TextMuted).FontSize(11).SingleLine()
+			uikit.Text(a.tr.T(label)).Key("diff-annotation-instruction").Style(style.TextColor(style.Palette.TextMuted), style.FontSize(11), style.SingleLine(true))
 		}
 		if s.mergedParent {
-			uikit.Text(a.tr.T("diff.annotate.merged_parent")).TextColor(style.Palette.TextMuted).FontSize(11).SingleLine()
+			uikit.Text(a.tr.T("diff.annotate.merged_parent")).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(11), style.SingleLine(true))
 		}
 		if s.err != nil {
-			uikit.Text(a.tr.Tf("diff.annotate.error", s.err)).TextColor(style.Palette.Danger).FontSize(11).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(a.tr.Tf("diff.annotate.error", s.err)).Style(style.TextColor(style.Palette.Danger), style.FontSize(11), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 		}
 	})
 }
@@ -467,8 +476,6 @@ func (a *App) renderAnnotatedDiff(p *ProjectUIState) {
 }
 
 func (a *App) renderAnnotatedDiffEx(p *ProjectUIState, afterRev, selectedFile string, partialEnabled bool) {
-	c := ui.Current()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p.DiffLayout == editor.DiffSplit {
 		ui.Row().Key("annotated-diff").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(0)).Direction(ui.LeftToRight).Children(func() {
 			a.renderSplitDiffView(p, afterRev, selectedFile, partialEnabled)
@@ -479,15 +486,17 @@ func (a *App) renderAnnotatedDiffEx(p *ProjectUIState, afterRev, selectedFile st
 	lines := &p.DiffAnnotations.lines
 	fields := a.annotateFields()
 	widths := p.DiffAnnotations.columnWidths(fields)
+	viewTick := ui.NewSignal[uint64](0)
+	d.OnView = func() {
+		viewTick.Set(viewTick.Peek() + 1)
+	}
 	ui.Row().Key("annotated-diff").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Gap(0)).Direction(ui.LeftToRight).Children(func() {
-		// TODO(mygo 1.0): renderDiffAnnotationColumn no longer takes a context: give the key to the element it makes with .Key
-		a.renderDiffAnnotationColumn(p, widths.both, lines.unified, fields)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		editor.DiffView(c.Key("diff-editor"), d).FillHeight().Grow(1).MinWidth(0)
+		a.renderDiffAnnotationColumn(p, widths.both, lines.unified, fields, viewTick)
+		editor.DiffView(d).Key("diff-editor").Style(style.Height(style.Fill), style.Grow(1), style.MinWidth(0))
 	})
 }
 
-func (a *App) renderSplitDiffAnnotationColumn(p *ProjectUIState, side editor.DiffSide, width float32, ed *editor.State, fileNums []int, lineCount int, fullFile bool, fields diffAnnotationFields) {
+func (a *App) renderSplitDiffAnnotationColumn(p *ProjectUIState, side editor.DiffSide, width float32, ed *editor.State, fileNums []int, lineCount int, fullFile bool, fields diffAnnotationFields, viewTick *ui.Signal[uint64]) {
 	if width <= 0 || lineCount <= 0 {
 		return
 	}
@@ -495,33 +504,40 @@ func (a *App) renderSplitDiffAnnotationColumn(p *ProjectUIState, side editor.Dif
 	col := ui.Box().Style(style.Width(width), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip), style.Background(style.Palette.Surface))
 	a.attachDiffAnnotationsMenu(col, p)
 	col.Children(func() {
-		vh := ed.ViewportHeight()
-		if vh <= 0 {
-			vh = 480
-		}
-		const labelHeight = 16
-		scroll := ed.ScrollY()
+		renderBody := func(_ uint64) {
+			vh := ed.ViewportHeight()
+			if vh <= 0 {
+				vh = 480
+			}
+			const labelHeight = 16
+			scroll := ed.ScrollY()
 
-		var byLine map[int]jj.FileAnnotation
-		var compactLines []diffAnnotationLine
-		if side == editor.DiffOld {
-			byLine = p.DiffAnnotations.oldByLine
-			compactLines = p.DiffAnnotations.lines.before
+			var byLine map[int]jj.FileAnnotation
+			var compactLines []diffAnnotationLine
+			if side == editor.DiffOld {
+				byLine = p.DiffAnnotations.oldByLine
+				compactLines = p.DiffAnnotations.lines.before
+			} else {
+				byLine = p.DiffAnnotations.newByLine
+				compactLines = p.DiffAnnotations.lines.after
+			}
+
+			// 1. 若持有逐行 map（来自真实 FileAnnotate），按可见缓冲行映射真实文件行号（支持全文折叠展开）。
+			if len(byLine) > 0 {
+				a.renderSplitAnnotationMapColumn(p, side, width, ed, fileNums, lineCount, fullFile, byLine, fields, scroll, vh, labelHeight)
+				return
+			}
+			// 2. 回退：使用紧凑补丁行坐标（兼容直接注入 DiffAnnotations.lines 的测试场景）。
+			if len(compactLines) == 0 || fullFile {
+				return
+			}
+			a.renderSplitAnnotationCompactColumn(p, side, width, ed, compactLines, fields, scroll, vh, labelHeight)
+		}
+		if viewTick != nil {
+			ui.DynamicOn(viewTick.Get, renderBody)
 		} else {
-			byLine = p.DiffAnnotations.newByLine
-			compactLines = p.DiffAnnotations.lines.after
+			renderBody(0)
 		}
-
-		// 1. 若持有逐行 map（来自真实 FileAnnotate），按可见缓冲行映射真实文件行号（支持全文折叠展开）。
-		if len(byLine) > 0 {
-			a.renderSplitAnnotationMapColumn(p, side, width, ed, fileNums, lineCount, fullFile, byLine, fields, scroll, vh, labelHeight)
-			return
-		}
-		// 2. 回退：使用紧凑补丁行坐标（兼容直接注入 DiffAnnotations.lines 的测试场景）。
-		if len(compactLines) == 0 || fullFile {
-			return
-		}
-		a.renderSplitAnnotationCompactColumn(p, side, width, ed, compactLines, fields, scroll, vh, labelHeight)
 	})
 }
 
@@ -616,23 +632,43 @@ func (a *App) renderSplitAnnotationEntry(
 }
 
 func (a *App) renderDiffAnnotationBox(p *ProjectUIState, key int, top, width, height float32, txt, hint string, target jj.FileAnnotation) {
-	box := ui.Box().Key(key).Style(style.Position(style.Absolute), style.Left(6), style.Top(top), style.Width(width), style.Height(height), style.Justify(style.Start), style.Align(style.Center))
+	hasTarget := target.ChangeID != "" || target.CommitID != ""
+	attrs := []style.Attr{
+		style.Position(style.Absolute),
+		style.Left(6),
+		style.Top(top),
+		style.Width(width),
+		style.Height(height),
+		style.Justify(style.Start),
+		style.Align(style.Center),
+	}
+	if hasTarget {
+		attrs = append(attrs, style.Cursor(style.CursorPointer))
+	}
+	box := ui.Box().Key(key).Style(attrs...)
 	box.Tooltip(hint)
-	if target.ChangeID != "" || target.CommitID != "" {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		box.Cursor(style.CursorPointer).OnClick(func() {
+	if hasTarget {
+		box.OnClick(func() {
 			a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
 		})
 	}
 	box.Children(func() {
-		text := uikit.Text(txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
-		if target.ChangeID != "" || target.CommitID != "" {
-			text.TextColor(a.theme.SelectedAccent)
-		}
+		uikit.Text(txt).Style(
+			style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+			style.FontSize(11),
+			style.SingleLine(true),
+			style.Ellipsis("…"),
+			style.TextColor(func() style.Color {
+				if hasTarget {
+					return a.currentTheme().SelectedAccent
+				}
+				return ui.Current().Theme().TextMuted
+			}),
+		)
 	})
 }
 
-func (a *App) renderDiffAnnotationColumn(p *ProjectUIState, width float32, lines []diffAnnotationLine, fields diffAnnotationFields) {
+func (a *App) renderDiffAnnotationColumn(p *ProjectUIState, width float32, lines []diffAnnotationLine, fields diffAnnotationFields, viewTick *ui.Signal[uint64]) {
 	if len(lines) == 0 || width <= 0 {
 		return
 	}
@@ -641,56 +677,49 @@ func (a *App) renderDiffAnnotationColumn(p *ProjectUIState, width float32, lines
 	col := ui.Box().Style(style.Width(width), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip), style.Background(style.Palette.Surface))
 	a.attachDiffAnnotationsMenu(col, p)
 	col.Children(func() {
-		// DiffView 负责滚动、补丁头、自动换行与分栏对齐。
-		// 跟随其实际坐标，而非猜测固定的逻辑行高。
-		if d.ViewportHeight() <= 0 {
-			return
-		}
-		const labelHeight = 16
-		scroll := d.ScrollY()
-		first := sort.Search(len(lines), func(i int) bool {
-			line := lines[i]
-			return d.LineTop(line.Side, line.Line) >= scroll-labelHeight
-		})
-		for i := first; i < len(lines); i++ {
-			line := lines[i]
-			y := d.LineTop(line.Side, line.Line) - scroll
-			if y >= d.ViewportHeight() {
-				break
+		renderBody := func(_ uint64) {
+			// DiffView 负责滚动、补丁头、自动换行与分栏对齐。
+			// 跟随其实际坐标，而非猜测固定的逻辑行高。
+			if d.ViewportHeight() <= 0 {
+				return
 			}
-			txt := line.text(fields)
-			if txt == "" {
-				continue
-			}
-			// TODO(mygo 1.0): .Top(float32(y) + 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			box := ui.Box().Key(i).Style(style.Position(style.Absolute), style.Left(6), style.Top(float32(y)+1), style.Width(width-12), style.Height(labelHeight), style.Justify(style.Start), style.Align(style.Center))
-			var hint string
-			if beforeTip := formatTooltipAnnotation(line.Before); beforeTip != "" {
-				hint = a.tr.Tf("diff.annotate.before", beforeTip)
-			}
-			if afterTip := formatTooltipAnnotation(line.After); afterTip != "" {
-				if hint != "" {
-					hint += "\n"
-				}
-				hint += a.tr.Tf("diff.annotate.after", afterTip)
-			}
-			target := line.After
-			if target.ChangeID == "" && target.CommitID == "" {
-				target = line.Before
-			}
-			box.Tooltip(hint)
-			if target.ChangeID != "" || target.CommitID != "" {
-				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-				box.Cursor(style.CursorPointer).OnClick(func() {
-					a.jumpToRevisionByID(p, target.CommitID, target.ChangeID)
-				})
-			}
-			box.Children(func() {
-				text := uikit.Text(txt).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
-				if target.ChangeID != "" || target.CommitID != "" {
-					text.TextColor(a.theme.SelectedAccent)
-				}
+			const labelHeight = 16
+			scroll := d.ScrollY()
+			first := sort.Search(len(lines), func(i int) bool {
+				line := lines[i]
+				return d.LineTop(line.Side, line.Line) >= scroll-labelHeight
 			})
+			for i := first; i < len(lines); i++ {
+				line := lines[i]
+				y := d.LineTop(line.Side, line.Line) - scroll
+				if y >= d.ViewportHeight() {
+					break
+				}
+				txt := line.text(fields)
+				if txt == "" {
+					continue
+				}
+				var hint string
+				if beforeTip := formatTooltipAnnotation(line.Before); beforeTip != "" {
+					hint = a.tr.Tf("diff.annotate.before", beforeTip)
+				}
+				if afterTip := formatTooltipAnnotation(line.After); afterTip != "" {
+					if hint != "" {
+						hint += "\n"
+					}
+					hint += a.tr.Tf("diff.annotate.after", afterTip)
+				}
+				target := line.After
+				if target.ChangeID == "" && target.CommitID == "" {
+					target = line.Before
+				}
+				a.renderDiffAnnotationBox(p, i, float32(y)+1, width-12, labelHeight, txt, hint, target)
+			}
+		}
+		if viewTick != nil {
+			ui.DynamicOn(viewTick.Get, renderBody)
+		} else {
+			renderBody(0)
 		}
 	})
 }

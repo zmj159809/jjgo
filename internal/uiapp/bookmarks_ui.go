@@ -33,6 +33,15 @@ type refsSidebarCache struct {
 	tags       []mergedTag
 }
 
+func (p *ProjectUIState) ensureRefsSignals() {
+	ensureSignal(&p.RefsSearchSig, p.RefsSearch)
+	ensureSignal(&p.RefsRevSig, 0)
+	ensureSignal(&p.WorkspacesExpandedSig, p.WorkspacesExpanded)
+	ensureSignal(&p.LocalExpandedSig, p.LocalExpanded)
+	ensureSignal(&p.RemotesExpandedSig, p.RemotesExpanded)
+	ensureSignal(&p.TagsExpandedSig, p.TagsExpanded)
+}
+
 func mixFNV(h uint64, s string) uint64 {
 	const prime = 1099511628211
 	for i := 0; i < len(s); i++ {
@@ -110,64 +119,113 @@ func (a *App) cachedRefsSidebar(p *ProjectUIState, query string) *refsSidebarCac
 
 func (a *App) renderRefsSidebar(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Border(a.theme.SubtleBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	sidebar := ui.Column().Key("refs-sidebar").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.BorderWidth(1), style.BorderColor(a.theme.SubtleBorder), style.Radius(panelRadius), style.Overflow(style.Clip))
-	a.applyGlassPanel(sidebar, a.theme.SidebarBg)
+	p.ensureRefsSignals()
+	ui.Watch(p.RefsSearchSig.Get, func(v, _ string) { p.RefsSearch = v })
+	ui.Watch(p.WorkspacesExpandedSig.Get, func(v, _ bool) { p.WorkspacesExpanded = v })
+	ui.Watch(p.LocalExpandedSig.Get, func(v, _ bool) { p.LocalExpanded = v })
+	ui.Watch(p.RemotesExpandedSig.Get, func(v, _ bool) { p.RemotesExpanded = v })
+	ui.Watch(p.TagsExpandedSig.Get, func(v, _ bool) { p.TagsExpanded = v })
+
+	sidebar := ui.Column().Key("refs-sidebar").Style(
+		style.Width(style.Fill),
+		style.Grow(1),
+		style.MinHeight(0),
+		style.BorderWidth(1),
+		style.Radius(panelRadius),
+		style.Overflow(style.Clip),
+		style.BorderColor(func() style.Color { return a.currentTheme().SubtleBorder }),
+	)
+	a.applyGlassPanel(sidebar, a.currentTheme().SidebarBg)
 	sidebar.Children(func() {
-		// 1. 渲染顶部搜索框与新建书签按钮。
+		// 1. 渲染顶部搜索框与新建书签按钮（留在 DynamicOn 之外以保持焦点）。
 		a.renderRefsSearchBar(p)
 		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 
-		// 2. 获取缓存后的引用集合，依次渲染工作区、本地/远端书签与标签分组。
-		query := strings.ToLower(strings.TrimSpace(p.RefsSearch))
-		refs := a.cachedRefsSidebar(p, query)
-		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(t.Space(1.5)), style.Gap(t.Space(1.5))).Children(func() {
-			a.renderRefsWorkspacesSection(p, refs.workspaces)
-			a.renderRefsBookmarksSection(p, refs, query != "")
-			a.renderRefsTagsSection(p, refs.tags)
+		// 2. 动态渲染工作区、本地/远端书签与标签分组。
+		ui.ScrollView().Style(
+			style.Width(style.Fill),
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Of(style.Padding(t.Space(1.5)), style.Gap(t.Space(1.5)))
+			}),
+		).Children(func() {
+			type refsRenderKey struct {
+				rev     uint64
+				query   string
+				wsExp   bool
+				locExp  bool
+				remExp  bool
+				tagExp  bool
+				loading bool
+			}
+			ui.DynamicOn(func() refsRenderKey {
+				return refsRenderKey{
+					rev:     p.RefsRevSig.Get(),
+					query:   strings.ToLower(strings.TrimSpace(p.RefsSearchSig.Get())),
+					wsExp:   p.WorkspacesExpandedSig.Get(),
+					locExp:  p.LocalExpandedSig.Get(),
+					remExp:  p.RemotesExpandedSig.Get(),
+					tagExp:  p.TagsExpandedSig.Get(),
+					loading: p.isLoadingValue(),
+				}
+			}, func(k refsRenderKey) {
+				refs := a.cachedRefsSidebar(p, k.query)
+				a.renderRefsWorkspacesSection(p, refs.workspaces)
+				a.renderRefsBookmarksSection(p, refs, k.query != "")
+				a.renderRefsTagsSection(p, refs.tags)
+			})
 		})
 	})
 }
 
 func (a *App) renderRefsSearchBar(p *ProjectUIState) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	searchStrip := ui.Row().Style(style.Width(style.Fill), style.Padding(t.Space(1.5), t.Space(2)), style.Gap(t.Space(1.5)), style.Align(style.Center))
-	if !a.glassChrome() {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		searchStrip.Background(style.Palette.Surface)
-	}
+	searchStrip := ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr {
+			t := c.Theme()
+			attrs := []style.Attr{
+				style.Padding(t.Space(1.5), t.Space(2)),
+				style.Gap(t.Space(1.5)),
+			}
+			if !a.glassChrome() {
+				attrs = append(attrs, style.Background(t.Surface))
+			}
+			return style.Of(attrs...)
+		}),
+	)
 	searchStrip.Children(func() {
 		ui.Column().Key("refs-search-wrap").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-			uikit.TextBox(&p.RefsSearch, uikit.TextBoxOptions{
+			uikit.TextInput(p.RefsSearchSig, uikit.TextInputOptions{
 				LeadingIcon: icons.Search(),
-			}).Placeholder(a.tr.T("refs.search_placeholder")).FillWidth()
+			}).Placeholder(a.tr.T("refs.search_placeholder")).Style(style.Width(style.Fill))
 		})
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		createBtn := uikit.Button(c.Key("refs-create-btn"), "", uikit.ButtonOutline).
-			Padding(t.Space(0.75), t.Space(1.25)).
+		uikit.Button("", uikit.ButtonOutline).
+			Key("refs-create-btn").
+			Style(style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Padding(t.Space(0.75), t.Space(1.25))
+			})).
 			Label(a.tr.T("refs.create")).
-			Disabled(p.Loading).
+			Disabled(p.isLoadingValue).
 			Children(func() {
-				uikit.Icon(icons.Plus()).Size(13, 13)
+				uikit.Icon(icons.Plus()).Style(style.Width(13), style.Height(13))
+			}).
+			OnClick(func() {
+				target := p.SelectedCommitID
+				if target == "" && p.WorkingCopy != nil {
+					target = p.WorkingCopy.CommitID
+				}
+				a.openBookmarkCreateDialog(p, target)
 			})
-		if createBtn.Clicked() {
-			target := p.SelectedCommitID
-			if target == "" && p.WorkingCopy != nil {
-				target = p.WorkingCopy.CommitID
-			}
-			a.openBookmarkCreateDialog(p, target)
-		}
 	})
 }
 
 func (a *App) renderRefsWorkspacesSection(p *ProjectUIState, workspaces []jj.Workspace) {
-	a.renderRefGroupHeaderWithAction("refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), &p.WorkspacesExpanded,
+	a.renderRefGroupHeaderWithAction("refs-hdr-workspaces", a.tr.T("refs.workspaces"), len(workspaces), p.WorkspacesExpandedSig,
 		"refs-create-ws-btn", a.tr.T("refs.workspace_create"), icons.Plus(), func() {
 			target := p.SelectedCommitID
 			if target == "" && p.WorkingCopy != nil {
@@ -179,11 +237,11 @@ func (a *App) renderRefsWorkspacesSection(p *ProjectUIState, workspaces []jj.Wor
 			}
 			a.openWorkspaceCreateDialog(p, target, label, "")
 		})
-	if !p.WorkspacesExpanded {
+	if !p.WorkspacesExpandedSig.Peek() {
 		return
 	}
 	if len(workspaces) == 0 {
-		uikit.Text(a.tr.T("refs.workspaces_empty")).TextColor(style.Palette.TextMuted).FontSize(12)
+		uikit.Text(a.tr.T("refs.workspaces_empty")).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12))
 		return
 	}
 	for _, ws := range workspaces {
@@ -192,22 +250,22 @@ func (a *App) renderRefsWorkspacesSection(p *ProjectUIState, workspaces []jj.Wor
 }
 
 func (a *App) renderRefsBookmarksSection(p *ProjectUIState, refs *refsSidebarCache, filtering bool) {
-	a.renderRefGroupHeader("refs-hdr-local", a.tr.T("refs.bookmarks"), len(refs.local), &p.LocalExpanded)
-	if p.LocalExpanded {
+	a.renderRefGroupHeader("refs-hdr-local", a.tr.T("refs.bookmarks"), len(refs.local), p.LocalExpandedSig)
+	if p.LocalExpandedSig.Peek() {
 		if len(refs.local) == 0 {
-			uikit.Text(a.tr.T("refs.empty")).TextColor(style.Palette.TextMuted).FontSize(12)
+			uikit.Text(a.tr.T("refs.empty")).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12))
 		} else {
 			a.renderBookmarkTree(p, "local:", refs.localTree, 0, filtering)
 		}
 	}
 
-	a.renderRefGroupHeaderWithAction("refs-hdr-remote", a.tr.T("refs.remotes"), len(refs.remote), &p.RemotesExpanded,
+	a.renderRefGroupHeaderWithAction("refs-hdr-remote", a.tr.T("refs.remotes"), len(refs.remote), p.RemotesExpandedSig,
 		"refs-manage-remotes", a.tr.T("remotes.manage"), icons.Link(), func() {
 			a.openRemotesDialog(p)
 		})
-	if p.RemotesExpanded {
+	if p.RemotesExpandedSig.Peek() {
 		if len(refs.remote) == 0 {
-			uikit.Text(a.tr.T("refs.empty")).TextColor(style.Palette.TextMuted).FontSize(12)
+			uikit.Text(a.tr.T("refs.empty")).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12))
 		} else {
 			a.renderBookmarkTree(p, "remote:", refs.remoteTree, 0, filtering)
 		}
@@ -215,12 +273,12 @@ func (a *App) renderRefsBookmarksSection(p *ProjectUIState, refs *refsSidebarCac
 }
 
 func (a *App) renderRefsTagsSection(p *ProjectUIState, tags []mergedTag) {
-	a.renderRefGroupHeaderWithActions("refs-hdr-tags", a.tr.T("refs.tags"), len(tags), &p.TagsExpanded,
+	a.renderRefGroupHeaderWithActions("refs-hdr-tags", a.tr.T("refs.tags"), len(tags), p.TagsExpandedSig,
 		refHeaderAction{
 			key:      "refs-push-tags-btn",
 			label:    a.tr.T("refs.tag_push_all"),
 			icon:     icons.CloudUpload(),
-			disabled: p.Loading || len(p.localTags()) == 0 || len(p.Remotes) == 0,
+			disabled: p.isLoadingValue() || len(p.localTags()) == 0 || len(p.Remotes) == 0,
 			onAction: func() {
 				a.openPushTagDialog(p, "")
 			},
@@ -238,11 +296,11 @@ func (a *App) renderRefsTagsSection(p *ProjectUIState, tags []mergedTag) {
 			},
 		},
 	)
-	if !p.TagsExpanded {
+	if !p.TagsExpandedSig.Peek() {
 		return
 	}
 	if len(tags) == 0 {
-		uikit.Text(a.tr.T("refs.empty")).TextColor(style.Palette.TextMuted).FontSize(12)
+		uikit.Text(a.tr.T("refs.empty")).Style(style.TextColor(style.Palette.TextMuted), style.FontSize(12))
 		return
 	}
 	for _, tg := range tags {
@@ -258,11 +316,11 @@ type refHeaderAction struct {
 	onAction func()
 }
 
-func (a *App) renderRefGroupHeader(key, title string, count int, expanded *bool) {
+func (a *App) renderRefGroupHeader(key, title string, count int, expanded *ui.Signal[bool]) {
 	a.renderRefGroupHeaderWithActions(key, title, count, expanded)
 }
 
-func (a *App) renderRefGroupHeaderWithAction(key, title string, count int, expanded *bool, actionKey, actionLabel string, actionIcon *ui.SVG, onAction func()) {
+func (a *App) renderRefGroupHeaderWithAction(key, title string, count int, expanded *ui.Signal[bool], actionKey, actionLabel string, actionIcon *ui.SVG, onAction func()) {
 	if onAction == nil {
 		a.renderRefGroupHeaderWithActions(key, title, count, expanded)
 		return
@@ -275,53 +333,71 @@ func (a *App) renderRefGroupHeaderWithAction(key, title string, count int, expan
 	})
 }
 
-func (a *App) renderRefGroupHeaderWithActions(key, title string, count int, expanded *bool, actions ...refHeaderAction) {
+func (a *App) renderRefGroupHeaderWithActions(key, title string, count int, expanded *ui.Signal[bool], actions ...refHeaderAction) {
 	c := ui.Current()
-	t := c.Theme()
 	renderToggle := func(fillWidth bool) {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		btn := uikit.Button(c.Key(key), "", uikit.ButtonGhost).
-			Padding(t.Space(0.5), t.Space(1)).
+		isExpanded := expanded.Peek()
+		btn := uikit.Button("", uikit.ButtonGhost).
+			Key(key).
+			Style(style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Padding(t.Space(0.5), t.Space(1))
+			})).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill),
+					style.Align(style.Center),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
 					icon := icons.ChevronRight()
-					if *expanded {
+					if isExpanded {
 						icon = icons.ChevronDown()
 					}
-					uikit.Icon(icon).Size(12, 12).TextColor(style.Palette.TextMuted)
-					uikit.Text(fmt.Sprintf("%s (%d)", title, count)).Bold().FontSize(12).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
+					uikit.Icon(icon).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+					uikit.Text(fmt.Sprintf("%s (%d)", title, count)).Style(
+						style.FontWeight(style.Bold),
+						style.FontSize(12),
+						style.TextColor(style.Palette.TextMuted),
+						style.SingleLine(true),
+						style.Ellipsis("…"),
+					)
 				})
 			})
 		if fillWidth {
-			btn.FillWidth()
+			btn.Style(style.Width(style.Fill))
 		} else {
-			btn.Grow(1).MinWidth(0)
+			btn.Style(style.Grow(1), style.MinWidth(0))
 		}
-		if btn.Clicked() {
-			*expanded = !*expanded
-		}
+		btn.OnClick(func() {
+			expanded.Set(!expanded.Peek())
+		})
 	}
 	if len(actions) == 0 {
 		renderToggle(true)
 		return
 	}
-	// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key(key+"-row").Style(style.Width(style.Fill), style.Gap(t.Space(0.5)), style.Align(style.Center)).Children(func() {
+	ui.Row().Key(key+"-row").Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.5)) }),
+	).Children(func() {
 		renderToggle(false)
 		for _, act := range actions {
 			action := act
-			actionBtn := uikit.Button(c.Key(action.key), "", uikit.ButtonGhost).
-				Size(22, 22).Padding(0).Center().Radius(4).
+			uikit.Button("", uikit.ButtonGhost).
+				Key(action.key).
+				Style(style.Width(22), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
 				Label(action.label).
 				Tooltip(action.label).
 				Disabled(action.disabled).
 				Children(func() {
-					uikit.Icon(action.icon).Size(12, 12).TextColor(style.Palette.TextMuted)
+					uikit.Icon(action.icon).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+				}).
+				OnClick(func() {
+					if action.onAction != nil {
+						action.onAction()
+					}
 				})
-			if actionBtn.Clicked() && action.onAction != nil {
-				action.onAction()
-			}
 		}
 	})
 }
@@ -343,7 +419,8 @@ func (a *App) toggleGraphBookmark(p *ProjectUIState, bm jj.Bookmark) {
 		}
 		p.TrackedGraphBookmarks[name] = term
 	}
-	if p.ActiveView != ViewLog {
+	bumpSignal(&p.RefsRevSig)
+	if p.activeViewValue() != ViewLog {
 		a.setActiveView(p, ViewLog)
 	}
 	a.RefreshLogOnly(p)
@@ -381,17 +458,17 @@ func isPrimaryBookmark(name string) bool {
 
 func (a *App) renderWorkspaceRow(p *ProjectUIState, ws jj.Workspace) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): c.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-	services := c.Services()
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	isSelectedTarget := ws.TargetCommitID != "" && ws.TargetCommitID == p.SelectedCommitID
 	variant := uikit.ButtonGhost
 	if isSelectedTarget {
 		variant = uikit.ButtonSecondary
 	}
-	iconClr := a.theme.Workspace
-	if ws.Current {
-		iconClr = a.theme.WorkingCopy
+	iconClr := func() style.Color {
+		if ws.Current {
+			return a.currentTheme().WorkingCopy
+		}
+		return a.currentTheme().Workspace
 	}
 	tooltip := ws.Name
 	if ws.Root != "" {
@@ -401,46 +478,64 @@ func (a *App) renderWorkspaceRow(p *ProjectUIState, ws jj.Workspace) {
 		tooltip += "\n" + summary
 	}
 
-	// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("ref-ws-row-"+ws.Name).Style(style.Width(style.Fill), style.Gap(t.Space(0.5)), style.Align(style.Center)).Children(func() {
-		// 1. 渲染工作区主行按钮与点击跳转。
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		row := uikit.Button(c.Key("ref-ws-"+ws.Name), "", variant).
-			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).Tooltip(tooltip).
+	ui.Row().Key("ref-ws-row-"+ws.Name).Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.5)) }),
+	).Children(func() {
+		row := uikit.Button("", variant).
+			Key("ref-ws-"+ws.Name).
+			Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Padding(t.Space(0.75), t.Space(1.5))
+				}),
+			).
+			Tooltip(tooltip).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(0.25)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Style(style.Width(style.Fill), style.Gap(t.Space(0.25))).Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-						uikit.Icon(icons.Layers()).Size(12, 12).TextColor(iconClr)
-						nameEl := uikit.Text(ws.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.25)) }),
+				).Children(func() {
+					ui.Row().Style(
+						style.Width(style.Fill),
+						style.Align(style.Center),
+						style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+					).Children(func() {
+						uikit.Icon(icons.Layers()).Style(style.Width(12), style.Height(12), style.TextColor(iconClr))
+						nameAttrs := []style.Attr{style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)}
 						if ws.Current {
-							nameEl.Bold()
-							uikit.Badge(c.Key("ref-ws-cur-"+ws.Name), a.tr.T("refs.workspace_current"), uikit.BadgeOptions{
+							nameAttrs = append(nameAttrs, style.FontWeight(style.Bold))
+						}
+						uikit.Text(ws.Name).Style(nameAttrs...)
+						if ws.Current {
+							uikit.Badge(a.tr.T("refs.workspace_current"), uikit.BadgeOptions{
 								Tone: uikit.BadgeAccent,
-							})
+							}).Key("ref-ws-cur-" + ws.Name)
 						}
 						if shortID := ws.ShortChangeID(); shortID != "" {
-							uikit.Text(shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+							uikit.Text(shortID).Style(style.Font(mono), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 						}
 					})
 					if ws.Root != "" {
-						uikit.Text(ws.Root).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…").FillWidth()
+						uikit.Text(ws.Root).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill))
 					}
 				})
+			}).
+			OnClick(func() {
+				if ws.TargetCommitID != "" {
+					a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
+				}
 			})
-		if row.Clicked() && ws.TargetCommitID != "" {
-			a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
-		}
-		// 2. 绑定工作区右键菜单。
-		a.attachWorkspaceContextMenu(services, row, p, ws)
-		// 3. 渲染打开标签页与删除工作区快捷按钮。
+		a.attachWorkspaceContextMenu(row, p, ws)
 		a.renderWorkspaceRowActions(p, ws)
 	})
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element, p *ProjectUIState, ws jj.Workspace) {
+func (a *App) attachWorkspaceContextMenu(target ui.Element, p *ProjectUIState, ws jj.Workspace) {
+	c := ui.Current()
 	target.ContextMenu(func(m *ui.Menu) {
 		m.Item(a.tr.T("refs.workspace_jump")).Disabled(ws.TargetCommitID == "").OnClick(func() {
 			a.jumpToCommit(p, ws.TargetCommitID, "working_copies()")
@@ -453,7 +548,7 @@ func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element
 		if ws.Root != "" {
 			m.Separator()
 			m.Item(a.tr.T("refs.workspace_copy_path")).OnClick(func() {
-				services.WriteClipboard(ws.Root)
+				c.WriteClipboard(ws.Root)
 				a.pushToast(uikit.ToastSuccess, a.tr.T("toast.copied"))
 			})
 		}
@@ -464,7 +559,7 @@ func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element
 		case ws.Current:
 			m.Item(a.tr.T("refs.workspace_delete_current_hint")).Disabled(true)
 		default:
-			m.Item(a.tr.T("refs.workspace_delete")).Disabled(p.Loading).OnClick(func() {
+			m.Item(a.tr.T("refs.workspace_delete")).Disabled(p.isLoadingValue()).OnClick(func() {
 				a.promptWorkspaceDelete(p, ws)
 			})
 		}
@@ -472,32 +567,33 @@ func (a *App) attachWorkspaceContextMenu(services ui.Services, target ui.Element
 }
 
 func (a *App) renderWorkspaceRowActions(p *ProjectUIState, ws jj.Workspace) {
-	c := ui.Current()
+	iconBtnStyle := style.Of(style.Width(22), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4))
 	if !ws.Current && ws.Root != "" {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		openBtn := uikit.Button(c.Key("ref-ws-open-"+ws.Name), "", uikit.ButtonGhost).
-			Size(22, 22).Padding(0).Center().Radius(4).
+		uikit.Button("", uikit.ButtonGhost).
+			Key("ref-ws-open-"+ws.Name).
+			Style(iconBtnStyle).
 			Label(a.tr.T("refs.workspace_open_tab") + " " + ws.Name).
 			Tooltip(a.tr.T("refs.workspace_open_tab")).
 			Children(func() {
-				uikit.Icon(icons.ExternalLink()).Size(12, 12).TextColor(style.Palette.TextMuted)
+				uikit.Icon(icons.ExternalLink()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(func() {
+				a.OpenDirectory(ws.Root)
 			})
-		if openBtn.Clicked() {
-			a.OpenDirectory(ws.Root)
-		}
 	}
 	if canDeleteWorkspace(ws) {
-		delBtn := uikit.Button(c.Key("ref-ws-del-"+ws.Name), "", uikit.ButtonGhost).
-			Size(22, 22).Padding(0).Center().Radius(4).
+		uikit.Button("", uikit.ButtonGhost).
+			Key("ref-ws-del-"+ws.Name).
+			Style(iconBtnStyle).
 			Label(a.tr.T("refs.workspace_delete") + " " + ws.Name).
 			Tooltip(a.tr.T("refs.workspace_delete")).
-			Disabled(p.Loading).
+			Disabled(p.isLoadingValue).
 			Children(func() {
-				uikit.Icon(icons.Trash()).Size(12, 12).TextColor(style.Palette.Danger)
+				uikit.Icon(icons.Trash()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Danger))
+			}).
+			OnClick(func() {
+				a.promptWorkspaceDelete(p, ws)
 			})
-		if delBtn.Clicked() {
-			a.promptWorkspaceDelete(p, ws)
-		}
 	}
 }
 
@@ -519,7 +615,6 @@ func filterWorkspaces(items []jj.Workspace, query string) []jj.Workspace {
 
 func (a *App) renderBookmarkTree(p *ProjectUIState, prefix string, node *bookmarkTree, depth int, filtering bool) {
 	c := ui.Current()
-	t := c.Theme()
 	if depth == 0 {
 		for _, name := range [...]string{"main", "master"} {
 			for _, bm := range node.leaves {
@@ -534,41 +629,54 @@ func (a *App) renderBookmarkTree(p *ProjectUIState, prefix string, node *bookmar
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, name := range names {
 		key := prefix + name + "/"
 		collapsed := !filtering && p.CollapsedBookmarkFolders[key]
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		button := uikit.Button(c.Key("bookmark-folder-"+key), "", uikit.ButtonGhost).
-			FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Label(name).Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-				if depth > 0 {
-					// TODO(mygo 1.0): .Width(float32(depth) * t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(float32(depth)*t.Space(3)), style.NoShrink(true))
+		uikit.Button("", uikit.ButtonGhost).
+			Key("bookmark-folder-"+key).
+			Style(
+				style.Width(style.Fill),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Padding(t.Space(0.5), t.Space(1.5))
+				}),
+			).
+			Label(name).
+			Children(func() {
+				ui.Row().Style(
+					style.Width(style.Fill),
+					style.Align(style.Center),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
+					if depth > 0 {
+						ui.Box().Style(
+							style.NoShrink(true),
+							style.Width(func() float32 { return float32(depth) * c.Theme().Space(3) }),
+						)
+					}
+					chevron := icons.ChevronDown()
+					if collapsed {
+						chevron = icons.ChevronRight()
+					}
+					uikit.Icon(chevron).Style(style.Width(12), style.Height(12))
+					uikit.Icon(icons.Folder()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.TextMuted))
+					uikit.Text(name).Style(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+				})
+			}).
+			OnClick(func() {
+				if filtering {
+					return
 				}
-				chevron := icons.ChevronDown()
+				if p.CollapsedBookmarkFolders == nil {
+					p.CollapsedBookmarkFolders = make(map[string]bool)
+				}
 				if collapsed {
-					chevron = icons.ChevronRight()
+					delete(p.CollapsedBookmarkFolders, key)
+				} else {
+					p.CollapsedBookmarkFolders[key] = true
 				}
-				uikit.Icon(chevron).Size(12, 12)
-				uikit.Icon(icons.Folder()).Size(13, 13).TextColor(style.Palette.TextMuted)
-				uikit.Text(name).SingleLine().Ellipsis("…").MinWidth(0)
+				bumpSignal(&p.RefsRevSig)
 			})
-		})
-		button.OnClick(func() {
-			if filtering {
-				return
-			}
-			if p.CollapsedBookmarkFolders == nil {
-				p.CollapsedBookmarkFolders = make(map[string]bool)
-			}
-			if collapsed {
-				delete(p.CollapsedBookmarkFolders, key)
-			} else {
-				p.CollapsedBookmarkFolders[key] = true
-			}
-		})
 		if !collapsed {
 			a.renderBookmarkTree(p, key, node.folders[name], depth+1, filtering)
 		}
@@ -587,28 +695,42 @@ func (a *App) renderBookmarkTree(p *ProjectUIState, prefix string, node *bookmar
 
 func (a *App) renderBookmarkRow(p *ProjectUIState, bm jj.Bookmark, label string, depth int) {
 	c := ui.Current()
-	t := c.Theme()
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	_, selected := p.TrackedGraphBookmarks[bm.FullName()]
 	variant := uikit.ButtonGhost
 	if selected {
 		variant = uikit.ButtonSecondary
 	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	row := uikit.Button(c.Key("ref-bm-"+bm.FullName()), "", variant).
-		FillWidth().Padding(t.Space(0.5), t.Space(1.5)).Tooltip(bm.FullName()).
+	row := uikit.Button("", variant).
+		Key("ref-bm-"+bm.FullName()).
+		Style(
+			style.Width(style.Fill),
+			style.Dynamic(func() style.Attr {
+				t := c.Theme()
+				return style.Padding(t.Space(0.5), t.Space(1.5))
+			}),
+		).
+		Tooltip(bm.FullName()).
 		Children(func() {
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(
+				style.Width(style.Fill),
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+			).Children(func() {
 				if depth > 0 {
-					// TODO(mygo 1.0): .Width(float32(depth) * t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(float32(depth)*t.Space(3)), style.NoShrink(true))
+					ui.Box().Style(
+						style.NoShrink(true),
+						style.Width(func() float32 { return float32(depth) * c.Theme().Space(3) }),
+					)
 				}
-				clr := a.theme.Bookmark
-				if bm.IsRemote() {
-					clr = a.theme.RemoteBookmark
+				clr := func() style.Color {
+					if bm.IsRemote() {
+						return a.currentTheme().RemoteBookmark
+					}
+					return a.currentTheme().Bookmark
 				}
-				uikit.Icon(icons.Bookmark()).Size(12, 12).TextColor(clr)
-				uikit.Text(label).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				uikit.Icon(icons.Bookmark()).Style(style.Width(12), style.Height(12), style.TextColor(clr))
+				uikit.Text(label).Style(style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 				if !bm.Present {
 					if bm.IsRemote() {
 						uikit.Badge(a.tr.T("refs.remote_not_created"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
@@ -619,16 +741,16 @@ func (a *App) renderBookmarkRow(p *ProjectUIState, bm jj.Bookmark, label string,
 					uikit.Badge(a.tr.T("badge.conflict"), uikit.BadgeOptions{Tone: uikit.BadgeDanger})
 				} else if bm.IsRemote() {
 					if bm.Tracked {
-						uikit.Icon(icons.Check()).Size(11, 11).TextColor(a.theme.Bookmark)
+						uikit.Icon(icons.Check()).Style(style.Width(11), style.Height(11), style.TextColor(func() style.Color { return a.currentTheme().Bookmark }))
 					}
 				} else if bm.ShortChangeID() != "" {
-					uikit.Text(bm.ShortChangeID()).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+					uikit.Text(bm.ShortChangeID()).Style(style.Font(mono), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 				}
 			})
+		}).
+		OnClick(func() {
+			a.toggleGraphBookmark(p, bm)
 		})
-	if row.Clicked() {
-		a.toggleGraphBookmark(p, bm)
-	}
 	a.attachBookmarkContextMenu(row, p, bm)
 }
 
@@ -805,43 +927,58 @@ func (a *App) tagRowTooltip(m mergedTag) string {
 
 func (a *App) renderMergedTagRow(p *ProjectUIState, m mergedTag) {
 	c := ui.Current()
-	t := c.Theme()
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	isSelectedTarget := m.matchesTargetCommit(p.SelectedCommitID)
 	variant := uikit.ButtonGhost
 	if isSelectedTarget {
 		variant = uikit.ButtonSecondary
 	}
-	iconClr := a.theme.Tag
-	if m.locationKind() == tagLocationRemoteOnly && !m.isLocalDeleted() {
-		iconClr = a.theme.RemoteBookmark
+	iconClr := func() style.Color {
+		if m.locationKind() == tagLocationRemoteOnly && !m.isLocalDeleted() {
+			return a.currentTheme().RemoteBookmark
+		}
+		return a.currentTheme().Tag
 	}
-	// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("ref-tag-row-"+m.Name).Style(style.Width(style.Fill), style.Gap(t.Space(0.5)), style.Align(style.Center)).Children(func() {
-		// 1. 渲染标签主行与状态徽章（冲突、已删、同步范围与远端名）。
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		row := uikit.Button(c.Key("ref-tag-"+m.Name), "", variant).
-			Grow(1).MinWidth(0).Padding(t.Space(0.75), t.Space(1.5)).
+	ui.Row().Key("ref-tag-row-"+m.Name).Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.5)) }),
+	).Children(func() {
+		row := uikit.Button("", variant).
+			Key("ref-tag-"+m.Name).
+			Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Padding(t.Space(0.75), t.Space(1.5))
+				}),
+			).
 			Tooltip(a.tagRowTooltip(m)).
 			Children(func() {
-				// TODO(mygo 1.0): .Gap(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Column().Style(style.Width(style.Fill), style.Gap(t.Space(0.5))).Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-						uikit.Icon(icons.Tag()).Size(12, 12).TextColor(iconClr)
-						uikit.Text(m.Name).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				ui.Column().Style(
+					style.Width(style.Fill),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(0.5)) }),
+				).Children(func() {
+					ui.Row().Style(
+						style.Width(style.Fill),
+						style.Align(style.Center),
+						style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+					).Children(func() {
+						uikit.Icon(icons.Tag()).Style(style.Width(12), style.Height(12), style.TextColor(iconClr))
+						uikit.Text(m.Name).Style(style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 						if shortID := m.primaryShortChangeID(); shortID != "" {
-							uikit.Text(shortID).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+							uikit.Text(shortID).Style(style.Font(mono), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 						}
 					})
 					a.renderMergedTagBadges(m)
 				})
+			}).
+			OnClick(func() {
+				if target := m.primaryTargetCommitID(); target != "" {
+					a.jumpToCommit(p, target, "tags()")
+				}
 			})
-		if row.Clicked() {
-			if target := m.primaryTargetCommitID(); target != "" {
-				a.jumpToCommit(p, target, "tags()")
-			}
-		}
-		// 2. 绑定右键菜单并渲染推送/删除快捷按钮。
 		a.attachMergedTagContextMenu(row, p, m)
 		a.renderMergedTagActions(p, m)
 	})
@@ -849,49 +986,50 @@ func (a *App) renderMergedTagRow(p *ProjectUIState, m mergedTag) {
 
 func (a *App) renderMergedTagBadges(m mergedTag) {
 	c := ui.Current()
-	t := c.Theme()
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(style.Width(style.Fill), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
+	ui.Row().Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+	).Children(func() {
 		if m.hasConflict() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Badge(c.Key("ref-tag-conflict-"+m.Name), a.tr.T("badge.conflict"), uikit.BadgeOptions{
+			uikit.Badge(a.tr.T("badge.conflict"), uikit.BadgeOptions{
 				Tone: uikit.BadgeDanger,
-			})
+			}).Key("ref-tag-conflict-" + m.Name)
 		}
 		if m.isLocalDeleted() {
-			uikit.Badge(c.Key("ref-tag-deleted-"+m.Name), a.tr.T("refs.deleted_local"), uikit.BadgeOptions{
+			uikit.Badge(a.tr.T("refs.deleted_local"), uikit.BadgeOptions{
 				Tone: uikit.BadgeWarning,
-			})
+			}).Key("ref-tag-deleted-" + m.Name)
 			if len(m.Remotes) > 0 {
-				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
+				uikit.Badge(a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
 					Tone: uikit.BadgeAccent,
 					Icon: icons.Cloud(),
-				})
+				}).Key("ref-tag-scope-" + m.Name)
 			}
 		} else {
 			switch m.locationKind() {
 			case tagLocationBoth:
 				if m.isSyncedWithRemotes() {
-					uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
+					uikit.Badge(a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
 						Tone: uikit.BadgeSuccess,
 						Icon: icons.CloudCheck(),
-					})
+					}).Key("ref-tag-scope-" + m.Name)
 				} else {
-					uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
+					uikit.Badge(a.tr.T("refs.tag_scope_both"), uikit.BadgeOptions{
 						Tone: uikit.BadgeWarning,
 						Icon: icons.CloudAlert(),
-					})
+					}).Key("ref-tag-scope-" + m.Name)
 				}
 			case tagLocationRemoteOnly:
-				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
+				uikit.Badge(a.tr.T("refs.tag_scope_remote"), uikit.BadgeOptions{
 					Tone: uikit.BadgeAccent,
 					Icon: icons.Cloud(),
-				})
+				}).Key("ref-tag-scope-" + m.Name)
 			default:
-				uikit.Badge(c.Key("ref-tag-scope-"+m.Name), a.tr.T("refs.tag_scope_local"), uikit.BadgeOptions{
+				uikit.Badge(a.tr.T("refs.tag_scope_local"), uikit.BadgeOptions{
 					Tone: uikit.BadgeNeutral,
 					Icon: icons.Laptop(),
-				})
+				}).Key("ref-tag-scope-" + m.Name)
 			}
 		}
 		if len(m.Remotes) > 0 {
@@ -901,58 +1039,59 @@ func (a *App) renderMergedTagBadges(m mergedTag) {
 				remotesText += " · " + a.tr.T("refs.tag_unsynced")
 				remotesClr = style.Palette.Warning
 			}
-			uikit.Text(remotesText).FontSize(11).TextColor(remotesClr).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+			uikit.Text(remotesText).Style(style.FontSize(11), style.TextColor(remotesClr), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 		}
 	})
 }
 
 func (a *App) renderMergedTagActions(p *ProjectUIState, m mergedTag) {
-	c := ui.Current()
+	iconBtnStyle := style.Of(style.Width(22), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4))
 	if m.Local != nil {
 		tagName := m.Name
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		pushBtn := uikit.Button(c.Key("ref-tag-push-"+tagName), "", uikit.ButtonGhost).
-			Size(22, 22).Padding(0).Center().Radius(4).
+		uikit.Button("", uikit.ButtonGhost).
+			Key("ref-tag-push-"+tagName).
+			Style(iconBtnStyle).
 			Label(a.tr.T("refs.tag_push") + " " + tagName).
 			Tooltip(a.tr.T("refs.tag_push")).
-			Disabled(p.Loading || len(p.Remotes) == 0).
+			Disabled(func() bool { return p.isLoadingValue() || len(p.Remotes) == 0 }).
 			Children(func() {
-				uikit.Icon(icons.CloudUpload()).Size(12, 12).TextColor(style.Palette.TextMuted)
+				uikit.Icon(icons.CloudUpload()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
+			}).
+			OnClick(func() {
+				a.openPushTagDialog(p, tagName)
 			})
-		if pushBtn.Clicked() {
-			a.openPushTagDialog(p, tagName)
-		}
 	}
 
 	if m.hasLocalPresent() {
 		tagName := m.Name
-		delBtn := uikit.Button(c.Key("ref-tag-del-"+tagName), "", uikit.ButtonGhost).
-			Size(22, 22).Padding(0).Center().Radius(4).
+		uikit.Button("", uikit.ButtonGhost).
+			Key("ref-tag-del-"+tagName).
+			Style(iconBtnStyle).
 			Label(a.tr.T("refs.tag_delete") + " " + tagName).
 			Tooltip(a.tr.T("refs.tag_delete")).
-			Disabled(p.Loading).
+			Disabled(p.isLoadingValue).
 			Children(func() {
-				uikit.Icon(icons.Trash()).Size(12, 12).TextColor(style.Palette.Danger)
+				uikit.Icon(icons.Trash()).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.Danger))
+			}).
+			OnClick(func() {
+				a.promptTagDelete(p, tagName)
 			})
-		if delBtn.Clicked() {
-			a.promptTagDelete(p, tagName)
-		}
 	}
 }
 
 func (a *App) attachMergedTagContextMenu(target ui.Element, p *ProjectUIState, m mergedTag) {
 	target.ContextMenu(func(mMenu *ui.Menu) {
 		targetCommitID := m.primaryTargetCommitID()
-		mMenu.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || targetCommitID == "").OnClick(func() {
+		mMenu.Item(a.tr.T("refs.new_here")).Disabled(p.isLoadingValue() || targetCommitID == "").OnClick(func() {
 			a.execNew(p, targetCommitID)
 		})
 		if m.Local != nil {
-			mMenu.Item(a.tr.T("refs.tag_push")).Disabled(p.Loading || len(p.Remotes) == 0).OnClick(func() {
+			mMenu.Item(a.tr.T("refs.tag_push")).Disabled(p.isLoadingValue() || len(p.Remotes) == 0).OnClick(func() {
 				a.openPushTagDialog(p, m.Name)
 			})
 			if m.Local.Present {
 				mMenu.Separator()
-				mMenu.Item(a.tr.T("refs.tag_delete")).Disabled(p.Loading).OnClick(func() {
+				mMenu.Item(a.tr.T("refs.tag_delete")).Disabled(p.isLoadingValue()).OnClick(func() {
 					a.promptTagDelete(p, m.Name)
 				})
 			}
@@ -960,12 +1099,13 @@ func (a *App) attachMergedTagContextMenu(target ui.Element, p *ProjectUIState, m
 		if len(m.Remotes) > 0 {
 			mMenu.Separator()
 			for _, rm := range m.Remotes {
+				rm := rm
 				if rm.Tracked {
-					mMenu.Item(a.tr.Tf("refs.tag_untrack_remote", rm.Remote)).Disabled(p.Loading).OnClick(func() {
+					mMenu.Item(a.tr.Tf("refs.tag_untrack_remote", rm.Remote)).Disabled(p.isLoadingValue()).OnClick(func() {
 						a.execTagUntrack(p, rm.Name, rm.Remote)
 					})
 				} else {
-					mMenu.Item(a.tr.Tf("refs.tag_track_remote", rm.Remote)).Disabled(p.Loading).OnClick(func() {
+					mMenu.Item(a.tr.Tf("refs.tag_track_remote", rm.Remote)).Disabled(p.isLoadingValue()).OnClick(func() {
 						a.execTagTrack(p, rm.Name, rm.Remote)
 					})
 				}
@@ -976,18 +1116,18 @@ func (a *App) attachMergedTagContextMenu(target ui.Element, p *ProjectUIState, m
 
 func (a *App) attachBookmarkContextMenu(target ui.Element, p *ProjectUIState, bm jj.Bookmark) {
 	target.ContextMenu(func(m *ui.Menu) {
-		m.Item(a.tr.T("refs.switch_title")).Disabled(p.Loading || !bm.Present).OnClick(func() {
+		m.Item(a.tr.T("refs.switch_title")).Disabled(p.isLoadingValue() || !bm.Present).OnClick(func() {
 			a.execBookmarkSwitch(p, bm)
 		})
-		m.Item(a.tr.T("refs.new_here")).Disabled(p.Loading || !bm.Present).OnClick(func() {
+		m.Item(a.tr.T("refs.new_here")).Disabled(p.isLoadingValue() || !bm.Present).OnClick(func() {
 			a.execNew(p, bm.FullName())
 		})
 		if !bm.IsRemote() {
-			m.Item(a.tr.T("refs.edit_here")).Disabled(p.Loading || !bm.Present || bm.TargetCommitID == "").OnClick(func() {
+			m.Item(a.tr.T("refs.edit_here")).Disabled(p.isLoadingValue() || !bm.Present || bm.TargetCommitID == "").OnClick(func() {
 				a.execEdit(p, bm.TargetCommitID)
 			})
 		}
-		m.Item(a.tr.T("refs.workspace_from_bookmark")).Disabled(p.Loading || !bm.Present).OnClick(func() {
+		m.Item(a.tr.T("refs.workspace_from_bookmark")).Disabled(p.isLoadingValue() || !bm.Present).OnClick(func() {
 			target := bm.TargetCommitID
 			if target == "" {
 				target = bm.FullName()
@@ -1005,32 +1145,32 @@ func (a *App) attachBookmarkContextMenu(target ui.Element, p *ProjectUIState, bm
 
 		m.Separator()
 		if !bm.IsRemote() {
-			m.Item(a.tr.T("refs.set_selected")).Disabled(p.Loading || p.SelectedCommitID == "").OnClick(func() {
+			m.Item(a.tr.T("refs.set_selected")).Disabled(p.isLoadingValue() || p.SelectedCommitID == "").OnClick(func() {
 				a.openBookmarkSetDialog(p, bm.Name, p.SelectedCommitID)
 			})
-			m.Item(a.tr.T("refs.advance")).Disabled(p.Loading || p.SelectedCommitID == "").OnClick(func() {
+			m.Item(a.tr.T("refs.advance")).Disabled(p.isLoadingValue() || p.SelectedCommitID == "").OnClick(func() {
 				a.execBookmarkAdvance(p, []string{bm.Name}, p.SelectedCommitID)
 			})
-			m.Item(a.tr.T("refs.rename")).Disabled(p.Loading).OnClick(func() {
+			m.Item(a.tr.T("refs.rename")).Disabled(p.isLoadingValue()).OnClick(func() {
 				a.openBookmarkRenameDialog(p, bm.Name)
 			})
-			m.Item(a.tr.T("refs.push_bookmark")).Disabled(p.Loading).OnClick(func() {
+			m.Item(a.tr.T("refs.push_bookmark")).Disabled(p.isLoadingValue()).OnClick(func() {
 				a.openPushDialog(p, bm.Name)
 			})
 			m.Separator()
-			m.Item(a.tr.T("refs.forget")).Disabled(p.Loading).OnClick(func() {
+			m.Item(a.tr.T("refs.forget")).Disabled(p.isLoadingValue()).OnClick(func() {
 				a.promptBookmarkForget(p, bm)
 			})
-			m.Item(a.tr.T("refs.delete")).Disabled(p.Loading).OnClick(func() {
+			m.Item(a.tr.T("refs.delete")).Disabled(p.isLoadingValue()).OnClick(func() {
 				a.promptBookmarkDelete(p, bm)
 			})
 		} else {
 			if bm.Tracked {
-				m.Item(a.tr.T("refs.untrack")).Disabled(p.Loading).OnClick(func() {
+				m.Item(a.tr.T("refs.untrack")).Disabled(p.isLoadingValue()).OnClick(func() {
 					a.execBookmarkUntrack(p, bm.Name, bm.Remote)
 				})
 			} else {
-				m.Item(a.tr.T("refs.track")).Disabled(p.Loading).OnClick(func() {
+				m.Item(a.tr.T("refs.track")).Disabled(p.isLoadingValue()).OnClick(func() {
 					a.execBookmarkTrack(p, bm.Name, bm.Remote)
 				})
 			}

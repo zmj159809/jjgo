@@ -31,38 +31,48 @@ type historyQuery struct {
 	filePath string
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type historyDialogState struct {
-	open     bool
-	project  *ProjectUIState
-	query    historyQuery
-	ctx      context.Context
-	cancel   context.CancelFunc
-	loading  bool
-	err      error
-	rows     []jj.EvolutionEntry
-	rowPaths map[string]string
-	limit    int
-	hasMore  bool
-	list     ui.ListState
-	row      int
-	blame    bool
-	base     string
-	detail   *historyDetail
+	open                bool
+	project             *ProjectUIState
+	query               historyQuery
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	loading             bool
+	err                 error
+	rows                []jj.EvolutionEntry
+	rowPaths            map[string]string
+	limit               int
+	hasMore             bool
+	row                 int
+	blame               bool
+	base                string
+	detail              *historyDetail
+	openSig             *ui.Signal[bool]
+	selectedCommitIDSig *ui.Signal[string]
+	baseSig             *ui.Signal[string]
+	revSig              *ui.Signal[uint64]
+	detailRevSig        *ui.Signal[uint64]
 }
 
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
 type historyDetail struct {
-	cancel      context.CancelFunc
-	commitID    string
-	loading     bool
-	err         error
-	patch       jj.DiffResult
-	patches     []editor.FilePatch
-	patchIndex  int
-	diff        editor.DiffState
-	attribution jj.FileAttribution
-	lines       ui.ListState
+	cancel        context.CancelFunc
+	commitID      string
+	loading       bool
+	err           error
+	patch         jj.DiffResult
+	patches       []editor.FilePatch
+	patchIndex    int
+	patchIndexSig *ui.Signal[int]
+	diff          editor.DiffState
+	attribution   jj.FileAttribution
+}
+
+func (s *historyDialogState) ensureSignals() {
+	ensureSignal(&s.openSig, s.open)
+	ensureSignal(&s.selectedCommitIDSig, "")
+	ensureSignal(&s.baseSig, s.base)
+	ensureSignal(&s.revSig, 0)
+	ensureSignal(&s.detailRevSig, 0)
 }
 
 func (a *App) openFileHistory(p *ProjectUIState, commitID, path string, blame bool) {
@@ -76,20 +86,33 @@ func (a *App) openHistoryDialog(p *ProjectUIState, commitID, filePath string, bl
 		return
 	}
 	a.closeHistoryDialog()
+	s := &a.historyDlg
+	s.ensureSignals()
+	openSig, selSig, baseSig, revSig, detailRevSig := s.openSig, s.selectedCommitIDSig, s.baseSig, s.revSig, s.detailRevSig
 	ctx, cancel := context.WithCancel(p.bgContext())
 	query := historyQuery{opID: p.OpID, commitID: commitID, filePath: filePath}
 	a.historyDlg = historyDialogState{
-		open:     true,
-		project:  p,
-		query:    query,
-		ctx:      ctx,
-		cancel:   cancel,
-		loading:  true,
-		limit:    historyLimit,
-		rowPaths: make(map[string]string),
-		row:      -1,
-		blame:    blame,
+		open:                true,
+		project:             p,
+		query:               query,
+		ctx:                 ctx,
+		cancel:              cancel,
+		loading:             true,
+		limit:               historyLimit,
+		rowPaths:            make(map[string]string),
+		row:                 -1,
+		blame:               blame,
+		openSig:             openSig,
+		selectedCommitIDSig: selSig,
+		baseSig:             baseSig,
+		revSig:              revSig,
+		detailRevSig:        detailRevSig,
 	}
+	selSig.Set("")
+	baseSig.Set("")
+	revSig.Set(revSig.Peek() + 1)
+	detailRevSig.Set(detailRevSig.Peek() + 1)
+	openSig.Set(true)
 	a.reloadHistoryEntries(true)
 	if blame {
 		a.loadHistoryDetail()
@@ -116,6 +139,7 @@ func (a *App) reloadHistoryEntries(initial bool) {
 	}
 	s.loading = true
 	s.err = nil
+	bumpSignal(&s.revSig)
 	client := p.Project.Client
 	a.goBG(func() {
 		var rows []jj.EvolutionEntry
@@ -149,12 +173,19 @@ func (a *App) reloadHistoryEntries(initial bool) {
 			}
 			if initial && state.row < 0 && len(rows) != 0 && !state.blame {
 				state.row = 0
+				state.selectedCommitIDSig.Set(rows[0].CommitID)
 				a.selectHistoryRevision()
 			} else if initial && state.row < 0 && state.detail != nil && state.blame {
 				state.row = slices.IndexFunc(rows, func(row jj.EvolutionEntry) bool {
 					return row.CommitID == state.detail.commitID
 				})
+				if state.row >= 0 {
+					state.selectedCommitIDSig.Set(rows[state.row].CommitID)
+				}
+			} else if state.row >= 0 && state.row < len(rows) {
+				state.selectedCommitIDSig.Set(rows[state.row].CommitID)
 			}
+			bumpSignal(&state.revSig)
 		})
 	})
 }
@@ -166,17 +197,34 @@ func (a *App) closeHistoryForProject(p *ProjectUIState) {
 }
 
 func (a *App) closeHistoryDialog() {
-	if a.historyDlg.cancel != nil {
-		a.historyDlg.cancel()
+	s := &a.historyDlg
+	s.ensureSignals()
+	openSig, selSig, baseSig, revSig, detailRevSig := s.openSig, s.selectedCommitIDSig, s.baseSig, s.revSig, s.detailRevSig
+	if s.cancel != nil {
+		s.cancel()
 	}
-	a.historyDlg = historyDialogState{}
+	a.historyDlg = historyDialogState{
+		openSig:             openSig,
+		selectedCommitIDSig: selSig,
+		baseSig:             baseSig,
+		revSig:              revSig,
+		detailRevSig:        detailRevSig,
+	}
+	openSig.Set(false)
+	selSig.Set("")
+	baseSig.Set("")
+	revSig.Set(revSig.Peek() + 1)
+	detailRevSig.Set(detailRevSig.Peek() + 1)
 }
 
 func (a *App) selectHistoryRevision() {
 	s := &a.historyDlg
 	s.base = ""
-	if s.row >= 0 && len(s.rows[s.row].Predecessors) > 0 {
+	if s.row >= 0 && s.row < len(s.rows) && len(s.rows[s.row].Predecessors) > 0 {
 		s.base = s.rows[s.row].Predecessors[0]
+	}
+	if s.baseSig != nil {
+		s.baseSig.Set(s.base)
 	}
 	a.loadHistoryDetail()
 }
@@ -197,12 +245,14 @@ func (a *App) loadHistoryDetail() {
 			query.filePath = hp
 		}
 	}
-	detail := &historyDetail{cancel: cancel, commitID: query.commitID}
+	detail := &historyDetail{cancel: cancel, commitID: query.commitID, patchIndexSig: ui.NewSignal(0)}
 	s.detail = detail
 	if query.filePath == "" && base == "" {
+		bumpSignal(&s.detailRevSig)
 		return
 	}
 	detail.loading = true
+	bumpSignal(&s.detailRevSig)
 	client, limit := p.Project.Client, a.cfg.MaxPreviewBytes
 	a.goBG(func() {
 		var patch jj.DiffResult
@@ -229,6 +279,7 @@ func (a *App) loadHistoryDetail() {
 			if len(patches) != 0 {
 				detail.diff.SetPatch(patches[0])
 			}
+			bumpSignal(&a.historyDlg.detailRevSig)
 		})
 	})
 }
@@ -236,109 +287,171 @@ func (a *App) loadHistoryDetail() {
 func (a *App) renderHistoryDialog() {
 	c := ui.Current()
 	s := &a.historyDlg
-	t := c.Theme()
-	title := a.tr.T("history.evolution")
-	if s.query.filePath != "" {
-		title = a.tr.T("history.file")
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("history-dialog"), &s.open, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Width is an attribute now: put s.Width(…) in the element's Style, given a signal or a function of the state
-		panel.Width(960).Height(610)
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("history-header").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(t.Space(2))).Children(func() {
-			uikit.Text(title).Bold().FontSize(16).Shrink(0)
-			target := s.query.filePath
-			if target == "" {
-				target = historyChangeLabel(s, s.query.commitID)
+	s.ensureSignals()
+	ui.Watch(s.openSig.Get, func(open, prev bool) {
+		s.open = open
+		if prev && !open && s.cancel != nil {
+			a.closeHistoryDialog()
+		}
+	})
+
+	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: a.tr.T("history.evolution")}, func(panel ui.Element) {
+		panel.Key("history-dialog").Style(style.Width(960), style.Height(610))
+		mono := func() string { return a.currentTheme().MonoFont.Family }
+
+		title := func() string {
+			_ = s.revSig.Get()
+			if s.query.filePath != "" {
+				return a.tr.T("history.file")
 			}
-			uikit.Text(target).Font(a.theme.MonoFont.Family).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			uikit.Button(c.Key("history-close"), a.tr.T("dialog.close"), uikit.ButtonSecondary).OnClick(func() {
-				a.closeHistoryDialog()
-			})
+			return a.tr.T("history.evolution")
+		}
+		panel.Label(title)
+		ui.Row().Key("history-header").Style(
+			style.Width(style.Fill),
+			style.Align(style.Center),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(16), style.NoShrink(true))
+			uikit.Text(func() string {
+				_ = s.revSig.Get()
+				if s.query.filePath != "" {
+					return s.query.filePath
+				}
+				return historyChangeLabel(s, s.query.commitID)
+			}).Style(style.Font(mono), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+			uikit.Button(a.tr.T("dialog.close"), uikit.ButtonSecondary).Key("history-close").OnClick(a.closeHistoryDialog)
 		})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("history-body").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0), style.Gap(t.Space(2))).Children(func() {
-			ui.Column().Key("history-entries").Style(style.Width(280), style.MinHeight(0), style.Height(style.Fill), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius), style.Overflow(style.Clip)).Children(func() {
+
+		ui.Row().Key("history-body").Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.MinHeight(0),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			ui.Column().Key("history-entries").Style(
+				style.Width(280),
+				style.MinHeight(0),
+				style.Height(style.Fill),
+				style.Background(style.Palette.Surface),
+				style.BorderWidth(1),
+				style.BorderColor(style.Palette.Border),
+				style.Overflow(style.Clip),
+				style.Dynamic(func() style.Attr { return style.Radius(c.Theme().Radius) }),
+			).Children(func() {
 				a.renderHistoryEntries(s)
 			})
-			// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Column().Key("history-detail").Style(style.Grow(1), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Gap(t.Space(1)), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(t.Radius), style.Overflow(style.Clip)).Children(func() {
+			ui.Column().Key("history-detail").Style(
+				style.Grow(1),
+				style.Height(style.Fill),
+				style.MinWidth(0),
+				style.MinHeight(0),
+				style.Background(style.Palette.Surface),
+				style.BorderWidth(1),
+				style.BorderColor(style.Palette.Border),
+				style.Overflow(style.Clip),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Of(style.Gap(t.Space(1)), style.Radius(t.Radius))
+				}),
+			).Children(func() {
 				a.renderHistoryDetail(s)
 			})
 		})
 	})
-	if !s.open && s.cancel != nil {
-		a.closeHistoryDialog()
-	}
 }
 
 func (a *App) renderHistoryEntries(s *historyDialogState) {
 	c := ui.Current()
-	t := c.Theme()
-	switch {
-	case s.loading:
-		uikit.Text(a.tr.T("status.loading")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-		return
-	case s.err != nil:
-		uikit.Text(s.err.Error()).TextColor(style.Palette.Danger).Padding(t.Space(2))
-		return
-	case len(s.rows) == 0:
-		uikit.Text(a.tr.T("history.none")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-		return
-	}
-	count := len(s.rows)
-	if s.hasMore {
-		uikit.Text(a.tr.Tf("history.limited", count)).TextColor(style.Palette.TextMuted).Padding(t.Space(1), t.Space(2))
-	}
-	s.list.Selected, s.list.RowHeight, s.list.SelectionColor = &s.row, 60, style.Palette.Selection
-	// TODO(mygo 1.0): ui.List takes the items and a key in 1.0, not a *ListState: ui.List(items, func(it T) K { … }, func(it T, r ui.ListRow) { … }); what ListState held are the list's methods (.Select, .SelectMany, .FollowEnd, .RowHeight…)
-	// TODO(mygo 1.0): .Rows is not in 1.0: see docs/ui/migration.md
-	// TODO(mygo 1.0): ItemKey is gone: a collection's key is its second argument (ui.List(items, key, row))
-	list := ui.List(&s.list, count).Key("history-revisions").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).
-		ItemKey(func(i int) any { return s.rows[i].CommitID }).Rows(func(row ui.ListRow) {
-		entry := s.rows[row.Index]
-		summary := entry.Summary()
-		if summary == "" {
-			summary = a.tr.T("log.no_description")
+	mono := func() string { return a.currentTheme().MonoFont.Family }
+
+	ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+		switch {
+		case s.loading:
+			uikit.Text(a.tr.T("status.loading")).Style(
+				style.TextColor(style.Palette.TextMuted),
+				style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) }),
+			)
+			return
+		case s.err != nil:
+			uikit.Text(s.err.Error()).Style(
+				style.TextColor(style.Palette.Danger),
+				style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) }),
+			)
+			return
+		case len(s.rows) == 0:
+			uikit.Text(a.tr.T("history.none")).Style(
+				style.TextColor(style.Palette.TextMuted),
+				style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) }),
+			)
+			return
 		}
-		meta := historyMetadata(entry)
-		if s.query.filePath != "" {
-			if hp := s.rowPaths[entry.CommitID]; hp != "" && hp != s.query.filePath {
-				if meta != "" {
-					meta += " · " + hp
-				} else {
-					meta = hp
+		if s.hasMore {
+			uikit.Text(a.tr.Tf("history.limited", len(s.rows))).Style(
+				style.TextColor(style.Palette.TextMuted),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Padding(t.Space(1), t.Space(2))
+				}),
+			)
+		}
+		rows := slices.Clone(s.rows)
+		list := ui.List(rows, func(e jj.EvolutionEntry) string { return e.CommitID }, func(entry jj.EvolutionEntry, _ ui.ListRow) {
+			summary := entry.Summary()
+			if summary == "" {
+				summary = a.tr.T("log.no_description")
+			}
+			meta := historyMetadata(entry)
+			if s.query.filePath != "" {
+				if hp := s.rowPaths[entry.CommitID]; hp != "" && hp != s.query.filePath {
+					if meta != "" {
+						meta += " · " + hp
+					} else {
+						meta = hp
+					}
 				}
 			}
-		}
-		// TODO(mygo 1.0): .Padding(t.Space(0.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(0.3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(style.Width(style.Fill), style.Padding(t.Space(0.5), t.Space(1)), style.Gap(t.Space(0.3))).Children(func() {
-			uikit.Text(summary).Bold().SingleLine().Ellipsis("…").Tooltip(summary)
-			uikit.Text(entry.DisplayChangeID() + "  " + entry.Time).
-				Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
-			uikit.Text(meta).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
-		})
-	})
-	list.OnChange(func() {
-		if s.open && s.row >= 0 && s.row < count {
-			a.selectHistoryRevision()
-		}
-	})
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if s.hasMore {
-		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("history-load-more-wrap").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Justify(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Button(c.Key("history-load-more"), a.tr.Tf("history.load_more", historyLimit), uikit.ButtonOutline).
-				Disabled(s.loading).OnClick(func() {
-				s.limit += historyLimit
-				a.reloadHistoryEntries(false)
+			ui.Column().Style(
+				style.Width(style.Fill),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Of(style.Padding(t.Space(0.5), t.Space(1)), style.Gap(t.Space(0.3)))
+				}),
+			).Children(func() {
+				uikit.Text(summary).Style(style.FontWeight(style.Bold), style.SingleLine(true), style.Ellipsis("…")).Tooltip(summary)
+				uikit.Text(entry.DisplayChangeID()+"  "+entry.Time).Style(style.Font(mono), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				uikit.Text(meta).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"))
 			})
+		}).Select(s.selectedCommitIDSig).RowHeight(60).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		list.Key("history-revisions")
+
+		ui.Watch(s.selectedCommitIDSig.Get, func(cid, _ string) {
+			if !s.open || cid == "" {
+				return
+			}
+			idx := slices.IndexFunc(s.rows, func(e jj.EvolutionEntry) bool { return e.CommitID == cid })
+			if idx >= 0 && idx != s.row {
+				s.row = idx
+				a.selectHistoryRevision()
+			}
 		})
-	}
+
+		if s.hasMore {
+			ui.Row().Key("history-load-more-wrap").Style(
+				style.Width(style.Fill),
+				style.Justify(style.Center),
+				style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(1)) }),
+			).Children(func() {
+				uikit.Button(a.tr.Tf("history.load_more", historyLimit), uikit.ButtonOutline).
+					Key("history-load-more").
+					Disabled(s.loading).
+					OnClick(func() {
+						s.limit += historyLimit
+						a.reloadHistoryEntries(false)
+					})
+			})
+		}
+	})
 }
 
 func historyMetadata(entry jj.EvolutionEntry) string {
@@ -353,56 +466,61 @@ func historyMetadata(entry jj.EvolutionEntry) string {
 
 func (a *App) renderHistoryDetail(s *historyDialogState) {
 	c := ui.Current()
-	t := c.Theme()
-	d := s.detail
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if s.query.filePath != "" && (s.row >= 0 || s.blame) {
-		// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Key("history-file-modes").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-			uikit.Button(c.Key("history-diff-mode"), a.tr.T("history.diff"), uikit.ButtonOutline).
-				Disabled(!s.blame).OnClick(func() { s.blame = false; a.loadHistoryDetail() })
-			uikit.Button(c.Key("history-blame-mode"), a.tr.T("history.blame"), uikit.ButtonOutline).
-				Disabled(s.blame).OnClick(func() { s.blame = true; a.loadHistoryDetail() })
-			if d != nil {
-				uikit.Text(historyChangeLabel(s, d.commitID)).Font(a.theme.MonoFont.Family).TextColor(style.Palette.TextMuted).SingleLine()
-			}
-		})
-	} else if s.row >= 0 && s.row < len(s.rows) && (s.base != "" || len(s.rows) > 1) {
-		a.renderHistoryPredecessor(s)
-	}
-	if d == nil {
-		return
-	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case d.loading:
-		uikit.Text(a.tr.T("status.loading")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	case d.err != nil:
-		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(t.Space(2))).Children(func() {
-			uikit.Text(d.err.Error()).TextColor(style.Palette.Danger)
-		})
-	case s.blame:
-		a.renderHistoryAttribution(d)
-	case s.query.filePath == "" && s.base == "":
-		uikit.Text(a.tr.T("history.first_version")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	case d.patch.Truncated:
-		uikit.Text(a.tr.T("history.too_large")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	case len(d.patches) == 0:
-		uikit.Text(a.tr.T("diff.empty_patch")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	default:
-		a.renderHistoryPatch(d)
-	}
+	mono := func() string { return a.currentTheme().MonoFont.Family }
+
+	ui.DynamicOn(s.detailRevSig.Get, func(_ uint64) {
+		d := s.detail
+		if s.query.filePath != "" && (s.row >= 0 || s.blame) {
+			ui.Row().Key("history-file-modes").Style(
+				style.Width(style.Fill),
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr {
+					pad := c.Theme().Space(1)
+					return style.Of(style.Padding(pad), style.Gap(pad))
+				}),
+			).Children(func() {
+				uikit.Button(a.tr.T("history.diff"), uikit.ButtonOutline).Key("history-diff-mode").
+					Disabled(!s.blame).OnClick(func() { s.blame = false; a.loadHistoryDetail() })
+				uikit.Button(a.tr.T("history.blame"), uikit.ButtonOutline).Key("history-blame-mode").
+					Disabled(s.blame).OnClick(func() { s.blame = true; a.loadHistoryDetail() })
+				if d != nil {
+					uikit.Text(historyChangeLabel(s, d.commitID)).Style(style.Font(mono), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+				}
+			})
+		} else if s.row >= 0 && s.row < len(s.rows) && (s.base != "" || len(s.rows) > 1) {
+			a.renderHistoryPredecessor(s)
+		}
+		if d == nil {
+			return
+		}
+		pad2 := style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) })
+		switch {
+		case d.loading:
+			uikit.Text(a.tr.T("status.loading")).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		case d.err != nil:
+			ui.ScrollView().Style(style.Width(style.Fill), style.Height(style.Fill), pad2).Children(func() {
+				uikit.Text(d.err.Error()).Style(style.TextColor(style.Palette.Danger))
+			})
+		case s.blame:
+			a.renderHistoryAttribution(d)
+		case s.query.filePath == "" && s.base == "":
+			uikit.Text(a.tr.T("history.first_version")).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		case d.patch.Truncated:
+			uikit.Text(a.tr.T("history.too_large")).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		case len(d.patches) == 0:
+			uikit.Text(a.tr.T("diff.empty_patch")).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		default:
+			a.renderHistoryPatch(d)
+		}
+	})
 }
 
 func (a *App) renderHistoryPredecessor(s *historyDialogState) {
 	c := ui.Current()
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	if s.row < 0 || s.row >= len(s.rows) {
 		return
 	}
-	t := c.Theme()
 	cur := s.rows[s.row]
 	seen := make(map[string]bool)
 	var options []string
@@ -421,71 +539,106 @@ func (a *App) renderHistoryPredecessor(s *historyDialogState) {
 	if len(options) == 0 {
 		return
 	}
-	// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("history-predecessor").Style(style.Width(style.Fill), style.Padding(t.Space(1)), style.Gap(t.Space(1)), style.Align(style.Center)).Children(func() {
-		uikit.Text(a.tr.T("history.predecessor")).TextColor(style.Palette.TextMuted)
+	ui.Row().Key("history-predecessor").Style(
+		style.Width(style.Fill),
+		style.Align(style.Center),
+		style.Dynamic(func() style.Attr {
+			pad := c.Theme().Space(1)
+			return style.Of(style.Padding(pad), style.Gap(pad))
+		}),
+	).Children(func() {
+		uikit.Text(a.tr.T("history.predecessor")).Style(style.TextColor(style.Palette.TextMuted))
 		if len(options) == 1 {
 			if s.base == "" {
-				// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-				uikit.Button(c.Key("history-select-single"), historyChangeLabel(s, options[0]), uikit.ButtonOutline).
-					OnClick(func() { s.base = options[0]; a.loadHistoryDetail() })
+				uikit.Button(historyChangeLabel(s, options[0]), uikit.ButtonOutline).Key("history-select-single").
+					OnClick(func() {
+						s.base = options[0]
+						s.baseSig.Set(options[0])
+						a.loadHistoryDetail()
+					})
 				return
 			}
-			uikit.Text(historyChangeLabel(s, s.base)).Font(a.theme.MonoFont.Family)
+			uikit.Text(historyChangeLabel(s, s.base)).Style(style.Font(mono))
 			return
 		}
-		pickerTrigger, picker := uikit.Select(c.Key("history-predecessor-select"), &s.base)
-		triggerLabel := a.tr.T("history.select_target")
-		if s.base != "" {
-			triggerLabel = historyChangeLabel(s, s.base)
-		}
-		pickerTrigger.Children(func() {
-			uikit.Text(triggerLabel).Font(a.theme.MonoFont.Family)
+		pickerTrigger, picker := uikit.Select(s.baseSig)
+		pickerTrigger.Key("history-predecessor-select").Children(func() {
+			uikit.Text(func() string {
+				b := s.baseSig.Get()
+				if b != "" {
+					return historyChangeLabel(s, b)
+				}
+				return a.tr.T("history.select_target")
+			}).Style(style.Font(mono))
 		})
 		picker.Popup(func(_ ui.Element) {
 			for _, candidate := range options {
+				candidate := candidate
 				label := historyChangeLabel(s, candidate)
 				if slices.Contains(cur.Predecessors, candidate) {
 					label += " (" + a.tr.T("history.direct_pred") + ")"
 				}
 				picker.Item(candidate).Children(func() {
-					uikit.Text(label).Font(a.theme.MonoFont.Family)
+					uikit.Text(label).Style(style.Font(mono))
 				})
 			}
 		})
-		pickerTrigger.OnChange(func() { a.loadHistoryDetail() })
+		ui.Watch(s.baseSig.Get, func(b, _ string) {
+			if b != s.base {
+				s.base = b
+				a.loadHistoryDetail()
+			}
+		})
 	})
 }
 
 func (a *App) renderHistoryPatch(d *historyDetail) {
 	c := ui.Current()
-	t := c.Theme()
-	patch := d.patches[d.patchIndex]
+	pad2 := style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) })
+	idxSig := ensureSignal(&d.patchIndexSig, d.patchIndex)
 	if len(d.patches) > 1 {
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		pickerTrigger, picker := uikit.Select(c.Key("history-patch-select"), &d.patchIndex)
-		pickerTrigger.FillWidth().Children(func() {
-			uikit.Text(a.historyPatchLabel(patch)).SingleLine().Ellipsis("…")
+		pickerTrigger, picker := uikit.Select(idxSig)
+		pickerTrigger.Key("history-patch-select").Style(style.Width(style.Fill)).Children(func() {
+			uikit.Text(func() string {
+				idx := idxSig.Get()
+				if idx < 0 || idx >= len(d.patches) {
+					idx = 0
+				}
+				return a.historyPatchLabel(d.patches[idx])
+			}).Style(style.SingleLine(true), style.Ellipsis("…"))
 		})
 		picker.Popup(func(_ ui.Element) {
 			for i, option := range d.patches {
+				i := i
+				option := option
 				picker.Item(i).Children(func() {
-					uikit.Text(a.historyPatchLabel(option)).SingleLine().Ellipsis("…")
+					uikit.Text(a.historyPatchLabel(option)).Style(style.SingleLine(true), style.Ellipsis("…"))
 				})
 			}
 		})
-		pickerTrigger.OnChange(func() { d.diff.SetPatch(d.patches[d.patchIndex]) })
+		ui.Watch(idxSig.Get, func(idx, _ int) {
+			if idx >= 0 && idx < len(d.patches) && idx != d.patchIndex {
+				d.patchIndex = idx
+				d.diff.SetPatch(d.patches[idx])
+				d.diff.Refresh()
+			}
+		})
 	}
-	switch {
-	case patch.Binary:
-		uikit.Text(a.tr.T("diff.binary_notice")).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	case len(patch.Hunks) == 0:
-		uikit.Text(a.historyPatchLabel(patch)).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
-	default:
-		d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, a.theme.Editor, a.theme.MonoFont
-		editor.DiffView(c.Key("history-patch"), &d.diff).Fill().MinHeight(0)
-	}
+	ui.DynamicOn(idxSig.Get, func(idx int) {
+		if idx < 0 || idx >= len(d.patches) {
+			idx = 0
+		}
+		patch := d.patches[idx]
+		switch {
+		case patch.Binary:
+			uikit.Text(a.tr.T("diff.binary_notice")).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		case len(patch.Hunks) == 0:
+			uikit.Text(a.historyPatchLabel(patch)).Style(style.TextColor(style.Palette.TextMuted), pad2)
+		default:
+			d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, a.currentTheme().Editor, a.currentTheme().MonoFont
+			editor.DiffView(&d.diff).Key("history-patch").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		}
+	})
 }
 
 func (a *App) historyPatchLabel(patch editor.FilePatch) string {
@@ -503,7 +656,7 @@ func (a *App) historyPatchLabel(patch editor.FilePatch) string {
 
 func (a *App) renderHistoryAttribution(d *historyDetail) {
 	c := ui.Current()
-	t := c.Theme()
+	mono := func() string { return a.currentTheme().MonoFont.Family }
 	data := d.attribution
 	message := ""
 	switch {
@@ -517,10 +670,12 @@ func (a *App) renderHistoryAttribution(d *historyDetail) {
 		message = "history.no_lines"
 	}
 	if message != "" {
-		uikit.Text(a.tr.T(message)).TextColor(style.Palette.TextMuted).Padding(t.Space(2))
+		uikit.Text(a.tr.T(message)).Style(
+			style.TextColor(style.Palette.TextMuted),
+			style.Dynamic(func() style.Attr { return style.Padding(c.Theme().Space(2)) }),
+		)
 		return
 	}
-	d.lines.RowHeight = 24
 	columns := []ui.TableColumn{
 		{ID: "line", Title: a.tr.T("history.line"), Width: 54, MinWidth: 40},
 		{ID: "change", Title: a.tr.T("log.col.change"), Width: 80, MinWidth: 50},
@@ -528,9 +683,7 @@ func (a *App) renderHistoryAttribution(d *historyDetail) {
 		{ID: "time", Title: a.tr.T("log.col.time"), Width: 118, MinWidth: 80},
 		{ID: "text", Title: a.tr.T("history.content")},
 	}
-	// TODO(mygo 1.0): ui.Table takes the items and a key in 1.0, not a *ListState: ui.Table(items, key, columns, func(it T, col int) { … }); selection is .Select or .SelectMany
-	ui.Table(&d.lines, columns, len(data.Lines), func(row, col int) {
-		line := data.Lines[row]
+	tbl := ui.Table(data.Lines, func(line jj.AttributedLine) int { return line.Line }, columns, func(line jj.AttributedLine, col int) {
 		value := ""
 		switch col {
 		case 0:
@@ -544,7 +697,6 @@ func (a *App) renderHistoryAttribution(d *historyDetail) {
 		case 4:
 			value = line.Text
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if col == 1 && (line.ChangeID != "" || line.CommitID != "") {
 			proj := a.historyDlg.project
 			commitID, changeID := line.CommitID, line.ChangeID
@@ -552,13 +704,13 @@ func (a *App) renderHistoryAttribution(d *historyDetail) {
 				a.closeHistoryDialog()
 				a.jumpToRevisionByID(proj, commitID, changeID)
 			}).Children(func() {
-				uikit.Text(value).Font(a.theme.MonoFont.Family).TextColor(a.theme.SelectedAccent).SingleLine().Ellipsis("…")
+				uikit.Text(value).Style(style.Font(mono), style.TextColor(func() style.Color { return a.currentTheme().SelectedAccent }), style.SingleLine(true), style.Ellipsis("…"))
 			})
 			return
 		}
-		uikit.Text(value).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…").Tooltip(value)
-	}).Key("history-attribution").
-		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0))
+		uikit.Text(value).Style(style.Font(mono), style.SingleLine(true), style.Ellipsis("…")).Tooltip(value)
+	}).RowHeight(24).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0))
+	tbl.Key("history-attribution")
 }
 
 func historyChangeLabel(s *historyDialogState, commitID string) string {

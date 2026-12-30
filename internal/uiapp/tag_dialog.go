@@ -19,6 +19,10 @@ type TagDialogState struct {
 	TargetCommitID string
 	TargetLabel    string
 	AllowMove      bool
+	openSig        *ui.Signal[bool]
+	nameSig        *ui.Signal[string]
+	allowMoveSig   *ui.Signal[bool]
+	revSig         *ui.Signal[uint64]
 }
 
 func (a *App) openTagCreateDialog(p *ProjectUIState, commitID string) {
@@ -26,12 +30,30 @@ func (a *App) openTagCreateDialog(p *ProjectUIState, commitID string) {
 	if p == nil || commitID == "" {
 		return
 	}
+	openSig := ensureSignal(&a.tagDlg.openSig, false)
+	nameSig := ensureSignal(&a.tagDlg.nameSig, "")
+	allowMoveSig := ensureSignal(&a.tagDlg.allowMoveSig, false)
+	revSig := ensureSignal(&a.tagDlg.revSig, 0)
 	a.tagDlg = TagDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		TargetCommitID: commitID,
 		TargetLabel:    p.revisionLabel(commitID),
+		openSig:        openSig,
+		nameSig:        nameSig,
+		allowMoveSig:   allowMoveSig,
+		revSig:         revSig,
 	}
+	nameSig.Set("")
+	allowMoveSig.Set(false)
+	revSig.Set(revSig.Peek() + 1)
+	openSig.Set(true)
+}
+
+func (a *App) closeTagDialog() {
+	openSig := ensureSignal(&a.tagDlg.openSig, false)
+	a.tagDlg.Open = false
+	openSig.Set(false)
 }
 
 func (a *App) promptTagDelete(p *ProjectUIState, tagName string) {
@@ -39,7 +61,7 @@ func (a *App) promptTagDelete(p *ProjectUIState, tagName string) {
 	if p == nil || tagName == "" {
 		return
 	}
-	a.confirmDlg = ConfirmDialogState{
+	a.openConfirmDialog(ConfirmDialogState{
 		Open:           true,
 		ProjectID:      p.ID,
 		Title:          a.tr.T("dialog.tag.delete_title"),
@@ -53,82 +75,112 @@ func (a *App) promptTagDelete(p *ProjectUIState, tagName string) {
 				})
 			}
 		},
-	}
+	})
 }
 
 func (a *App) renderTagDialog() {
 	c := ui.Current()
-	t := c.Theme()
 	title := a.tr.T("dialog.tag.create_title")
+	openSig := ensureSignal(&a.tagDlg.openSig, a.tagDlg.Open)
+	nameSig := ensureSignal(&a.tagDlg.nameSig, a.tagDlg.Name)
+	allowMoveSig := ensureSignal(&a.tagDlg.allowMoveSig, a.tagDlg.AllowMove)
+	revSig := ensureSignal(&a.tagDlg.revSig, 0)
+	ui.Watch(openSig.Get, func(open, _ bool) { a.tagDlg.Open = open })
+	ui.Watch(nameSig.Get, func(v, _ string) { a.tagDlg.Name = v })
+	ui.Watch(allowMoveSig.Get, func(v, _ bool) { a.tagDlg.AllowMove = v })
 
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("tag-dialog"), &a.tagDlg.Open, uikit.DialogOptions{
+	uikit.Dialog(openSig, uikit.DialogOptions{
 		Label: title,
-	}, func(_ ui.Element) {
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Gap(t.Space(2)), s.Align(s.Center)).Children(func() {
-			uikit.Icon(icons.Tag()).Size(16, 16).TextColor(a.theme.Tag)
-			uikit.Text(title).Bold().FontSize(15)
-		})
+	}, func(panel ui.Element) {
+		panel.Key("tag-dialog")
+		ui.DynamicOn(revSig.Get, func(_ uint64) {
+			dlg := a.tagDlg
+			mono := func() string { return a.currentTheme().MonoFont.Family }
+			ui.Row().Style(
+				s.Align(s.Center),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				uikit.Icon(icons.Tag()).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return a.currentTheme().Tag }))
+				uikit.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(15))
+			})
 
-		uikit.Text(a.tr.T("dialog.tag.target_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-		uikit.Text(a.tagDlg.TargetLabel).Font(a.theme.MonoFont.Family).SingleLine().Ellipsis("…")
+			uikit.Text(a.tr.T("dialog.tag.target_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			uikit.Text(dlg.TargetLabel).Style(s.Font(mono), s.SingleLine(true), s.Ellipsis("…"))
 
-		p := a.dialogProject(a.tagDlg.ProjectID, &a.tagDlg.Open)
-		if p == nil {
-			return
-		}
-
-		name := strings.TrimSpace(a.tagDlg.Name)
-		duplicateBlocked := p != nil && name != "" && p.hasLocalTag(name) && !a.tagDlg.AllowMove
-		submit := func() {
-			if p == nil || p.Loading || name == "" || duplicateBlocked {
+			p := a.dialogProjectForOpen(dlg.ProjectID, openSig)
+			if p == nil {
 				return
 			}
-			dlg := a.tagDlg
-			a.tagDlg.Open = false
-			a.runWriteOp(p, "toast.tag_created", func(ctx context.Context, client *jj.Client) error {
-				return client.TagSet(ctx, dlg.Name, dlg.TargetCommitID, dlg.AllowMove)
+
+			duplicateBlocked := func() bool {
+				name := strings.TrimSpace(nameSig.Get())
+				return name != "" && p.hasLocalTag(name) && !allowMoveSig.Get()
+			}
+			submit := func() {
+				name := strings.TrimSpace(nameSig.Peek())
+				allowMove := allowMoveSig.Peek()
+				if p.isLoadingValue() || name == "" || (p.hasLocalTag(name) && !allowMove) {
+					return
+				}
+				targetCommitID := dlg.TargetCommitID
+				a.closeTagDialog()
+				a.runWriteOp(p, "toast.tag_created", func(ctx context.Context, client *jj.Client) error {
+					return client.TagSet(ctx, name, targetCommitID, allowMove)
+				})
+			}
+
+			uikit.Text(a.tr.T("dialog.tag.name_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Column().Key("tag-dlg-name-wrap").Style(s.Width(s.Fill)).Children(func() {
+				uikit.TextInput(nameSig).
+					Placeholder(a.tr.T("dialog.tag.name_placeholder")).
+					OnSubmit(submit).
+					Key("tag-dlg-name").
+					Style(s.Width(s.Fill)).
+					AutoFocus()
 			})
-		}
 
-		uikit.Text(a.tr.T("dialog.tag.name_label")).FontSize(12).TextColor(s.Palette.TextMuted)
-		ui.Column().Key("tag-dlg-name-wrap").Style(s.Width(s.Fill)).Children(func() {
-			inp := uikit.TextBox(c.Key("tag-dlg-name"), &a.tagDlg.Name, uikit.TextBoxOptions{}).
-				Placeholder(a.tr.T("dialog.tag.name_placeholder")).
-				FillWidth().
-				AutoFocus()
-			if inp.Submitted() {
-				submit()
+			ui.Show(duplicateBlocked, func() {
+				uikit.Text(a.tr.T("dialog.tag.exists_hint")).Style(s.FontSize(12), s.TextColor(s.Palette.Warning))
+			})
+
+			uikit.Checkbox(allowMoveSig, a.tr.T("dialog.tag.allow_move")).Key("tag-dlg-allow-move")
+
+			cmdPreview := func() string {
+				previewName := strings.TrimSpace(nameSig.Get())
+				if previewName == "" {
+					previewName = "<name>"
+				}
+				return jj.FormatCommandPreview(jj.TagSetArgs(previewName, dlg.TargetCommitID, allowMoveSig.Get())...)
 			}
-		})
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.BorderWidth(1),
+				s.BorderColor(s.Palette.Border),
+				s.Dynamic(func() s.Attr {
+					t := c.Theme()
+					return s.Of(
+						s.Padding(t.Space(1.5)),
+						s.Background(a.currentTheme().ConsoleBg),
+						s.Radius(t.Radius),
+					)
+				}),
+			).Children(func() {
+				uikit.Text(cmdPreview).Style(s.Font(mono), s.FontSize(12), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+			})
 
-		if duplicateBlocked {
-			uikit.Text(a.tr.T("dialog.tag.exists_hint")).FontSize(12).TextColor(s.Palette.Warning)
-		}
-
-		uikit.Checkbox(c.Key("tag-dlg-allow-move"), &a.tagDlg.AllowMove, a.tr.T("dialog.tag.allow_move"))
-
-		previewName := name
-		if previewName == "" {
-			previewName = "<name>"
-		}
-		cmdPreview := jj.FormatCommandPreview(jj.TagSetArgs(previewName, a.tagDlg.TargetCommitID, a.tagDlg.AllowMove)...)
-		// TODO(mygo 1.0): .Padding(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(a.theme.ConsoleBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Padding(t.Space(1.5)), s.Background(a.theme.ConsoleBg), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(t.Radius)).Children(func() {
-			uikit.Text(cmdPreview).Font(a.theme.MonoFont.Family).FontSize(12).TextColor(a.theme.SelectedAccent)
-		})
-
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Width(s.Fill), s.Justify(s.End), s.Gap(t.Space(2))).Children(func() {
-			if uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).Clicked() {
-				a.tagDlg.Open = false
-			}
-			valid := p != nil && !p.Loading && name != "" && !duplicateBlocked
-			if uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(!valid).Clicked() {
-				submit()
-			}
+			ui.Row().Style(
+				s.Width(s.Fill),
+				s.Justify(s.End),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+			).Children(func() {
+				uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).OnClick(func() {
+					a.closeTagDialog()
+				})
+				disabled := func() bool {
+					return p.isLoadingValue() || strings.TrimSpace(nameSig.Get()) == "" || duplicateBlocked()
+				}
+				uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(disabled).OnClick(submit)
+			})
 		})
 	})
 }

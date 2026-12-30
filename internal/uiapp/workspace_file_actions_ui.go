@@ -9,36 +9,45 @@ import (
 	"jjgo/internal/uikit"
 )
 
-func (a *App) renderWorkspaceAddMenu(m *uikit.Menu, p *ProjectUIState) {
-	if m.Item(a.tr.T("files.action.new_file")).Chosen() {
-		a.promptWorkspaceCreate(p, ".", false)
-	}
-	if m.Item(a.tr.T("files.action.new_folder")).Chosen() {
-		a.promptWorkspaceCreate(p, ".", true)
-	}
+func (s *workspaceFileActions) ensureSignals() {
+	ensureSignal(&s.openSig, s.open)
+	ensureSignal(&s.nameSig, s.name)
+	ensureSignal(&s.revSig, 0)
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (a *App) attachWorkspaceFileMenu(services ui.Services, target ui.Element, p *ProjectUIState, item string, isDir bool) {
+func (a *App) renderWorkspaceAddMenu(m *uikit.Menu, p *ProjectUIState) {
+	m.Item(a.tr.T("files.action.new_file")).OnClick(func() {
+		a.promptWorkspaceCreate(p, ".", false)
+	})
+	m.Item(a.tr.T("files.action.new_folder")).OnClick(func() {
+		a.promptWorkspaceCreate(p, ".", true)
+	})
+}
+
+func (a *App) attachWorkspaceFileMenu(target ui.Element, p *ProjectUIState, item string, isDir bool) {
+	c := ui.Current()
 	target.ContextMenu(func(m *ui.Menu) {
 		s := &p.FileActions
 		locked := s.busy || p.FileTreeLoading
 		if isDir {
-			m.Item(a.tr.T("files.action.new_file")).Disabled(locked || p.Loading).OnClick(func() {
+			m.Item(a.tr.T("files.action.new_file")).Disabled(locked || p.isLoadingValue()).OnClick(func() {
 				a.promptWorkspaceCreate(p, item, false)
 			})
-			m.Item(a.tr.T("files.action.new_folder")).Disabled(locked || p.Loading).OnClick(func() {
+			m.Item(a.tr.T("files.action.new_folder")).Disabled(locked || p.isLoadingValue()).OnClick(func() {
 				a.promptWorkspaceCreate(p, item, true)
 			})
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if item != "." && m.Item(a.tr.T("files.action.copy")).Disabled(locked).Chosen() {
-			s.copied, s.problem = item, ""
+		if item != "." {
+			m.Item(a.tr.T("files.action.copy")).Disabled(locked).OnClick(func() {
+				s.copied, s.problem = item, ""
+				bumpSignal(&s.revSig)
+			})
 		}
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if isDir && m.Item(a.tr.T("files.action.paste")).Disabled(locked || p.Loading || s.copied == "").Chosen() {
-			copied := s.copied
-			a.runWorkspaceFileAction(p, true, func(root string) error { return copyWorkspaceEntry(root, copied, item) }, nil)
+		if isDir {
+			m.Item(a.tr.T("files.action.paste")).Disabled(locked || p.isLoadingValue() || s.copied == "").OnClick(func() {
+				copied := s.copied
+				a.runWorkspaceFileAction(p, true, func(root string) error { return copyWorkspaceEntry(root, copied, item) }, nil)
+			})
 		}
 		m.Separator()
 		m.Item(a.tr.T("files.action.copy_path")).Disabled(locked).OnClick(func() {
@@ -47,18 +56,19 @@ func (a *App) attachWorkspaceFileMenu(services ui.Services, target ui.Element, p
 				file, _, err := workspaceActionPath(root, item)
 				absolute = file
 				return err
-			}, func() { services.WriteClipboard(absolute) })
+			}, func() { c.WriteClipboard(absolute) })
 		})
 		m.Item(a.tr.T("files.action.reveal")).Disabled(locked).OnClick(func() {
 			a.launchWorkspaceFile(p, item, false)
 		})
-		// TODO(mygo 1.0): Chosen() is gone: run the code in .OnClick(func() { … })
-		if !isDir && m.Item(a.tr.T("files.action.edit")).Disabled(locked).Chosen() {
-			a.launchWorkspaceFile(p, item, true)
+		if !isDir {
+			m.Item(a.tr.T("files.action.edit")).Disabled(locked).OnClick(func() {
+				a.launchWorkspaceFile(p, item, true)
+			})
 		}
 		if item != "." {
 			m.Separator()
-			busy := locked || p.Loading || p.FileEditorBusy
+			busy := locked || p.isLoadingValue() || p.FileEditorBusy
 			m.Item(a.tr.T("files.action.ignore")).Disabled(busy || p.BrowserTreeData.statuses[item] == jj.WorkspaceIgnored).OnClick(func() {
 				a.changeWorkspaceTracking(p, item, false)
 			})
@@ -77,6 +87,7 @@ func (a *App) changeWorkspaceTracking(project *ProjectUIState, item string, untr
 	const ignoreFile = ".gitignore"
 	if doc := project.FileDocuments[ignoreFile]; doc != nil && doc.Editor.Buffer.Modified() {
 		project.FileActions.problem = a.tr.T("files.action.ignore_dirty")
+		bumpSignal(&project.FileActions.revSig)
 		return
 	}
 	ctx, tracking := project.bgContext(), project.BrowserTreeData.tracking
@@ -108,6 +119,7 @@ func (a *App) changeWorkspaceTracking(project *ProjectUIState, item string, untr
 		}
 		if untrackErr != nil {
 			project.FileActions.problem = untrackErr.Error()
+			bumpSignal(&project.FileActions.revSig)
 		} else if !untrack && tracking.Tracked(item) {
 			a.pushToast(uikit.ToastSuccess, a.tr.T("files.action.ignore_tracked"))
 		}
@@ -116,46 +128,79 @@ func (a *App) changeWorkspaceTracking(project *ProjectUIState, item string, untr
 
 func (a *App) promptWorkspaceCreate(p *ProjectUIState, parent string, folder bool) {
 	s := &p.FileActions
+	s.ensureSignals()
 	if s.busy || p.Loading || p.FileTreeLoading {
 		return
 	}
 	s.open, s.folder, s.parent, s.name, s.problem = true, folder, parent, "", ""
+	s.nameSig.Set("")
+	s.revSig.Set(s.revSig.Peek() + 1)
+	s.openSig.Set(true)
 }
 
 func (a *App) renderWorkspaceCreate(p *ProjectUIState) {
 	c := ui.Current()
 	s := &p.FileActions
-	key := "files.action.new_file"
-	if s.folder {
-		key = "files.action.new_folder"
-	}
-	// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-	uikit.Dialog(c.Key("workspace-create-dialog"), &s.open, uikit.DialogOptions{Label: a.tr.T(key)}, func(_ ui.Element) {
-		t := c.Theme()
-		uikit.Text(a.tr.Tf("files.action.create_in", s.parent)).TextColor(style.Palette.TextMuted)
-		// TODO(mygo 1.0): ui.TextInput takes a signal in 1.0, not a pointer: keep s.name in a *ui.Signal and pass it
-		ui.TextInput(&s.name).ReadOnly(s.busy).Key("workspace-create-name").Label(a.tr.T("files.action.name")).Style(style.Width(style.Fill)).AutoFocus()
-		if s.problem != "" {
-			uikit.Text(s.problem).TextColor(style.Palette.Danger)
+	s.ensureSignals()
+	ui.Watch(s.openSig.Get, func(open, _ bool) { s.open = open })
+	ui.Watch(s.nameSig.Get, func(v, _ string) { s.name = v })
+
+	label := func() string {
+		_ = s.revSig.Get()
+		if s.folder {
+			return a.tr.T("files.action.new_folder")
 		}
-		// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(t.Space(1))).Children(func() {
-			uikit.Button(c.Key("workspace-create-cancel"), a.tr.T("files.unsaved.cancel"), uikit.ButtonSecondary).Disabled(s.busy).OnClick(func() { s.open, s.problem = false, "" })
-			uikit.Button(c.Key("workspace-create-confirm"), a.tr.T("files.action.create"), uikit.ButtonPrimary).Disabled(s.name == "" || s.busy || p.Loading).OnClick(func() {
-				parent, name, folder := s.parent, s.name, s.folder
-				a.runWorkspaceFileAction(p, true, func(root string) error { return createWorkspaceEntry(root, parent, name, folder) }, func() { s.open = false })
-			})
+		return a.tr.T("files.action.new_file")
+	}
+	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: label()}, func(panel ui.Element) {
+		panel.Key("workspace-create-dialog")
+		uikit.Text(func() string {
+			_ = s.revSig.Get()
+			return a.tr.Tf("files.action.create_in", s.parent)
+		}).Style(style.TextColor(style.Palette.TextMuted))
+		busy := func() bool { _ = s.revSig.Get(); return s.busy }
+		ui.TextInput(s.nameSig).ReadOnly(busy).Key("workspace-create-name").
+			Label(a.tr.T("files.action.name")).Style(style.Width(style.Fill)).AutoFocus()
+		ui.Show(func() bool { _ = s.revSig.Get(); return s.problem != "" }, func() {
+			uikit.Text(func() string { _ = s.revSig.Get(); return s.problem }).Style(style.TextColor(style.Palette.Danger))
+		})
+		ui.Row().Style(
+			style.Width(style.Fill),
+			style.Justify(style.End),
+			style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+		).Children(func() {
+			uikit.Button(a.tr.T("files.unsaved.cancel"), uikit.ButtonSecondary).
+				Key("workspace-create-cancel").
+				Disabled(busy).
+				OnClick(func() {
+					s.open, s.problem = false, ""
+					s.openSig.Set(false)
+					bumpSignal(&s.revSig)
+				})
+			uikit.Button(a.tr.T("files.action.create"), uikit.ButtonPrimary).
+				Key("workspace-create-confirm").
+				Disabled(func() bool { return s.nameSig.Get() == "" || busy() || p.isLoadingValue() }).
+				OnClick(func() {
+					parent, name, folder := s.parent, s.nameSig.Peek(), s.folder
+					a.runWorkspaceFileAction(p, true, func(root string) error { return createWorkspaceEntry(root, parent, name, folder) }, func() {
+						s.open = false
+						s.openSig.Set(false)
+					})
+				})
 		})
 	})
 }
 
 func (a *App) renderWorkspaceFileActionStatus(p *ProjectUIState) {
 	s := &p.FileActions
-	if s.problem != "" && !s.open {
-		uikit.Text(s.problem).TextColor(style.Palette.Danger)
-	} else if s.copied != "" {
-		uikit.Text(a.tr.Tf("files.action.copied", path.Base(s.copied))).TextColor(style.Palette.TextMuted)
-	}
+	s.ensureSignals()
+	ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+		if s.problem != "" && !s.open {
+			uikit.Text(s.problem).Style(style.TextColor(style.Palette.Danger))
+		} else if s.copied != "" {
+			uikit.Text(a.tr.Tf("files.action.copied", path.Base(s.copied))).Style(style.TextColor(style.Palette.TextMuted))
+		}
+	})
 }
 
 func (a *App) launchWorkspaceFile(p *ProjectUIState, item string, edit bool) {
@@ -170,6 +215,7 @@ func (a *App) launchWorkspaceFile(p *ProjectUIState, item string, edit bool) {
 
 func (a *App) runWorkspaceFileAction(p *ProjectUIState, mutate bool, fn func(root string) error, done func()) {
 	s := &p.FileActions
+	s.ensureSignals()
 	if s.busy || p.Path == "" || (mutate && (p.Loading || p.FileTreeLoading)) {
 		return
 	}
@@ -178,6 +224,7 @@ func (a *App) runWorkspaceFileAction(p *ProjectUIState, mutate bool, fn func(roo
 		return
 	}
 	s.busy, s.problem = true, ""
+	bumpSignal(&s.revSig)
 	root := p.Path
 	a.goBG(func() {
 		err := fn(root)
@@ -191,8 +238,10 @@ func (a *App) runWorkspaceFileAction(p *ProjectUIState, mutate bool, fn func(roo
 			}
 			if err != nil {
 				s.problem = err.Error()
+				bumpSignal(&s.revSig)
 				return
 			}
+			bumpSignal(&s.revSig)
 			if done != nil {
 				done()
 			}

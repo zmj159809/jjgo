@@ -45,11 +45,12 @@ func (a *App) loadWorkspaceFileTree(p *ProjectUIState, force bool) {
 			p.FileTreeLoading = false
 			if err != nil {
 				p.FileTreeErr = err.Error()
+				p.bumpData()
 				return
 			}
 			p.BrowserTreeData = tree
 			p.BrowserSelectedRow = -1
-			p.BrowserTree.Generation++
+			p.bumpData()
 		})
 	})
 }
@@ -58,8 +59,9 @@ func (a *App) loadWorkspaceFolder(p *ProjectUIState) {
 	if p.FileTreeLoading || p.FileTreeFolderLoading {
 		return
 	}
+	openSet := ensureSet(&p.BrowserTreeOpen)
 	var folder string
-	for open := range p.BrowserTree.Open.All() {
+	for _, open := range openSet.PeekKeys() {
 		if children, ok := p.BrowserTreeData.children[open]; ok && children == nil {
 			folder = open
 			break
@@ -89,7 +91,7 @@ func (a *App) loadWorkspaceFolder(p *ProjectUIState) {
 			maps.Copy(p.BrowserTreeData.children, tree.children)
 			maps.Copy(p.BrowserTreeData.byPath, tree.byPath)
 			maps.Copy(p.BrowserTreeData.statuses, tree.statuses)
-			p.BrowserTree.Generation++
+			p.bumpData()
 			a.loadWorkspaceFolder(p)
 		})
 	})
@@ -105,6 +107,10 @@ func (a *App) requestWorkspaceFile(p *ProjectUIState, rel string) {
 		p.FilePendingPath = rel
 		p.FileCloseAfterPrompt = false
 		p.FilePromptOpen = true
+		if p.FilePromptOpenSig != nil {
+			p.FilePromptOpenSig.Set(true)
+		}
+		p.bumpData()
 		return
 	}
 	a.openWorkspaceFile(p, rel)
@@ -118,6 +124,7 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 	if doc := p.FileDocuments[rel]; doc != nil {
 		p.FileActivePath = rel
 		p.FileEditorErr = ""
+		p.bumpData()
 		return
 	}
 	p.FileEditorGen++
@@ -137,11 +144,13 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 			p.FileEditorBusy = false
 			if err != nil {
 				p.FileEditorErr = err.Error()
+				p.bumpData()
 				return
 			}
 			if existing := p.FileDocuments[rel]; existing != nil {
 				p.FileActivePath = rel
 				p.FileEditorErr = ""
+				p.bumpData()
 				return
 			}
 			doc := &workspaceFileDocument{ReadOnlyNote: readOnlyNote, Original: text}
@@ -158,6 +167,7 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 			p.FileTabs = append(p.FileTabs, rel)
 			p.FileActivePath = rel
 			p.FileEditorErr = ""
+			p.bumpData()
 		})
 	})
 }
@@ -226,6 +236,7 @@ func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 			p.FileEditorBusy = false
 			if err != nil {
 				p.FileEditorErr = err.Error()
+				p.bumpData()
 				return
 			}
 			doc.Original = text
@@ -233,6 +244,7 @@ func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 				doc.Editor.Buffer.MarkSaved()
 			}
 			p.FileEditorErr = ""
+			p.bumpData()
 			a.RefreshProject(p, true)
 			if onSaved != nil {
 				onSaved()
@@ -260,6 +272,10 @@ func (a *App) closeWorkspaceFileTab(p *ProjectUIState, rel string) {
 		}
 		p.FileCloseAfterPrompt = true
 		p.FilePromptOpen = true
+		if p.FilePromptOpenSig != nil {
+			p.FilePromptOpenSig.Set(true)
+		}
+		p.bumpData()
 		return
 	}
 	a.removeWorkspaceFileTab(p, rel)
@@ -279,10 +295,14 @@ func (a *App) removeWorkspaceFileTab(p *ProjectUIState, rel string) {
 			p.FileActivePath = p.FileTabs[len(p.FileTabs)-1]
 		}
 	}
+	p.bumpData()
 }
 
 func (a *App) finishWorkspaceFilePrompt(p *ProjectUIState, target string, doc *workspaceFileDocument, pending string, closeTarget bool) {
 	p.FilePromptOpen = false
+	if p.FilePromptOpenSig != nil {
+		p.FilePromptOpenSig.Set(false)
+	}
 	p.FilePendingPath = ""
 	p.FilePromptTarget = ""
 	p.FileCloseAfterPrompt = false
@@ -294,6 +314,7 @@ func (a *App) finishWorkspaceFilePrompt(p *ProjectUIState, target string, doc *w
 	} else if !closeTarget && doc != nil {
 		p.FileActivePath = target
 	}
+	p.bumpData()
 }
 
 func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
@@ -307,11 +328,17 @@ func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
 	switch action {
 	case "cancel":
 		p.BrowserSelectedRow = -1
-		a.selectOutlinePath(&p.BrowserTree, &p.BrowserSelectedRow, p.FileActivePath)
+		if p.BrowserSelectedPathSig != nil {
+			p.BrowserSelectedPathSig.Set(p.FileActivePath)
+		}
 		p.FilePromptOpen = false
+		if p.FilePromptOpenSig != nil {
+			p.FilePromptOpenSig.Set(false)
+		}
 		p.FilePendingPath = ""
 		p.FilePromptTarget = ""
 		p.FileCloseAfterPrompt = false
+		p.bumpData()
 		return
 	case "save":
 		a.saveWorkspaceFile(p, target, func() {

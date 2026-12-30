@@ -149,11 +149,9 @@ func (d fileTreeData) filesUnder(item string) []string {
 	return out
 }
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-func openAllTreeDirs(state *ui.OutlineState[string], data fileTreeData) {
-	state.Open.Clear()
-	for _, dir := range data.dirs {
-		state.Open.Add(dir)
+func openAllTreeDirs(open *ui.Set[string], data fileTreeData) {
+	if open == nil {
+		return
 	}
-	state.Generation++
+	open.Replace(data.dirs...)
 }

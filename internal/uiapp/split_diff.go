@@ -33,6 +33,9 @@ type splitScrollAnchor struct {
 type splitDiffState struct {
 	model           diffmodel.Model
 	modelLoaded     bool
+	modelGen        uint64
+	modelGenSig     *ui.Signal[uint64]
+	scrollTick      *ui.Signal[uint64]
 	oldEd           editor.State
 	newEd           editor.State
 	lastOldScrollY  float64
@@ -50,8 +53,32 @@ type splitDiffState struct {
 	foldsDirty      bool
 }
 
+func (s *splitDiffState) ensureSignals() {
+	ensureSignal(&s.modelGenSig, s.modelGen)
+	ensureSignal(&s.scrollTick, 0)
+}
+
+func (s *splitDiffState) bumpScrollTick() {
+	if s.scrollTick != nil {
+		s.scrollTick.Set(s.scrollTick.Peek() + 1)
+	}
+}
+
 func (s *splitDiffState) reset() {
-	*s = splitDiffState{}
+	gen := s.modelGen + 1
+	genSig := s.modelGenSig
+	tickSig := s.scrollTick
+	*s = splitDiffState{
+		modelGen:    gen,
+		modelGenSig: genSig,
+		scrollTick:  tickSig,
+	}
+	if genSig != nil {
+		genSig.Set(gen)
+	}
+	if tickSig != nil {
+		tickSig.Set(tickSig.Peek() + 1)
+	}
 }
 
 func (s *splitDiffState) ready() bool {
@@ -87,6 +114,7 @@ func (s *splitDiffState) setAllGapsExpanded(expanded bool) {
 	}
 	if changed {
 		s.foldsDirty = true
+		s.bumpScrollTick()
 	}
 }
 
@@ -127,6 +155,11 @@ func (s *splitDiffState) setModel(m diffmodel.Model) {
 	s.curChunk = 0
 	s.highlightsDirty = true
 	s.foldsDirty = true
+	s.modelGen++
+	if s.modelGenSig != nil {
+		s.modelGenSig.Set(s.modelGen)
+	}
+	s.bumpScrollTick()
 }
 
 // updateModelPreservingView 原地增量更新同一文件的双栏 Diff 模型，
@@ -192,6 +225,9 @@ func (s *splitDiffState) updateModelPreservingView(m diffmodel.Model, keepExpand
 	s.pendingAnchor = anchor
 	s.highlightsDirty = true
 	s.foldsDirty = true
+	s.oldEd.Refresh()
+	s.newEd.Refresh()
+	s.bumpScrollTick()
 }
 
 func (s *splitDiffState) applyPendingAnchor() {
@@ -254,6 +290,7 @@ func (s *splitDiffState) scrollFromOld(targetOld float64) {
 	s.newEd.SetScrollY(targetNew)
 	s.lastOldScrollY = s.oldEd.ScrollY()
 	s.lastNewScrollY = s.newEd.ScrollY()
+	s.bumpScrollTick()
 }
 
 func (s *splitDiffState) scrollFromNew(targetNew float64) {
@@ -269,6 +306,7 @@ func (s *splitDiffState) scrollFromNew(targetNew float64) {
 	s.oldEd.SetScrollY(targetOld)
 	s.lastOldScrollY = s.oldEd.ScrollY()
 	s.lastNewScrollY = s.newEd.ScrollY()
+	s.bumpScrollTick()
 }
 
 func (s *splitDiffState) syncScrolls() {
@@ -355,22 +393,22 @@ func blendOverBG(bg, fg style.Color, t float32) style.Color {
 		}
 		return uint8(v + 0.5)
 	}
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: mix(bg.R, fg.R), G: mix(bg.G, fg.G), B: mix(bg.B, fg.B), A: 255}
+	return style.RGB(mix(bg.R, fg.R), mix(bg.G, fg.G), mix(bg.B, fg.B))
 }
 
 func (a *App) buildSplitDiffPalette() splitDiffPalette {
 	c := ui.Current()
 	t := c.Theme()
-	bg := style.Palette.Surface
-	if a.theme.Editor != nil && a.theme.Editor.Background.A > 0 {
-		bg = a.theme.Editor.Background
+	th := a.currentTheme()
+	bg := t.Surface
+	if th.Editor != nil && th.Editor.Background.A > 0 {
+		bg = th.Editor.Background
 	}
-	addC := a.theme.Added
-	delC := a.theme.Deleted
-	modC := a.theme.Modified
+	addC := th.Added
+	delC := th.Deleted
+	modC := th.Modified
 	if modC.A == 0 {
-		modC = style.Palette.Accent
+		modC = t.Accent
 	}
 	lineA, gutA, ribA, strkA, wordA := float32(0.13), float32(0.10), float32(0.18), float32(0.42), float32(0.22)
 	if t.Dark {
@@ -378,8 +416,8 @@ func (a *App) buildSplitDiffPalette() splitDiffPalette {
 	}
 	return splitDiffPalette{
 		bg:          bg,
-		gutterBg:    blendOverBG(bg, style.Palette.Background, 0.45),
-		border:      a.theme.SubtleBorder,
+		gutterBg:    blendOverBG(bg, t.Background, 0.45),
+		border:      th.SubtleBorder,
 		addedLine:   blendOverBG(bg, addC, lineA),
 		deletedLine: blendOverBG(bg, delC, lineA),
 		modLine:     blendOverBG(bg, modC, lineA),
@@ -482,6 +520,8 @@ func (s *splitDiffState) syncHighlights(pal splitDiffPalette, dark bool) {
 	s.newEd.LineBackgrounds = newLines
 	s.oldEd.TextBackgrounds = oldWords
 	s.newEd.TextBackgrounds = newWords
+	s.oldEd.Refresh()
+	s.newEd.Refresh()
 }
 
 func (a *App) syncSplitDiffFolds(s *splitDiffState) {
@@ -514,16 +554,26 @@ func (a *App) syncCompactSplitDiffHeaders(s *splitDiffState, oldCount, newCount 
 		text := hdr.Text
 		buildBanner := func(e ui.Element, _ editor.Block) {
 			c := ui.Current()
-			t := c.Theme()
-			// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-			e.Height(splitDiffHunkBannerHeight).Padding(0, t.Space(2)).
-				Background(style.Palette.Background).Border(1, a.theme.SubtleBorder).
-				AlignItems(style.Center).Children(func() {
-				uikit.Text(text).Font(a.theme.MonoFont.Family).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine().Ellipsis("…")
+			e.Style(
+				style.Height(splitDiffHunkBannerHeight),
+				style.Background(style.Palette.Background),
+				style.BorderWidth(1),
+				style.Align(style.Center),
+				style.Dynamic(func() style.Attr {
+					t := c.Theme()
+					return style.Of(
+						style.Padding(0, t.Space(2)),
+						style.BorderColor(a.currentTheme().SubtleBorder),
+					)
+				}),
+			).Children(func() {
+				uikit.Text(text).Style(
+					style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					style.FontSize(11),
+					style.TextColor(style.Palette.TextMuted),
+					style.SingleLine(true),
+					style.Ellipsis("…"),
+				)
 			})
 		}
 		if hdr.OldLine >= 0 && hdr.OldLine < oldCount {
@@ -574,31 +624,34 @@ func (a *App) syncFullFileSplitDiffGaps(s *splitDiffState, oldBuf, newBuf *edito
 		makeFoldBlock := func(side string) func(e ui.Element, _ editor.Block) {
 			return func(e ui.Element, _ editor.Block) {
 				c := ui.Current()
-				t := c.Theme()
-				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				btn := e.Height(splitDiffFoldBannerHeight).Padding(0, t.Space(2)).
-					Background(style.Palette.Background).Border(1, a.theme.SubtleBorder).
-					AlignItems(style.Center).Cursor(style.CursorPointer).
-					Role(ui.RoleButton).Label(label)
-				if btn.Hovered() {
-					btn.Background(style.Palette.SurfaceHover)
-				}
-				btn.Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Key(fmt.Sprintf("split-fold-%s-%d", side, gapIdx)).Style(style.Gap(t.Space(1.5)), style.Align(style.Center)).Children(func() {
-						uikit.Icon(icons.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
-						uikit.Text(label).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+				e.Style(
+					style.Height(splitDiffFoldBannerHeight),
+					style.Background(style.Palette.Background),
+					style.BorderWidth(1),
+					style.Align(style.Center),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(style.Palette.SurfaceHover)),
+					style.Dynamic(func() style.Attr {
+						t := c.Theme()
+						return style.Of(
+							style.Padding(0, t.Space(2)),
+							style.BorderColor(a.currentTheme().SubtleBorder),
+						)
+					}),
+				).Role(ui.RoleButton).Label(label).Children(func() {
+					ui.Row().Key(fmt.Sprintf("split-fold-%s-%d", side, gapIdx)).Style(
+						style.Align(style.Center),
+						style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1.5)) }),
+					).Children(func() {
+						uikit.Icon(icons.UnfoldVertical()).Style(style.Width(12), style.Height(12), style.TextColor(func() style.Color { return a.currentTheme().SelectedAccent }))
+						uikit.Text(label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
-				})
-				if btn.Clicked() {
+				}).OnClick(func() {
 					s.model.Gaps[gapIdx].Expanded = true
 					s.foldsDirty = true
-				}
+					a.syncSplitDiffFolds(s)
+					s.bumpScrollTick()
+				})
 			}
 		}
 		oldBlocks = append(oldBlocks, editor.Block{
@@ -701,6 +754,7 @@ func computeSplitGutterMetrics(m diffmodel.Model, canPartial bool) splitGutterMe
 func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile string, partialEnabled bool) {
 	c := ui.Current()
 	s := &p.SplitDiff
+	s.ensureSignals()
 	// 兜底：若调用方直接设置了 DiffAnnotations.source.patch（如单测），惰性构建紧凑模型。
 	if !s.ready() && len(p.DiffAnnotations.source.patch.Hunks) > 0 {
 		path := selectedFile
@@ -716,69 +770,72 @@ func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile stri
 		// 若仅设置了底层 DiffState（无 FilePatch 元数据），安全回退到原生 DiffView 并保留归属列。
 		fields := a.annotateFields()
 		widths := p.DiffAnnotations.columnWidths(fields)
-		// TODO(mygo 1.0): renderDiffAnnotationColumn no longer takes a context: give the key to the element it makes with .Key
-		a.renderDiffAnnotationColumn(p, widths.before, p.DiffAnnotations.lines.before, fields)
-		// TODO(mygo 1.0): renderDiffAnnotationColumn no longer takes a context: give the key to the element it makes with .Key
-		a.renderDiffAnnotationColumn(p, widths.after, p.DiffAnnotations.lines.after, fields)
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		editor.DiffView(c.Key("diff-editor"), &p.DiffState).FillHeight().Grow(1).MinWidth(0)
+		viewTick := ui.NewSignal[uint64](0)
+		p.DiffState.OnView = func() { viewTick.Set(viewTick.Peek() + 1) }
+		a.renderDiffAnnotationColumn(p, widths.before, p.DiffAnnotations.lines.before, fields, viewTick)
+		a.renderDiffAnnotationColumn(p, widths.after, p.DiffAnnotations.lines.after, fields, viewTick)
+		editor.DiffView(&p.DiffState).Key("diff-editor").Style(style.Height(style.Fill), style.Grow(1), style.MinWidth(0))
 		return
 	}
 
-	t := c.Theme()
-	pal := a.buildSplitDiffPalette()
-	s.oldEd.Theme = a.theme.Editor
-	s.newEd.Theme = a.theme.Editor
-	s.oldEd.Font = a.theme.MonoFont
-	s.newEd.Font = a.theme.MonoFont
-	s.syncHighlights(pal, t.Dark)
-	a.syncSplitDiffFolds(s)
-	s.applyPendingAnchor()
-	s.syncScrolls()
+	ui.DynamicOn(s.modelGenSig.Get, func(_ uint64) {
+		t := c.Theme()
+		th := a.currentTheme()
+		pal := a.buildSplitDiffPalette()
+		s.oldEd.Theme = th.Editor
+		s.newEd.Theme = th.Editor
+		s.oldEd.Font = th.MonoFont
+		s.newEd.Font = th.MonoFont
+		s.syncHighlights(pal, t.Dark)
+		a.syncSplitDiffFolds(s)
+		s.applyPendingAnchor()
+		s.syncScrolls()
 
-	s.oldEd.OnInput = func(ev ui.InputEvent) bool {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
-			s.scrollFromOld(s.oldEd.ScrollY() + float64(ev.DY))
-			return true
+		s.oldEd.OnInput = func(ev editor.InputEvent) bool {
+			if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+				s.scrollFromOld(s.oldEd.ScrollY() + float64(ev.DY))
+				return true
+			}
+			return false
 		}
-		return false
-	}
-	s.newEd.OnInput = func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
-			s.scrollFromNew(s.newEd.ScrollY() + float64(ev.DY))
-			return true
-		}
-		return false
-	}
-
-	canPartial := partialEnabled && afterRev != "" && afterRev == a.wcPartialCommitID(p) && selectedFile != ""
-	fields := a.annotateFields()
-	beforeW, afterW := p.DiffAnnotations.splitColumnWidths(fields, s.model.FullFile)
-
-	// TODO(mygo 1.0): .Background(pal.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("split-diff-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Gap(0), style.Background(pal.bg)).Direction(ui.LeftToRight).Children(func() {
-		if beforeW > 0 {
-			// TODO(mygo 1.0): renderSplitDiffAnnotationColumn no longer takes a context: give the key to the element it makes with .Key
-			a.renderSplitDiffAnnotationColumn(p, editor.DiffOld, beforeW, &s.oldEd, s.model.OldFileNums, s.model.OldLineCount, s.model.FullFile, fields)
+		s.newEd.OnInput = func(ev editor.InputEvent) bool {
+			if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+				s.scrollFromNew(s.newEd.ScrollY() + float64(ev.DY))
+				return true
+			}
+			return false
 		}
 
-		editor.View(c.Key("split-old-editor"), &s.oldEd).FillHeight().Grow(1).MinWidth(0)
+		canPartial := partialEnabled && afterRev != "" && afterRev == a.wcPartialCommitID(p) && selectedFile != ""
+		fields := a.annotateFields()
+		beforeW, afterW := p.DiffAnnotations.splitColumnWidths(fields, s.model.FullFile)
 
-		a.renderSplitCenterGutter(p, s, pal, afterRev, selectedFile, canPartial)
+		ui.Row().Key("split-diff-root").Style(
+			style.Width(style.Fill),
+			style.Height(style.Fill),
+			style.Gap(0),
+			style.Background(pal.bg),
+		).Direction(ui.LeftToRight).Children(func() {
+			if beforeW > 0 {
+				a.renderSplitDiffAnnotationColumn(p, editor.DiffOld, beforeW, &s.oldEd, s.model.OldFileNums, s.model.OldLineCount, s.model.FullFile, fields, s.scrollTick)
+			}
 
-		newEl := editor.View(c.Key("split-new-editor"), &s.newEd).FillHeight().Grow(1).MinWidth(0)
-		if s.wantFocus {
-			s.wantFocus = false
-			newEl.Focus()
-		}
+			editor.View(&s.oldEd).Key("split-old-editor").Style(style.Height(style.Fill), style.Grow(1), style.MinWidth(0))
 
-		if afterW > 0 {
-			// TODO(mygo 1.0): renderSplitDiffAnnotationColumn no longer takes a context: give the key to the element it makes with .Key
-			a.renderSplitDiffAnnotationColumn(p, editor.DiffNew, afterW, &s.newEd, s.model.NewFileNums, s.model.NewLineCount, s.model.FullFile, fields)
-		}
+			a.renderSplitCenterGutter(p, s, pal, afterRev, selectedFile, canPartial)
 
-		a.renderSplitOverviewBar(s, pal)
+			newEl := editor.View(&s.newEd).Key("split-new-editor").Style(style.Height(style.Fill), style.Grow(1), style.MinWidth(0))
+			if s.wantFocus {
+				s.wantFocus = false
+				newEl.Focus()
+			}
+
+			if afterW > 0 {
+				a.renderSplitDiffAnnotationColumn(p, editor.DiffNew, afterW, &s.newEd, s.model.NewFileNums, s.model.NewLineCount, s.model.FullFile, fields, s.scrollTick)
+			}
+
+			a.renderSplitOverviewBar(s, pal)
+		})
 	})
 }
 
@@ -786,13 +843,15 @@ func (a *App) renderSplitCenterGutter(p *ProjectUIState, s *splitDiffState, pal 
 	// 1. 计算装订线列宽并绑定滚动转发。
 	m := s.model
 	gm := computeSplitGutterMetrics(m, canPartial)
-	// TODO(mygo 1.0): .Width(gm.gutterW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(pal.gutterBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	gutter := ui.Box().Key("split-center-gutter").Style(style.Width(gm.gutterW), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip), style.Background(pal.gutterBg))
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-	gutter.HandleInput(func(ev ui.InputEvent) bool {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		if ev.Kind == ui.InputScroll && ev.DY != 0 {
+	gutter := ui.Box().Key("split-center-gutter").Style(
+		style.Width(gm.gutterW),
+		style.Height(style.Fill),
+		style.NoShrink(true),
+		style.Overflow(style.Clip),
+		style.Background(pal.gutterBg),
+	)
+	gutter.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY != 0 {
 			s.scrollFromNew(s.newEd.ScrollY() + float64(ev.DY))
 			return true
 		}
@@ -801,21 +860,24 @@ func (a *App) renderSplitCenterGutter(p *ProjectUIState, s *splitDiffState, pal 
 
 	// 2. 绘制左右分割线、行号区域底色与中央三次贝塞尔连接带。
 	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
+		_ = s.scrollTick.Get()
 		drawSplitCenterGutter(pt, r, s, &pal, gm)
 	})
 
 	// 3. 在可见视口内绘制双侧行号；若允许部分暂存则补充逐行复选框与单块还原按钮。
 	gutter.Children(func() {
-		vh := float32(max(s.newEd.ViewportHeight(), s.oldEd.ViewportHeight()))
-		if vh <= 0 {
-			vh = 480
-		}
-		a.renderSplitGutterLineNumbers(s, "old", &s.oldEd, m.OldLineCount, m.OldFileNums, gm.oldNumX, gm.numW, vh)
-		a.renderSplitGutterLineNumbers(s, "new", &s.newEd, m.NewLineCount, m.NewFileNums, gm.newNumX, gm.numW, vh)
-		if !canPartial {
-			return
-		}
-		a.renderSplitGutterPartialControls(p, s, gm, afterRev, selectedFile, vh)
+		ui.DynamicOn(s.scrollTick.Get, func(_ uint64) {
+			vh := float32(max(s.newEd.ViewportHeight(), s.oldEd.ViewportHeight()))
+			if vh <= 0 {
+				vh = 480
+			}
+			a.renderSplitGutterLineNumbers(s, "old", &s.oldEd, m.OldLineCount, m.OldFileNums, gm.oldNumX, gm.numW, vh)
+			a.renderSplitGutterLineNumbers(s, "new", &s.newEd, m.NewLineCount, m.NewFileNums, gm.newNumX, gm.numW, vh)
+			if !canPartial {
+				return
+			}
+			a.renderSplitGutterPartialControls(p, s, gm, afterRev, selectedFile, vh)
+		})
 	})
 }
 
@@ -884,7 +946,6 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
 	scrollY := ed.ScrollY()
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i := first; i <= last; i++ {
 		top := ed.LineTop(i)
 		nextTop := ed.LineTop(i + 1)
@@ -900,14 +961,15 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 		if fileNo <= 0 {
 			continue
 		}
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key(fmt.Sprintf("split-%s-ln-%d", side, i)).
 			Style(style.Position(style.Absolute), style.Left(leftX), style.Top(y), style.Width(numW), style.Height(rowH), style.Justify(style.End), style.Align(style.Center), style.Padding(0, 4, 0, 2)).
 			Children(func() {
-				uikit.Text(strconv.Itoa(fileNo)).
-					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
-					TextColor(style.Palette.TextMuted).SingleLine()
+				uikit.Text(strconv.Itoa(fileNo)).Style(
+					style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					style.FontSize(numFontSize),
+					style.TextColor(style.Palette.TextMuted),
+					style.SingleLine(true),
+				)
 			})
 	}
 }
@@ -925,7 +987,6 @@ func (a *App) renderSplitGutterPartialControls(
 	newScroll := s.newEd.ScrollY()
 	splitLocked := p.writing || p.guardOps > 0
 
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, ch := range m.Chunks {
 		chunk := ch
 		oldTop := float32(s.oldEd.LineTop(chunk.OldStart) - oldScroll)
@@ -962,40 +1023,43 @@ func (a *App) renderSplitGutterPartialControls(
 		btnY := max(float32(1), min(anchorY, vh-19))
 		btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
 		tip := a.tr.T("diff.revert_chunk_tip")
-		// TODO(mygo 1.0): .Left(btnX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(btnY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		btnAttrs := []style.Attr{
+			style.Position(style.Absolute),
+			style.Left(btnX),
+			style.Top(btnY),
+			style.Width(20),
+			style.Height(18),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(4),
+		}
+		if !splitLocked {
+			btnAttrs = append(btnAttrs,
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed)),
+			)
+		}
 		btn := ui.Box().Key(fmt.Sprintf("split-revert-%d-%d-%d-%d", chunk.OldStart, chunk.OldEnd, chunk.NewStart, chunk.NewEnd)).
-			Style(style.Position(style.Absolute), style.Left(btnX), style.Top(btnY), style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).Focusable().Role(ui.RoleButton).
+			Style(btnAttrs...).Focusable().Role(ui.RoleButton).
 			Label(fmt.Sprintf("%s #%d", tip, chunk.Index+1)).
 			Tooltip(tip)
-		if !splitLocked {
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			btn.Cursor(style.CursorPointer)
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case btn.Pressed():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				btn.Background(style.Palette.SurfacePressed)
-			case btn.Hovered():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				btn.Background(style.Palette.SurfaceHover)
-			}
-		}
-		iconCol := a.theme.Added
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if btn.Hovered() {
-			iconCol = a.theme.SelectedAccent
-		}
-		if splitLocked {
-			iconCol = style.Palette.TextMuted
-		}
 		btn.Children(func() {
-			uikit.Icon(icons.ChevronsRight()).Size(12, 12).TextColor(iconCol)
+			uikit.Icon(icons.ChevronsRight()).Style(
+				style.Width(12),
+				style.Height(12),
+				style.TextColor(func() style.Color {
+					if splitLocked {
+						return ui.Current().Theme().TextMuted
+					}
+					return a.currentTheme().Added
+				}),
+			)
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if !splitLocked && btn.Clicked() {
-			a.requestRevertSplitChunk(p, afterRev, selectedFile, chunk)
+		if !splitLocked {
+			btn.OnClick(func() {
+				a.requestRevertSplitChunk(p, afterRev, selectedFile, chunk)
+			})
 		}
 	}
 }
@@ -1038,36 +1102,46 @@ func (a *App) renderSplitChunkCheckboxes(
 			cbKey = fmt.Sprintf("split-old-chk-%d-%d", hi, li)
 			cbLabel = fmt.Sprintf("Select old line %d", fileNo)
 		}
-		// TODO(mygo 1.0): ui.CheckboxBase takes a signal in 1.0, not a pointer: keep val in a *ui.Signal and pass it
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		cb := ui.CheckboxBase(&val).Key(cbKey).
-			Style(style.Position(style.Absolute), style.Left(leftX), style.Top(y), style.Width(width), style.Height(rowH), style.Align(style.Center), style.Justify(style.Center)).FocusRing(false).Disabled(splitLocked).Label(cbLabel)
-		if !splitLocked {
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			cb.Cursor(style.CursorPointer)
+		valSig := ui.NewSignal(val)
+		cbAttrs := []style.Attr{
+			style.Position(style.Absolute),
+			style.Left(leftX),
+			style.Top(y),
+			style.Width(width),
+			style.Height(rowH),
+			style.Align(style.Center),
+			style.Justify(style.Center),
 		}
-		renderGutterCheckboxVisual(cb, val, cb.FocusVisible(), style.Palette.Accent, t)
+		if !splitLocked {
+			cbAttrs = append(cbAttrs, style.Cursor(style.CursorPointer))
+		}
+		cb := ui.CheckboxBase(valSig).Key(cbKey).
+			Style(cbAttrs...).FocusRing(false).Disabled(splitLocked).Label(cbLabel)
+		renderGutterCheckboxVisual(cb, val, cb.FocusVisible(), t.Accent, t)
 		cb.OnClick(func() { a.toggleSplitDiffLine(p, afterRev, selectedFile, hi, li) })
 	}
 }
 
 func renderGutterCheckboxVisual(cb ui.Element, on, focus bool, accentCol style.Color, t *ui.Theme) {
 	cb.Children(func() {
-		box := ui.Box().Style(style.Width(13), style.Height(13), style.Radius(3), style.NoShrink(true)).PassThrough(true)
 		border := t.Border.Mix(t.Text, 0.30)
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if !on && cb.Hovered() {
-			border = accentCol
+		attrs := []style.Attr{
+			style.Width(13),
+			style.Height(13),
+			style.Radius(3),
+			style.NoShrink(true),
 		}
 		if on {
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			box.Background(accentCol)
+			attrs = append(attrs, style.Background(accentCol))
 		} else {
-			// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-			box.Background(t.Surface).Border(1, border)
+			attrs = append(attrs,
+				style.Background(t.Surface),
+				style.BorderWidth(1),
+				style.BorderColor(border),
+				style.Hover(style.BorderColor(accentCol)),
+			)
 		}
+		box := ui.Box().Style(attrs...).PassThrough(true)
 		box.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			if on {
 				var mark ui.Path
@@ -1077,8 +1151,7 @@ func renderGutterCheckboxVisual(cb ui.Element, on, focus bool, accentCol style.C
 				pt.StrokePath(&mark, 1.6, t.AccentText)
 			}
 			if focus {
-				// TODO(mygo 1.0): p.FocusRing takes one radius in 1.0, not four: p.FocusRing(r, radius) (was [4]float32{3, 3, 3, 3})
-				pt.FocusRing(r, [4]float32{3, 3, 3, 3})
+				pt.FocusRing(r, 3)
 			}
 		})
 	})
@@ -1104,9 +1177,15 @@ func splitVisibleLineRange(ed *editor.State, lineCount int, scrollY, vh float64)
 }
 
 func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
-	// TODO(mygo 1.0): .Background(pal.gutterBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bar := ui.Box().Key("split-overview-bar").Style(style.Width(splitDiffOverviewWidth), style.Height(style.Fill), style.NoShrink(true), style.Background(pal.gutterBg), style.Cursor(style.CursorPointer))
+	bar := ui.Box().Key("split-overview-bar").Style(
+		style.Width(splitDiffOverviewWidth),
+		style.Height(style.Fill),
+		style.NoShrink(true),
+		style.Background(pal.gutterBg),
+		style.Cursor(style.CursorPointer),
+	)
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
+		_ = s.scrollTick.Get()
 		s.overviewHeight = r.H
 		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
 		totalLines := max(1, max(s.model.NewLineCount, s.model.OldLineCount))
@@ -1126,18 +1205,15 @@ func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 		if newH > vh && vh > 0 {
 			thumbY := r.Y + r.H*float32(s.newEd.ScrollY()/newH)
 			thumbH := max(float32(16), r.H*float32(vh/newH))
-			pt.Fill(ui.Rect{X: r.X + 1, Y: thumbY, W: r.W - 2, H: thumbH}, style.Palette.Text.Alpha(0.14), 2)
+			pt.Fill(ui.Rect{X: r.X + 1, Y: thumbY, W: r.W - 2, H: thumbH}, pt.Theme().Text.Alpha(0.14), 2)
 		}
 	})
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-	bar.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind == ui.InputPointerDown && ev.Button == 0 && s.overviewHeight > 0 {
+	bar.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && s.overviewHeight > 0 {
 			ratio := max(0, min(1, float64(ev.Y)/float64(s.overviewHeight)))
 			_, newH, vh := s.docHeights()
 			maxNew := max(0, newH-vh)
 			s.scrollFromNew(ratio * maxNew)
-			return true
 		}
-		return false
 	})
 }

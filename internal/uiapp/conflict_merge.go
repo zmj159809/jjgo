@@ -71,6 +71,9 @@ type conflictMergePalette struct {
 type conflictMergeState struct {
 	ready              bool
 	sidePanesDirty     bool
+	modelGen           uint64
+	modelGenSig        *ui.Signal[uint64]
+	scrollTick         *ui.Signal[uint64]
 	leftEd             editor.State
 	resultEd           editor.State
 	rightEd            editor.State
@@ -101,6 +104,25 @@ type conflictMergeState struct {
 	hasSyncedSnapshot  bool
 	lastUndoKind       conflictUndoKind
 	lastTextEditAt     time.Time
+}
+
+func (ms *conflictMergeState) ensureSignals() {
+	ensureSignal(&ms.modelGenSig, ms.modelGen)
+	ensureSignal(&ms.scrollTick, 0)
+}
+
+func (ms *conflictMergeState) bumpModelGen() {
+	ms.modelGen++
+	if ms.modelGenSig != nil {
+		ms.modelGenSig.Set(ms.modelGen)
+	}
+	ms.bumpScrollTick()
+}
+
+func (ms *conflictMergeState) bumpScrollTick() {
+	if ms.scrollTick != nil {
+		ms.scrollTick.Set(ms.scrollTick.Peek() + 1)
+	}
 }
 
 type conflictGutterMetrics struct {
@@ -167,24 +189,25 @@ func computeConflictGutterMetrics(ms *conflictMergeState, isRight bool) conflict
 func (a *App) buildConflictMergePalette() conflictMergePalette {
 	c := ui.Current()
 	t := c.Theme()
-	bg := style.Palette.Surface
-	if a.theme.Editor != nil && a.theme.Editor.Background.A > 0 {
-		bg = a.theme.Editor.Background
+	th := a.currentTheme()
+	bg := t.Surface
+	if th.Editor != nil && th.Editor.Background.A > 0 {
+		bg = th.Editor.Background
 	}
-	leftC := a.theme.SelectedAccent
+	leftC := th.SelectedAccent
 	if leftC.A == 0 {
-		leftC = style.Palette.Accent
+		leftC = t.Accent
 	}
-	rightC := a.theme.Added
+	rightC := th.Added
 	if rightC.A == 0 {
-		rightC = style.Palette.Success
+		rightC = t.Success
 	}
-	resC := style.Palette.Warning
+	resC := t.Warning
 	if resC.A == 0 {
-		resC = a.theme.Deleted
+		resC = th.Deleted
 	}
 	if resC.A == 0 {
-		resC = a.theme.Modified
+		resC = th.Modified
 	}
 	lineA, activeLineA, selA := float32(0.07), float32(0.22), float32(0.32)
 	gutA, activeGutA := float32(0.06), float32(0.22)
@@ -196,11 +219,11 @@ func (a *App) buildConflictMergePalette() conflictMergePalette {
 		ribA, activeRibA = 0.14, 0.38
 		strkA, activeStrkA = 0.38, 0.92
 	}
-	resolvedC := style.Palette.TextMuted
+	resolvedC := t.TextMuted
 	return conflictMergePalette{
 		bg:                  bg,
-		gutterBg:            blendOverBG(bg, style.Palette.Background, 0.45),
-		border:              a.theme.SubtleBorder,
+		gutterBg:            blendOverBG(bg, t.Background, 0.45),
+		border:              th.SubtleBorder,
 		leftLine:            blendOverBG(bg, leftC, lineA),
 		leftLineActive:      blendOverBG(bg, leftC, activeLineA),
 		leftSelected:        blendOverBG(bg, leftC, selA),
@@ -377,6 +400,7 @@ func (ms *conflictMergeState) rebuildSidePanes(d *conflictDocument, activeBlock 
 	ms.sidePanesDirty = false
 	ms.highlightsDirty = true
 	ms.foldsDirty = true
+	ms.bumpModelGen()
 	ms.syncBaseline(d, activeBlock)
 }
 
@@ -501,6 +525,7 @@ func (ms *conflictMergeState) initMergeEditors(leftBuf, resBuf, rightBuf *editor
 	ms.highlightsDirty = true
 	ms.foldsDirty = true
 	ms.ready = true
+	ms.bumpModelGen()
 }
 
 func (ms *conflictMergeState) hasCollapsibleGaps() bool {
@@ -794,6 +819,9 @@ func (ms *conflictMergeState) syncHighlights(d *conflictDocument, pal conflictMe
 	ms.leftEd.LineBackgrounds = leftLines
 	ms.resultEd.LineBackgrounds = resLines
 	ms.rightEd.LineBackgrounds = rightLines
+	ms.leftEd.Refresh()
+	ms.resultEd.Refresh()
+	ms.rightEd.Refresh()
 }
 
 func (a *App) syncConflictFolds(ms *conflictMergeState) {
@@ -838,32 +866,35 @@ func (a *App) syncConflictFolds(ms *conflictMergeState) {
 		makeBanner := func(side string) func(e ui.Element, _ editor.Block) {
 			return func(e ui.Element, _ editor.Block) {
 				c := ui.Current()
-				t := c.Theme()
-				// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .AlignItems is an attribute now: put s.Align(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Height is an attribute now: put s.Height(…) in the element's Style, given a signal or a function of the state
-				btn := e.Height(conflictFoldBannerHeight).Padding(0, t.Space(2)).
-					Background(style.Palette.Background).Border(1, a.theme.SubtleBorder).
-					AlignItems(style.Center).Cursor(style.CursorPointer).
-					Role(ui.RoleButton).Label(label)
-				if btn.Hovered() {
-					btn.Background(style.Palette.SurfaceHover)
-				}
-				btn.Children(func() {
-					// TODO(mygo 1.0): .Gap(t.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Key(fmt.Sprintf("conflict-fold-%s-%d", side, gapIdx)).Style(style.Gap(t.Space(1.5)), style.Align(style.Center)).Children(func() {
-						uikit.Icon(icons.UnfoldVertical()).Size(12, 12).TextColor(a.theme.SelectedAccent)
-						uikit.Text(label).FontSize(11).TextColor(style.Palette.TextMuted).SingleLine()
+				e.Style(
+					style.Height(conflictFoldBannerHeight),
+					style.Background(style.Palette.Background),
+					style.BorderWidth(1),
+					style.Align(style.Center),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(style.Palette.SurfaceHover)),
+					style.Dynamic(func() style.Attr {
+						t := c.Theme()
+						return style.Of(
+							style.Padding(0, t.Space(2)),
+							style.BorderColor(a.currentTheme().SubtleBorder),
+						)
+					}),
+				).Role(ui.RoleButton).Label(label).Children(func() {
+					ui.Row().Key(fmt.Sprintf("conflict-fold-%s-%d", side, gapIdx)).Style(
+						style.Align(style.Center),
+						style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1.5)) }),
+					).Children(func() {
+						uikit.Icon(icons.UnfoldVertical()).Style(style.Width(12), style.Height(12), style.TextColor(func() style.Color { return a.currentTheme().SelectedAccent }))
+						uikit.Text(label).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
-				})
-				if btn.Clicked() {
+				}).OnClick(func() {
 					ms.gaps[gapIdx].expanded = true
 					ms.foldsDirty = true
 					ms.syncFoldBaseline()
-				}
+					a.syncConflictFolds(ms)
+					ms.bumpScrollTick()
+				})
 			}
 		}
 		leftBlocks = append(leftBlocks, editor.Block{Line: gap.left.start, Height: conflictFoldBannerHeight, Interactive: true, Label: label, Content: makeBanner("left")})
@@ -934,6 +965,7 @@ func (ms *conflictMergeState) scrollFromResult(targetRes float64) {
 	ms.lastLeftScrollY = ms.leftEd.ScrollY()
 	ms.lastResultScrollY = ms.resultEd.ScrollY()
 	ms.lastRightScrollY = ms.rightEd.ScrollY()
+	ms.bumpScrollTick()
 }
 
 func (ms *conflictMergeState) scrollFromLeft(targetLeft float64) {
@@ -1112,13 +1144,13 @@ func paintActiveConflictBlockFrame(pt *ui.Painter, r ui.Rect, ed *editor.State, 
 }
 
 func (a *App) renderConflictRibbonGutter(
-
 	p *ProjectUIState,
 	d *conflictDocument,
 	ms *conflictMergeState,
 	pal conflictMergePalette,
 	isRight bool,
 ) {
+	ms.ensureSignals()
 	s := &p.ConflictUI
 	// 1. 计算装订线列宽与悬停光标，绑定滚动/悬停/点击选块输入。
 	gm := computeConflictGutterMetrics(ms, isRight)
@@ -1128,64 +1160,78 @@ func (a *App) renderConflictRibbonGutter(
 		key = "conflict-right-gutter"
 		gutterTag = 1
 	}
-	// TODO(mygo 1.0): .Width(gm.gutterW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(pal.gutterBg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	gutter := ui.Box().Key(key).Style(style.Width(gm.gutterW), style.Height(style.Fill), style.NoShrink(true), style.Overflow(style.Clip), style.Background(pal.gutterBg))
-	// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-	if !gutter.Hovered() && ms.hoveredGutter == gutterTag {
-		ms.hoveredBlock = -1
-		ms.hoveredGutter = 0
-	}
-	if ms.hoveredGutter == gutterTag && ms.hoveredBlock >= 0 {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		gutter.Cursor(style.CursorPointer)
-	}
+	gutter := ui.Box().Key(key).Style(
+		style.Width(gm.gutterW),
+		style.Height(style.Fill),
+		style.NoShrink(true),
+		style.Overflow(style.Clip),
+		style.Background(pal.gutterBg),
+		style.Dynamic(func() style.Attr {
+			_ = ms.scrollTick.Get()
+			if ms.hoveredGutter == gutterTag && ms.hoveredBlock >= 0 {
+				return style.Cursor(style.CursorPointer)
+			}
+			return style.Attr{}
+		}),
+	)
+	gutter.OnHover(func(in bool) {
+		if !in && ms.hoveredGutter == gutterTag {
+			ms.hoveredBlock = -1
+			ms.hoveredGutter = 0
+			ms.bumpScrollTick()
+		}
+	})
 	attachConflictGutterInput(gutter, s, ms, gm, gutterTag, isRight)
 
 	// 2. 绘制左右分割线、行号底色带、激活块外框与三次贝塞尔飘带。
 	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
+		_ = ms.scrollTick.Get()
 		drawConflictRibbonGutter(pt, r, d, ms, &pal, gm, s.block, gutterTag, isRight)
 	})
 
 	// 3. 在可见视口内绘制行号、冲突行复选框与中央接受箭头按钮。
 	gutter.Children(func() {
-		vh := float32(max(ms.resultEd.ViewportHeight(), max(ms.leftEd.ViewportHeight(), ms.rightEd.ViewportHeight())))
-		if vh <= 0 {
-			vh = 480
-		}
-		if !isRight {
-			a.renderConflictGutterLineNums(ms, "left", &ms.leftEd, gm.leftNumX, gm.numW, vh)
-			a.renderConflictGutterLineNums(ms, "res", &ms.resultEd, gm.resNumX, gm.numW, vh)
-		} else {
-			a.renderConflictGutterLineNums(ms, "right", &ms.rightEd, gm.rightNumX, gm.numW, vh)
-		}
-		a.renderConflictGutterControls(p, d, ms, &pal, gm, vh, isRight)
+		ui.DynamicOn(ms.scrollTick.Get, func(_ uint64) {
+			vh := float32(max(ms.resultEd.ViewportHeight(), max(ms.leftEd.ViewportHeight(), ms.rightEd.ViewportHeight())))
+			if vh <= 0 {
+				vh = 480
+			}
+			if !isRight {
+				a.renderConflictGutterLineNums(ms, "left", &ms.leftEd, gm.leftNumX, gm.numW, vh)
+				a.renderConflictGutterLineNums(ms, "res", &ms.resultEd, gm.resNumX, gm.numW, vh)
+			} else {
+				a.renderConflictGutterLineNums(ms, "right", &ms.rightEd, gm.rightNumX, gm.numW, vh)
+			}
+			a.renderConflictGutterControls(p, d, ms, &pal, gm, vh, isRight)
+		})
 	})
 }
 
 func attachConflictGutterInput(gutter ui.Element, s *conflictUIState, ms *conflictMergeState, gm conflictGutterMetrics, gutterTag int, isRight bool) {
-	// TODO(mygo 1.0): HandleInput is gone: use OnPointer, OnPointerMove, OnKey, OnScroll and OnTouch
-	gutter.HandleInput(func(ev ui.InputEvent) bool {
-		// TODO(mygo 1.0): this ui.InputKind is gone: use OnPointer (ui.PointerEvent), OnPointerMove, OnKey (ui.KeyEvent), OnScroll, OnPinch and OnTouch
-		switch ev.Kind {
-		case ui.InputScroll:
-			if ev.DY != 0 {
-				ms.scrollFromResult(ms.resultEd.ScrollY() + float64(ev.DY))
-				return true
-			}
-		case ui.InputPointerMove:
-			ms.hoveredGutter = gutterTag
-			ms.hoveredBlock = conflictBlockAtGutter(ms, gm, isRight, ev.X, ev.Y)
-		case ui.InputPointerDown:
-			if ev.Button == 0 {
-				if idx := conflictBlockAtGutter(ms, gm, isRight, ev.X, ev.Y); idx >= 0 && s.block != idx {
-					s.block = idx
-					s.err = ""
-					ms.highlightsDirty = true
-				}
-			}
+	gutter.OnScroll(func(ev ui.ScrollEvent) bool {
+		if ev.DY != 0 {
+			ms.scrollFromResult(ms.resultEd.ScrollY() + float64(ev.DY))
+			return true
 		}
 		return false
+	})
+	gutter.OnPointerMove(func(x, y float32) {
+		prevTag, prevBlk := ms.hoveredGutter, ms.hoveredBlock
+		ms.hoveredGutter = gutterTag
+		ms.hoveredBlock = conflictBlockAtGutter(ms, gm, isRight, x, y)
+		if prevTag != ms.hoveredGutter || prevBlk != ms.hoveredBlock {
+			ms.bumpScrollTick()
+		}
+	})
+	gutter.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			if idx := conflictBlockAtGutter(ms, gm, isRight, ev.X, ev.Y); idx >= 0 && s.block != idx {
+				s.block = idx
+				s.err = ""
+				ms.highlightsDirty = true
+				s.bump()
+			}
+		}
 	})
 }
 
@@ -1338,7 +1384,6 @@ func (a *App) renderConflictGutterLineNums(ms *conflictMergeState, tag string, e
 	lineCount := ed.Buffer.LineCount()
 	scrollY := ed.ScrollY()
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i := first; i <= last; i++ {
 		if conflictLineInCollapsedGap(ms.gaps, tag, i) {
 			continue
@@ -1352,14 +1397,15 @@ func (a *App) renderConflictGutterLineNums(ms *conflictMergeState, tag string, e
 		if y+rowH < -2 || y > vh+2 {
 			continue
 		}
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(rowH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Key(fmt.Sprintf("conflict-%s-ln-%d", tag, i)).
 			Style(style.Position(style.Absolute), style.Left(leftX), style.Top(y), style.Width(numW), style.Height(rowH), style.Justify(style.End), style.Align(style.Center), style.Padding(0, 4, 0, 2)).
 			Children(func() {
-				uikit.Text(strconv.Itoa(i + 1)).
-					Font(a.theme.MonoFont.Family).FontSize(numFontSize).
-					TextColor(style.Palette.TextMuted).SingleLine()
+				uikit.Text(strconv.Itoa(i + 1)).Style(
+					style.Font(func() string { return a.currentTheme().MonoFont.Family }),
+					style.FontSize(numFontSize),
+					style.TextColor(style.Palette.TextMuted),
+					style.SingleLine(true),
+				)
 			})
 	}
 }
@@ -1421,7 +1467,6 @@ func (a *App) renderConflictGutterControls(
 	resScroll := ms.resultEd.ScrollY()
 	locked := s.busy || p.writing || p.guardOps > 0
 
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i := range d.blocks {
 		blockIdx := i
 		b := &d.blocks[i]
@@ -1467,6 +1512,7 @@ func (a *App) renderConflictGutterControls(
 					s.err = ""
 					ms.highlightsDirty = true
 					ms.syncBaseline(d, s.block)
+					s.bump()
 				},
 			)
 		}
@@ -1489,71 +1535,75 @@ func (a *App) renderConflictGutterControls(
 		}
 		btnY := max(float32(1), min(anchorY, vh-19))
 		btnX := gm.ribbonX0 + (gm.ribbonW-20)/2
-		// TODO(mygo 1.0): .Left(btnX) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(btnY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		btnAttrs := []style.Attr{
+			style.Position(style.Absolute),
+			style.Left(btnX),
+			style.Top(btnY),
+			style.Width(20),
+			style.Height(18),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(4),
+		}
+		if !locked {
+			if blockIdx == s.block && !b.done {
+				btnAttrs = append(btnAttrs,
+					style.Background(accentCol.Alpha(0.18)),
+					style.BorderWidth(1),
+					style.BorderColor(accentCol.Alpha(0.65)),
+				)
+			}
+			btnAttrs = append(btnAttrs,
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(style.Palette.SurfaceHover)),
+				style.Pressed(style.Background(style.Palette.SurfacePressed)),
+			)
+		}
 		btn := ui.Box().Key(fmt.Sprintf("%s-%d", btnKeyPrefix, blockIdx)).
-			Style(style.Position(style.Absolute), style.Left(btnX), style.Top(btnY), style.Width(20), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).Focusable().Role(ui.RoleButton).
+			Style(btnAttrs...).Focusable().Role(ui.RoleButton).
 			Label(fmt.Sprintf("%s #%d", tip, blockIdx+1)).
 			Tooltip(tip)
-		if !locked {
-			// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-			btn.Cursor(style.CursorPointer)
-			// TODO(mygo 1.0): Pressed() is gone: style the press with s.Pressed(…), or use .OnPointer
-			// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-			switch {
-			case btn.Pressed():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				btn.Background(style.Palette.SurfacePressed)
-			case btn.Hovered():
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				btn.Background(style.Palette.SurfaceHover)
-			case blockIdx == s.block && !b.done:
-				// TODO(mygo 1.0): .Border is an attribute now: put s.BorderWidth(…), s.BorderColor(…) in the element's Style, given a signal or a function of the state
-				// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-				btn.Background(accentCol.Alpha(0.18)).Border(1, accentCol.Alpha(0.65))
-			}
-		}
 		iconCol := accentCol
-		// TODO(mygo 1.0): Hovered() is gone: style the hover with s.Hover(…), or follow it with .OnHover(func(in bool) { … })
-		if (b.done && !btn.Hovered()) || locked {
-			iconCol = style.Palette.TextMuted
+		if b.done || locked {
+			iconCol = t.TextMuted
 		}
 		btn.Children(func() {
-			uikit.Icon(btnIcon).Size(12, 12).TextColor(iconCol)
+			uikit.Icon(btnIcon).Style(style.Width(12), style.Height(12), style.TextColor(iconCol))
 		})
-		// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
-		if !locked && btn.Clicked() {
-			if b.hasSelected(isRight) {
-				ms.recordUndo(d, blockIdx)
-				if text, ok := b.applySelectedLines(isRight); ok {
-					ms.replaceResultBlock(d, blockIdx, text)
+		if !locked {
+			btn.OnClick(func() {
+				if b.hasSelected(isRight) {
+					ms.recordUndo(d, blockIdx)
+					if text, ok := b.applySelectedLines(isRight); ok {
+						ms.replaceResultBlock(d, blockIdx, text)
+					}
+				} else if d.isMultiSided() {
+					sideIdx := b.leftSideIdx
+					if isRight {
+						sideIdx = b.rightSideIdx
+					}
+					ms.recordUndo(d, blockIdx)
+					b.acceptSide(sideIdx)
+					ms.replaceResultBlock(d, blockIdx, bufferText(b.result.Buffer))
+				} else {
+					src := &b.left
+					if isRight {
+						src = &b.right
+					}
+					ms.recordUndo(d, blockIdx)
+					b.accept(src)
+					ms.replaceResultBlock(d, blockIdx, bufferText(src.Buffer))
 				}
-			} else if d.isMultiSided() {
-				sideIdx := b.leftSideIdx
-				if isRight {
-					sideIdx = b.rightSideIdx
-				}
-				ms.recordUndo(d, blockIdx)
-				b.acceptSide(sideIdx)
-				ms.replaceResultBlock(d, blockIdx, bufferText(b.result.Buffer))
-			} else {
-				src := &b.left
-				if isRight {
-					src = &b.right
-				}
-				ms.recordUndo(d, blockIdx)
-				b.accept(src)
-				ms.replaceResultBlock(d, blockIdx, bufferText(src.Buffer))
-			}
-			s.block = blockIdx
-			s.err = ""
-			ms.syncBaseline(d, s.block)
+				s.block = blockIdx
+				s.err = ""
+				ms.syncBaseline(d, s.block)
+				s.bump()
+			})
 		}
 	}
 }
 
 func renderConflictGutterCheckbox(
-
 	cbKey, label string,
 	leftX, topY, width, rowH float32,
 	checked, locked bool,
@@ -1561,14 +1611,21 @@ func renderConflictGutterCheckbox(
 	t *ui.Theme,
 	onToggle func(),
 ) {
-	val := checked
-	// TODO(mygo 1.0): ui.CheckboxBase takes a signal in 1.0, not a pointer: keep val in a *ui.Signal and pass it
-	cb := ui.CheckboxBase(&val).Key(cbKey).
-		Style(style.Position(style.Absolute), style.Left(leftX), style.Top(topY), style.Width(width), style.Height(rowH), style.Align(style.Center), style.Justify(style.Center)).FocusRing(false).Disabled(locked).Label(label)
-	if !locked {
-		// TODO(mygo 1.0): .Cursor is an attribute now: put s.Cursor(…) in the element's Style, given a signal or a function of the state
-		cb.Cursor(style.CursorPointer)
+	valSig := ui.NewSignal(checked)
+	attrs := []style.Attr{
+		style.Position(style.Absolute),
+		style.Left(leftX),
+		style.Top(topY),
+		style.Width(width),
+		style.Height(rowH),
+		style.Align(style.Center),
+		style.Justify(style.Center),
 	}
-	renderGutterCheckboxVisual(cb, val, cb.FocusVisible(), accentCol, t)
+	if !locked {
+		attrs = append(attrs, style.Cursor(style.CursorPointer))
+	}
+	cb := ui.CheckboxBase(valSig).Key(cbKey).
+		Style(attrs...).FocusRing(false).Disabled(locked).Label(label)
+	renderGutterCheckboxVisual(cb, checked, cb.FocusVisible(), accentCol, t)
 	cb.OnClick(onToggle)
 }

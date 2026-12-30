@@ -31,9 +31,6 @@ const (
 	conflictFilterResolved
 )
 
-// TODO(mygo 1.0): ui.OutlineState is gone: ui.Tree and ui.OutlineTable take the items, a key and their children; what is open is .Expanded(set), a *ui.Set of keys
-// TODO(mygo 1.0): ui.ListState is gone: List takes items, a key and a row function; selection is a *ui.Signal[K] or a *ui.Set[K]
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 type conflictUIState struct {
 	rev                jj.Revision
 	head               jj.ConflictHead
@@ -51,17 +48,33 @@ type conflictUIState struct {
 	sidebarCollapsed   bool
 	fileViewMode       conflictFileViewMode
 	fileFilter         string
+	fileFilterSig      *ui.Signal[string]
 	fileStatusFilter   conflictFileStatusFilter
-	fileTree           ui.OutlineState[string]
+	fileTreeOpen       *ui.Set[string]
 	fileTreeRow        int
-	fileFlatList       ui.ListState
+	selectedPathSig    *ui.Signal[string]
 	fileFlatRow        int
-	filterHandle       ui.Handle
+	filterEl           ui.Element
+	revSig             *ui.Signal[uint64]
 	sidebarSyncPending bool
 	sidebarCache       conflictSidebarCache
 	snapshotCommit     string
 	snapshotCache      map[string]string
 	prefetchGen        uint64
+}
+
+func (s *conflictUIState) ensureSignals() {
+	ensureSet(&s.fileTreeOpen)
+	ensureSignal(&s.selectedPathSig, s.selectedConflictPath())
+	ensureSignal(&s.fileFilterSig, s.fileFilter)
+	ensureSignal(&s.revSig, 0)
+}
+
+func (s *conflictUIState) bump() {
+	if s == nil {
+		return
+	}
+	bumpSignal(&s.revSig)
 }
 
 func sameConflictHead(ctx context.Context, c *jj.Client, want jj.ConflictHead) error {
@@ -78,15 +91,17 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 	if p == nil || p.Project == nil {
 		return
 	}
-	p.ActiveView = ViewConflict
+	p.setActiveViewValue(ViewConflict)
 	s := &p.ConflictUI
 	if s.busy {
 		return
 	}
 	if s.doc.dirty() {
 		s.err = a.tr.T("conflict.draft")
+		s.bump()
 		return
 	}
+	s.ensureSignals()
 	prev := *s
 	*s = conflictUIState{
 		rev:              rev,
@@ -94,9 +109,13 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 		busy:             true,
 		sidebarCollapsed: prev.sidebarCollapsed,
 		fileViewMode:     prev.fileViewMode,
+		fileTreeOpen:     prev.fileTreeOpen,
 		fileTreeRow:      -1,
+		selectedPathSig:  prev.selectedPathSig,
 		fileFlatRow:      -1,
-		filterHandle:     prev.filterHandle,
+		fileFilterSig:    prev.fileFilterSig,
+		filterEl:         prev.filterEl,
+		revSig:           prev.revSig,
 		snapshotCommit:   prev.snapshotCommit,
 		snapshotCache:    prev.snapshotCache,
 		prefetchGen:      prev.prefetchGen + 1,
@@ -109,6 +128,9 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 		s.fileFilter = prev.fileFilter
 		s.fileStatusFilter = prev.fileStatusFilter
 	}
+	s.fileFilterSig.Set(s.fileFilter)
+	s.selectedPathSig.Set("")
+	s.bump()
 	c, id, ctx := p.Project.Client, p.ID, p.bgContext()
 	isWorkingCopy := rev.CurrentWorkingCopy || (p.WorkingCopy != nil && rev.CommitID != "" && p.WorkingCopy.CommitID == rev.CommitID)
 	a.goBG(func() {
@@ -128,6 +150,7 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 			s.busy = false
 			if err != nil {
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			s.head = head
@@ -138,6 +161,7 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 				if s.resolvedChangeID != "" && s.resolvedChangeID != head.Change {
 					s.resolvedFiles = nil
 					s.fileFilter = ""
+					s.fileFilterSig.Set("")
 					s.fileStatusFilter = conflictFilterAll
 				}
 				s.resolvedChangeID = head.Change
@@ -154,6 +178,7 @@ func (a *App) openConflictView(p *ProjectUIState, rev jj.Revision) {
 					a.prefetchConflictSnapshots(p, head.Commit, s.prefetchGen)
 				}
 			}
+			s.bump()
 		})
 	})
 }
@@ -236,6 +261,7 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 	}
 	if !discard && s.doc.dirty() {
 		s.err = a.tr.T("conflict.draft")
+		s.bump()
 		return
 	}
 
@@ -247,6 +273,7 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 		s.block = 0
 		s.doc = nil
 		s.sidebarSyncPending = true
+		s.bump()
 		return
 	}
 	if !f.Manual {
@@ -259,6 +286,7 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 			s.err = a.tr.T("conflict.unsupported")
 		}
 		s.sidebarSyncPending = true
+		s.bump()
 		return
 	}
 
@@ -277,6 +305,7 @@ func (a *App) loadConflictFileMode(p *ProjectUIState, index int, discard bool) {
 	s.fileLoading = true
 	s.loadingPath = f.Path
 	s.sidebarSyncPending = true
+	s.bump()
 
 	// 4. 命中缓存时先解析并静默二次校验工作副本身份；未命中时并发校验并拉取快照后回填缓存。
 	if cacheHit {
@@ -304,11 +333,13 @@ func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, entry jj.C
 				s.block = 0
 				s.doc = nil
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			s.selected = index
 			s.block = 0
 			s.doc = d
+			s.bump()
 			// 后台静默校验工作副本身份；保存时会再次执行完整校验。
 			a.goBG(func() {
 				headErr := sameConflictHead(ctx, c, head)
@@ -321,6 +352,7 @@ func (a *App) loadConflictFileFromCache(p *ProjectUIState, index int, entry jj.C
 					}
 					if p.ConflictUI.head == head && p.ConflictUI.err == "" {
 						p.ConflictUI.err = headErr.Error()
+						p.ConflictUI.bump()
 					}
 				})
 			})
@@ -347,6 +379,7 @@ func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, entry jj.Co
 				s.block = 0
 				s.doc = nil
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			if s.snapshotCommit == head.Commit {
@@ -358,6 +391,7 @@ func (a *App) loadConflictFileFromRepo(p *ProjectUIState, index int, entry jj.Co
 			s.selected = index
 			s.block = 0
 			s.doc = d
+			s.bump()
 		})
 	})
 }
@@ -463,6 +497,7 @@ func (a *App) editConflictRevision(p *ProjectUIState) {
 			}
 			if err != nil {
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			a.RefreshProject(p, true)
@@ -604,6 +639,7 @@ func (a *App) runConflictFinish(p *ProjectUIState, tool, text, original string, 
 					}
 				}
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			rev.CommitID = next.Commit
@@ -614,6 +650,7 @@ func (a *App) runConflictFinish(p *ProjectUIState, tool, text, original string, 
 			s.doc = nil
 			a.openConflictView(p, rev)
 			s.notice = a.tr.Tf("conflict.verified", f.Path)
+			s.bump()
 		})
 	})
 }
@@ -674,6 +711,7 @@ func (a *App) finishConflictDelete(p *ProjectUIState) {
 					s.sidebarSyncPending = true
 				}
 				s.err = err.Error()
+				s.bump()
 				return
 			}
 			rev.CommitID = next.Commit
@@ -684,6 +722,7 @@ func (a *App) finishConflictDelete(p *ProjectUIState) {
 			s.doc = nil
 			a.openConflictView(p, rev)
 			s.notice = a.tr.Tf("conflict.verified", f.Path)
+			s.bump()
 		})
 	})
 }
