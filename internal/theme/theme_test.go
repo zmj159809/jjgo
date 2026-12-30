@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -158,7 +159,7 @@ func TestWithPreferences(t *testing.T) {
 	origEditorBg := orig.Editor.Background
 
 	hc := orig.WithPreferences(ui.Preferences{
-		Accent:             ui.Hex("#FF00FF"),
+		Accent:             style.Hex("#FF00FF"),
 		HighContrast:       true,
 		TextScale:          1.25,
 		ReduceTransparency: true,
@@ -167,7 +168,7 @@ func TestWithPreferences(t *testing.T) {
 	if hc.Editor == nil || hc.Editor == origEditorPtr {
 		t.Fatalf("WithPreferences should return an independent Editor copy")
 	}
-	hc.Editor.Background = ui.Hex("#000000")
+	hc.Editor.Background = style.Hex("#000000")
 	if orig.Editor.Background != origEditorBg {
 		t.Fatalf("mutating returned Editor leaked into original theme")
 	}
@@ -249,7 +250,7 @@ func TestGraphLanesDistinctAndOpaque(t *testing.T) {
 	}
 }
 
-func wcagRelativeLuminance(c ui.Color) float64 {
+func wcagRelativeLuminance(c style.Color) float64 {
 	linear := func(ch uint8) float64 {
 		s := float64(ch) / 255.0
 		if s <= 0.04045 {
@@ -260,7 +261,7 @@ func wcagRelativeLuminance(c ui.Color) float64 {
 	return 0.2126*linear(c.R) + 0.7152*linear(c.G) + 0.0722*linear(c.B)
 }
 
-func wcagContrastRatio(fg, bg ui.Color) float64 {
+func wcagContrastRatio(fg, bg style.Color) float64 {
 	if fg.A < 255 {
 		fg = fg.Over(bg)
 	}
@@ -295,8 +296,8 @@ func TestAllThemesContrastWCAG(t *testing.T) {
 			selOnSurf := th.UI.Selection.Over(th.UI.Surface)
 			pairs := []struct {
 				name string
-				fg   ui.Color
-				bg   ui.Color
+				fg   style.Color
+				bg   style.Color
 			}{
 				{"Text on Surface", th.UI.Text, th.UI.Surface},
 				{"Text on Background", th.UI.Text, th.UI.Background},
@@ -344,23 +345,23 @@ func TestAllThemesContrastWCAG(t *testing.T) {
 				pairs = append(pairs,
 					struct {
 						name string
-						fg   ui.Color
-						bg   ui.Color
+						fg   style.Color
+						bg   style.Color
 					}{"Accent(fg) on Surface", th.UI.Accent, th.UI.Surface},
 					struct {
 						name string
-						fg   ui.Color
-						bg   ui.Color
+						fg   style.Color
+						bg   style.Color
 					}{"Accent(fg) on Background", th.UI.Accent, th.UI.Background},
 					struct {
 						name string
-						fg   ui.Color
-						bg   ui.Color
+						fg   style.Color
+						bg   style.Color
 					}{"Accent(fg) on ConsoleBg", th.UI.Accent, th.ConsoleBg},
 					struct {
 						name string
-						fg   ui.Color
-						bg   ui.Color
+						fg   style.Color
+						bg   style.Color
 					}{"Accent(fg) on HeaderBg", th.UI.Accent, th.HeaderBg},
 				)
 			}
@@ -387,8 +388,8 @@ func TestLiquidGlassContrastWCAG(t *testing.T) {
 		selectionOnSurface := th.UI.Selection.Over(th.UI.Surface)
 		pairs := []struct {
 			name string
-			fg   ui.Color
-			bg   ui.Color
+			fg   style.Color
+			bg   style.Color
 		}{
 			{"Text on Surface", th.UI.Text, th.UI.Surface},
 			{"Text on Background", th.UI.Text, th.UI.Background},
@@ -437,5 +438,20 @@ func TestResolveWithTypographyAndRowDensity(t *testing.T) {
 	bg, surf, acc, txt := PresetPreview(ThemeNord, false)
 	if bg.A == 0 || surf.A == 0 || acc.A == 0 || txt.A == 0 {
 		t.Fatalf("invalid preset preview swatches")
+	}
+	if !bg.IsSet() || !th.WorkingCopy.IsSet() || !th.UI.Focus.IsSet() {
+		t.Fatalf("resolved theme colors must have IsSet() == true")
+	}
+	attached, ok := FromUI(&th.UI)
+	if !ok || attached == nil || attached.ID != th.ID || attached.MonoFont != th.MonoFont {
+		t.Fatalf("FromUI(&th.UI) = (%+v, %v), want attached AppTheme", attached, ok)
+	}
+	hc := th.WithPreferences(ui.Preferences{HighContrast: true, TextScale: 1.2})
+	attachedHC, ok := FromUI(&hc.UI)
+	if !ok || attachedHC == nil || attachedHC.UI.FontSize != hc.UI.FontSize || !hc.UI.Focus.IsSet() {
+		t.Fatalf("FromUI(&hc.UI) = (%+v, %v), want updated preference theme", attachedHC, ok)
+	}
+	if th.MonoStyle() == (style.Attr{}) {
+		t.Fatalf("expected non-empty MonoStyle()")
 	}
 }

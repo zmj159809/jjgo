@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 	_ "github.com/egoist/mygo/locales/zh-Hans"
 	mygoUpdater "github.com/egoist/mygo/plugins/updater"
-	updaternative "github.com/egoist/mygo/plugins/updater/native"
 	"jjgo/internal/uikit"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
@@ -120,7 +119,7 @@ func initUpdateSource(cfg config.Config) *updaterpkg.MirrorSource {
 	})
 	mygo.Updater.SetPrereleases(updaterpkg.IsPrerelease(version))
 	mygo.Updater.SetSource(updateSource)
-	mygo.Use(updaternative.New(mygoUpdater.Options{
+	mygo.Use(mygoUpdater.New(mygoUpdater.Options{
 		Icon: resources.AppIconPNG,
 	}))
 	return updateSource

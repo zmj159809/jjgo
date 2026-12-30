@@ -1,77 +1,107 @@
 package uikit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// SelectMenu 提供下拉选择器弹层与选项的构造函数，不持有任何瞬态 UI 结构体字段，
-// 以满足 go tool mygo vet 的生命周期检查。
+// SelectMenu 封装保留式 ui.SelectParts 的弹层与条目构造。
 type SelectMenu[T comparable] struct {
-	popup func(fn func(panel ui.Element)) ui.Element
-	item  func(value T) ui.Element
+	parts *ui.SelectParts[T]
+	c     *ui.Context
 }
 
 // Popup 渲染下拉选项面板并套用当前主题弹层样式。
-func (s SelectMenu[T]) Popup(fn func(panel ui.Element)) ui.Element {
-	if s.popup == nil {
-		return ui.Element{}
+func (m SelectMenu[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
+	if m.parts == nil {
+		return
 	}
-	return s.popup(fn)
+	c := m.c
+	m.parts.Popup(func(panel ui.Element) {
+		panel.Style(
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, 0.30)}),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(
+					s.Radius(t.Radius),
+					s.Padding(t.Space(1)),
+					s.Gap(t.Space(0.5)),
+				)
+			}),
+		)
+		if fn != nil {
+			fn(panel)
+		}
+	}, place...)
 }
 
-// Item 在 Popup 内创建一个可选条目。
-func (s SelectMenu[T]) Item(value T) ui.Element {
-	if s.item == nil {
+// Item 在 Popup 内创建一个可选条目，自动响应键盘/指针焦点高亮。
+func (m SelectMenu[T]) Item(value T) ui.Element {
+	if m.parts == nil {
 		return ui.Element{}
 	}
-	return s.item(value)
+	c := m.c
+	return m.parts.Item(value).Style(
+		s.Align(s.Center),
+		s.TextColor(s.Palette.Text),
+		s.Focused(s.Background(s.Palette.Selection)),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Padding(t.Space(1.25), t.Space(2)),
+				s.Radius(max(t.Radius-2, 4)),
+				s.Gap(t.Space(1.5)),
+			)
+		}),
+	)
+}
+
+// Close 关闭当前打开的下拉选项弹层。
+func (m SelectMenu[T]) Close() {
+	if m.parts != nil {
+		m.parts.Close()
+	}
 }
 
 // Select 创建基于 ui.SelectBase 的泛型下拉选择器，返回 (触发器元素, 弹层构造器)。
-func Select[T comparable](c *ui.Context, selected *T) (ui.Element, SelectMenu[T]) {
-	t := *c.Theme()
-	parts := ui.SelectBase[T](c, selected)
-	tr := parts.Trigger
-	tr.Row().AlignItems(ui.Center).Gap(t.Space(1.5)).
-		Padding(t.Space(1.25), t.Space(6), t.Space(1.25), t.Space(2.5)).
-		Radius(t.Radius).Border(1, t.Border).TextColor(t.Text)
+func Select[T comparable](selected *ui.Signal[T]) (ui.Element, SelectMenu[T]) {
+	return styleSelect(ui.SelectBase[T](selected))
+}
 
-	bg := t.Surface
-	if tr.Pressed() {
-		bg = t.SurfacePressed
-	} else if tr.Hovered() {
-		bg = t.SurfaceHover
-	}
-	tr.Background(bg)
+// SelectOpen 创建由调用方控制开关信号的泛型下拉选择器。
+func SelectOpen[T comparable](selected *ui.Signal[T], open *ui.Signal[bool]) (ui.Element, SelectMenu[T]) {
+	return styleSelect(ui.SelectBaseOpen[T](selected, open))
+}
 
-	chevron := t.TextMuted
+func styleSelect[T comparable](parts *ui.SelectParts[T]) (ui.Element, SelectMenu[T]) {
+	c := ui.Current()
+	tr := parts.Trigger.Style(
+		s.Direction(s.Horizontal),
+		s.Align(s.Center),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.TextColor(s.Palette.Text),
+		s.Background(s.Palette.Surface),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Gap(t.Space(1.5)),
+				s.Padding(t.Space(1.25), t.Space(6), t.Space(1.25), t.Space(2.5)),
+				s.Radius(t.Radius),
+			)
+		}),
+	)
 	tr.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		cx := r.X + r.W - 12
 		cy := r.Y + r.H*0.5
 		var path ui.Path
 		path.MoveTo(cx-4, cy-2).LineTo(cx, cy+2).LineTo(cx+4, cy-2)
-		p.StrokePath(&path, 1.4, chevron)
+		p.StrokePath(&path, 1.4, p.Theme().TextMuted)
 	})
-
-	menu := SelectMenu[T]{
-		popup: func(fn func(panel ui.Element)) ui.Element {
-			return parts.Popup(func(panel ui.Element) {
-				panel.Background(t.Surface).Border(1, t.Border).Radius(t.Radius).
-					Padding(t.Space(1)).Gap(t.Space(0.5)).
-					Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.30))
-				if fn != nil {
-					fn(panel)
-				}
-			})
-		},
-		item: func(value T) ui.Element {
-			item := parts.Item(value)
-			item.Padding(t.Space(1.25), t.Space(2)).
-				Radius(max(t.Radius-2, 4)).
-				Gap(t.Space(1.5)).AlignItems(ui.Center).TextColor(t.Text)
-			if item.Highlighted() {
-				item.Background(t.Selection)
-			}
-			return item
-		},
-	}
-	return tr, menu
+	return tr, SelectMenu[T]{parts: parts, c: c}
 }

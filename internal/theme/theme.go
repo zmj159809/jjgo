@@ -3,6 +3,7 @@ package theme
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -64,6 +65,14 @@ type PresetInfo struct {
 	LabelKey string
 }
 
+// AppKey 将扩展的 AppTheme 挂载到 MyGo *ui.Theme 上，供保留式绑定通过 c.Theme() 读取。
+var AppKey = ui.NewThemeKey[*AppTheme]()
+
+// FromUI 从 *ui.Theme 读取已挂载的 *AppTheme。
+func FromUI(t *ui.Theme) (*AppTheme, bool) {
+	return AppKey.Lookup(t)
+}
+
 // AppTheme 聚合 MyGo UI 令牌、编辑器主题、DAG 泳道色及 JJ 状态颜色。
 type AppTheme struct {
 	ID               string
@@ -73,31 +82,51 @@ type AppTheme struct {
 	GlassClarity     float32
 	UI               ui.Theme
 	Editor           *editor.Theme
-	MonoFont         ui.Font
-	GraphLanes       [8]ui.Color
-	WorkingCopy      ui.Color
-	Workspace        ui.Color
-	Bookmark         ui.Color
-	RemoteBookmark   ui.Color
-	Tag              ui.Color
-	Conflict         ui.Color
-	Divergent        ui.Color
-	Immutable        ui.Color
-	Added            ui.Color
-	Modified         ui.Color
-	Deleted          ui.Color
-	Renamed          ui.Color
-	ReviewUnreviewed ui.Color
-	ReviewConfirmed  ui.Color
-	ReviewPending    ui.Color
-	ReviewStale      ui.Color
-	ConsoleBg        ui.Color
-	PanelDivider     ui.Color
-	HeaderBg         ui.Color
-	SidebarBg        ui.Color
-	CardBg           ui.Color
-	SubtleBorder     ui.Color
-	SelectedAccent   ui.Color
+	MonoFont         editor.Font
+	GraphLanes       [8]style.Color
+	WorkingCopy      style.Color
+	Workspace        style.Color
+	Bookmark         style.Color
+	RemoteBookmark   style.Color
+	Tag              style.Color
+	Conflict         style.Color
+	Divergent        style.Color
+	Immutable        style.Color
+	Added            style.Color
+	Modified         style.Color
+	Deleted          style.Color
+	Renamed          style.Color
+	ReviewUnreviewed style.Color
+	ReviewConfirmed  style.Color
+	ReviewPending    style.Color
+	ReviewStale      style.Color
+	ConsoleBg        style.Color
+	PanelDivider     style.Color
+	HeaderBg         style.Color
+	SidebarBg        style.Color
+	CardBg           style.Color
+	SubtleBorder     style.Color
+	SelectedAccent   style.Color
+}
+
+// MonoStyle 返回适用于 1.0 Element.Style(...) 的等宽字体样式属性组合。
+func (t AppTheme) MonoStyle() style.Attr {
+	attrs := make([]style.Attr, 0, 3)
+	if t.MonoFont.Family != "" {
+		attrs = append(attrs, style.Font(t.MonoFont.Family))
+	}
+	if t.MonoFont.Size > 0 {
+		attrs = append(attrs, style.FontSize(t.MonoFont.Size))
+	}
+	if t.MonoFont.Features != "" {
+		attrs = append(attrs, style.FontFeatures(t.MonoFont.Features))
+	}
+	return style.Of(attrs...)
+}
+
+func (t *AppTheme) attachToUI() {
+	cp := *t
+	t.UI = *AppKey.With(&t.UI, &cp)
 }
 
 // Presets 按显示顺序返回所有可用主题预设。
@@ -163,11 +192,12 @@ func ResolveWithOptions(id string, systemDark bool, opts TypographyOptions) AppT
 	if opts.MonoFontSize > 0 {
 		th.MonoFont.Size = min(max(opts.MonoFontSize, 10), 20)
 	}
+	th.attachToUI()
 	return th
 }
 
 // PresetPreview 返回主题预览卡片所需的代表性色板（bg、surface、accent、text）。
-func PresetPreview(id string, systemDark bool) (bg, surface, accent, text ui.Color) {
+func PresetPreview(id string, systemDark bool) (bg, surface, accent, text style.Color) {
 	th := Resolve(id, systemDark)
 	return th.UI.Background, th.UI.Surface, th.UI.Accent, th.UI.Text
 }
@@ -235,12 +265,15 @@ func (t AppTheme) WithPreferences(p ui.Preferences) AppTheme {
 		t.Editor = &ed
 	}
 	if p.HighContrast {
-		t.UI.Border = t.UI.Border.Mix(t.UI.Text, 0.45)
-		t.SubtleBorder = t.SubtleBorder.Mix(t.UI.Text, 0.45)
-		t.PanelDivider = t.PanelDivider.Mix(t.UI.Text, 0.45)
-		t.UI.TextMuted = t.UI.TextMuted.Mix(t.UI.Text, 0.40)
-		t.UI.Focus.A = 255
-		t.UI.Scrollbar = t.UI.Scrollbar.Alpha(1.6)
+		text := t.UI.Resolve(t.UI.Text)
+		t.UI.Border = t.UI.Resolve(t.UI.Border).Mix(text, 0.45)
+		t.SubtleBorder = t.UI.Resolve(t.SubtleBorder).Mix(text, 0.45)
+		t.PanelDivider = t.UI.Resolve(t.PanelDivider).Mix(text, 0.45)
+		t.UI.TextMuted = t.UI.Resolve(t.UI.TextMuted).Mix(text, 0.40)
+		focus := t.UI.Resolve(t.UI.Focus)
+		focus.A = 255
+		t.UI.Focus = focus
+		t.UI.Scrollbar = t.UI.Resolve(t.UI.Scrollbar).Alpha(1.6)
 	}
 	if p.TextScale > 0 && p.TextScale != 1 {
 		t.UI.FontSize = min(max(t.UI.FontSize*p.TextScale, 11), 24)
@@ -249,12 +282,13 @@ func (t AppTheme) WithPreferences(p ui.Preferences) AppTheme {
 	if p.ReduceTransparency {
 		t.WindowBackdrop = BackdropNone
 	}
+	t.attachToUI()
 	return t
 }
 
 // --- 主题预设构建内部辅助 ---
 
-func finalizeTheme(id string, base ui.Theme, activeLine ui.Color, uiFont, monoFont string, th AppTheme) AppTheme {
+func finalizeTheme(id string, base ui.Theme, activeLine style.Color, uiFont, monoFont string, th AppTheme) AppTheme {
 	base.Radius = ControlRadius
 	base.Font = uiFont
 	base.FontSize = DefaultUIFontSize
@@ -269,418 +303,418 @@ func finalizeTheme(id string, base ui.Theme, activeLine ui.Color, uiFont, monoFo
 	th.Dark = base.Dark
 	th.UI = base
 	th.Editor = ed
-	th.MonoFont = ui.Font{Family: monoFont, Size: DefaultMonoFontSize, Features: "tnum"}
+	th.MonoFont = editor.Font{Family: monoFont, Size: DefaultMonoFontSize, Features: "tnum"}
 	return th
 }
 
 func buildJetBrainsDark(id string) AppTheme {
 	base := *ui.DarkTheme()
 	base.Dark = true
-	base.Background = ui.Hex("#1E1F22")
-	base.Surface = ui.Hex("#2B2D30")
-	base.SurfaceHover = ui.Hex("#35373B")
-	base.SurfacePressed = ui.Hex("#3E4147")
-	base.Border = ui.Hex("#393B40")
-	base.Text = ui.Hex("#DFE1E5")
-	base.TextMuted = ui.Hex("#ABAFB6")
-	base.Accent = ui.Hex("#2B62D6")
-	base.AccentHover = ui.Hex("#336FE6")
-	base.AccentPressed = ui.Hex("#2152BA")
-	base.AccentText = ui.Hex("#FFFFFF")
-	base.Danger = ui.Hex("#E67474")
-	base.Warning = ui.Hex("#E5A93C")
-	base.Success = ui.Hex("#6BA370")
-	base.Selection = ui.RGBA(53, 116, 240, 0.24)
-	base.Focus = ui.Hex("#3574F0")
-	base.Scrollbar = ui.RGBA(223, 225, 229, 0.25)
+	base.Background = style.Hex("#1E1F22")
+	base.Surface = style.Hex("#2B2D30")
+	base.SurfaceHover = style.Hex("#35373B")
+	base.SurfacePressed = style.Hex("#3E4147")
+	base.Border = style.Hex("#393B40")
+	base.Text = style.Hex("#DFE1E5")
+	base.TextMuted = style.Hex("#ABAFB6")
+	base.Accent = style.Hex("#2B62D6")
+	base.AccentHover = style.Hex("#336FE6")
+	base.AccentPressed = style.Hex("#2152BA")
+	base.AccentText = style.Hex("#FFFFFF")
+	base.Danger = style.Hex("#E67474")
+	base.Warning = style.Hex("#E5A93C")
+	base.Success = style.Hex("#6BA370")
+	base.Selection = style.RGBA(53, 116, 240, 0.24)
+	base.Focus = style.Hex("#3574F0")
+	base.Scrollbar = style.RGBA(223, 225, 229, 0.25)
 
-	return finalizeTheme(id, base, ui.RGBA(255, 255, 255, 0.04), UIFontFamily, MonoFontFamily, AppTheme{
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#4C9EFF"),
-			ui.Hex("#59C173"),
-			ui.Hex("#E5A93C"),
-			ui.Hex("#C778DD"),
-			ui.Hex("#45B8AC"),
-			ui.Hex("#F07178"),
-			ui.Hex("#82AAFF"),
-			ui.Hex("#FFCB6B"),
+	return finalizeTheme(id, base, style.RGBA(255, 255, 255, 0.04), UIFontFamily, MonoFontFamily, AppTheme{
+		GraphLanes: [8]style.Color{
+			style.Hex("#4C9EFF"),
+			style.Hex("#59C173"),
+			style.Hex("#E5A93C"),
+			style.Hex("#C778DD"),
+			style.Hex("#45B8AC"),
+			style.Hex("#F07178"),
+			style.Hex("#82AAFF"),
+			style.Hex("#FFCB6B"),
 		},
-		WorkingCopy:      ui.Hex("#2B62D6"),
-		Workspace:        ui.Hex("#2CB5E8"),
-		Bookmark:         ui.Hex("#6BA370"),
-		RemoteBookmark:   ui.Hex("#45B8AC"),
-		Tag:              ui.Hex("#C778DD"),
-		Conflict:         ui.Hex("#E67474"),
-		Divergent:        ui.Hex("#E5A93C"),
-		Immutable:        ui.Hex("#9196A0"),
-		Added:            ui.Hex("#6BA370"),
-		Modified:         ui.Hex("#4C9EFF"),
-		Deleted:          ui.Hex("#E67474"),
-		Renamed:          ui.Hex("#C778DD"),
-		ReviewUnreviewed: ui.Hex("#ABAFB6"),
-		ReviewConfirmed:  ui.Hex("#6BA370"),
-		ReviewPending:    ui.Hex("#E5A93C"),
-		ReviewStale:      ui.Hex("#E67474"),
-		ConsoleBg:        ui.Hex("#18191C"),
-		PanelDivider:     ui.Hex("#2F3136"),
-		HeaderBg:         ui.Hex("#1A1B1E"),
-		SidebarBg:        ui.Hex("#232529"),
-		CardBg:           ui.Hex("#2B2D30"),
-		SubtleBorder:     ui.Hex("#2E3035"),
-		SelectedAccent:   ui.Hex("#82B4FF"),
+		WorkingCopy:      style.Hex("#2B62D6"),
+		Workspace:        style.Hex("#2CB5E8"),
+		Bookmark:         style.Hex("#6BA370"),
+		RemoteBookmark:   style.Hex("#45B8AC"),
+		Tag:              style.Hex("#C778DD"),
+		Conflict:         style.Hex("#E67474"),
+		Divergent:        style.Hex("#E5A93C"),
+		Immutable:        style.Hex("#9196A0"),
+		Added:            style.Hex("#6BA370"),
+		Modified:         style.Hex("#4C9EFF"),
+		Deleted:          style.Hex("#E67474"),
+		Renamed:          style.Hex("#C778DD"),
+		ReviewUnreviewed: style.Hex("#ABAFB6"),
+		ReviewConfirmed:  style.Hex("#6BA370"),
+		ReviewPending:    style.Hex("#E5A93C"),
+		ReviewStale:      style.Hex("#E67474"),
+		ConsoleBg:        style.Hex("#18191C"),
+		PanelDivider:     style.Hex("#2F3136"),
+		HeaderBg:         style.Hex("#1A1B1E"),
+		SidebarBg:        style.Hex("#232529"),
+		CardBg:           style.Hex("#2B2D30"),
+		SubtleBorder:     style.Hex("#2E3035"),
+		SelectedAccent:   style.Hex("#82B4FF"),
 	})
 }
 
 func buildJetBrainsLight(id string) AppTheme {
 	base := *ui.LightTheme()
 	base.Dark = false
-	base.Background = ui.Hex("#F7F8FA")
-	base.Surface = ui.Hex("#FFFFFF")
-	base.SurfaceHover = ui.Hex("#EDF0F5")
-	base.SurfacePressed = ui.Hex("#DFE4EC")
-	base.Border = ui.Hex("#D8DCE3")
-	base.Text = ui.Hex("#1E2025")
-	base.TextMuted = ui.Hex("#606470")
-	base.Accent = ui.Hex("#2E65D1")
-	base.AccentHover = ui.Hex("#2656B8")
-	base.AccentPressed = ui.Hex("#1E479C")
-	base.AccentText = ui.Hex("#FFFFFF")
-	base.Danger = ui.Hex("#D63C3C")
-	base.Warning = ui.Hex("#935F0B")
-	base.Success = ui.Hex("#27843F")
-	base.Selection = ui.RGBA(53, 116, 240, 0.16)
-	base.Focus = ui.Hex("#2E65D1")
-	base.Scrollbar = ui.RGBA(30, 32, 37, 0.24)
+	base.Background = style.Hex("#F7F8FA")
+	base.Surface = style.Hex("#FFFFFF")
+	base.SurfaceHover = style.Hex("#EDF0F5")
+	base.SurfacePressed = style.Hex("#DFE4EC")
+	base.Border = style.Hex("#D8DCE3")
+	base.Text = style.Hex("#1E2025")
+	base.TextMuted = style.Hex("#606470")
+	base.Accent = style.Hex("#2E65D1")
+	base.AccentHover = style.Hex("#2656B8")
+	base.AccentPressed = style.Hex("#1E479C")
+	base.AccentText = style.Hex("#FFFFFF")
+	base.Danger = style.Hex("#D63C3C")
+	base.Warning = style.Hex("#935F0B")
+	base.Success = style.Hex("#27843F")
+	base.Selection = style.RGBA(53, 116, 240, 0.16)
+	base.Focus = style.Hex("#2E65D1")
+	base.Scrollbar = style.RGBA(30, 32, 37, 0.24)
 
-	return finalizeTheme(id, base, ui.RGBA(0, 0, 0, 0.03), UIFontFamily, MonoFontFamily, AppTheme{
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#2864D8"),
-			ui.Hex("#258540"),
-			ui.Hex("#B86B00"),
-			ui.Hex("#8B3FC4"),
-			ui.Hex("#0D8A7E"),
-			ui.Hex("#C73848"),
-			ui.Hex("#3B5BDB"),
-			ui.Hex("#9C6F19"),
+	return finalizeTheme(id, base, style.RGBA(0, 0, 0, 0.03), UIFontFamily, MonoFontFamily, AppTheme{
+		GraphLanes: [8]style.Color{
+			style.Hex("#2864D8"),
+			style.Hex("#258540"),
+			style.Hex("#B86B00"),
+			style.Hex("#8B3FC4"),
+			style.Hex("#0D8A7E"),
+			style.Hex("#C73848"),
+			style.Hex("#3B5BDB"),
+			style.Hex("#9C6F19"),
 		},
-		WorkingCopy:      ui.Hex("#2E65D1"),
-		Workspace:        ui.Hex("#0B7EA8"),
-		Bookmark:         ui.Hex("#27843F"),
-		RemoteBookmark:   ui.Hex("#0C8378"),
-		Tag:              ui.Hex("#8B3FC4"),
-		Conflict:         ui.Hex("#D63C3C"),
-		Divergent:        ui.Hex("#935F0B"),
-		Immutable:        ui.Hex("#6B717B"),
-		Added:            ui.Hex("#27843F"),
-		Modified:         ui.Hex("#2864D8"),
-		Deleted:          ui.Hex("#D63C3C"),
-		Renamed:          ui.Hex("#8B3FC4"),
-		ReviewUnreviewed: ui.Hex("#606470"),
-		ReviewConfirmed:  ui.Hex("#27843F"),
-		ReviewPending:    ui.Hex("#935F0B"),
-		ReviewStale:      ui.Hex("#D63C3C"),
-		ConsoleBg:        ui.Hex("#F0F2F5"),
-		PanelDivider:     ui.Hex("#E1E4EA"),
-		HeaderBg:         ui.Hex("#ECEEF3"),
-		SidebarBg:        ui.Hex("#F2F4F8"),
-		CardBg:           ui.Hex("#FFFFFF"),
-		SubtleBorder:     ui.Hex("#E3E6ED"),
-		SelectedAccent:   ui.Hex("#1E50B8"),
+		WorkingCopy:      style.Hex("#2E65D1"),
+		Workspace:        style.Hex("#0B7EA8"),
+		Bookmark:         style.Hex("#27843F"),
+		RemoteBookmark:   style.Hex("#0C8378"),
+		Tag:              style.Hex("#8B3FC4"),
+		Conflict:         style.Hex("#D63C3C"),
+		Divergent:        style.Hex("#935F0B"),
+		Immutable:        style.Hex("#6B717B"),
+		Added:            style.Hex("#27843F"),
+		Modified:         style.Hex("#2864D8"),
+		Deleted:          style.Hex("#D63C3C"),
+		Renamed:          style.Hex("#8B3FC4"),
+		ReviewUnreviewed: style.Hex("#606470"),
+		ReviewConfirmed:  style.Hex("#27843F"),
+		ReviewPending:    style.Hex("#935F0B"),
+		ReviewStale:      style.Hex("#D63C3C"),
+		ConsoleBg:        style.Hex("#F0F2F5"),
+		PanelDivider:     style.Hex("#E1E4EA"),
+		HeaderBg:         style.Hex("#ECEEF3"),
+		SidebarBg:        style.Hex("#F2F4F8"),
+		CardBg:           style.Hex("#FFFFFF"),
+		SubtleBorder:     style.Hex("#E3E6ED"),
+		SelectedAccent:   style.Hex("#1E50B8"),
 	})
 }
 
 func buildCatppuccinMocha() AppTheme {
 	base := *ui.DarkTheme()
 	base.Dark = true
-	base.Background = ui.Hex("#1E1E2E")
-	base.Surface = ui.Hex("#313244")
-	base.SurfaceHover = ui.Hex("#3B3D52")
-	base.SurfacePressed = ui.Hex("#45475A")
-	base.Border = ui.Hex("#45475A")
-	base.Text = ui.Hex("#CDD6F4")
-	base.TextMuted = ui.Hex("#B2B8CF")
-	base.Accent = ui.Hex("#89B4FA")
-	base.AccentHover = ui.Hex("#9EC2FB")
-	base.AccentPressed = ui.Hex("#74A0E8")
-	base.AccentText = ui.Hex("#11111B")
-	base.Danger = ui.Hex("#F38BA8")
-	base.Warning = ui.Hex("#F9E2AF")
-	base.Success = ui.Hex("#A6E3A1")
-	base.Selection = ui.RGBA(137, 180, 250, 0.25)
-	base.Focus = ui.Hex("#89B4FA")
-	base.Scrollbar = ui.RGBA(205, 214, 244, 0.25)
+	base.Background = style.Hex("#1E1E2E")
+	base.Surface = style.Hex("#313244")
+	base.SurfaceHover = style.Hex("#3B3D52")
+	base.SurfacePressed = style.Hex("#45475A")
+	base.Border = style.Hex("#45475A")
+	base.Text = style.Hex("#CDD6F4")
+	base.TextMuted = style.Hex("#B2B8CF")
+	base.Accent = style.Hex("#89B4FA")
+	base.AccentHover = style.Hex("#9EC2FB")
+	base.AccentPressed = style.Hex("#74A0E8")
+	base.AccentText = style.Hex("#11111B")
+	base.Danger = style.Hex("#F38BA8")
+	base.Warning = style.Hex("#F9E2AF")
+	base.Success = style.Hex("#A6E3A1")
+	base.Selection = style.RGBA(137, 180, 250, 0.25)
+	base.Focus = style.Hex("#89B4FA")
+	base.Scrollbar = style.RGBA(205, 214, 244, 0.25)
 
-	return finalizeTheme(ThemeCatppuccinMocha, base, ui.RGBA(205, 214, 244, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#89B4FA"),
-			ui.Hex("#A6E3A1"),
-			ui.Hex("#F9E2AF"),
-			ui.Hex("#CBA6F7"),
-			ui.Hex("#94E2D5"),
-			ui.Hex("#F38BA8"),
-			ui.Hex("#FAB387"),
-			ui.Hex("#74C7EC"),
+	return finalizeTheme(ThemeCatppuccinMocha, base, style.RGBA(205, 214, 244, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
+		GraphLanes: [8]style.Color{
+			style.Hex("#89B4FA"),
+			style.Hex("#A6E3A1"),
+			style.Hex("#F9E2AF"),
+			style.Hex("#CBA6F7"),
+			style.Hex("#94E2D5"),
+			style.Hex("#F38BA8"),
+			style.Hex("#FAB387"),
+			style.Hex("#74C7EC"),
 		},
-		WorkingCopy:      ui.Hex("#89B4FA"),
-		Workspace:        ui.Hex("#74C7EC"),
-		Bookmark:         ui.Hex("#A6E3A1"),
-		RemoteBookmark:   ui.Hex("#94E2D5"),
-		Tag:              ui.Hex("#CBA6F7"),
-		Conflict:         ui.Hex("#F38BA8"),
-		Divergent:        ui.Hex("#F9E2AF"),
-		Immutable:        ui.Hex("#999DB0"),
-		Added:            ui.Hex("#A6E3A1"),
-		Modified:         ui.Hex("#89B4FA"),
-		Deleted:          ui.Hex("#F38BA8"),
-		Renamed:          ui.Hex("#CBA6F7"),
-		ReviewUnreviewed: ui.Hex("#B2B8CF"),
-		ReviewConfirmed:  ui.Hex("#A6E3A1"),
-		ReviewPending:    ui.Hex("#F9E2AF"),
-		ReviewStale:      ui.Hex("#F38BA8"),
-		ConsoleBg:        ui.Hex("#181825"),
-		PanelDivider:     ui.Hex("#313244"),
-		HeaderBg:         ui.Hex("#181825"),
-		SidebarBg:        ui.Hex("#242436"),
-		CardBg:           ui.Hex("#313244"),
-		SubtleBorder:     ui.Hex("#36374B"),
-		SelectedAccent:   ui.Hex("#B4D0FB"),
+		WorkingCopy:      style.Hex("#89B4FA"),
+		Workspace:        style.Hex("#74C7EC"),
+		Bookmark:         style.Hex("#A6E3A1"),
+		RemoteBookmark:   style.Hex("#94E2D5"),
+		Tag:              style.Hex("#CBA6F7"),
+		Conflict:         style.Hex("#F38BA8"),
+		Divergent:        style.Hex("#F9E2AF"),
+		Immutable:        style.Hex("#999DB0"),
+		Added:            style.Hex("#A6E3A1"),
+		Modified:         style.Hex("#89B4FA"),
+		Deleted:          style.Hex("#F38BA8"),
+		Renamed:          style.Hex("#CBA6F7"),
+		ReviewUnreviewed: style.Hex("#B2B8CF"),
+		ReviewConfirmed:  style.Hex("#A6E3A1"),
+		ReviewPending:    style.Hex("#F9E2AF"),
+		ReviewStale:      style.Hex("#F38BA8"),
+		ConsoleBg:        style.Hex("#181825"),
+		PanelDivider:     style.Hex("#313244"),
+		HeaderBg:         style.Hex("#181825"),
+		SidebarBg:        style.Hex("#242436"),
+		CardBg:           style.Hex("#313244"),
+		SubtleBorder:     style.Hex("#36374B"),
+		SelectedAccent:   style.Hex("#B4D0FB"),
 	})
 }
 
 func buildTokyoNight() AppTheme {
 	base := *ui.DarkTheme()
 	base.Dark = true
-	base.Background = ui.Hex("#1A1B26")
-	base.Surface = ui.Hex("#24283B")
-	base.SurfaceHover = ui.Hex("#2F3549")
-	base.SurfacePressed = ui.Hex("#3B4261")
-	base.Border = ui.Hex("#3B4261")
-	base.Text = ui.Hex("#C0CAF5")
-	base.TextMuted = ui.Hex("#AFB2C3")
-	base.Accent = ui.Hex("#7AA2F7")
-	base.AccentHover = ui.Hex("#8FB3FA")
-	base.AccentPressed = ui.Hex("#658EE0")
-	base.AccentText = ui.Hex("#15161E")
-	base.Danger = ui.Hex("#F7768E")
-	base.Warning = ui.Hex("#E0AF68")
-	base.Success = ui.Hex("#9ECE6A")
-	base.Selection = ui.RGBA(122, 162, 247, 0.25)
-	base.Focus = ui.Hex("#7AA2F7")
-	base.Scrollbar = ui.RGBA(192, 202, 245, 0.25)
+	base.Background = style.Hex("#1A1B26")
+	base.Surface = style.Hex("#24283B")
+	base.SurfaceHover = style.Hex("#2F3549")
+	base.SurfacePressed = style.Hex("#3B4261")
+	base.Border = style.Hex("#3B4261")
+	base.Text = style.Hex("#C0CAF5")
+	base.TextMuted = style.Hex("#AFB2C3")
+	base.Accent = style.Hex("#7AA2F7")
+	base.AccentHover = style.Hex("#8FB3FA")
+	base.AccentPressed = style.Hex("#658EE0")
+	base.AccentText = style.Hex("#15161E")
+	base.Danger = style.Hex("#F7768E")
+	base.Warning = style.Hex("#E0AF68")
+	base.Success = style.Hex("#9ECE6A")
+	base.Selection = style.RGBA(122, 162, 247, 0.25)
+	base.Focus = style.Hex("#7AA2F7")
+	base.Scrollbar = style.RGBA(192, 202, 245, 0.25)
 
-	return finalizeTheme(ThemeTokyoNight, base, ui.RGBA(192, 202, 245, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#7AA2F7"),
-			ui.Hex("#9ECE6A"),
-			ui.Hex("#E0AF68"),
-			ui.Hex("#BB9AF7"),
-			ui.Hex("#73DACA"),
-			ui.Hex("#F7768E"),
-			ui.Hex("#2AC3DE"),
-			ui.Hex("#FF9E64"),
+	return finalizeTheme(ThemeTokyoNight, base, style.RGBA(192, 202, 245, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
+		GraphLanes: [8]style.Color{
+			style.Hex("#7AA2F7"),
+			style.Hex("#9ECE6A"),
+			style.Hex("#E0AF68"),
+			style.Hex("#BB9AF7"),
+			style.Hex("#73DACA"),
+			style.Hex("#F7768E"),
+			style.Hex("#2AC3DE"),
+			style.Hex("#FF9E64"),
 		},
-		WorkingCopy:      ui.Hex("#7AA2F7"),
-		Workspace:        ui.Hex("#2AC3DE"),
-		Bookmark:         ui.Hex("#9ECE6A"),
-		RemoteBookmark:   ui.Hex("#73DACA"),
-		Tag:              ui.Hex("#BB9AF7"),
-		Conflict:         ui.Hex("#F7768E"),
-		Divergent:        ui.Hex("#E0AF68"),
-		Immutable:        ui.Hex("#8A91AE"),
-		Added:            ui.Hex("#9ECE6A"),
-		Modified:         ui.Hex("#7AA2F7"),
-		Deleted:          ui.Hex("#F7768E"),
-		Renamed:          ui.Hex("#BB9AF7"),
-		ReviewUnreviewed: ui.Hex("#AFB2C3"),
-		ReviewConfirmed:  ui.Hex("#9ECE6A"),
-		ReviewPending:    ui.Hex("#E0AF68"),
-		ReviewStale:      ui.Hex("#F7768E"),
-		ConsoleBg:        ui.Hex("#16161E"),
-		PanelDivider:     ui.Hex("#292E42"),
-		HeaderBg:         ui.Hex("#16161E"),
-		SidebarBg:        ui.Hex("#1F2335"),
-		CardBg:           ui.Hex("#24283B"),
-		SubtleBorder:     ui.Hex("#2B314A"),
-		SelectedAccent:   ui.Hex("#A9C4FA"),
+		WorkingCopy:      style.Hex("#7AA2F7"),
+		Workspace:        style.Hex("#2AC3DE"),
+		Bookmark:         style.Hex("#9ECE6A"),
+		RemoteBookmark:   style.Hex("#73DACA"),
+		Tag:              style.Hex("#BB9AF7"),
+		Conflict:         style.Hex("#F7768E"),
+		Divergent:        style.Hex("#E0AF68"),
+		Immutable:        style.Hex("#8A91AE"),
+		Added:            style.Hex("#9ECE6A"),
+		Modified:         style.Hex("#7AA2F7"),
+		Deleted:          style.Hex("#F7768E"),
+		Renamed:          style.Hex("#BB9AF7"),
+		ReviewUnreviewed: style.Hex("#AFB2C3"),
+		ReviewConfirmed:  style.Hex("#9ECE6A"),
+		ReviewPending:    style.Hex("#E0AF68"),
+		ReviewStale:      style.Hex("#F7768E"),
+		ConsoleBg:        style.Hex("#16161E"),
+		PanelDivider:     style.Hex("#292E42"),
+		HeaderBg:         style.Hex("#16161E"),
+		SidebarBg:        style.Hex("#1F2335"),
+		CardBg:           style.Hex("#24283B"),
+		SubtleBorder:     style.Hex("#2B314A"),
+		SelectedAccent:   style.Hex("#A9C4FA"),
 	})
 }
 
 func buildNord() AppTheme {
 	base := *ui.DarkTheme()
 	base.Dark = true
-	base.Background = ui.Hex("#2E3440")
-	base.Surface = ui.Hex("#3B4252")
-	base.SurfaceHover = ui.Hex("#434C5E")
-	base.SurfacePressed = ui.Hex("#4C566A")
-	base.Border = ui.Hex("#4C566A")
-	base.Text = ui.Hex("#ECEFF4")
-	base.TextMuted = ui.Hex("#C6CDD7")
-	base.Accent = ui.Hex("#88C0D0")
-	base.AccentHover = ui.Hex("#9ACCD9")
-	base.AccentPressed = ui.Hex("#73ACBC")
-	base.AccentText = ui.Hex("#2E3440")
-	base.Danger = ui.Hex("#D9A2A7")
-	base.Warning = ui.Hex("#EBCB8B")
-	base.Success = ui.Hex("#A3BE8C")
-	base.Selection = ui.RGBA(136, 192, 208, 0.25)
-	base.Focus = ui.Hex("#88C0D0")
-	base.Scrollbar = ui.RGBA(236, 239, 244, 0.24)
+	base.Background = style.Hex("#2E3440")
+	base.Surface = style.Hex("#3B4252")
+	base.SurfaceHover = style.Hex("#434C5E")
+	base.SurfacePressed = style.Hex("#4C566A")
+	base.Border = style.Hex("#4C566A")
+	base.Text = style.Hex("#ECEFF4")
+	base.TextMuted = style.Hex("#C6CDD7")
+	base.Accent = style.Hex("#88C0D0")
+	base.AccentHover = style.Hex("#9ACCD9")
+	base.AccentPressed = style.Hex("#73ACBC")
+	base.AccentText = style.Hex("#2E3440")
+	base.Danger = style.Hex("#D9A2A7")
+	base.Warning = style.Hex("#EBCB8B")
+	base.Success = style.Hex("#A3BE8C")
+	base.Selection = style.RGBA(136, 192, 208, 0.25)
+	base.Focus = style.Hex("#88C0D0")
+	base.Scrollbar = style.RGBA(236, 239, 244, 0.24)
 
-	return finalizeTheme(ThemeNord, base, ui.RGBA(236, 239, 244, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#88C0D0"),
-			ui.Hex("#A3BE8C"),
-			ui.Hex("#EBCB8B"),
-			ui.Hex("#B48EAD"),
-			ui.Hex("#8FBCBB"),
-			ui.Hex("#BF616A"),
-			ui.Hex("#81A1C1"),
-			ui.Hex("#D08770"),
+	return finalizeTheme(ThemeNord, base, style.RGBA(236, 239, 244, 0.05), UIFontFamily, MonoFontFamily, AppTheme{
+		GraphLanes: [8]style.Color{
+			style.Hex("#88C0D0"),
+			style.Hex("#A3BE8C"),
+			style.Hex("#EBCB8B"),
+			style.Hex("#B48EAD"),
+			style.Hex("#8FBCBB"),
+			style.Hex("#BF616A"),
+			style.Hex("#81A1C1"),
+			style.Hex("#D08770"),
 		},
-		WorkingCopy:      ui.Hex("#88C0D0"),
-		Workspace:        ui.Hex("#99B3CD"),
-		Bookmark:         ui.Hex("#A3BE8C"),
-		RemoteBookmark:   ui.Hex("#8FBCBB"),
-		Tag:              ui.Hex("#C4A7BF"),
-		Conflict:         ui.Hex("#D9A2A7"),
-		Divergent:        ui.Hex("#EBCB8B"),
-		Immutable:        ui.Hex("#A8B0C1"),
-		Added:            ui.Hex("#A3BE8C"),
-		Modified:         ui.Hex("#88C0D0"),
-		Deleted:          ui.Hex("#D9A2A7"),
-		Renamed:          ui.Hex("#C4A7BF"),
-		ReviewUnreviewed: ui.Hex("#C6CDD7"),
-		ReviewConfirmed:  ui.Hex("#A3BE8C"),
-		ReviewPending:    ui.Hex("#EBCB8B"),
-		ReviewStale:      ui.Hex("#D9A2A7"),
-		ConsoleBg:        ui.Hex("#272C36"),
-		PanelDivider:     ui.Hex("#434C5E"),
-		HeaderBg:         ui.Hex("#272C36"),
-		SidebarBg:        ui.Hex("#353C4A"),
-		CardBg:           ui.Hex("#3B4252"),
-		SubtleBorder:     ui.Hex("#404859"),
-		SelectedAccent:   ui.Hex("#BBE1EC"),
+		WorkingCopy:      style.Hex("#88C0D0"),
+		Workspace:        style.Hex("#99B3CD"),
+		Bookmark:         style.Hex("#A3BE8C"),
+		RemoteBookmark:   style.Hex("#8FBCBB"),
+		Tag:              style.Hex("#C4A7BF"),
+		Conflict:         style.Hex("#D9A2A7"),
+		Divergent:        style.Hex("#EBCB8B"),
+		Immutable:        style.Hex("#A8B0C1"),
+		Added:            style.Hex("#A3BE8C"),
+		Modified:         style.Hex("#88C0D0"),
+		Deleted:          style.Hex("#D9A2A7"),
+		Renamed:          style.Hex("#C4A7BF"),
+		ReviewUnreviewed: style.Hex("#C6CDD7"),
+		ReviewConfirmed:  style.Hex("#A3BE8C"),
+		ReviewPending:    style.Hex("#EBCB8B"),
+		ReviewStale:      style.Hex("#D9A2A7"),
+		ConsoleBg:        style.Hex("#272C36"),
+		PanelDivider:     style.Hex("#434C5E"),
+		HeaderBg:         style.Hex("#272C36"),
+		SidebarBg:        style.Hex("#353C4A"),
+		CardBg:           style.Hex("#3B4252"),
+		SubtleBorder:     style.Hex("#404859"),
+		SelectedAccent:   style.Hex("#BBE1EC"),
 	})
 }
 
 func buildLiquidGlassLight(id string) AppTheme {
 	base := *ui.LightTheme()
 	base.Dark = false
-	base.Background = ui.Hex("#F5F5F7")
-	base.Surface = ui.Hex("#FFFFFF")
-	base.SurfaceHover = ui.Hex("#EBEBF0")
-	base.SurfacePressed = ui.Hex("#DFDFE6")
-	base.Border = ui.Hex("#D1D1D6")
-	base.Text = ui.Hex("#1D1D1F")
-	base.TextMuted = ui.Hex("#5C5C62")
-	base.Accent = ui.Hex("#0066D4")
-	base.AccentHover = ui.Hex("#005CC0")
-	base.AccentPressed = ui.Hex("#004DA3")
-	base.AccentText = ui.Hex("#FFFFFF")
-	base.Danger = ui.Hex("#D70015")
-	base.Warning = ui.Hex("#A65300")
-	base.Success = ui.Hex("#1E7B34")
-	base.Selection = ui.RGBA(0, 113, 236, 0.14)
-	base.Focus = ui.RGBA(0, 113, 236, 0.55)
-	base.Scrollbar = ui.RGBA(29, 29, 31, 0.24)
+	base.Background = style.Hex("#F5F5F7")
+	base.Surface = style.Hex("#FFFFFF")
+	base.SurfaceHover = style.Hex("#EBEBF0")
+	base.SurfacePressed = style.Hex("#DFDFE6")
+	base.Border = style.Hex("#D1D1D6")
+	base.Text = style.Hex("#1D1D1F")
+	base.TextMuted = style.Hex("#5C5C62")
+	base.Accent = style.Hex("#0066D4")
+	base.AccentHover = style.Hex("#005CC0")
+	base.AccentPressed = style.Hex("#004DA3")
+	base.AccentText = style.Hex("#FFFFFF")
+	base.Danger = style.Hex("#D70015")
+	base.Warning = style.Hex("#A65300")
+	base.Success = style.Hex("#1E7B34")
+	base.Selection = style.RGBA(0, 113, 236, 0.14)
+	base.Focus = style.RGBA(0, 113, 236, 0.55)
+	base.Scrollbar = style.RGBA(29, 29, 31, 0.24)
 
-	return finalizeTheme(id, base, ui.RGBA(0, 0, 0, 0.03), GlassUIFontFamily, GlassMonoFontFamily, AppTheme{
+	return finalizeTheme(id, base, style.RGBA(0, 0, 0, 0.03), GlassUIFontFamily, GlassMonoFontFamily, AppTheme{
 		Chrome:         ChromeLiquidGlass,
 		WindowBackdrop: BackdropTabbed,
 		GlassClarity:   0.35,
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#0071EC"),
-			ui.Hex("#1E7B34"),
-			ui.Hex("#AD5600"),
-			ui.Hex("#8944AB"),
-			ui.Hex("#0071A4"),
-			ui.Hex("#D70015"),
-			ui.Hex("#3634A3"),
-			ui.Hex("#A05A00"),
+		GraphLanes: [8]style.Color{
+			style.Hex("#0071EC"),
+			style.Hex("#1E7B34"),
+			style.Hex("#AD5600"),
+			style.Hex("#8944AB"),
+			style.Hex("#0071A4"),
+			style.Hex("#D70015"),
+			style.Hex("#3634A3"),
+			style.Hex("#A05A00"),
 		},
-		WorkingCopy:      ui.Hex("#0066D4"),
-		Workspace:        ui.Hex("#0071A4"),
-		Bookmark:         ui.Hex("#1E7B34"),
-		RemoteBookmark:   ui.Hex("#0071A4"),
-		Tag:              ui.Hex("#8944AB"),
-		Conflict:         ui.Hex("#D70015"),
-		Divergent:        ui.Hex("#A65300"),
-		Immutable:        ui.Hex("#636366"),
-		Added:            ui.Hex("#1E7B34"),
-		Modified:         ui.Hex("#0066D4"),
-		Deleted:          ui.Hex("#D70015"),
-		Renamed:          ui.Hex("#8944AB"),
-		ReviewUnreviewed: ui.Hex("#5C5C62"),
-		ReviewConfirmed:  ui.Hex("#1E7B34"),
-		ReviewPending:    ui.Hex("#A65300"),
-		ReviewStale:      ui.Hex("#D70015"),
-		ConsoleBg:        ui.Hex("#F2F2F7"),
-		PanelDivider:     ui.Hex("#DCDCE0"),
-		HeaderBg:         ui.Hex("#ECECF0"),
-		SidebarBg:        ui.Hex("#EFEFF4"),
-		CardBg:           ui.Hex("#FFFFFF"),
-		SubtleBorder:     ui.Hex("#E5E5EA"),
-		SelectedAccent:   ui.Hex("#005FC7"),
+		WorkingCopy:      style.Hex("#0066D4"),
+		Workspace:        style.Hex("#0071A4"),
+		Bookmark:         style.Hex("#1E7B34"),
+		RemoteBookmark:   style.Hex("#0071A4"),
+		Tag:              style.Hex("#8944AB"),
+		Conflict:         style.Hex("#D70015"),
+		Divergent:        style.Hex("#A65300"),
+		Immutable:        style.Hex("#636366"),
+		Added:            style.Hex("#1E7B34"),
+		Modified:         style.Hex("#0066D4"),
+		Deleted:          style.Hex("#D70015"),
+		Renamed:          style.Hex("#8944AB"),
+		ReviewUnreviewed: style.Hex("#5C5C62"),
+		ReviewConfirmed:  style.Hex("#1E7B34"),
+		ReviewPending:    style.Hex("#A65300"),
+		ReviewStale:      style.Hex("#D70015"),
+		ConsoleBg:        style.Hex("#F2F2F7"),
+		PanelDivider:     style.Hex("#DCDCE0"),
+		HeaderBg:         style.Hex("#ECECF0"),
+		SidebarBg:        style.Hex("#EFEFF4"),
+		CardBg:           style.Hex("#FFFFFF"),
+		SubtleBorder:     style.Hex("#E5E5EA"),
+		SelectedAccent:   style.Hex("#005FC7"),
 	})
 }
 
 func buildLiquidGlassDark(id string) AppTheme {
 	base := *ui.DarkTheme()
 	base.Dark = true
-	base.Background = ui.Hex("#1C1C1E")
-	base.Surface = ui.Hex("#2C2C2E")
-	base.SurfaceHover = ui.Hex("#38383A")
-	base.SurfacePressed = ui.Hex("#444446")
-	base.Border = ui.Hex("#3A3A3C")
-	base.Text = ui.Hex("#F5F5F7")
-	base.TextMuted = ui.Hex("#B3B3B7")
-	base.Accent = ui.Hex("#0068D0")
-	base.AccentHover = ui.Hex("#0973DD")
-	base.AccentPressed = ui.Hex("#0057B0")
-	base.AccentText = ui.Hex("#FFFFFF")
-	base.Danger = ui.Hex("#FF6961")
-	base.Warning = ui.Hex("#FFB340")
-	base.Success = ui.Hex("#30D158")
-	base.Selection = ui.RGBA(10, 132, 255, 0.24)
-	base.Focus = ui.RGBA(10, 132, 255, 0.72)
-	base.Scrollbar = ui.RGBA(245, 245, 247, 0.26)
+	base.Background = style.Hex("#1C1C1E")
+	base.Surface = style.Hex("#2C2C2E")
+	base.SurfaceHover = style.Hex("#38383A")
+	base.SurfacePressed = style.Hex("#444446")
+	base.Border = style.Hex("#3A3A3C")
+	base.Text = style.Hex("#F5F5F7")
+	base.TextMuted = style.Hex("#B3B3B7")
+	base.Accent = style.Hex("#0068D0")
+	base.AccentHover = style.Hex("#0973DD")
+	base.AccentPressed = style.Hex("#0057B0")
+	base.AccentText = style.Hex("#FFFFFF")
+	base.Danger = style.Hex("#FF6961")
+	base.Warning = style.Hex("#FFB340")
+	base.Success = style.Hex("#30D158")
+	base.Selection = style.RGBA(10, 132, 255, 0.24)
+	base.Focus = style.RGBA(10, 132, 255, 0.72)
+	base.Scrollbar = style.RGBA(245, 245, 247, 0.26)
 
-	return finalizeTheme(id, base, ui.RGBA(255, 255, 255, 0.045), GlassUIFontFamily, GlassMonoFontFamily, AppTheme{
+	return finalizeTheme(id, base, style.RGBA(255, 255, 255, 0.045), GlassUIFontFamily, GlassMonoFontFamily, AppTheme{
 		Chrome:         ChromeLiquidGlass,
 		WindowBackdrop: BackdropTabbed,
 		GlassClarity:   0.35,
-		GraphLanes: [8]ui.Color{
-			ui.Hex("#64B5FF"),
-			ui.Hex("#30D158"),
-			ui.Hex("#FFB340"),
-			ui.Hex("#DA8FFF"),
-			ui.Hex("#64D2FF"),
-			ui.Hex("#FF6961"),
-			ui.Hex("#7D7AFF"),
-			ui.Hex("#FFD426"),
+		GraphLanes: [8]style.Color{
+			style.Hex("#64B5FF"),
+			style.Hex("#30D158"),
+			style.Hex("#FFB340"),
+			style.Hex("#DA8FFF"),
+			style.Hex("#64D2FF"),
+			style.Hex("#FF6961"),
+			style.Hex("#7D7AFF"),
+			style.Hex("#FFD426"),
 		},
-		WorkingCopy:      ui.Hex("#0068D0"),
-		Workspace:        ui.Hex("#64D2FF"),
-		Bookmark:         ui.Hex("#30D158"),
-		RemoteBookmark:   ui.Hex("#64D2FF"),
-		Tag:              ui.Hex("#DA8FFF"),
-		Conflict:         ui.Hex("#FF6961"),
-		Divergent:        ui.Hex("#FFB340"),
-		Immutable:        ui.Hex("#98989D"),
-		Added:            ui.Hex("#30D158"),
-		Modified:         ui.Hex("#74B9FF"),
-		Deleted:          ui.Hex("#FF6961"),
-		Renamed:          ui.Hex("#DA8FFF"),
-		ReviewUnreviewed: ui.Hex("#B3B3B7"),
-		ReviewConfirmed:  ui.Hex("#30D158"),
-		ReviewPending:    ui.Hex("#FFB340"),
-		ReviewStale:      ui.Hex("#FF6961"),
-		ConsoleBg:        ui.Hex("#161618"),
-		PanelDivider:     ui.Hex("#38383A"),
-		HeaderBg:         ui.Hex("#202023"),
-		SidebarBg:        ui.Hex("#232326"),
-		CardBg:           ui.Hex("#2C2C2E"),
-		SubtleBorder:     ui.Hex("#323235"),
-		SelectedAccent:   ui.Hex("#74B9FF"),
+		WorkingCopy:      style.Hex("#0068D0"),
+		Workspace:        style.Hex("#64D2FF"),
+		Bookmark:         style.Hex("#30D158"),
+		RemoteBookmark:   style.Hex("#64D2FF"),
+		Tag:              style.Hex("#DA8FFF"),
+		Conflict:         style.Hex("#FF6961"),
+		Divergent:        style.Hex("#FFB340"),
+		Immutable:        style.Hex("#98989D"),
+		Added:            style.Hex("#30D158"),
+		Modified:         style.Hex("#74B9FF"),
+		Deleted:          style.Hex("#FF6961"),
+		Renamed:          style.Hex("#DA8FFF"),
+		ReviewUnreviewed: style.Hex("#B3B3B7"),
+		ReviewConfirmed:  style.Hex("#30D158"),
+		ReviewPending:    style.Hex("#FFB340"),
+		ReviewStale:      style.Hex("#FF6961"),
+		ConsoleBg:        style.Hex("#161618"),
+		PanelDivider:     style.Hex("#38383A"),
+		HeaderBg:         style.Hex("#202023"),
+		SidebarBg:        style.Hex("#232326"),
+		CardBg:           style.Hex("#2C2C2E"),
+		SubtleBorder:     style.Hex("#323235"),
+		SelectedAccent:   style.Hex("#74B9FF"),
 	})
 }

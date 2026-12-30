@@ -1,36 +1,65 @@
 package uikit
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// TextBoxOptions 配置文本框的多行模式与可选前置图标。
-type TextBoxOptions struct {
-	Multiline   bool
+// TextInputOptions 配置单行文本输入框的可选前置图标。
+type TextInputOptions struct {
 	LeadingIcon *ui.SVG
 }
 
-// TextBox 创建单行或多行文本输入框并返回可继续链式配置的输入元素。
-// 当设置 LeadingIcon 且为单行模式时，外层容器承载边框与图标，返回值仍为实际输入元素。
-func TextBox(c *ui.Context, value *string, opts TextBoxOptions) ui.Element {
-	if opts.Multiline {
-		return ui.TextArea(c, value)
+// TextInput 创建单行文本输入框，返回具体类型 *ui.TextInputElement，
+// 以便调用方在 .Style(...) 之前继续链式调用 Placeholder / OnSubmit / ReadOnly / Password 等专属方法。
+func TextInput(value *ui.Signal[string], opts ...TextInputOptions) *ui.TextInputElement {
+	var opt TextInputOptions
+	if len(opts) > 0 {
+		opt = opts[0]
 	}
-	if opts.LeadingIcon == nil {
-		t := c.Theme()
-		return ui.TextInput(c, value).Padding(t.Space(2), t.Space(2.5))
+	c := ui.Current()
+	if opt.LeadingIcon == nil {
+		inp := ui.TextInput(value)
+		inp.Style(s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Padding(t.Space(2), t.Space(2.5))
+		}))
+		return inp
 	}
 
-	t := c.Theme()
-	var inp ui.Element
-	wrap := ui.Row(c).FillWidth().AlignItems(ui.Center).
-		Padding(0, t.Space(2)).Gap(t.Space(1.5)).
-		Radius(t.Radius).Background(t.Surface).Border(1, t.Border)
+	var inp *ui.TextInputElement
+	wrap := ui.Row().Style(
+		s.Width(s.Fill),
+		s.Align(s.Center),
+		s.Background(s.Palette.Surface),
+		s.BorderWidth(1),
+		s.BorderColor(s.Palette.Border),
+		s.FocusWithin(s.BorderWidth(1.5), s.BorderColor(s.Palette.Focus)),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.Padding(0, t.Space(2)),
+				s.Gap(t.Space(1.5)),
+				s.Radius(t.Radius),
+			)
+		}),
+	)
 	wrap.Children(func() {
-		ui.Icon(c, opts.LeadingIcon).Size(14, 14).TextColor(t.TextMuted).Shrink(0)
-		inp = ui.TextInputBase(c.Key("input"), value).
-			Grow(1).MinWidth(0).Padding(t.Space(1.25), 0).FocusRing(false)
+		ui.Icon(opt.LeadingIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+		inp = ui.TextInputBase(value)
+		inp.Key("input").FocusRing(false).Style(
+			s.Grow(1),
+			s.MinWidth(0),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Padding(t.Space(1.25), 0)
+			}),
+		)
 	})
-	if inp.Focused() {
-		wrap.Border(1.5, t.Focus)
-	}
 	return inp
+}
+
+// TextArea 创建多行文本输入区，返回具体类型 *ui.TextAreaElement。
+func TextArea(value *ui.Signal[string]) *ui.TextAreaElement {
+	return ui.TextArea(value)
 }

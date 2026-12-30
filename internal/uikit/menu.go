@@ -2,13 +2,13 @@ package uikit
 
 import "github.com/egoist/mygo/ui"
 
-// Menu 封装下拉菜单构造过程，仅暴露仓库所需的 Item、Separator 与 Group。
+// Menu 封装下拉菜单构造过程，暴露 Item、Separator 与 Group。
 type Menu struct {
 	um    *ui.Menu
 	items int
 }
 
-// MenuItem 封装单个菜单项的链式配置与选中检测。
+// MenuItem 封装单个菜单项的链式配置与点击回调。
 type MenuItem struct {
 	it *ui.MenuItem
 }
@@ -38,6 +38,19 @@ func (m *Menu) Group(title string, fn func(m *Menu)) {
 	}
 }
 
+// MenuGroup 为原生 *ui.Menu 添加带可选分割线与禁用标题行的分组辅助。
+func MenuGroup(m *ui.Menu, first bool, title string, fn func()) {
+	if !first {
+		m.Separator()
+	}
+	if title != "" {
+		m.Item(title).Disabled(true)
+	}
+	if fn != nil {
+		fn()
+	}
+}
+
 // Disabled 设置菜单项是否禁用。
 func (mi *MenuItem) Disabled(d bool) *MenuItem {
 	mi.it.Disabled(d)
@@ -50,16 +63,17 @@ func (mi *MenuItem) Checked(on bool) *MenuItem {
 	return mi
 }
 
-// Chosen 报告该菜单项是否在本次操作中被选中。
-func (mi *MenuItem) Chosen() bool {
-	return mi.it.Chosen()
+// OnClick 注册菜单项被选中时触发的回调。
+func (mi *MenuItem) OnClick(fn func()) *MenuItem {
+	mi.it.OnClick(fn)
+	return mi
 }
 
 // MenuButton 为既有触发元素挂载窗口内弹出的下拉菜单。
-func MenuButton(_ *ui.Context, anchor ui.Element, build func(m *Menu)) ui.Element {
+func MenuButton(anchor ui.Element, build func(m *Menu), opts ...ui.PopoverMenuButtonOptions) ui.Element {
 	return anchor.PopoverMenuButton(func(um *ui.Menu) {
 		if build != nil {
 			build(&Menu{um: um})
 		}
-	})
+	}, opts...)
 }

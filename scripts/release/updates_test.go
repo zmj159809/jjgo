@@ -107,7 +107,9 @@ func TestImportSignedMacOSRelease(t *testing.T) {
 	}
 	sig, err := base64.StdEncoding.DecodeString(m.Signature)
 	digest := sha256.Sum256(archive)
-	if err != nil || !ed25519.Verify(public, digest[:], sig) || m.Size != int64(len(archive)) || m.Version != opts.version || m.URL != "https://github.com/org/jjgo/releases/download/v1.2.3-beta.2/"+base+".tar.gz" {
+	sig2, err2 := base64.StdEncoding.DecodeString(m.Signature2)
+	stmt := updateFileStatement(opts.manifest.Identifier, "archive", "darwin-arm64", opts.version, "", digest[:])
+	if err != nil || !ed25519.Verify(public, digest[:], sig) || err2 != nil || !ed25519.Verify(public, stmt, sig2) || m.Size != int64(len(archive)) || m.Version != opts.version || m.URL != "https://github.com/org/jjgo/releases/download/v1.2.3-beta.2/"+base+".tar.gz" {
 		t.Fatalf("invalid signed manifest %s", raw)
 	}
 	// A valid checksum alone cannot identify the bundle version or CPU.
@@ -135,6 +137,13 @@ func TestImportSignedMacOSRelease(t *testing.T) {
 		func(m *updateManifest) { m.URL += ".other" },
 		func(m *updateManifest) { m.Size++ },
 		func(m *updateManifest) { m.Signature = "invalid" },
+		func(m *updateManifest) { m.Signature2 = "" },
+		func(m *updateManifest) { m.Signature2 = "invalid" },
+		func(m *updateManifest) {
+			// A valid signature2 bound to a different target/version must be rejected.
+			wrongStmt := updateFileStatement(opts.manifest.Identifier, "archive", "darwin-amd64", opts.version, "", digest[:])
+			m.Signature2 = base64.StdEncoding.EncodeToString(ed25519.Sign(private, wrongStmt))
+		},
 	} {
 		altered := m
 		change(&altered)
@@ -154,6 +163,90 @@ func TestImportSignedMacOSRelease(t *testing.T) {
 	}
 	if err := verifyUpdates(opts, opts.outDir); err == nil {
 		t.Fatal("accepted missing update manifest")
+	}
+}
+
+func TestVerifyUpdatesDeltaSignature2(t *testing.T) {
+	t.Parallel()
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	opts := releaseOptions{
+		manifest: mygoManifest{Name: "jjgo", Identifier: "org.example.jjgo"},
+		version:  "1.2.3", targets: []string{"darwin/arm64"}, requireSigning: true,
+	}
+	opts.manifest.Updates.GitHub = "org/jjgo"
+	opts.manifest.Updates.PublicKey = base64.StdEncoding.EncodeToString(public)
+
+	archiveName := "jjgo-1.2.3-darwin-arm64.tar.gz"
+	archiveData := []byte("archive-bytes")
+	deltaName := "jjgo-1.2.2-to-1.2.3-darwin-arm64.delta"
+	deltaData := []byte("delta-bytes")
+	if err := os.WriteFile(filepath.Join(dir, archiveName), archiveData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, deltaName), deltaData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	archDigest := sha256.Sum256(archiveData)
+	deltaDigest := sha256.Sum256(deltaData)
+	archStmt := updateFileStatement(opts.manifest.Identifier, "archive", "darwin-arm64", opts.version, "", archDigest[:])
+	deltaStmt := updateFileStatement(opts.manifest.Identifier, "delta", "darwin-arm64", opts.version, "1.2.2", deltaDigest[:])
+
+	valid := updateManifest{
+		Version: opts.version,
+		signedFile: signedFile{
+			URL:        opts.downloadURL(archiveName),
+			Size:       int64(len(archiveData)),
+			Signature:  base64.StdEncoding.EncodeToString(ed25519.Sign(private, archDigest[:])),
+			Signature2: base64.StdEncoding.EncodeToString(ed25519.Sign(private, archStmt)),
+		},
+		Deltas: []struct {
+			From string `json:"from"`
+			signedFile
+		}{
+			{
+				From: "1.2.2",
+				signedFile: signedFile{
+					URL:        opts.downloadURL(deltaName),
+					Size:       int64(len(deltaData)),
+					Signature:  base64.StdEncoding.EncodeToString(ed25519.Sign(private, deltaDigest[:])),
+					Signature2: base64.StdEncoding.EncodeToString(ed25519.Sign(private, deltaStmt)),
+				},
+			},
+		},
+	}
+	manifestPath := filepath.Join(dir, "update-darwin-arm64.json")
+	writeManifest := func(m updateManifest) {
+		t.Helper()
+		raw, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(manifestPath, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeManifest(valid)
+	if err := verifyUpdates(opts, dir); err != nil {
+		t.Fatalf("expected valid delta manifest with signature2, got %v", err)
+	}
+	bad := valid
+	bad.Deltas = append([]struct {
+		From string `json:"from"`
+		signedFile
+	}(nil), valid.Deltas...)
+	bad.Deltas[0].Signature2 = ""
+	writeManifest(bad)
+	if err := verifyUpdates(opts, dir); err == nil {
+		t.Fatal("accepted delta without signature2")
+	}
+	bad.Deltas[0].Signature2 = base64.StdEncoding.EncodeToString(ed25519.Sign(private, updateFileStatement(opts.manifest.Identifier, "delta", "darwin-arm64", opts.version, "1.2.1", deltaDigest[:])))
+	writeManifest(bad)
+	if err := verifyUpdates(opts, dir); err == nil {
+		t.Fatal("accepted delta with wrong from version in signature2")
 	}
 }
 

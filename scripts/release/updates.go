@@ -22,11 +22,17 @@ import (
 	"time"
 )
 
-// MyGo signs the SHA-256 digest of the final archive or delta.
+// MyGo signs the SHA-256 digest (legacy signature) and the domain-separated
+// file statement (signature2, mandatory in MyGo 1.0) of each archive or delta.
 type signedFile struct {
-	URL       string `json:"url"`
-	Size      int64  `json:"size"`
-	Signature string `json:"signature"`
+	URL        string `json:"url"`
+	Size       int64  `json:"size"`
+	Signature  string `json:"signature"`
+	Signature2 string `json:"signature2,omitempty"`
+}
+
+func updateFileStatement(app, kind, target, version, from string, digest []byte) []byte {
+	return fmt.Appendf(nil, "mygo-update-file-2\napp %s\nkind %s\ntarget %s\nversion %s\nfrom %s\nsha256 %x\n", app, kind, target, version, from, digest)
 }
 
 type updateManifest struct {
@@ -73,7 +79,7 @@ func verifyUpdates(opts releaseOptions, staging string) error {
 		if err != nil || len(public) != ed25519.PublicKeySize {
 			return errors.New("invalid updates.publicKey in mygo.json")
 		}
-		verify := func(filename string, file signedFile) error {
+		verify := func(filename, kind, from string, file signedFile) error {
 			if filepath.Base(filename) != filename || file.URL != opts.downloadURL(filename) || !strings.HasPrefix(file.URL, "https://") {
 				return fmt.Errorf("%s: invalid download URL for %s", name, filename)
 			}
@@ -88,15 +94,23 @@ func verifyUpdates(opts releaseOptions, staging string) error {
 			if err != nil || !ed25519.Verify(public, digest, sig) {
 				return fmt.Errorf("%s: invalid signature for %s", name, filename)
 			}
+			if file.Signature2 == "" {
+				return fmt.Errorf("%s: missing signature2 for %s", name, filename)
+			}
+			sig2, err := base64.StdEncoding.DecodeString(file.Signature2)
+			stmt := updateFileStatement(opts.manifest.Identifier, kind, target, opts.version, from, digest)
+			if err != nil || !ed25519.Verify(public, stmt, sig2) {
+				return fmt.Errorf("%s: invalid signature2 for %s", name, filename)
+			}
 			return nil
 		}
 		slug := resolveSlug(opts.manifest)
 		suffix := opts.version + "-" + target
-		if err := verify(slug+"-"+suffix+".tar.gz", manifest.signedFile); err != nil {
+		if err := verify(slug+"-"+suffix+".tar.gz", "archive", "", manifest.signedFile); err != nil {
 			return err
 		}
 		for _, delta := range manifest.Deltas {
-			if err := verify(slug+"-"+delta.From+"-to-"+suffix+".delta", delta.signedFile); err != nil {
+			if err := verify(slug+"-"+delta.From+"-to-"+suffix+".delta", "delta", delta.From, delta.signedFile); err != nil {
 				return err
 			}
 		}
@@ -145,13 +159,15 @@ func importMacOSRelease(opts releaseOptions, arch, staging, signingKey string) (
 			if err := validateMacArchive(dst, opts, arch); err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
 			}
+			stmt := updateFileStatement(opts.manifest.Identifier, "archive", target, opts.version, "", digest)
 			manifest = updateManifest{
 				Version: opts.version,
 				Date:    time.Now().UTC().Format(time.RFC3339),
 				signedFile: signedFile{
-					URL:       opts.downloadURL(name),
-					Size:      size,
-					Signature: base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest)),
+					URL:        opts.downloadURL(name),
+					Size:       size,
+					Signature:  base64.StdEncoding.EncodeToString(ed25519.Sign(private, digest)),
+					Signature2: base64.StdEncoding.EncodeToString(ed25519.Sign(private, stmt)),
 				},
 			}
 		}
