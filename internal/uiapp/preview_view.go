@@ -994,11 +994,13 @@ func (a *App) renderSingleFormatSide(p *ProjectUIState, isBefore bool, selectedF
 		})
 	default:
 		// 结构化文件与纯代码文件：显示只读高亮源码视图。
-		th := a.currentTheme()
-		side.edState.Theme = th.Editor
-		side.edState.Font = th.MonoFont
 		side.edState.ReadOnly = true
-		side.edState.Refresh()
+		ui.Watch(c.Theme, func(_, _ *ui.Theme) {
+			th := a.currentTheme()
+			side.edState.Theme = th.Editor
+			side.edState.Font = th.MonoFont
+			side.edState.Refresh()
+		})
 		editor.View(side.edState).Style(s.Width(s.Fill), s.Height(s.Fill))
 	}
 }

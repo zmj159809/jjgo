@@ -279,7 +279,7 @@ func (a *App) renderOpsTable(p *ProjectUIState, pageOps []jj.Operation) {
 		case 3:
 			uikit.Text(query.ShortTime(op.Time)).Style(s.Font(mono), s.TextColor(mutedOrText), s.SingleLine(true))
 		}
-	}).Select(selSig).RowHeight(theme.RowHeight(a.cfg.RowDensity)).CellMenu(func(m *ui.Menu, op jj.Operation, _ int) {
+	}).Select(selSig).CellMenu(func(m *ui.Menu, op jj.Operation, _ int) {
 		disabled := p.isLoadingValue() || p.OpID == ""
 		m.Item(a.tr.T("ops.restore_btn")).Disabled(disabled || op.Current).OnClick(func() {
 			a.promptOpAction(p, op, false)
@@ -295,6 +295,9 @@ func (a *App) renderOpsTable(p *ProjectUIState, pageOps []jj.Operation) {
 			a.promptOpAbandonBefore(p, op)
 		})
 	}).Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
+	ui.Watch(func() float32 { return theme.RowHeight(a.rowDensityValue()) }, func(h, _ float32) {
+		tbl.RowHeight(h)
+	})
 	p.opTableEl = tbl
 
 	ui.Watch(selSig.Get, func(id, _ string) {

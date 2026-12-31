@@ -107,6 +107,8 @@ type App struct {
 	theme                 theme.AppTheme
 	themeConfigSig        *ui.Signal[appThemeKey]
 	appThemeSig           *ui.Signal[theme.AppTheme]
+	rowDensitySig         *ui.Signal[string]
+	annotateFieldsSig     *ui.Signal[diffAnnotationFields]
 	runner                *jj.ExecRunner
 	wsMgr                 *workspace.Manager
 	postUI                func(func())
@@ -277,6 +279,8 @@ func NewApp(opts Options) *App {
 		theme:                 initialTheme,
 		themeConfigSig:        ui.NewSignal(themeKeyFromConfig(cfg)),
 		appThemeSig:           ui.NewSignalFunc(initialTheme, nil),
+		rowDensitySig:         ui.NewSignal(cfg.RowDensity),
+		annotateFieldsSig:     ui.NewSignal(diffAnnotationFields{ShowChangeID: cfg.AnnotateShowChangeID, ShowAuthor: cfg.AnnotateShowAuthor, ShowTime: cfg.AnnotateShowTime}),
 		runner:                runner,
 		wsMgr:                 workspace.NewManager(opts.WatcherFactory),
 		postUI:                postUI,
@@ -396,6 +400,36 @@ func (a *App) setProjectOrder(order []string) {
 func (a *App) syncThemeConfig() {
 	if a.themeConfigSig != nil {
 		a.themeConfigSig.Set(themeKeyFromConfig(a.cfg))
+	}
+}
+
+func (a *App) rowDensityValue() string {
+	if a.rowDensitySig != nil {
+		return a.rowDensitySig.Get()
+	}
+	return a.cfg.RowDensity
+}
+
+func (a *App) syncRowDensity() {
+	if a.rowDensitySig != nil {
+		a.rowDensitySig.Set(a.cfg.RowDensity)
+	}
+}
+
+func (a *App) annotateFieldsValue() diffAnnotationFields {
+	if a.annotateFieldsSig != nil {
+		f := a.annotateFieldsSig.Get()
+		if f.enabledCount() == 0 {
+			f.ShowChangeID = true
+		}
+		return f
+	}
+	return a.annotateFields()
+}
+
+func (a *App) syncAnnotateFields() {
+	if a.annotateFieldsSig != nil {
+		a.annotateFieldsSig.Set(a.annotateFields())
 	}
 }
 
@@ -1138,9 +1172,9 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 
 func (a *App) setTheme(id string) {
 	a.cfg.ThemeID = id
-	a.syncThemeConfig()
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	a.syncThemeConfig()
 	a.saveConfigQuietly()
 }
 

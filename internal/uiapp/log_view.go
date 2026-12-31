@@ -948,7 +948,9 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 	})
 
 	p.logTableEl = tbl
-	tbl.RowHeight(theme.RowHeight(a.cfg.RowDensity))
+	ui.Watch(func() float32 { return theme.RowHeight(a.rowDensityValue()) }, func(h, _ float32) {
+		tbl.RowHeight(h)
+	})
 	tbl.Select(p.SelectedCommitIDSig)
 	tbl.SelectMany(p.LogSelection)
 	a.configureLogDrag(p, tbl, func() []jj.Revision { return logData.Peek().revs })

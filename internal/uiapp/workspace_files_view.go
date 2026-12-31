@@ -123,9 +123,12 @@ func (a *App) renderWorkspaceFilesView(p *ProjectUIState) {
 				return p.FileActivePath
 			}, func(activePath string) {
 				if doc := p.FileDocuments[activePath]; doc != nil {
-					curTheme := ui.Untrack(a.currentTheme)
-					doc.Editor.Theme = curTheme.Editor
-					doc.Editor.Font = curTheme.MonoFont
+					ui.Watch(c.Theme, func(_, _ *ui.Theme) {
+						curTheme := a.currentTheme()
+						doc.Editor.Theme = curTheme.Editor
+						doc.Editor.Font = curTheme.MonoFont
+						doc.Editor.Refresh()
+					})
 					if doc.ReadOnlyNote != "" {
 						uikit.Text(doc.ReadOnlyNote).Style(
 							s.TextColor(s.Palette.Warning),

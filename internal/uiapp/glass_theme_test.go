@@ -675,6 +675,9 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	if app.cfg.ThemeID != theme.ThemeLiquidGlass || app.cfg.WindowBackdrop != altValue {
 		t.Fatalf("live preview failed: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
 	}
+	if app.theme.ID != theme.ThemeLiquidGlass || app.theme.WindowBackdrop != altBackdrop {
+		t.Fatalf("live preview did not sync active theme: id=%q backdrop=%q", app.theme.ID, app.theme.WindowBackdrop)
+	}
 	if len(synced) == 0 || synced[len(synced)-1] != altBackdrop {
 		t.Fatalf("OnBackdropSync did not receive %q: %v", altBackdrop, synced)
 	}
@@ -688,6 +691,9 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	}
 	if app.cfg.ThemeID != theme.ThemeSystem || app.cfg.WindowBackdrop != "" {
 		t.Fatalf("Cancel did not roll back settings: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
+	}
+	if app.theme.ID != theme.ThemeSystem || app.theme.WindowBackdrop != theme.BackdropNone {
+		t.Fatalf("Cancel did not roll back active theme: id=%q backdrop=%q", app.theme.ID, app.theme.WindowBackdrop)
 	}
 	if synced[len(synced)-1] != theme.BackdropNone {
 		t.Fatalf("Cancel did not roll back backdrop sync: %v", synced)
@@ -712,6 +718,9 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	if app.cfg.ThemeID != theme.ThemeLiquidGlassDark || app.cfg.WindowBackdrop != saveValue {
 		t.Fatalf("Save did not update in-memory config: theme=%q backdrop=%q", app.cfg.ThemeID, app.cfg.WindowBackdrop)
 	}
+	if app.theme.ID != theme.ThemeLiquidGlassDark || app.theme.WindowBackdrop != saveBackdrop {
+		t.Fatalf("Save did not sync active theme: id=%q backdrop=%q", app.theme.ID, app.theme.WindowBackdrop)
+	}
 	if synced[len(synced)-1] != saveBackdrop {
 		t.Fatalf("Save did not keep %q synced: %v", saveBackdrop, synced)
 	}
@@ -722,5 +731,229 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	}
 	if persisted.ThemeID != theme.ThemeLiquidGlassDark || persisted.WindowBackdrop != saveValue {
 		t.Fatalf("persisted config mismatch: theme=%q backdrop=%q", persisted.ThemeID, persisted.WindowBackdrop)
+	}
+}
+
+func TestSettingsThemeAndZoomLivePreviewRollbackSaveAndSystemSync(t *testing.T) {
+	t.Parallel()
+	ui.TakeTurn(t)
+
+	q := &uiQueue{notify: make(chan struct{}, 1)}
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
+	cfg := config.DefaultConfig()
+	cfg.Locale = i18n.LocaleEn
+	cfg.ThemeID = theme.ThemeJetBrainsDark
+	cfg.UIZoom = 1.0
+
+	var themeSyncCalls []struct {
+		dark, followSystem bool
+	}
+	app := NewApp(Options{
+		ConfigPath: cfgPath,
+		Config:     cfg,
+		Translator: i18n.NewTranslator(i18n.LocaleEn),
+		PostUI:     q.post,
+		OnThemeSync: func(dark, followSystem bool) {
+			themeSyncCalls = append(themeSyncCalls, struct{ dark, followSystem bool }{dark, followSystem})
+		},
+	})
+	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	defer func() {
+		app.Close()
+		app.WaitIdle()
+		q.drain(tt)
+	}()
+
+	tt.SetDark(true)
+	tt.Frame()
+	if !app.theme.Dark || app.theme.ID != theme.ThemeJetBrainsDark {
+		t.Fatalf("initial theme = %q (dark=%v), want jetbrains-dark dark", app.theme.ID, app.theme.Dark)
+	}
+	basePx := tt.Image().RGBAAt(20, 200)
+	if basePx.R > 60 || basePx.G > 60 || basePx.B > 65 {
+		t.Fatalf("expected dark background pixel initially, got %v", basePx)
+	}
+
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	baseHeading, ok := tt.Find("Theme (Live Preview)")
+	if !ok {
+		t.Fatalf("missing Theme (Live Preview) heading, texts=%q", tt.Texts())
+	}
+
+	// 1. Live preview light theme and 125% zoom.
+	if err := tt.Click("JetBrains Light"); err != nil {
+		t.Fatalf("click JetBrains Light: %v", err)
+	}
+	if app.theme.Dark || app.theme.ID != theme.ThemeJetBrainsLight {
+		t.Fatalf("live preview did not switch to light theme: id=%q dark=%v", app.theme.ID, app.theme.Dark)
+	}
+	lightPx := tt.Image().RGBAAt(int(baseHeading.X+baseHeading.W+12), int(baseHeading.Y+baseHeading.H/2))
+	if lightPx.R < 220 || lightPx.G < 220 || lightPx.B < 225 {
+		t.Fatalf("expected light card surface pixel after preview, got %v", lightPx)
+	}
+	if err := tt.Click("125%"); err != nil {
+		t.Fatalf("click 125%%: %v", err)
+	}
+	tt.Frame()
+	zoomedHeading, ok := tt.Find("Theme (Live Preview)")
+	if !ok {
+		t.Fatalf("missing Theme (Live Preview) heading after zoom, texts=%q", tt.Texts())
+	}
+	if zoomedHeading.H <= baseHeading.H*1.15 {
+		t.Fatalf("125%% zoom preview did not enlarge rendered text: base=%+v zoomed=%+v", baseHeading, zoomedHeading)
+	}
+
+	// 2. Cancel rolls back both theme and zoom visually.
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("click Cancel: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if !app.theme.Dark || app.theme.ID != theme.ThemeJetBrainsDark {
+		t.Fatalf("Cancel did not roll back active theme: id=%q dark=%v", app.theme.ID, app.theme.Dark)
+	}
+	revertPx := tt.Image().RGBAAt(20, 200)
+	if revertPx.R > 60 || revertPx.G > 60 || revertPx.B > 65 {
+		t.Fatalf("expected dark background pixel after Cancel rollback, got %v", revertPx)
+	}
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	reopenHeading, ok := tt.Find("Theme (Live Preview)")
+	if !ok {
+		t.Fatalf("missing Theme (Live Preview) heading after Cancel reopen, texts=%q", tt.Texts())
+	}
+	if reopenHeading.H >= baseHeading.H*1.10 {
+		t.Fatalf("Cancel did not roll back UI zoom: base=%+v reopened=%+v", baseHeading, reopenHeading)
+	}
+
+	// 3. Re-select light theme + 125% zoom and Save.
+	if err := tt.Click("JetBrains Light"); err != nil {
+		t.Fatalf("click JetBrains Light for save: %v", err)
+	}
+	if err := tt.Click("125%"); err != nil {
+		t.Fatalf("click 125%% for save: %v", err)
+	}
+	if err := tt.Click("Save"); err != nil {
+		t.Fatalf("click Save: %v", err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if app.theme.Dark || app.theme.ID != theme.ThemeJetBrainsLight {
+		t.Fatalf("Save did not keep light theme active: id=%q dark=%v", app.theme.ID, app.theme.Dark)
+	}
+	savedPx := tt.Image().RGBAAt(20, 200)
+	if savedPx.R < 220 || savedPx.G < 220 || savedPx.B < 225 {
+		t.Fatalf("expected light background pixel after Save, got %v", savedPx)
+	}
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	savedHeading, ok := tt.Find("Theme (Live Preview)")
+	if !ok {
+		t.Fatalf("missing Theme (Live Preview) heading after Save reopen, texts=%q", tt.Texts())
+	}
+	if savedHeading.H <= baseHeading.H*1.15 {
+		t.Fatalf("Save did not keep 125%% zoom active: base=%+v saved=%+v", baseHeading, savedHeading)
+	}
+
+	// 4. setTheme must sync native theme source before triggering themeConfigSig.
+	themeSyncCalls = nil
+	app.setTheme(theme.ThemeJetBrainsDark)
+	tt.Frame()
+	if !app.theme.Dark || app.theme.ID != theme.ThemeJetBrainsDark {
+		t.Fatalf("setTheme(jetbrains-dark) failed: id=%q dark=%v", app.theme.ID, app.theme.Dark)
+	}
+	// Verify switching back to ThemeSystem updates native theme source with followSystem=true
+	// before BindFrameTheme queries the host dark state.
+	seenOrderOK := false
+	app.onThemeSync = func(dark, followSystem bool) {
+		if followSystem && app.theme.ID != theme.ThemeSystem {
+			seenOrderOK = true
+		}
+		themeSyncCalls = append(themeSyncCalls, struct{ dark, followSystem bool }{dark, followSystem})
+	}
+	app.setTheme(theme.ThemeSystem)
+	tt.Frame()
+	if !seenOrderOK {
+		t.Fatalf("setTheme(system) called syncThemeConfig before syncNativeTheme; calls=%+v", themeSyncCalls)
+	}
+	if app.theme.ID != theme.ThemeSystem {
+		t.Fatalf("setTheme(system) did not update active theme: id=%q", app.theme.ID)
+	}
+}
+
+func TestRowDensityDoctorCapsuleAndAnnotateLiveUpdate(t *testing.T) {
+	t.Parallel()
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	p := attachTestProject(app, "p-live", "live", "/tmp/live", []jj.Revision{
+		{ChangeID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", ChangeIDShort: "aa", CommitID: "1111111111111111111111111111111111111111", Description: "first commit", CurrentWorkingCopy: true},
+		{ChangeID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ChangeIDShort: "bb", CommitID: "2222222222222222222222222222222222222222", Description: "second commit"},
+	})
+	p.bumpData()
+	tt.SetVibrancy(true)
+	tt.Frame()
+
+	// 1. RowDensity updates Log table row height immediately and rolls back on close without Save.
+	r1, ok1 := tt.Find("first commit")
+	r2, ok2 := tt.Find("second commit")
+	if !ok1 || !ok2 {
+		t.Fatalf("missing log rows: ok1=%v ok2=%v texts=%q", ok1, ok2, tt.Texts())
+	}
+	baseGap := r2.Y - r1.Y
+	app.openSettingsDialog(SettingsTabAppearance)
+	tt.Frame()
+	app.settingsDlg.RowDensity = "compact"
+	app.previewSettings()
+	tt.Frame()
+	rc1, _ := tt.Find("first commit")
+	rc2, _ := tt.Find("second commit")
+	compactGap := rc2.Y - rc1.Y
+	if compactGap >= baseGap-1 {
+		t.Fatalf("compact RowDensity did not shrink row spacing: base=%v compact=%v", baseGap, compactGap)
+	}
+	app.closeSettingsDialog()
+	tt.Frame()
+	rr1, _ := tt.Find("first commit")
+	rr2, _ := tt.Find("second commit")
+	if got := rr2.Y - rr1.Y; got != baseGap {
+		t.Fatalf("closing Settings without Save did not roll back row spacing: base=%v got=%v", baseGap, got)
+	}
+
+	// 2. Doctor capsule rebuilds between opaque and Liquid Glass themes.
+	doctorTitle := app.tr.T("doctor.title")
+	docBefore, okDoc := tt.Find(doctorTitle)
+	if !okDoc {
+		t.Fatalf("missing doctor button %q, texts=%q", doctorTitle, tt.Texts())
+	}
+	pxOpaque := tt.Image().RGBAAt(int(docBefore.X-8), int(docBefore.Y+docBefore.H/2))
+	app.setTheme(theme.ThemeLiquidGlassDark)
+	tt.Frame()
+	docAfter, okDocAfter := tt.Find(doctorTitle)
+	if !okDocAfter {
+		t.Fatalf("missing doctor button %q after glass switch, texts=%q", doctorTitle, tt.Texts())
+	}
+	pxGlass := tt.Image().RGBAAt(int(docAfter.X-8), int(docAfter.Y+docAfter.H/2))
+	if pxOpaque == pxGlass {
+		t.Fatalf("doctor capsule did not visually update when switching to liquid glass: %v", pxGlass)
+	}
+
+	// 3. Annotate field signal stays in sync with previewSettings/revertSettingsPreview.
+	app.openSettingsDialog(SettingsTabJujutsu)
+	app.settingsDlg.AnnotateShowAuthor = false
+	app.previewSettings()
+	if app.annotateFieldsValue().ShowAuthor {
+		t.Fatal("previewSettings did not sync annotateFieldsSig")
+	}
+	app.revertSettingsPreview()
+	if !app.annotateFieldsValue().ShowAuthor {
+		t.Fatal("revertSettingsPreview did not roll back annotateFieldsSig")
 	}
 }

@@ -439,6 +439,9 @@ func (a *App) previewSettings() {
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	a.syncThemeConfig()
+	a.syncRowDensity()
+	a.syncAnnotateFields()
 	for _, p := range a.projects {
 		p.bumpData()
 	}
@@ -461,6 +464,9 @@ func (a *App) revertSettingsPreview() {
 	a.cfg.AnnotateShowTime = a.settingsDlg.OrigAnnotateShowTime
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	a.syncThemeConfig()
+	a.syncRowDensity()
+	a.syncAnnotateFields()
 	for _, p := range a.projects {
 		p.bumpData()
 	}

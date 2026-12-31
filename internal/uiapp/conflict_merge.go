@@ -1438,7 +1438,7 @@ func (a *App) renderConflictGutterLineNums(ms *conflictMergeState, tag string, e
 		return
 	}
 
-	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
+	numFontSize := max(float32(10.5), a.currentTheme().MonoFont.Size-1)
 	lineCount := ed.Buffer.LineCount()
 	scrollY := ui.Untrack(ed.ScrollY)
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))

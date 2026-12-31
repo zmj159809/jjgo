@@ -149,6 +149,7 @@ func buildAppOptions(
 		OnBackdropSync: func(b theme.WindowBackdrop) {
 			if refs.win != nil {
 				refs.win.SetVibrancy(mapWindowBackdrop(b))
+				refs.win.Invalidate()
 			}
 		},
 		OnCheckForUpdates: func() {

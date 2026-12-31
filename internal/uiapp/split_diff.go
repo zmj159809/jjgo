@@ -783,9 +783,10 @@ func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile stri
 	type editorKey struct {
 		generation uint64
 		theme      *ui.Theme
+		fields     diffAnnotationFields
 	}
 	ui.DynamicOn(func() editorKey {
-		return editorKey{s.modelGenSig.Get(), c.Theme()}
+		return editorKey{s.modelGenSig.Get(), c.Theme(), a.annotateFieldsValue()}
 	}, func(key editorKey) {
 		t := key.theme
 		th := ui.Untrack(a.currentTheme)
@@ -817,7 +818,7 @@ func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile stri
 		}
 
 		canPartial := partialEnabled && afterRev != "" && afterRev == a.wcPartialCommitID(p) && selectedFile != ""
-		fields := a.annotateFields()
+		fields := key.fields
 		beforeW, afterW := p.DiffAnnotations.splitColumnWidths(fields, s.model.FullFile)
 
 		ui.Row().Key("split-diff-root").Style(
@@ -958,7 +959,7 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 		return
 	}
 
-	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
+	numFontSize := max(float32(10.5), a.currentTheme().MonoFont.Size-1)
 	scrollY := ui.Untrack(ed.ScrollY)
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
 	for i := first; i <= last; i++ {

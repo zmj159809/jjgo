@@ -126,31 +126,33 @@ func (a *App) renderDoctorTrigger(p *ProjectUIState, s *doctorUIState, title str
 		}
 		return title
 	}
-	btn := uikit.Button("", uikit.ButtonGhost).
-		Key("doctor-open").
-		Style(
-			style.Height(34),
-			style.Dynamic(func() style.Attr { return style.Padding(0, c.Theme().Space(2)) }),
-		).
-		Label(label).Tooltip(title)
-	a.styleCapsule(a.capsuleStyle(), btn, barRadius, style.Palette.Surface, true).Children(func() {
-		ui.DynamicOn(unhealthy, func(bad bool) {
-			ui.Row().Style(
-				style.Align(style.Center),
-				style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
-			).Children(func() {
-				if bad {
-					uikit.Icon(icons.ShieldAlert()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Warning))
-					uikit.Text(a.tr.T("doctor.warning")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning), style.FontWeight(style.Bold), style.SingleLine(true))
-				} else {
-					uikit.Icon(icons.ShieldCheck()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Success))
-					uikit.Text(title).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
-				}
+	ui.DynamicOn(a.capsuleStyle, func(k capsuleKey) {
+		btn := uikit.Button("", uikit.ButtonGhost).
+			Key("doctor-open").
+			Style(
+				style.Height(34),
+				style.Dynamic(func() style.Attr { return style.Padding(0, c.Theme().Space(2)) }),
+			).
+			Label(label).Tooltip(title)
+		a.styleCapsule(k, btn, barRadius, style.Palette.Surface, true).Children(func() {
+			ui.DynamicOn(unhealthy, func(bad bool) {
+				ui.Row().Style(
+					style.Align(style.Center),
+					style.Dynamic(func() style.Attr { return style.Gap(c.Theme().Space(1)) }),
+				).Children(func() {
+					if bad {
+						uikit.Icon(icons.ShieldAlert()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Warning))
+						uikit.Text(a.tr.T("doctor.warning")).Style(style.FontSize(12), style.TextColor(style.Palette.Warning), style.FontWeight(style.Bold), style.SingleLine(true))
+					} else {
+						uikit.Icon(icons.ShieldCheck()).Style(style.Width(13), style.Height(13), style.TextColor(style.Palette.Success))
+						uikit.Text(title).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+					}
+				})
 			})
 		})
-	})
-	btn.OnClick(func() {
-		a.openDoctorDialog(p)
+		btn.OnClick(func() {
+			a.openDoctorDialog(p)
+		})
 	})
 }
 

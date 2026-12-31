@@ -421,6 +421,7 @@ func (a *App) attachDiffAnnotationsMenu(target ui.Element, p *ProjectUIState) {
 			}
 			m.Item(text).Disabled(current && enabledCount <= 1).OnClick(func() {
 				*val = !current
+				a.syncAnnotateFields()
 				a.saveConfigQuietly()
 				p.bumpData()
 			})
