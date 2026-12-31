@@ -227,12 +227,12 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 	p := newProjectUIState(proj, review.EmptyStore(root), diffLayout, activeView, entry.RevsetPreset)
 	p.applySavedSplitRatios(entry.SplitRatios)
 	p.OpenErrorDialogOnFailure = true
+	a.projects[p.ID] = p
 	if restoring {
 		a.insertRestoredProjectOrder(p.ID)
 	} else if !slices.Contains(a.projectOrder, p.ID) {
 		a.setProjectOrder(append(slices.Clone(a.projectOrder), p.ID))
 	}
-	a.projects[p.ID] = p
 	a.initGitRefBackend(p)
 	a.checkDoctor(p)
 	if restoring {

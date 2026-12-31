@@ -48,16 +48,19 @@ func (a *App) RefreshProject(p *ProjectUIState, snapshot bool) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.endRefresh()
 			if a.isProjectClosed(p) {
+				p.endRefresh()
 				return
 			}
 			if err != nil {
+				p.endRefresh()
 				a.recordProjectOpenError(p, err)
 				return
 			}
 			p.mergeFingerprintCache(fetched)
+			// 先应用快照再结束刷新标志，确保监听 LoadingSig 下降的弹窗读到最新数据。
 			p.applySnapshot(snap, a)
+			p.endRefresh()
 		})
 	})
 }
@@ -95,16 +98,19 @@ func (a *App) refreshProjectAtOp(p *ProjectUIState, opID string) {
 			if gen != p.RefreshGen {
 				return
 			}
-			p.endRefresh()
 			if a.isProjectClosed(p) {
+				p.endRefresh()
 				return
 			}
 			if err != nil {
+				p.endRefresh()
 				a.recordProjectOpenError(p, err)
 				return
 			}
 			p.mergeFingerprintCache(fetched)
+			// 先应用快照再结束刷新标志，确保监听 LoadingSig 下降的弹窗读到最新数据。
 			p.applySnapshot(snap, a)
+			p.endRefresh()
 		})
 	})
 }

@@ -527,7 +527,7 @@ func (p *ProjectUIState) beginRefresh(busyMsg string, showLoading bool) {
 	if p == nil {
 		return
 	}
-	if showLoading && !p.writing && p.guardOps == 0 {
+	if showLoading && p.guardOps == 0 {
 		p.refreshing = true
 		p.syncLoading(busyMsg)
 	}

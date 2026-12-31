@@ -42,16 +42,20 @@ func (a *App) runWriteOpPost(p *ProjectUIState, toastKey string, clearWCDesc boo
 	a.goBG(func() {
 		err := fn(ctx, client)
 		a.postUI(func() {
-			p.endWrite()
 			if a.isProjectClosed(p) {
+				p.endWrite()
+				return
+			}
+			if err != nil {
+				p.endWrite()
+				if onDone != nil {
+					onDone(err)
+				}
+				p.StatusErr = a.localizeRemoteError(err)
 				return
 			}
 			if onDone != nil {
 				onDone(err)
-			}
-			if err != nil {
-				p.StatusErr = a.localizeRemoteError(err)
-				return
 			}
 			if clearWCDesc {
 				p.WCDescDirty = false
@@ -61,7 +65,9 @@ func (a *App) runWriteOpPost(p *ProjectUIState, toastKey string, clearWCDesc boo
 				p.ToastMsg = msg
 				a.pushToast(uikit.ToastSuccess, msg)
 			}
+			// 先发起刷新再结束写锁，避免 LoadingSig 在过渡间隙跌为 false 误清待选中状态。
 			a.RefreshProject(p, true)
+			p.endWrite()
 		})
 	})
 }

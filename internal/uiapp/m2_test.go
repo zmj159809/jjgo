@@ -382,6 +382,7 @@ func TestPushDialogDryRunAndDeletedDangerConfirm_Slow(t *testing.T) {
 
 	// 将范围切换为 --all，使 dry-run 显示 main 书签。
 	app.pushDlg.Scope = "all"
+	app.pushDlg.scopeSig.Set("all")
 	app.runPushDryRun(app.activeProject())
 	waitUntil(t, tt, q, "push dry-run all completed", func() bool {
 		return !app.pushDlg.DryRunLoading && strings.Contains(app.pushDlg.DryRunOut, "main")
@@ -389,7 +390,10 @@ func TestPushDialogDryRunAndDeletedDangerConfirm_Slow(t *testing.T) {
 
 	// 将范围切换为 --deleted，并验证点击 Push Now 会打开危险确认对话框。
 	app.pushDlg.Scope = "deleted"
-	tt.Frame()
+	app.pushDlg.scopeSig.Set("deleted")
+	waitUntil(t, tt, q, "push dry-run deleted completed", func() bool {
+		return !app.pushDlg.DryRunLoading
+	})
 	if err := tt.Click("Push Now"); err != nil {
 		t.Fatalf("click Push Now: %v", err)
 	}

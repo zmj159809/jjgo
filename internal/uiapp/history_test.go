@@ -3,6 +3,8 @@ package uiapp
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"jjgo/internal/i18n"
 )
 
@@ -40,7 +42,10 @@ func TestHistoryViewsFromLogMenus_Slow(t *testing.T) {
 		t.Fatal("file history dialog did not close")
 	}
 
-	if err := tt.RightClick("wip: edit hello"); err != nil {
+	// 通过日志行徽章定位，避免 RightClick 命中右侧详情面板中同名的描述文本。
+	if badgeRect, ok := tt.Find(app.tr.T("badge.working_copy")); ok {
+		tt.RightClickAt(ui.Point{X: badgeRect.X + 4, Y: badgeRect.Y + badgeRect.H/2})
+	} else if err := tt.RightClick("wip: edit hello"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tt.ChooseMenuItem("Compare and History", "Change Evolution"); err != nil {

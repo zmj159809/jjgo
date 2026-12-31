@@ -1069,6 +1069,7 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	prefsDirty := a.settingsDlg.UpdatePrefsDirty
 	a.settingsDlg.UpdatePrefsDirty = false
 	aiChanged := config.AIConfigChanged(a.cfg, *next)
+	aliasesChanged := !slices.Equal(a.cfg.SelfEmailAliases, next.SelfEmailAliases)
 	a.cfg = *next
 	if next.AI.CredentialSource == config.AICredentialSourceSession {
 		if typed := a.settingsDlg.aiAPIKeySig.Peek(); typed != "" {
@@ -1089,6 +1090,11 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	}
 	if aiChanged {
 		a.onAIConfigChanged()
+	}
+	if aliasesChanged {
+		for _, proj := range a.projects {
+			proj.bumpData()
+		}
 	}
 
 	if a.cfg.LogLimit != prevLogLimit {

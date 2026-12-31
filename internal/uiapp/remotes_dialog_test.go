@@ -3,6 +3,7 @@ package uiapp
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
@@ -134,6 +135,9 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 	})
 
 	// 关闭、运行额外帧并重新打开，以验证元素生命周期稳定性。
+	// Advance the tester clock past the identically labelled toast controls.
+	tt.Advance(10 * time.Second)
+	tt.Frame()
 	if err := tt.Click(app.tr.T("dialog.close")); err != nil {
 		t.Fatalf("close remotes dialog: %v", err)
 	}

@@ -1544,7 +1544,6 @@ func (a *App) renderRevisionDescription(p *ProjectUIState, rev jj.Revision) {
 
 func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 	c := ui.Current()
-	isOther := !review.IsSelf(rev, a.cfg.SelfEmailAliases)
 
 	ui.Column().Key("revision-detail-top").Style(
 		s.Width(s.Fill),
@@ -1639,9 +1638,12 @@ func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 			a.renderRevisionDescription(p, rev)
 		})
 
-		if isOther {
+		ui.Show(func() bool {
+			_ = ensureSignal(&p.DataRevSig, 0).Get()
+			return !review.IsSelf(rev, a.cfg.SelfEmailAliases)
+		}, func() {
 			a.renderReviewPanel(p, rev)
-		}
+		})
 
 		// 变更文件 Outline 树
 		ui.Column().Style(
@@ -1680,7 +1682,7 @@ func (a *App) renderRevisionDetailTop(p *ProjectUIState, rev jj.Revision) {
 				}
 				var checkPtr func(string) *bool
 				var onCheckChanged func(string, bool)
-				if isOther && p.ReviewStore != nil {
+				if !review.IsSelf(rev, a.cfg.SelfEmailAliases) && p.ReviewStore != nil {
 					checkPtr = func(path string) *bool {
 						return p.reviewFileCheckPtr(rev.ChangeID, path)
 					}

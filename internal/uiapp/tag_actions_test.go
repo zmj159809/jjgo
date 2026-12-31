@@ -68,6 +68,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 		t.Fatalf("expected duplicate tag warning, texts=%q", tt.Texts())
 	}
 	app.tagDlg.AllowMove = true
+	app.tagDlg.allowMoveSig.Set(true)
 	tt.Frame()
 	if err := tt.Click(app.tr.T("dialog.save")); err != nil {
 		t.Fatalf("click Save moved tag: %v", err)
