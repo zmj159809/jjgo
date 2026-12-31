@@ -220,6 +220,167 @@ func PreviewPartialRestore(oldText, newText string, change PartialChange) (updat
 	return updated, remaining, nil
 }
 
+// ScopedPartialLine 记录局部补丁中保留的一条选中变更行及对应的旧/新文件 1-based 行号。
+type ScopedPartialLine struct {
+	Text    string
+	OldLine int
+	NewLine int
+}
+
+// ScopedPartialHunk 记录局部补丁中由连续选中变更行组成的最小片段。
+type ScopedPartialHunk struct {
+	OldStart int
+	OldLines int
+	NewStart int
+	NewLines int
+	Lines    []ScopedPartialLine
+}
+
+// ScopedPartialPatch 是仅含选中增删行与最小位置标记（无原始 hunk 标题和无关上下文）的局部补丁。
+type ScopedPartialPatch struct {
+	OpID     string
+	CommitID string
+	Path     string
+	Hunks    []ScopedPartialHunk
+	Patch    string
+	Added    int
+	Deleted  int
+}
+
+// ExtractSelectedPartialPatch 校验 PartialChange 并复用 selectedPartialPatch 提取选中增删行。
+// 输出剔除未选修改、原始 hunk Section 标题与无关上下文行，并重新计算增删行数与行号。
+func ExtractSelectedPartialPatch(change PartialChange) (ScopedPartialPatch, error) {
+	if err := validatePartialChangeSelection(change); err != nil {
+		return ScopedPartialPatch{}, err
+	}
+	selected := selectedPartialPatch(partialEditFile{
+		Path:          change.Path,
+		Patch:         change.Patch,
+		Selected:      change.Selected,
+		SelectedLines: change.SelectedLines,
+	}, false)
+	out := ScopedPartialPatch{
+		OpID:     change.OpID,
+		CommitID: change.CommitID,
+		Path:     change.Path,
+	}
+	var b strings.Builder
+	for _, hunk := range selected.Hunks {
+		oldPos := patchZeroStart(hunk.OldStart, hunk.OldLines)
+		newPos := patchZeroStart(hunk.NewStart, hunk.NewLines)
+		var lines []ScopedPartialLine
+		startOld, startNew := 0, 0
+		oldCount, newCount := 0, 0
+		lastSelected := false
+		flush := func() {
+			if len(lines) == 0 {
+				return
+			}
+			sh := ScopedPartialHunk{
+				OldStart: patchRangeStart(startOld, oldCount),
+				OldLines: oldCount,
+				NewStart: patchRangeStart(startNew, newCount),
+				NewLines: newCount,
+				Lines:    lines,
+			}
+			out.Hunks = append(out.Hunks, sh)
+			fmt.Fprintf(&b, "@@ -%s +%s @@\n", formatHunkRange(sh.OldStart, sh.OldLines), formatHunkRange(sh.NewStart, sh.NewLines))
+			for _, ln := range sh.Lines {
+				b.WriteString(ln.Text)
+				b.WriteByte('\n')
+			}
+			lines = nil
+			oldCount, newCount = 0, 0
+			lastSelected = false
+		}
+		for _, line := range hunk.Lines {
+			switch {
+			case strings.HasPrefix(line, "\\"):
+				if len(lines) > 0 && lastSelected {
+					lines = append(lines, ScopedPartialLine{Text: line})
+				}
+			case strings.HasPrefix(line, "-"):
+				if len(lines) == 0 {
+					startOld, startNew = oldPos, newPos
+				}
+				lines = append(lines, ScopedPartialLine{Text: line, OldLine: oldPos + 1})
+				oldCount++
+				oldPos++
+				out.Deleted++
+				lastSelected = true
+			case strings.HasPrefix(line, "+"):
+				if len(lines) == 0 {
+					startOld, startNew = oldPos, newPos
+				}
+				lines = append(lines, ScopedPartialLine{Text: line, NewLine: newPos + 1})
+				newCount++
+				newPos++
+				out.Added++
+				lastSelected = true
+			case strings.HasPrefix(line, " "):
+				flush()
+				oldPos++
+				newPos++
+			}
+		}
+		flush()
+	}
+	if out.Added == 0 && out.Deleted == 0 {
+		return ScopedPartialPatch{}, fmt.Errorf("partial change %q has no selected added or deleted lines: %w", change.Path, ErrInvalidScope)
+	}
+	out.Patch = b.String()
+	return out, nil
+}
+
+// BuildSelectedPartialPatch 在 (opID, commitID) 快照上核对完整单文件补丁与位图，再返回仅含选中行的局部补丁。
+// 补丁超限、二进制或与快照不匹配时直接返回错误，绝不退回整文件补丁。
+func (c *Client) BuildSelectedPartialPatch(ctx context.Context, opID, commitID string, change PartialChange, maxBytes int64) (ScopedPartialPatch, error) {
+	return c.NewChangeCollector(ChangeCollectorOptions{PatchPrefixBytes: maxBytes}).
+		BuildSelectedPartialPatch(ctx, opID, commitID, change, maxBytes)
+}
+
+func verifySelectedPartialPatch(scoped ScopedPartialPatch, expected editor.FilePatch, diffRes DiffResult) (ScopedPartialPatch, error) {
+	if diffRes.Binary {
+		return ScopedPartialPatch{}, fmt.Errorf("%s: %w", scoped.Path, ErrPatchBinary)
+	}
+	if diffRes.Truncated {
+		return ScopedPartialPatch{}, fmt.Errorf("%s: %w", scoped.Path, ErrPatchTruncated)
+	}
+	if diffRes.Patch == "" {
+		return ScopedPartialPatch{}, fmt.Errorf("%s: diff missing in snapshot: %w", scoped.Path, ErrSelectionStale)
+	}
+	patches, err := editor.ParsePatch(diffRes.Patch)
+	if err != nil || len(patches) != 1 || !filePatchesEqual(expected, patches[0]) {
+		return ScopedPartialPatch{}, fmt.Errorf("%s: %w (%w)", scoped.Path, ErrPatchMismatch, ErrSelectionStale)
+	}
+	return scoped, nil
+}
+
+func filePatchesEqual(a, b editor.FilePatch) bool {
+	if a.OldName != b.OldName || a.NewName != b.NewName ||
+		a.OldMode != b.OldMode || a.NewMode != b.NewMode ||
+		a.Copy != b.Copy || a.Binary != b.Binary ||
+		len(a.Hunks) != len(b.Hunks) {
+		return false
+	}
+	for i := range a.Hunks {
+		ah, bh := a.Hunks[i], b.Hunks[i]
+		if ah.OldStart != bh.OldStart || ah.OldLines != bh.OldLines ||
+			ah.NewStart != bh.NewStart || ah.NewLines != bh.NewLines ||
+			ah.Section != bh.Section || !slices.Equal(ah.Lines, bh.Lines) {
+			return false
+		}
+	}
+	return true
+}
+
+func formatHunkRange(start, count int) string {
+	if count == 1 {
+		return fmt.Sprintf("%d", start)
+	}
+	return fmt.Sprintf("%d,%d", start, count)
+}
+
 // PartialFileHasSelection 报告 change 是否至少选中了一个差异块或变更行。
 // 纯上下文行（' '）和 EOF 标记行（'\'）不计为选中。
 func PartialFileHasSelection(change PartialChange) bool {

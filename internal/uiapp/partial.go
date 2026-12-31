@@ -308,8 +308,15 @@ func (a *App) setWCFileChecked(p *ProjectUIState, path string, checked bool) {
 	if p == nil {
 		return
 	}
+	_, hadPartial := a.wcPartialChange(p, path)
+	ptr := p.wcCheckPtr(path)
+	changed := hadPartial || *ptr != checked
 	a.deletePartialSelection(p.ID, path)
-	*p.wcCheckPtr(path) = checked
+	a.clearWCUnverified(p, path)
+	*ptr = checked
+	if checked || changed {
+		a.recomputeWCSelectionAfterUserChange(p, checked)
+	}
 	p.bumpData()
 }
 
@@ -317,10 +324,22 @@ func (a *App) setWCDirChecked(p *ProjectUIState, dir string, checked bool) {
 	if p == nil {
 		return
 	}
-	for _, path := range p.WCFileTreeData.filesUnder(dir) {
+	files := p.WCFileTreeData.filesUnder(dir)
+	changed := false
+	for _, path := range files {
+		if _, hadPartial := a.wcPartialChange(p, path); hadPartial {
+			changed = true
+		}
+		if *p.wcCheckPtr(path) != checked {
+			changed = true
+		}
 		a.deletePartialSelection(p.ID, path)
+		a.clearWCUnverified(p, path)
 	}
 	p.setWCDirChecked(dir, checked)
+	if (checked && len(files) > 0) || changed {
+		a.recomputeWCSelectionAfterUserChange(p, checked && len(files) > 0)
+	}
 	p.bumpData()
 }
 
@@ -328,10 +347,23 @@ func (a *App) setAllWCChecked(p *ProjectUIState, checked bool) {
 	if p == nil {
 		return
 	}
+	changed := false
 	for _, f := range p.WCFiles {
+		if _, hadPartial := a.wcPartialChange(p, f.Path); hadPartial {
+			changed = true
+		}
+		if *p.wcCheckPtr(f.Path) != checked {
+			changed = true
+		}
 		a.deletePartialSelection(p.ID, f.Path)
+		a.clearWCUnverified(p, f.Path)
 	}
 	p.setAllWCChecked(checked)
+	if checked && len(p.WCFiles) > 0 {
+		a.recomputeWCSelectionAfterUserChange(p, true)
+	} else if !checked && changed {
+		a.recomputeWCSelectionAfterUserChange(p, false)
+	}
 	p.bumpData()
 }
 
@@ -371,8 +403,24 @@ func (a *App) openPartialBatchDialog(p *ProjectUIState) {
 }
 
 func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) {
+	isWC := a.isCurrentWCPartialChange(p, change)
+	hadSelection := false
+	if isWC {
+		_, hadSelection = a.wcPartialChange(p, change.Path)
+		if !hadSelection {
+			if ptr := p.wcCheckPtrs[change.Path]; ptr != nil && *ptr {
+				hadSelection = true
+			}
+		}
+	}
 	if !partialFileHasSelection(change) {
 		a.deletePartialSelection(p.ID, change.Path)
+		if isWC {
+			a.clearWCUnverified(p, change.Path)
+			if hadSelection {
+				a.recomputeWCSelectionAfterUserChange(p, false)
+			}
+		}
 		p.bumpData()
 		return
 	}
@@ -382,7 +430,14 @@ func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) 
 	if a.partialSelections[p.ID] == nil {
 		a.partialSelections[p.ID] = make(map[string]jj.PartialChange)
 	}
-	a.partialSelections[p.ID][change.Path] = clonePartialChange(change)
+	a.partialSelections[p.ID][change.Path] = clonePartialChangeDeep(change)
+	if isWC {
+		if ptr := p.wcCheckPtrs[change.Path]; ptr != nil {
+			*ptr = false
+		}
+		a.clearWCUnverified(p, change.Path)
+		a.recomputeWCSelectionAfterUserChange(p, true)
+	}
 	p.bumpData()
 }
 
@@ -402,19 +457,31 @@ func (a *App) partialSelectionCount(projectID string) int {
 }
 
 func (a *App) clearPartialSelections(projectID string) {
-	delete(a.partialSelections, projectID)
-	if a.partialDlg.projectID == projectID {
-		a.ensurePartialDialogSignals()
-		openSig, revSig, msgSig := a.partialDlg.openSig, a.partialDlg.revSig, a.partialDlg.msgSig
-		a.partialDlg = partialDialog{openSig: openSig, revSig: revSig, msgSig: msgSig}
-		openSig.Set(false)
-		revSig.Set(revSig.Peek() + 1)
+	if p := a.projects[projectID]; p != nil {
+		a.clearPartialSelectionsForProject(p)
+		return
 	}
+	a.clearPartialSelectionsRaw(projectID)
 }
 
 // rebindPartialSelections 在轻量工作副本同步后将有效文件的部分勾选迁移至新的 opID 与 commitID，
 // 仅裁剪已恢复干净（不再出现在 wcFiles）的文件，避免单块还原清空其他文件或同文件其他块的已选行。
+// 当 commitID 变化且未提供补丁校验结果时，保留路径迁移但标记为待核验，防止 AI 直接信任旧补丁。
 func (a *App) rebindPartialSelections(p *ProjectUIState, newOpID, newCommitID string, wcFiles []jj.ChangedFile, pruneMissing bool) {
+	if p == nil {
+		return
+	}
+	a.rebindPartialSelectionsFrom(p, p.OpID, a.wcPartialCommitID(p), newOpID, newCommitID, wcFiles, pruneMissing, nil)
+}
+
+func (a *App) rebindPartialSelectionsFrom(
+	p *ProjectUIState,
+	oldOpID, oldCommitID string,
+	newOpID, newCommitID string,
+	wcFiles []jj.ChangedFile,
+	pruneMissing bool,
+	verifiedPatches map[string]editor.FilePatch,
+) {
 	if p == nil || newOpID == "" || newCommitID == "" {
 		return
 	}
@@ -429,27 +496,56 @@ func (a *App) rebindPartialSelections(p *ProjectUIState, newOpID, newCommitID st
 			present[f.Path] = struct{}{}
 		}
 	}
+	lostWC := false
+	commitChanged := oldCommitID != "" && oldCommitID != newCommitID
 	for path, ch := range byPath {
+		isOldWC := oldOpID != "" && oldCommitID != "" && ch.OpID == oldOpID && ch.CommitID == oldCommitID
+		if !isOldWC {
+			continue
+		}
+		wasActive := partialFileHasSelection(ch)
 		if pruneMissing {
 			if _, ok := present[path]; !ok {
 				delete(byPath, path)
+				a.clearWCUnverified(p, path)
+				if wasActive {
+					lostWC = true
+				}
 				continue
 			}
 		}
 		ch.OpID = newOpID
 		ch.CommitID = newCommitID
 		byPath[path] = ch
+		if commitChanged && wasActive {
+			if verifiedPatches != nil {
+				if patch, ok := verifiedPatches[path]; ok && wcFilePatchesEqual(ch.Patch, patch) {
+					a.clearWCUnverified(p, path)
+				} else {
+					a.markWCUnverified(p, path)
+				}
+			} else {
+				a.markWCUnverified(p, path)
+			}
+		}
 	}
 	if len(byPath) == 0 {
 		delete(a.partialSelections, p.ID)
 	}
 	if a.partialDlg.open && a.partialDlg.projectID == p.ID {
-		a.partialDlg.change.OpID = newOpID
-		a.partialDlg.change.CommitID = newCommitID
-		for i := range a.partialDlg.changes {
-			a.partialDlg.changes[i].OpID = newOpID
-			a.partialDlg.changes[i].CommitID = newCommitID
+		if oldOpID != "" && oldCommitID != "" && a.partialDlg.change.OpID == oldOpID && a.partialDlg.change.CommitID == oldCommitID {
+			a.partialDlg.change.OpID = newOpID
+			a.partialDlg.change.CommitID = newCommitID
 		}
+		for i := range a.partialDlg.changes {
+			if oldOpID != "" && oldCommitID != "" && a.partialDlg.changes[i].OpID == oldOpID && a.partialDlg.changes[i].CommitID == oldCommitID {
+				a.partialDlg.changes[i].OpID = newOpID
+				a.partialDlg.changes[i].CommitID = newCommitID
+			}
+		}
+	}
+	if lostWC {
+		a.invalidateWCSelection(p)
 	}
 }
 
@@ -838,10 +934,14 @@ func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, 
 	switch {
 	case sel == 0:
 		a.deletePartialSelection(p.ID, path)
+		a.clearWCUnverified(p, path)
 		*p.wcCheckPtr(path) = false
+		a.recomputeWCSelectionAfterUserChange(p, false)
 	case total > 0 && sel == total:
 		a.deletePartialSelection(p.ID, path)
+		a.clearWCUnverified(p, path)
 		*p.wcCheckPtr(path) = true
+		a.recomputeWCSelectionAfterUserChange(p, true)
 	default:
 		*p.wcCheckPtr(path) = false
 		a.rememberPartialChange(p, ch)
@@ -995,8 +1095,13 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 
 	// 1. 同步迁移本文件其余变更块的勾选状态与左侧文件树三态。
 	if len(remainingPatch.Hunks) == 0 {
+		hadActive := a.hasActiveWCSelectionForPath(p, path)
 		a.deletePartialSelection(p.ID, path)
+		a.clearWCUnverified(p, path)
 		a.removeOptimisticCleanWCFile(p, path)
+		if hadActive {
+			a.invalidateWCSelection(p)
+		}
 	} else {
 		if saved, ok := a.wcPartialChange(p, path); ok {
 			if mapped, ok := remapPartialSelectionAfterRevert(saved, change, remainingPatch); ok {
@@ -1004,16 +1109,22 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 				switch {
 				case sel == 0:
 					a.deletePartialSelection(p.ID, path)
+					a.clearWCUnverified(p, path)
 					*p.wcCheckPtr(path) = false
+					a.recomputeWCSelectionAfterUserChange(p, false)
 				case total > 0 && sel == total:
 					a.deletePartialSelection(p.ID, path)
+					a.clearWCUnverified(p, path)
 					*p.wcCheckPtr(path) = true
+					a.recomputeWCSelectionAfterUserChange(p, true)
 				default:
 					*p.wcCheckPtr(path) = false
 					a.rememberPartialChange(p, mapped)
 				}
 			} else {
 				a.deletePartialSelection(p.ID, path)
+				a.clearWCUnverified(p, path)
+				a.invalidateWCSelection(p)
 			}
 		}
 
@@ -1226,10 +1337,8 @@ func (a *App) applyWorkingCopySync(p *ProjectUIState, res workspace.WorkingCopyS
 
 func (a *App) updateWCHeadFromSync(p *ProjectUIState, res workspace.WorkingCopySyncResult, hasMore bool) {
 	q := &p.chunkRevert
-	oldWCCommit := ""
-	if p.WorkingCopy != nil {
-		oldWCCommit = p.WorkingCopy.CommitID
-	}
+	oldOpID := p.OpID
+	oldWCCommit := a.wcPartialCommitID(p)
 
 	p.OpID = res.OpID
 	p.clearOpsAbandonBackupIfStale()
@@ -1249,7 +1358,7 @@ func (a *App) updateWCHeadFromSync(p *ProjectUIState, res workspace.WorkingCopyS
 		p.SelectedCommitID = res.WorkingCopy.CommitID
 		p.FilesLoadedOpID = ""
 	}
-	a.rebindPartialSelections(p, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore)
+	a.rebindPartialSelectionsFrom(p, oldOpID, oldWCCommit, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore, nil)
 }
 
 func (a *App) continueWorkingCopySync(p *ProjectUIState) {

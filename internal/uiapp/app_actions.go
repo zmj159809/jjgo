@@ -90,8 +90,12 @@ func (a *App) execCommit(p *ProjectUIState, msg string) {
 	summary := a.wcSelectionSummary(p)
 	if len(summary.partialChanges) == 0 {
 		paths := summary.fullPaths
-		a.runWriteOpInternal(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
+		a.runWriteOpPost(p, "toast.committed", true, func(ctx context.Context, client *jj.Client) error {
 			return client.Commit(ctx, msg, paths...)
+		}, func(err error) {
+			if err == nil && !a.isProjectClosed(p) {
+				a.resetWCSelectionForNewCommit(p)
+			}
 		})
 		return
 	}
@@ -128,7 +132,12 @@ func (a *App) execCommit(p *ProjectUIState, msg string) {
 				return
 			}
 			if splitDone {
-				a.clearPartialSelections(p.ID)
+				if err == nil {
+					a.resetWCSelectionForNewCommit(p)
+				} else {
+					a.clearPartialSelectionsForCommit(p.ID)
+					a.invalidateWCSelection(p)
+				}
 			}
 			if err != nil {
 				p.StatusErr = a.localizeRemoteError(err)

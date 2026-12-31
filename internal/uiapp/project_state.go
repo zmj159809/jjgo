@@ -134,8 +134,11 @@ type ProjectUIState struct {
 	WCSelectedFileSig *ui.Signal[string]
 	WCDescText        string
 	WCDescTextSig     *ui.Signal[string]
-	WCDescDirty       bool
-	wcCheckPtrs       map[string]*bool
+	WCDescDirty         bool
+	wcCheckPtrs         map[string]*bool
+	WCSelectionMode     WCSelectionMode
+	WCSelectionVersion  uint64
+	wcPartialUnverified map[string]bool
 
 	BrowserTreeOpen        *ui.Set[string]
 	BrowserTreeData        fileTreeData
@@ -868,10 +871,21 @@ func (p *ProjectUIState) syncWCCheckboxes(files []jj.ChangedFile) {
 			p.wcCheckPtrs[f.Path] = &v
 		}
 	}
-	for k := range p.wcCheckPtrs {
+	lostChecked := false
+	for k, ptr := range p.wcCheckPtrs {
 		if !valid[k] {
+			if ptr != nil && *ptr {
+				lostChecked = true
+			}
 			delete(p.wcCheckPtrs, k)
+			delete(p.wcPartialUnverified, k)
 		}
+	}
+	if len(p.wcPartialUnverified) == 0 {
+		p.wcPartialUnverified = nil
+	}
+	if lostChecked {
+		p.invalidateWCSelection()
 	}
 }
 
@@ -1255,8 +1269,71 @@ func (p *ProjectUIState) clearOpsAbandonBackupIfStale() {
 
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	prevOpID := p.OpID
+	var prev wcSelectionSnapshot
+	if a != nil {
+		prev = a.captureWCSelectionSnapshot(p)
+	} else {
+		prev = wcSelectionSnapshot{
+			opID: p.OpID,
+			mode: p.WCSelectionMode,
+		}
+		if p.WorkingCopy != nil {
+			prev.commitID = p.WorkingCopy.CommitID
+		}
+		for path, ptr := range p.wcCheckPtrs {
+			if ptr != nil && *ptr {
+				prev.checkedPaths = append(prev.checkedPaths, path)
+			}
+		}
+	}
+
+	newWCSet := make(map[string]bool, len(snap.WCFiles))
+	for _, f := range snap.WCFiles {
+		newWCSet[f.Path] = true
+	}
+	newCommitID := ""
+	if snap.WorkingCopy != nil {
+		newCommitID = snap.WorkingCopy.CommitID
+	}
+
+	lostChecked := false
+	for _, path := range prev.checkedPaths {
+		if !newWCSet[path] {
+			lostChecked = true
+			break
+		}
+	}
+	lostPartial := false
+	if len(prev.partialPaths) > 0 {
+		if prev.opID != "" && prev.opID != snap.OpID {
+			lostPartial = true
+		} else if prev.commitID != "" && newCommitID != "" && prev.commitID != newCommitID {
+			lostPartial = true
+		} else {
+			for _, path := range prev.partialPaths {
+				if !newWCSet[path] {
+					lostPartial = true
+					break
+				}
+			}
+		}
+	}
+	lostCommitWithSelection := prev.commitID != "" && newCommitID != "" && prev.commitID != newCommitID &&
+		(prev.mode == WCSelectionSubset || len(prev.checkedPaths) > 0 || len(prev.partialPaths) > 0)
+
 	if p.OpID != "" && p.OpID != snap.OpID {
-		a.clearPartialSelections(p.ID)
+		if a != nil {
+			a.clearPartialSelectionsForProject(p)
+		} else {
+			p.wcPartialUnverified = nil
+		}
+	} else if a != nil && lostPartial {
+		for _, path := range prev.partialPaths {
+			if !newWCSet[path] || (prev.commitID != "" && newCommitID != "" && prev.commitID != newCommitID) {
+				a.deletePartialSelection(p.ID, path)
+				a.clearWCUnverified(p, path)
+			}
+		}
 	}
 	p.OpID = snap.OpID
 	if p.OpsAbandonBackup != nil {
@@ -1271,6 +1348,11 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	p.WCFileTreeData = buildFileTree(snap.WCFiles)
 	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(snap.WCFiles)
+	if lostChecked || lostPartial || lostCommitWithSelection {
+		p.invalidateWCSelection()
+	} else if p.WCSelectionMode != WCSelectionInvalidated {
+		p.recomputeWCSelectionCoverage(a)
+	}
 	p.Bookmarks = snap.Bookmarks
 	p.Tags = snap.Tags
 	p.Remotes = snap.Remotes

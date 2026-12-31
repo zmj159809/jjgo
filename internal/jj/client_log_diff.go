@@ -157,6 +157,32 @@ func (c *Client) DiffSingleFileGitWithOptions(ctx context.Context, opID, commitI
 	return buildDiffResult(normPath, res, maxBytes), nil
 }
 
+// DiffSingleFileGitPrefix 在 opID 与 rev 快照上按字节上限读取单文件 git 差异前缀。
+// 与 DiffSingleFileGit 不同，超限时保留已读取的完整行并标记 Truncated=true；二进制补丁始终清空正文。
+func (c *Client) DiffSingleFileGitPrefix(ctx context.Context, opID, rev, filePath string, maxBytes int64) (DiffResult, error) {
+	opID, rev, err := validateSnapshotIDs(opID, rev)
+	if err != nil {
+		return DiffResult{}, err
+	}
+	normPath := normalizeRepoPath(filePath)
+	if _, err := validateScopePath(normPath); err != nil {
+		return DiffResult{}, err
+	}
+	if maxBytes <= 0 {
+		maxBytes = DefaultPatchPrefixMaxBytes
+	}
+
+	res := c.Runner.Run(ctx, RunRequest{
+		Dir:            c.RepoPath,
+		Args:           []string{"diff", "--at-op=" + opID, "-r", rev, "--git", "--", filesetPath(normPath)},
+		MaxStdoutBytes: cappedStdoutLimit(maxBytes),
+	})
+	if err := resultError("jj diff --git", res); err != nil {
+		return DiffResult{}, err
+	}
+	return buildDiffPrefixResult(normPath, res, maxBytes), nil
+}
+
 // DiffRangeFiles 在 opID 快照上加载 fromRev 到 toRev 之间的变更文件摘要与行数统计。
 func (c *Client) DiffRangeFiles(ctx context.Context, opID, fromRev, toRev string) ([]ChangedFile, error) {
 	if strings.TrimSpace(opID) == "" {
@@ -359,6 +385,43 @@ func buildDiffResult(normPath string, res RunResult, maxBytes int64) DiffResult 
 	}
 	out.Patch = res.Stdout
 	return out
+}
+
+func buildDiffPrefixResult(normPath string, res RunResult, maxBytes int64) DiffResult {
+	sizeBytes := int64(len(res.Stdout))
+	if res.StdoutTotal > sizeBytes {
+		sizeBytes = res.StdoutTotal
+	}
+	truncated := res.StdoutTruncated || (maxBytes > 0 && sizeBytes > maxBytes)
+	out := DiffResult{
+		Path:      normPath,
+		SizeBytes: clampSizeInt(sizeBytes),
+		Truncated: truncated,
+	}
+	if isBinaryGitPatch(res.Stdout) {
+		out.Binary = true
+		return out
+	}
+	if !truncated {
+		out.Patch = res.Stdout
+		return out
+	}
+	raw := res.Stdout
+	if maxBytes > 0 && int64(len(raw)) > maxBytes {
+		raw = raw[:maxBytes]
+	}
+	out.Patch = trimPatchPrefix(raw)
+	return out
+}
+
+// trimPatchPrefix 丢弃末尾不完整行。UTF-8 中 '\n' (0x0A) 不会出现在多字节序列内部，
+// 因此截断到最后一个 '\n' 同时保证完整行与不切断多字节字符边界。
+func trimPatchPrefix(raw string) string {
+	lastNL := strings.LastIndexByte(raw, '\n')
+	if lastNL < 0 {
+		return ""
+	}
+	return raw[:lastNL+1]
 }
 
 func parseDiffSummary(out string) []ChangedFile {
