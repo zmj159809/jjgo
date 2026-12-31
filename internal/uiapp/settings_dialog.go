@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -138,6 +139,7 @@ type SettingsDialogState struct {
 	AIClearStoredKey   bool
 	// Kept only for the current form's plaintext checks after Remember clears the input.
 	aiRememberedGuard       []byte
+	aiProfileKeyGuards      [][]byte
 	AITargetChanged         bool
 	AIAdvancedOpen          bool
 	AIMaxDiffBytes          int
@@ -156,6 +158,9 @@ type SettingsDialogState struct {
 	AITestGen               uint64
 	aiTestCancel            context.CancelFunc
 	modelList               aiModelList
+	aiProfileID             string
+	aiProfileIDSig          *ui.Signal[string]
+	aiProfileModels         map[string]string
 	aiLastTargetKey         string
 	AISecretState           secretCredentialState
 	AISecretLoaded          bool
@@ -301,6 +306,7 @@ func (d *SettingsDialogState) syncSignalsFromFields() {
 }
 
 func (a *App) closeSettingsDialog() {
+	a.closeAIProfileDialog()
 	a.settingsDlg.modelList.reset()
 	if a.settingsDiagCancel != nil {
 		a.settingsDiagCancel()
@@ -311,6 +317,7 @@ func (a *App) closeSettingsDialog() {
 	a.clearSettingsTempAPIKey()
 	clear(a.settingsDlg.aiRememberedGuard)
 	a.settingsDlg.aiRememberedGuard = nil
+	a.settingsDlg.clearAIProfileKeyGuards()
 	a.settingsDlg.Open = false
 	a.settingsDlg.WasOpen = false
 	a.settingsDlg.openSig.Set(false)
@@ -345,7 +352,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	if prev.aiTestCancel != nil {
 		prev.aiTestCancel()
 	}
-	aiCfg := a.cfg.AI.Clone()
+	aiCfg := a.cfg.EffectiveAI().Clone()
 	aiProtocol := aiCfg.Protocol
 	if aiProtocol == "" {
 		aiProtocol = config.AIProtocolOpenAICompat
@@ -393,6 +400,9 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		UpdateAutoCheck:          a.updateStatus.AutomaticChecks,
 		UpdateAutoDownload:       a.updateStatus.AutomaticDownloads,
 		AIEnabled:                aiCfg.Enabled,
+		aiProfileID:              a.cfg.AIProfileID,
+		aiProfileIDSig:           prev.aiProfileIDSig,
+		aiProfileModels:          make(map[string]string),
 		AIPresetID:               aiPreset,
 		AIProtocol:               aiProtocol,
 		AIBaseURL:                aiCfg.BaseURL,
@@ -470,6 +480,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	}
 	a.settingsDlg.Scroll.ScrollTo(0, 0)
 	a.settingsDlg.syncSignalsFromFields()
+	ensureSignal(&a.settingsDlg.aiProfileIDSig, a.cfg.AIProfileID).Set(a.cfg.AIProfileID)
 	a.settingsDlg.openSig.Set(true)
 	a.loadSettingsDiagnostics()
 }
@@ -649,7 +660,7 @@ func (a *App) revertSettingsPreview() {
 }
 
 func (a *App) applySettings() bool {
-	if a.settingsDlg.AIBusy {
+	if a.settingsDlg.AIBusy || a.aiProfileDlg.busy {
 		return false
 	}
 	if a.configLoadError != "" {
@@ -668,6 +679,7 @@ func (a *App) applySettings() bool {
 		orig := a.settingsDlg.OrigConfig
 		clearPAT := a.settingsDlg.ClearPAT
 		clearAIKey := a.settingsDlg.AIClearStoredKey
+		profileModels := maps.Clone(a.settingsDlg.aiProfileModels)
 		sensitiveSecrets := a.collectActiveAISecretValues()
 		var oldRefPending *config.PendingSecretCleanup
 		var oldAIRefPending *config.PendingSecretCleanup
@@ -683,6 +695,16 @@ func (a *App) applySettings() bool {
 			Apply: func(latest *config.Config) (bool, error) {
 				oldAI := latest.AI
 				applySettingsFields(latest, next)
+				if next.AIProfilesMigrated {
+					latest.AIProfilesMigrated = true
+					latest.AIProfileID = next.AIProfileID
+					for id, model := range profileModels {
+						if p, exists := latest.AIProfiles[id]; exists {
+							p.Model = strings.TrimSpace(model)
+							latest.AIProfiles[id] = p
+						}
+					}
+				}
 				if clearPAT {
 					if latest.GitHubPATRef != nil {
 						old := config.PendingSecretCleanup{
@@ -785,6 +807,9 @@ func (a *App) applySettings() bool {
 }
 
 func settingsFieldsConflict(latest, orig config.Config, clearPAT, clearAIKey bool) bool {
+	if latest.AIProfilesMigrated != orig.AIProfilesMigrated || latest.AIProfileID != orig.AIProfileID || !maps.EqualFunc(latest.AIProfiles, orig.AIProfiles, config.AIProfile.Equal) {
+		return true
+	}
 	if latest.ThemeID != orig.ThemeID ||
 		latest.WindowBackdrop != orig.WindowBackdrop ||
 		latest.Locale != orig.Locale ||
@@ -995,6 +1020,23 @@ func (a *App) buildNextSettingsConfig() (config.Config, bool) {
 	next.AI.RedactSecrets = &redact
 	next.AI.IncludeRecentSubjects = &incSubj
 	next.AI.IncludeExistingDescription = &incDesc
+	if next.AIProfilesMigrated {
+		next.AI = (config.AIProfile{Protocol: config.AIProtocolOpenAICompat}).WithPreferences(next.AI)
+		next.AI.Enabled = false
+		next.AIProfileID = d.aiProfileID
+		if d.aiProfileID != "" {
+			profile, exists := next.AIProfiles[d.aiProfileID]
+			if !exists {
+				return failAI(a.tr.T("settings.ai.profile_select_required"))
+			}
+			if aiModel == "" {
+				return failAI(a.tr.T("settings.ai.err_model_required"))
+			}
+			profile.Model = aiModel
+			next.AIProfiles[d.aiProfileID] = profile
+			d.aiProfileModels[d.aiProfileID] = aiModel
+		}
+	}
 	if d.AIClearStoredKey {
 		next.AI.EncryptedAPIKey = ""
 		next.AI.CredentialRef = nil
@@ -1253,6 +1295,7 @@ func (a *App) watchSettingsFieldSignals() {
 			d.modelList.reset()
 			clear(d.aiRememberedGuard)
 			d.aiRememberedGuard = nil
+			d.clearAIProfileKeyGuards()
 			a.cancelAITestConnection()
 			a.clearSettingsTempAPIKey()
 			if !d.Saved {
@@ -1319,6 +1362,9 @@ func (a *App) watchSettingsFieldSignals() {
 	})
 	ui.Watch(d.aiModelSig.Get, func(v, prev string) {
 		d.AIModel = v
+		if d.Open && d.aiProfileID != "" && d.aiProfileModels != nil {
+			d.aiProfileModels[d.aiProfileID] = v
+		}
 		if d.Open && v != prev {
 			a.onAIFormEdited()
 		}
@@ -2442,7 +2488,16 @@ func (a *App) renderSettingsIntegrationsTab() {
 		})
 	})
 
-	a.renderSettingsAICard()
+	ui.DynamicOn(func() bool {
+		_ = d.revSig.Get()
+		return a.cfg.AIProfilesMigrated
+	}, func(migrated bool) {
+		if migrated {
+			a.renderAIProfileSettings()
+		} else {
+			a.renderSettingsAICard()
+		}
+	})
 
 	a.settingsSectionCard("sec-int-safety", a.tr.T("settings.int.safety_title"), func() {
 		uikit.Checkbox(d.reviewGuardSig, a.tr.T("dialog.settings.review_guard")).Key("settings-review-guard")
@@ -2642,8 +2697,26 @@ func (a *App) applyAIPreset(presetID string) {
 	bumpSignal(&d.revSig)
 }
 
+func (d *SettingsDialogState) clearAIProfileKeyGuards() {
+	for _, key := range d.aiProfileKeyGuards {
+		clear(key)
+	}
+	d.aiProfileKeyGuards = nil
+}
+
 func (a *App) collectActiveAISecretValues() []string {
 	var out []string
+	for _, key := range a.settingsDlg.aiProfileKeyGuards {
+		out = append(out, string(key))
+	}
+	for _, session := range a.aiProfileSessions {
+		if session.APIKey != "" {
+			out = append(out, session.APIKey)
+		}
+	}
+	if d := &a.aiProfileDlg; d.key != nil && d.key.Peek() != "" {
+		out = append(out, d.key.Peek())
+	}
 	if len(a.settingsDlg.aiRememberedGuard) > 0 {
 		out = append(out, string(a.settingsDlg.aiRememberedGuard))
 	}
@@ -2956,6 +3029,16 @@ func (a *App) startAITestConnection() {
 
 func (a *App) aiFormClientConfig() (config.AIConfig, *aiSessionCredential, error) {
 	d := &a.settingsDlg
+	if a.cfg.AIProfilesMigrated {
+		profile, exists := a.cfg.AIProfiles[d.aiProfileID]
+		if !exists {
+			return config.AIConfig{}, nil, ai.NewError(ai.ErrInvalidConfig, "settings", "no profile selected")
+		}
+		cfg := profile.WithPreferences(a.cfg.AI)
+		cfg.Model = strings.TrimSpace(d.aiModelSig.Peek())
+		session := a.sessionForAIProfile(d.aiProfileID)
+		return cfg, &session, nil
+	}
 	protocol := strings.TrimSpace(d.aiProtocolSig.Peek())
 	if protocol == "" {
 		protocol = config.AIProtocolOpenAICompat

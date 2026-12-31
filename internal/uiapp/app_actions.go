@@ -206,7 +206,7 @@ func (a *App) withReviewedDraft(p *ProjectUIState, msg, label string, write func
 			write()
 		},
 	}
-	if a.cfg.AI.Enabled {
+	if a.cfg.EffectiveAI().Enabled {
 		dlg.OnRegenerate = func() {
 			if !a.isProjectClosed(p) {
 				a.startWCAIGenerate(p)
@@ -1002,7 +1002,7 @@ func (a *App) startAIGenerate(p *ProjectUIState, target aiTargetKind, previewOnl
 		a.bumpDraftUI(p, target)
 		return
 	}
-	if !a.cfg.AI.Enabled {
+	if !a.cfg.EffectiveAI().Enabled {
 		st.ErrorText = a.tr.T("ai.err.disabled")
 		a.bumpDraftUI(p, target)
 		return
@@ -1073,10 +1073,10 @@ func (a *App) startAIGenerate(p *ProjectUIState, target aiTargetKind, previewOnl
 		wcSelVer:     wcSelVer,
 		scope:        scope,
 		scopeKey:     aiScopeSummaryKey(scope),
-		cfgAI:        cloneAIConfig(a.cfg.AI),
+		cfgAI:        cloneAIConfig(a.cfg.EffectiveAI()),
 		cfgVer:       cfgVer,
 		describeInst: describeInst,
-		sessionSnap:  a.aiSession,
+		sessionSnap:  a.sessionForAIProfile(a.cfg.AIProfileID),
 		store:        a.configStore(),
 		collector:    p.Project.Client.NewChangeCollector(jj.ChangeCollectorOptions{}),
 		lang:         a.tr.Locale(),
@@ -1235,6 +1235,11 @@ func (a *App) finishAIPreviewReady(p *ProjectUIState, job aiJobSnapshot, gen uin
 }
 
 func (a *App) confirmAIPreviewSend() {
+	if a.isConfigUnknown() {
+		a.aiPreview.markStale("config_changed")
+		a.bumpStatus()
+		return
+	}
 	if !a.aiPreview.canSend() {
 		return
 	}
@@ -1277,7 +1282,7 @@ func (a *App) confirmAIPreviewSend() {
 	req := snap.Request
 	a.aiPreview.clear()
 
-	cfgAI := cloneAIConfig(a.cfg.AI)
+	cfgAI := cloneAIConfig(a.cfg.EffectiveAI())
 	jobCtx, cancel := context.WithCancel(p.bgContext())
 	gen := snap.Gen
 	if !st.isCurrent(gen) || !st.beginGenerate(gen, time.Now(), cancel) {
@@ -1297,7 +1302,7 @@ func (a *App) confirmAIPreviewSend() {
 		cfgAI:        cfgAI,
 		cfgVer:       snap.ConfigVersion,
 		describeInst: describeInst,
-		sessionSnap:  a.aiSession,
+		sessionSnap:  a.sessionForAIProfile(a.cfg.AIProfileID),
 		store:        a.configStore(),
 		httpClient:   a.aiHTTPClient,
 		parentCtx:    jobCtx,

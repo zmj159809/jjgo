@@ -113,6 +113,9 @@ type Config struct {
 	PendingSecretCleanup []PendingSecretCleanup `json:"pending_secret_cleanup,omitempty"`
 	Revision             uint64                 `json:"config_revision,omitempty"`
 	AI                   AIConfig               `json:"ai"`
+	AIProfilesMigrated   bool                   `json:"ai_profiles_migrated,omitempty"`
+	AIProfileID          string                 `json:"ai_profile_id,omitempty"`
+	AIProfiles           map[string]AIProfile   `json:"ai_profiles,omitempty"`
 	UpdateMirror         string                 `json:"update_mirror,omitempty"`
 	UpdateFallbackDirect bool                   `json:"update_fallback_direct"`
 }

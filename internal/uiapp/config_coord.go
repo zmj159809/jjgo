@@ -151,8 +151,9 @@ func (a *App) commitProjectHistory(apply func(*config.Config) (bool, error)) con
 // --- Secret lifecycle coordination (prepare / publish / clear / recover) ---
 
 type secretSlot struct {
-	purpose secret.Purpose
-	target  string
+	purpose   secret.Purpose
+	target    string
+	profileID string
 }
 
 func (s secretSlot) readActive(cfg config.Config) (cipher string, ref *config.SecretRef) {
@@ -160,6 +161,10 @@ func (s secretSlot) readActive(cfg config.Config) (cipher string, ref *config.Se
 	case secret.PurposeGitHubPAT:
 		return cfg.EncryptedGitHubPAT, cfg.GitHubPATRef.Clone()
 	case secret.PurposeAIKey:
+		if s.profileID != "" {
+			p := cfg.AIProfiles[s.profileID]
+			return p.EncryptedAPIKey, p.CredentialRef.Clone()
+		}
 		return cfg.AI.EncryptedAPIKey, cfg.AI.CredentialRef.Clone()
 	default:
 		return "", nil
@@ -172,6 +177,12 @@ func (s secretSlot) setCipher(cfg *config.Config, cipher string) {
 		cfg.EncryptedGitHubPAT = cipher
 		cfg.GitHubPATRef = nil
 	case secret.PurposeAIKey:
+		if s.profileID != "" {
+			p := cfg.AIProfiles[s.profileID]
+			p.EncryptedAPIKey, p.CredentialRef = cipher, nil
+			cfg.AIProfiles[s.profileID] = p
+			return
+		}
 		cfg.AI.EncryptedAPIKey = cipher
 		cfg.AI.CredentialRef = nil
 	}
@@ -183,6 +194,12 @@ func (s secretSlot) setRef(cfg *config.Config, ref *config.SecretRef) {
 		cfg.EncryptedGitHubPAT = ""
 		cfg.GitHubPATRef = ref.Clone()
 	case secret.PurposeAIKey:
+		if s.profileID != "" {
+			p := cfg.AIProfiles[s.profileID]
+			p.EncryptedAPIKey, p.CredentialRef = "", ref.Clone()
+			cfg.AIProfiles[s.profileID] = p
+			return
+		}
 		cfg.AI.EncryptedAPIKey = ""
 		cfg.AI.CredentialRef = ref.Clone()
 	}
@@ -209,12 +226,16 @@ func (s secretSlot) pendingEntry(ref *config.SecretRef) config.PendingSecretClea
 }
 
 type saveSecretRequest struct {
-	Purpose        secret.Purpose
-	Target         string
-	EntryID        string // optional; reused across retries of the same save attempt
-	Secret         []byte // caller retains ownership; saveSecret copies and clears its copy
-	ExpectedCipher string
-	ExpectedRef    *config.SecretRef
+	Purpose             secret.Purpose
+	Target              string
+	EntryID             string // optional; reused across retries of the same save attempt
+	Secret              []byte // caller retains ownership; saveSecret copies and clears its copy
+	ExpectedCipher      string
+	ExpectedRef         *config.SecretRef
+	ProfileID           string
+	OldTarget           string
+	CheckConflict       func(config.Config, bool) error
+	AdditionalSensitive []string
 	// ExtraAIApply optionally updates AI metadata (e.g. credential_source / credential_target)
 	// inside the Publish commit only.
 	ExtraAIApply func(cfg *config.Config)
@@ -283,8 +304,8 @@ func (a *App) saveSecret(ctx context.Context, req saveSecretRequest) saveSecretR
 
 	secretCopy := bytes.Clone(req.Secret)
 	defer clear(secretCopy)
-	sensitive := []string{string(secretCopy)}
-	slot := secretSlot{purpose: req.Purpose, target: req.Target}
+	sensitive := append([]string{string(secretCopy)}, req.AdditionalSensitive...)
+	slot := secretSlot{purpose: req.Purpose, target: req.Target, profileID: req.ProfileID}
 
 	// Non-reference backends (Windows DPAPI) seal in memory and publish directly.
 	if !avail.UsesRef {
@@ -306,23 +327,28 @@ func (a *App) saveSecret(ctx context.Context, req saveSecretRequest) saveSecretR
 		pubRes := a.commitConfig(ctx, config.CommitRequest{
 			Kind:            config.CommitSecretPublish,
 			SensitiveValues: sensitive,
+			CheckConflict:   req.CheckConflict,
 			Apply: func(latest *config.Config) (bool, error) {
 				curCipher, curRef := slot.readActive(*latest)
 				if curCipher != req.ExpectedCipher || !curRef.Equal(req.ExpectedRef) {
 					return false, config.ErrConfigConflict
 				}
-				slot.setCipher(latest, item.Ciphertext)
 				if req.ExtraAIApply != nil {
 					req.ExtraAIApply(latest)
 				}
+				if req.ProfileID != "" && curRef != nil {
+					latest.AddPendingCleanup(secretSlot{purpose: req.Purpose, target: req.OldTarget}.pendingEntry(curRef))
+				}
+				slot.setCipher(latest, item.Ciphertext)
 				return true, nil
 			},
 		})
 		return saveSecretResult{
-			Status:   pubRes.Status,
-			Config:   pubRes.Config,
-			Revision: pubRes.Revision,
-			Err:      pubRes.Err,
+			Status:         pubRes.Status,
+			Config:         pubRes.Config,
+			Revision:       pubRes.Revision,
+			CleanupPending: pubRes.Status == config.PublishPublished && req.ProfileID != "" && req.ExpectedRef != nil,
+			Err:            pubRes.Err,
 		}
 	}
 
@@ -364,6 +390,7 @@ func (a *App) saveSecret(ctx context.Context, req saveSecretRequest) saveSecretR
 	prepRes := a.commitConfig(ctx, config.CommitRequest{
 		Kind:            config.CommitSecretPrepare,
 		SensitiveValues: sensitive,
+		CheckConflict:   req.CheckConflict,
 		Apply: func(latest *config.Config) (bool, error) {
 			curCipher, curRef := slot.readActive(*latest)
 			if curCipher != req.ExpectedCipher || !curRef.Equal(req.ExpectedRef) {
@@ -498,20 +525,24 @@ func (a *App) saveSecret(ctx context.Context, req saveSecretRequest) saveSecretR
 	pubRes := a.commitConfig(ctx, config.CommitRequest{
 		Kind:            config.CommitSecretPublish,
 		SensitiveValues: sensitive,
+		CheckConflict:   req.CheckConflict,
 		Apply: func(latest *config.Config) (bool, error) {
 			curCipher, curRef := slot.readActive(*latest)
 			if curCipher != req.ExpectedCipher || !curRef.Equal(req.ExpectedRef) {
 				return false, config.ErrConfigConflict
 			}
+			if req.ExtraAIApply != nil {
+				req.ExtraAIApply(latest)
+			}
 			slot.setRef(latest, newRef)
 			latest.RemovePendingCleanup(newPending)
 			if curRef != nil {
 				old := slot.pendingEntry(curRef)
+				if req.OldTarget != "" {
+					old.Target = req.OldTarget
+				}
 				oldPending = &old
 				latest.AddPendingCleanup(old)
-			}
-			if req.ExtraAIApply != nil {
-				req.ExtraAIApply(latest)
 			}
 			return true, nil
 		},

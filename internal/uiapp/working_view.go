@@ -99,7 +99,7 @@ func (a *App) renderWorkingCopyHeaderCard(p *ProjectUIState) {
 			hasDraft:  p.WCAIDraft.Draft != nil,
 			errText:   p.WCAIDraft.ErrorText,
 			paused:    p.WCAIDraft.PausedBusy,
-			aiEnabled: a.cfg.AI.Enabled,
+			aiEnabled: a.cfg.EffectiveAI().Enabled,
 			selMode:   p.WCSelectionMode,
 			selVer:    p.WCSelectionVersion,
 			filesLen:  len(p.WCFiles),

@@ -76,6 +76,8 @@
 
 ## 快速开始
 
+可下载 [v1.0.0-beta.1 公测版](https://github.com/zmj159809/jjgo/releases/tag/v1.0.0-beta.1)，体验新版界面与 AI 提交描述。
+
 ### 0.7.0 正式版
 
 | 平台 | 安装方式 |
@@ -140,7 +142,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 (cd build/release && sha256sum -c SHA256SUMS)
 ```
 
-核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。此次标签为 `v0.7.0`。
+核对三份 `update-*.json` 后，手动将 `SHA256SUMS` 和其中列出的文件上传到 GitHub Releases。当前预发布标签为 `v1.0.0-beta.1`。
 
 ## 完整功能
 
@@ -171,7 +173,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 - 工作副本文件列表支持全选、**三态目录/文件勾选**（全选 / 部分选中 / 未选）、单文件还原、全部还原，以及在同一提交中混合整文件与部分选中行提交。
 - 在双栏平滑 Diff 中支持**双侧行级部分选择**（与左侧三态文件树双向同步）和变更块内联还原按钮（`>>`，默认弹出确认框，可勾选「不再询问」并在设置页恢复）；在全文模式下单块还原采用原地乐观更新，后台按 FIFO 队列调用 `jj restore`（`--jjgo-partial-editor`）生成真实操作记录并即时同步操作历史，支持逐块 `Ctrl+Z` / `jj undo` 撤销。
 - 也可以打开局部操作对话框按 hunk 或具体代码行批量 **Split、Squash 或 Restore**。
-- **AI 提交描述草稿生成**（默认关闭）：在工作副本与 Describe 弹窗中按需发起单轮非流式请求，支持 `OpenAI-Compatible`（`/chat/completions`）与 `Anthropic Messages`（`/messages`）及 6 项预设（OpenAI、DeepSeek、OpenRouter、Anthropic、Ollama、自定义）。内置范围提示（全部变更 / 已选文件 / 局部或混合 / 选择失效）、内存级发送预览、敏感文件过滤（`.env`、`*.key`/`*.pem` 等）、来源侧私钥区间核查、常规脱敏（`[REDACTED_SECRET]`）、有界 Diff 预算裁剪（16–128 KiB，默认 32 KiB）、随时取消与还原首次生成前文本，不会自动写入仓库。
+- **AI 提交描述草稿生成**（默认关闭）：在工作副本与 Describe 弹窗中按需发起单轮非流式请求，支持 `OpenAI-Compatible`（`/chat/completions`）与 `Anthropic Messages`（`/messages`），可使用官方服务、自定义网关或 Ollama。内置范围提示（全部变更 / 已选文件 / 局部或混合 / 选择失效）、内存级发送预览、敏感文件过滤（`.env`、`*.key`/`*.pem` 等）、来源侧私钥区间核查、常规脱敏（`[REDACTED_SECRET]`）、有界 Diff 预算裁剪（16–128 KiB，默认 32 KiB）、随时取消与还原首次生成前文本，不会自动写入仓库。
 - 危险操作显示完整 `jj` 命令预览；陈旧 operation 会让提交操作失效，避免在错误快照上继续写入。
 - 分歧 Change ID 会显示独立横幅，支持切换保留版本、切换对比对象、比较差异和放弃指定 divergent commit。
 
@@ -249,8 +251,9 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
   - macOS 提供 `Mica Alt`、`Acrylic 亚克力`、`Mica 云母` 与「仅窗口内玻璃」。开启系统「降低透明度」时，所有平台都使用不透明背景。
 - UI 字体与等宽字体独立配置，支持自定义字体栈和字号。
 - 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
-- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全（含 GitHub 凭据状态、AI 提交描述配置、凭据来源选择、隐私说明与 `Reply with OK.` 连接测试）、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
-- **选择 AI 模型**。在「偏好设置 → 集成与安全」启用 AI，填写服务地址和凭据后，应用自动向同一服务请求模型列表（`GET …/models`），仅发送鉴权和协议所需信息。点模型框右侧箭头搜索并选择，也可以刷新列表或手填模型 ID。Ollama 请使用兼容地址 `http://localhost:11434/v1`。选择系统安全存储并点「记住」后保存设置，重启可继续使用。清除凭据在保存设置时生效。
+- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全（含 GitHub 凭据状态、AI 配置管理和隐私说明）、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
+- **管理 AI 配置**。在「偏好设置 → 集成与安全 → 管理 AI 配置」新增、编辑或删除命名配置。每份配置保存协议、地址、凭据和上次选用的模型。同一地址可以添加不同 Key 的配置。选用系统安全存储并保存后，重启可复用 Key。升级时，旧配置和已保存的凭据会迁入「默认配置」。删除配置会一并清除其凭据。系统暂时无法清理时，可在管理界面重试。
+- **选择 AI 模型**。在「AI 提交描述」中选择配置，应用即向该服务自动请求模型列表（`GET …/models`）。点模型框右侧箭头搜索并选择，也可刷新或手填模型 ID。保存偏好设置后可恢复选择。Ollama 请使用兼容地址 `http://localhost:11434/v1`。为配置选择模型后，可在管理界面测试连接。附加指令、历史标题风格参考、已有描述参考、脱敏、Diff 预算和超时适用于所有配置。
 - **局域网服务**。支持可信局域网中的私有 IP 地址，例如 `http://192.168.1.10:3425/v1`。局域网 HTTP 直连并要求 Key，传输内容未加密。公网服务请使用 HTTPS。仅本次会话的 Key 在退出时清除。
 - **核对草稿**。发送预览在确认时重新读取凭据。选择失效后请重新勾选或明确选择全部变更。生成后更改选择或目标版本，提交或保存工作副本描述前可取消、重新生成或确认沿用原草稿。
 - **应用自更新** 支持镜像测速、自定义 HTTPS 镜像和 GitHub 直连回退。公测版按语义版本查找包含当前平台更新清单的更高预发布版或稳定版。升级到稳定版后只接收稳定版。所有更新包和增量补丁都通过 Ed25519 签名和 SHA-256 校验。应用内安装需要可写的安装目录，通过系统包管理器安装到 `/opt` 的用户请用包管理器升级。
@@ -343,7 +346,7 @@ make docs-assets
 - 受管安装版和不可写目录使用系统用户配置与缓存目录下的 `jjgo`。Linux 的 `~/.local/jjgo.app` 也按安装版处理。
 - **Linux 旧版用户重装前请备份 `~/.local/jjgo.app/data/`**。MyGo 的 `install.sh` 会替换整个应用目录。若启动新版时旧数据仍在，jjgo 会将缺失的 `config.json` 和 `reviews/*.json` 复制到用户配置目录，保留原件并跳过已有配置和已迁移的评审。若已重装，可先将备份恢复到原位置再启动。
 - 配置通过 `config_revision` 与跨进程锁原子合并写入，损坏的配置不会被静默覆盖。迁移失败时本次会话的配置只读，下次启动重试。
-- **跨平台凭据隔离与 AI 隐私边界**：GitHub PAT 与 AI API Key 独立授权、按用途与规范化端点隔离，禁止明文落盘。Windows 沿用 DPAPI（保留既有 `encrypted_github_pat` 格式兼容），macOS 通过 `purego` 调用本地 Keychain，Linux 通过 `godbus/dbus/v5` 访问本机 Secret Service 会话总线。AI 凭据严格单源解析（仅本次会话 / 环境变量 / 系统安全存储 / 仅环回无 Key）；生成请求不含未保存草稿、作者邮箱、仓库绝对路径或本地操作号，且拒绝 3xx 重定向与自动重试。
+- **跨平台凭据隔离与 AI 隐私边界**：GitHub PAT 与 AI API Key 独立授权。每份 AI 配置拥有独立凭据，并校验协议和规范化端点绑定。Windows 沿用 DPAPI（兼容既有 `encrypted_github_pat`），macOS 通过 `purego` 调用本地 Keychain，Linux 通过 `godbus/dbus/v5` 访问本机 Secret Service 会话总线。AI 凭据严格单源解析（仅本次会话 / 环境变量 / 系统安全存储 / 仅环回无 Key）。生成请求排除未保存草稿、作者邮箱、仓库绝对路径和本地操作号，并拒绝 3xx 重定向与自动重试。
 - 欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
 - 旧版 `data/reviews/<repo_hash>.json` 会在打开仓库时迁移到 Git ref，并保留 `.migrated` 备份。
 - `refs/jjgo/review` 以 Git 对象存储，不会出现在工作区，也不产生代码改动。

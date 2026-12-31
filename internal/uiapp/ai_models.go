@@ -35,6 +35,10 @@ func (a *App) loadAIModels(manual bool) {
 	if !d.Open || (!manual && !d.aiEnabledSig.Peek()) {
 		return
 	}
+	if a.isConfigUnknown() {
+		d.modelList.message = a.tr.T("secret.status.config_unknown")
+		return
+	}
 	cfg, session, err := a.aiFormClientConfig()
 	if err != nil || cfg.CredentialSource == "" {
 		if manual {
@@ -140,6 +144,9 @@ func (a *App) renderAIModelPicker(placeholder func(string) string) {
 		})
 		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
 			msg := a.tr.T("settings.ai.models_hint")
+			if a.cfg.AIProfilesMigrated {
+				msg = a.tr.T("settings.ai.profile_models_hint")
+			}
 			if d.modelList.cancel != nil {
 				msg = a.tr.T("settings.ai.models_loading")
 			} else if d.modelList.message != "" {

@@ -75,6 +75,8 @@
 
 ## Quick Start
 
+Download the [v1.0.0-beta.1 prerelease](https://github.com/zmj159809/jjgo/releases/tag/v1.0.0-beta.1) to try the updated interface and AI commit descriptions.
+
 ### Release 0.7.0
 
 | Platform | Installation |
@@ -139,7 +141,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 (cd build/release && sha256sum -c SHA256SUMS)
 ```
 
-Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every listed file to GitHub Releases. Current tag is `v0.7.0`.
+Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every listed file to GitHub Releases. The current prerelease tag is `v1.0.0-beta.1`.
 
 ## Features
 
@@ -170,7 +172,7 @@ Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every li
 - Working-copy file tree supports select-all, **tri-state folder/file checkboxes** (all / partial / none), single-file restore, restore-all, and mixed full-file plus partial-line commits.
 - Smooth split Diff supports **dual-side line-level selection** synced with the tri-state tree and inline chunk revert (`>>`, with confirmation dialog and opt-out setting). Full-file single-chunk revert updates optimistically and queues `jj restore` (`--jjgo-partial-editor`) in FIFO order so every click produces a real undoable operation (`Ctrl+Z` / `jj undo`).
 - Dedicated partial-operation dialog supports bulk **Split, Squash, or Restore** by hunk or line.
-- **AI commit description drafts** (off by default): on-demand single-turn, non-streaming generation in both Working Copy and the Describe dialog, supporting `OpenAI-Compatible` (`/chat/completions`) and `Anthropic Messages` (`/messages`) with 6 presets (OpenAI, DeepSeek, OpenRouter, Anthropic, Ollama, Custom). Includes scope hints (all / selected files / partial or mixed / invalidated), memory-only send preview, sensitive-file filtering (`.env`, `*.key`/`*.pem`, etc.), source-side private-key range checks, secret redaction (`[REDACTED_SECRET]`), bounded diff budgets (16–128 KiB, default 32 KiB), cancel, and one-click revert to pre-generation text without auto-writing to the repo.
+- **AI commit description drafts** (off by default): on-demand single-turn, non-streaming generation in both Working Copy and the Describe dialog. Use `OpenAI-Compatible` (`/chat/completions`) or `Anthropic Messages` (`/messages`) with official services, custom gateways, or Ollama. Includes scope hints (all / selected files / partial or mixed / invalidated), memory-only send preview, sensitive-file filtering (`.env`, `*.key`/`*.pem`, etc.), source-side private-key range checks, secret redaction (`[REDACTED_SECRET]`), bounded diff budgets (16–128 KiB, default 32 KiB), cancel, and one-click revert to pre-generation text without auto-writing to the repo.
 - Risky actions preview full `jj` commands; stale operations block writes to avoid mutating an outdated snapshot.
 - Divergent Change IDs display a dedicated banner to switch kept revisions, compare variants, or abandon a specific divergent commit.
 
@@ -244,8 +246,9 @@ Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every li
   - Linux detects `ext-background-effect-v1` on Wayland (verified on niri 26.04) and `_KDE_NET_WM_BLUR_BEHIND_REGION` on X11.
   - macOS offers `Mica Alt`, `Acrylic`, `Mica`, and `In-Window Glass`. Respects system Reduced Transparency across all platforms.
 - Independent UI and monospace font stacks/sizes, 80%–150% global zoom, and Compact / Standard / Comfortable row density.
-- 6-tab Preferences: Appearance, Fonts, Jujutsu (including chunk-revert confirmation toggle), Integrations & Security (GitHub credential state, AI description settings, credential source, privacy disclosure, and `Reply with OK.` connection test), Shortcuts, and About (auto-updater, mirror speed testing, custom HTTPS mirror prefix, direct GitHub fallback).
-- **Choose an AI model.** Enable AI in Preferences → Integrations & Security, then enter the service URL and credentials. The app automatically requests models from the same service (`GET …/models`) using only authentication and protocol metadata. Use the arrow to search and select a model, refresh the list, or type a model ID. For Ollama use `http://localhost:11434/v1`. Select OS storage, click Remember and save preferences to reuse the key after restart. Clearing a key takes effect when you save preferences.
+- 6-tab Preferences: Appearance, Fonts, Jujutsu (including chunk-revert confirmation toggle), Integrations (GitHub credential state, AI profile management, and privacy disclosure), Shortcuts, and About (auto-updater, mirror speed testing, custom HTTPS mirror prefix, direct GitHub fallback).
+- **Manage AI profiles.** Open Settings → Integrations → Manage AI Profiles to add, edit, or delete named profiles. Each profile owns its protocol, address, credential, and last selected model. Profiles can share an address and use different keys. Choose OS storage and save the profile to reuse the key after restart. Upgrades move the existing settings and saved credential into Default Profile. Deleting a profile clears its credential. Retry cleanup in the manager if the system store is temporarily unavailable.
+- **Choose an AI model.** Select a profile under AI Commit Description to load its models automatically (`GET …/models`). Use the arrow to search and select, refresh the list, or type a model ID. Save Settings to restore this choice on restart. For Ollama use `http://localhost:11434/v1`. After selecting a model for a profile, you can test its connection in the manager. Additional instructions, recent subject style, existing descriptions, redaction, diff budget, and timeout are shared across profiles.
 - **LAN endpoints.** On a trusted network you can use a private IP such as `http://192.168.1.10:3425/v1`. LAN HTTP connects directly and requires a key. Traffic is unencrypted. Use HTTPS for public endpoints. Session-only keys expire when you quit.
 - **Review the draft.** Confirming a preview rechecks credentials. If your selection expires, select changes again or explicitly choose all changes. If the selection or target revision changes after generation, cancel, regenerate, or confirm reuse before committing or saving the working copy description.
 - **Auto-updater** verifies Ed25519 signatures and SHA-256 checksums for full archives and delta patches. Prereleases track newer matching prereleases or stable releases; stable installs receive stable updates only. System-managed installs under `/opt` should be upgraded via the package manager.
@@ -337,7 +340,7 @@ Shortcuts below use Windows/Linux bindings. On macOS, `Ctrl` maps to `Cmd`, `Alt
 - Managed installs and read-only directories use OS user config/cache directories under `jjgo`. Linux `~/.local/jjgo.app` is treated as a managed install.
 - **Linux legacy users should back up `~/.local/jjgo.app/data/` before reinstalling.** MyGo's `install.sh` replaces the app directory. On launch, jjgo copies missing `config.json` and `reviews/*.json` into the user config dir while preserving originals and skipping existing/migrated files.
 - Config writes coordinate atomically via `config_revision` and a cross-process lock; corrupt configs are never silently overwritten. Failed migrations make config read-only for the session and retry next launch.
-- **Cross-platform credential isolation & AI privacy boundaries**: GitHub PATs and AI API keys are authorized independently and isolated by purpose and canonical endpoint target with no plaintext secrets on disk. Windows keeps DPAPI (preserving legacy `encrypted_github_pat` compatibility), macOS calls local Keychain via `purego`, and Linux accesses the local Secret Service session bus via `godbus/dbus/v5`. AI credentials resolve strictly from one selected source (session-only / env var / OS store / loopback keyless); generation requests exclude unsaved drafts, author email, absolute repo paths, and local op IDs, and disable 3xx redirects and automatic retries.
+- **Cross-platform credential isolation & AI privacy boundaries**: GitHub PATs and AI API keys are authorized independently. Each AI profile owns its credential, which is bound to its protocol and canonical endpoint. Windows keeps DPAPI (preserving legacy `encrypted_github_pat` compatibility), macOS calls local Keychain via `purego`, and Linux accesses the local Secret Service session bus via `godbus/dbus/v5`. AI credentials resolve from one selected source (session-only / env var / OS store / loopback keyless). Generation requests exclude unsaved drafts, author email, absolute repo paths, and local op IDs, and disable 3xx redirects and automatic retries.
 - Removing a recent repository on Welcome never deletes files on disk.
 - Legacy `data/reviews/<repo_hash>.json` migrates to Git refs on repo open with a `.migrated` backup.
 - `refs/jjgo/review` lives as Git objects outside the working copy.

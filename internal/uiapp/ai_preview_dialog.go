@@ -185,7 +185,7 @@ func (a *App) describeTargetChanged(p *ProjectUIState, commitID, changeID string
 }
 
 func (a *App) aiCanOpenSettingsForError(st *aiDraftState) bool {
-	if !a.cfg.AI.Enabled {
+	if !a.cfg.EffectiveAI().Enabled {
 		return true
 	}
 	if st == nil || st.ErrorKind == nil {
@@ -286,7 +286,7 @@ func (a *App) renderAIInlineActionButtons(opts aiInlineActionsOpts) {
 	})
 	busy := st != nil && st.isBusy()
 	hasDraft := st != nil && st.Draft != nil
-	enabled := a.cfg.AI.Enabled
+	enabled := a.cfg.EffectiveAI().Enabled
 
 	ui.Row().Style(
 		s.Align(s.Center),

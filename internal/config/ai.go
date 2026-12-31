@@ -274,7 +274,7 @@ func (c AIConfig) Validate() error {
 
 // AIConfigChanged reports whether any AI configuration field differs between a and b.
 func AIConfigChanged(a, b Config) bool {
-	return !a.AI.Equal(b.AI)
+	return a.AIProfileID != b.AIProfileID || !a.EffectiveAI().Equal(b.EffectiveAI())
 }
 
 // Clone returns a deep copy of c so background writers never alias live UI state.
@@ -293,6 +293,11 @@ func (c Config) Clone() Config {
 	cp.GitHubPATRef = c.GitHubPATRef.Clone()
 	cp.PendingSecretCleanup = slices.Clone(c.PendingSecretCleanup)
 	cp.AI = c.AI.Clone()
+	cp.AIProfiles = maps.Clone(c.AIProfiles)
+	for id, profile := range cp.AIProfiles {
+		profile.CredentialRef = profile.CredentialRef.Clone()
+		cp.AIProfiles[id] = profile
+	}
 	return cp
 }
 
@@ -352,6 +357,11 @@ func (c Config) IsActiveSecretEntry(entry PendingSecretCleanup) bool {
 	}
 	if c.AI.CredentialRef != nil && c.AI.CredentialRef.Backend == entry.Backend && c.AI.CredentialRef.ID == entry.ID {
 		return true
+	}
+	for _, profile := range c.AIProfiles {
+		if ref := profile.CredentialRef; ref != nil && ref.Backend == entry.Backend && ref.ID == entry.ID {
+			return true
+		}
 	}
 	return false
 }

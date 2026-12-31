@@ -917,6 +917,29 @@ func validateCommitSecretInvariants(kind CommitKind, before, next Config) error 
 			}
 		}
 	}
+	for id, profile := range next.AIProfiles {
+		prior, exists := before.AIProfiles[id]
+		if !exists && !before.AIProfilesMigrated && next.AIProfilesMigrated {
+			// The legacy slot may contain unsupported metadata. Moving it unchanged
+			// preserves recovery options and leaves runtime binding checks in force.
+			migrated := before.Clone()
+			migrated.MigrateAIProfiles()
+			if legacy, ok := migrated.AIProfiles[id]; ok && legacy.Equal(profile) {
+				continue
+			}
+		}
+		if prior.EncryptedAPIKey == profile.EncryptedAPIKey && prior.CredentialRef.Equal(profile.CredentialRef) {
+			continue
+		}
+		if profile.EncryptedAPIKey != "" && profile.CredentialRef != nil {
+			return ErrSecretConflict
+		}
+		if profile.CredentialRef != nil {
+			if err := profile.CredentialRef.Validate(); err != nil {
+				return err
+			}
+		}
+	}
 	if kind == CommitSecretPrepare || kind == CommitSecretPublish || kind == CommitSecretClear || kind == CommitSecretCleanupState {
 		for _, entry := range next.PendingSecretCleanup {
 			if err := entry.Validate(); err != nil {

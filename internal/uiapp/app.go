@@ -227,6 +227,8 @@ type App struct {
 	pushDlg           PushDialogState
 	remotesDlg        RemotesDialogState
 	settingsDlg       SettingsDialogState
+	aiProfileDlg      aiProfileDialog
+	aiProfileSessions map[string]aiSessionCredential
 	revsetFavDlg      RevsetFavoriteDialogState
 	mergeDlg          MergeDialogState
 	dropDlg           DropActionDialogState
@@ -502,8 +504,10 @@ func (a *App) SetUpdateStatus(status UpdateStatus) {
 
 // Close 释放所有后台仓库监听器并取消在途项目任务。
 func (a *App) Close() {
+	a.closeAIProfileDialog()
 	a.settingsDlg.modelList.reset()
 	clear(a.settingsDlg.aiRememberedGuard)
+	a.settingsDlg.clearAIProfileKeyGuards()
 	a.flushPendingConfigSave()
 	if a.updateProbeCancel != nil {
 		a.updateProbeCancel()
@@ -982,6 +986,7 @@ func (a *App) cancelAllAI() {
 	a.describeDescVer = 0
 	a.aiPreview.clear()
 	a.aiSession.clear()
+	clear(a.aiProfileSessions)
 	for _, p := range a.projects {
 		p.releaseWCAIDrafts()
 	}

@@ -51,6 +51,7 @@ type ConfirmDialogState struct {
 	DontAskChecked   bool
 	OnConfirm        func()
 	ConfirmLabel     string
+	Destructive      bool
 	DraftSummary     string
 	OnRegenerate     func()
 	OnConfirmOpt     func(optionChecked bool)
@@ -160,6 +161,7 @@ func (a *App) renderDialogs() {
 	a.renderMergeDialog()
 	a.renderDropActionDialog()
 	a.renderSettingsDialog()
+	a.renderAIProfileDialog()
 	a.renderWorkspaceCreateDialog()
 	a.renderPartialDialog()
 	a.renderHistoryDialog()
@@ -322,7 +324,7 @@ func (a *App) renderDangerConfirmDialog() {
 					label = a.tr.T("dialog.confirm")
 				}
 				confirm := uikit.Button(label, uikit.ButtonPrimary)
-				if dlg.ConfirmLabel == "" {
+				if dlg.ConfirmLabel == "" || dlg.Destructive {
 					confirm.Style(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText))
 				}
 				confirm.Disabled(blocked).
@@ -407,7 +409,7 @@ func (a *App) renderDescribeDialog() {
 			gen:           a.describeAIDraft.ActiveGen,
 			hasDraft:      a.describeAIDraft.Draft != nil,
 			errText:       a.describeAIDraft.ErrorText,
-			aiEnabled:     a.cfg.AI.Enabled,
+			aiEnabled:     a.cfg.EffectiveAI().Enabled,
 			commitID:      dlg.CommitID,
 			changeID:      dlg.ChangeID,
 			targetChanged: a.describeTargetChanged(p, dlg.CommitID, dlg.ChangeID),

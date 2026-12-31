@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,8 +22,9 @@ func TestAIWindowsCredentialRestartAndClear(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cred, err := resolveAICredential(context.Background(), cfg.AI, nil, secret.NewPlatformStore(), aiCredentialResolveOptions{})
-		if err != nil || cred.APIKey != aiTestSyntheticKey || cfg.AI.Model != "local-model" {
+		effective := cfg.EffectiveAI()
+		cred, err := resolveAICredential(context.Background(), effective, nil, secret.NewPlatformStore(), aiCredentialResolveOptions{})
+		if err != nil || cred.APIKey != aiTestSyntheticKey || effective.Model != "local-model" {
 			t.Fatalf("could not recover saved credentials and model: %v", err)
 		}
 		return
@@ -121,6 +123,23 @@ func TestAIWindowsCredentialRestartAndClear(t *testing.T) {
 	child.Env = append(os.Environ(), childPath+"="+a.cfgPath)
 	if output, err := child.CombinedOutput(); err != nil {
 		t.Fatalf("restart: %v %s", err, output)
+	}
+	legacy, err := config.Load(a.cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrationPath := filepath.Join(t.TempDir(), "config.json")
+	if err := config.Save(migrationPath, legacy); err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := config.MigrateSavedAIProfiles(migrationPath, legacy)
+	if err != nil || !migrated.AIProfilesMigrated || migrated.AI.EncryptedAPIKey != "" || migrated.EffectiveAI().EncryptedAPIKey != legacy.AI.EncryptedAPIKey {
+		t.Fatalf("migration did not preserve the original DPAPI ciphertext: %v", err)
+	}
+	child = exec.Command(os.Args[0], "-test.run=^TestAIWindowsCredentialRestartAndClear$")
+	child.Env = append(os.Environ(), childPath+"="+migrationPath)
+	if output, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("restart after migration: %v %s", err, output)
 	}
 	open()
 	a.clearAISecret()

@@ -18,7 +18,7 @@
 │   └── release/               # 独立发布工具（跨端打包、导入 macOS 原生产物、更新验签与 SHA256SUMS）
 └── internal/
 │   ├── ai/                    # AI 提交说明数据契约、端点校验、隐私脱敏、提示词准备、响应清洗与双协议 HTTP 客户端（零内部包依赖）
-│   ├── config/                # 便携与安装路径解析、AIConfig/凭据引用模型、跨进程锁与原子配置协调器、项目历史与偏好
+│   ├── config/                # 便携与安装路径解析、AIProfile/凭据引用模型、跨进程锁与原子配置协调器、项目历史与偏好
 │   ├── github/                # GitHub API、凭据解析（gh / secret.Store 与 Windows DPAPI 兼容层）、克隆与 PR
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
 │   ├── icons/                 # 精简的 71 个 Lucide ISC 矢量图标（按需解析并缓存 *ui.SVG）
@@ -185,11 +185,12 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 - **局域网端点。** `parseValidatedEndpoint` 对 HTTP 仅接受严格回环主机和 RFC 1918 / IPv6 ULA 私网 IP 字面量。私网 HTTP 必须提供凭据，`Client.buildHTTPClient` 使用直连传输以避免把明文凭据和补丁转交给代理。免鉴权仅限严格回环主机。
 
-- **设置与提交校验。** `internal/uiapp/ai_models.go` 的 `loadAIModels` 与连接测试共用 `aiFormClientConfig`。编辑凭据时防抖 450 ms，自动读取使用 `secret.InteractionNone`。更换目标、凭据或关闭表单会取消请求并清空列表。工作副本提交与保存描述通过 `withReviewedDraft` 检查过期草稿，确认时核对项目、操作号、精确提交、选区版本和编辑器文本版本。
+- **配置迁移与凭据生命周期。** 启动时 `MigrateSavedAIProfiles` 经 `config.CoordinatorForPath` 将旧单项连接配置移入 `ai_profiles`，原样保留密文或系统引用、规范目标与模型，按旧启用状态设置 `ai_profile_id`。`ai_profiles_migrated` 标记迁移完成。`Config.AI` 保存全局生成偏好，`EffectiveAI` 与被选中的 `AIProfile` 合成运行快照。`ai_profiles.go` 按配置 ID 维护会话凭据并复用 `saveSecret` 发布独立系统条目。删除时原子移除配置、清除活动配置 ID，并为外部引用登记待清理记录。`IsActiveSecretEntry` 在清理前检查所有配置引用。无原始绑定的迁移引用保留给用户核对，保持不可读状态。
+- **模型发现与提交校验。** `internal/uiapp/ai_models.go` 的 `loadAIModels` 经 `aiFormClientConfig` 读取所选配置。切换时防抖 450 ms 并使用 `secret.InteractionNone`。用户主动刷新可请求系统授权。切换配置、更换凭据或关闭表单会取消旧请求。配置管理中的连接测试使用保存的连接配置和已选模型调用 `runAITestConnection`。工作副本提交与保存描述通过 `withReviewedDraft` 检查过期草稿，确认时核对项目、操作号、精确提交、选区版本和编辑器文本版本。
 
 - **模型发现。** `internal/ai.ListModels` 从规范化端点替换生成路径后缀，向同一网关发送无正文的 GET 请求。两种协议与生成共用 `Client.requestJSON` 的鉴权、代理、取消、超时、重定向限制和响应体上限。Anthropic 分页限定在原端点，列表只返回经过校验的模型 ID。
 
-- **严格单源凭据解析与目标绑定。** `internal/uiapp/ai_describe.go` 中的 `resolveAICredential` 严格按 `config.AIConfig.CredentialSource`（`AICredentialSourceNone` / `AICredentialSourceSession` / `AICredentialSourceEnv` / `AICredentialSourceStore`）单源解析凭据，缺失、格式非法或目标不匹配时在本地立即阻断，绝不跨源或回退。`aiSessionCredential` 仅在内存中保存会话级 API Key 并绑定 `Protocol`/`CanonicalURL`/`TargetDigest`，`onAIConfigChanged` 在目标变化时立即清空；`store` 模式读取前校验 `CredentialTarget`、后端可用性与平台兼容性，读取后立即 `clear(raw)`。
+- **严格单源凭据解析与目标绑定。** `internal/uiapp/ai_describe.go` 中的 `resolveAICredential` 按 `config.AIConfig.CredentialSource` 单源解析凭据。来源缺失、格式非法或目标不匹配时在本地阻断。`aiSessionCredential` 仅在内存中保存会话级 API Key，并绑定配置 ID 所对应的 `Protocol`、`CanonicalURL` 和 `TargetDigest`。`store` 模式读取前校验 `CredentialTarget`、后端可用性与平台兼容性，读取后立即 `clear(raw)`。
 - **只读快照采集与入口范围隔离。** `prepareAIDescription` 在当前 `--at-op` 快照上经 `jj.Client.NewChangeCollector`（`BuildChangeContext`、`BuildSelectedPartialPatch`、`DiffSingleFileGitPrefix`、`ReadDiffFileSide`）执行严格只读采集（不触发工作副本快照），并交由 `ai.Prepare` 完成隐私核查、敏感脱敏与有界裁剪。工作副本入口（`aiTargetWorkingCopy`）受 `WCSelectionVersion` 与 `aiScopeSummaryKey` 约束；提交说明弹窗入口（`aiTargetDescribeDialog`）固定以 `jj.ChangeScopeAll` 采集，二者范围完全隔离。
 - **草稿/预览状态机、代次取消与还原点。** `aiDraftState` 通过 `ActiveGen` 与项目级 `context.CancelFunc` 管理 `aiPhaseIdle` / `aiPhasePreparing` / `aiPhasePreview` / `aiPhaseGenerating`。直接生成经 `startAIGenerate` -> `enterAIGeneratePhase` 在 UI 线程校验后以 `nil` cancel 参数复用原上下文，避免自取消；预览模式（`openAIPreview` -> `finishAIPreviewReady`）经 `ai_preview_dialog.go`（`renderAIPreviewDialog`、`renderAIInlineActionButtons`、`renderAIDraftMetaStrip`）展示脱敏后的待发送快照，并在弹窗关闭（`closeAIPreview`）或确认发送（`confirmAIPreviewSend`）时调用 `aiPreviewState.clear()` 清除正文。预览状态只持有安全请求与目标元数据。确认发送时重新执行 `resolveAICredential`，`Client.GenerateDescription` 使用当前凭据校验预览文本。连续重生成同一编辑目标时，`completeGenerate` 保留首次生成前的还原点（`PreviousText` / `HadPrevious` / `OriginalDirty`）。
 - **失效保护与安全错误映射。** 配置变更（`onAIConfigChanged` 比对 `aiConfigVersion`）、加载/写锁忙态、快照/范围漂移、切换/关闭提交说明弹窗（`beginDescribeDialogInstance` / `clearDescribeDialogAI`）或关闭项目标签（`closeProjectDialogs`）时，统一由 `validateAIJobCurrent` 与 `confirmAIPreviewSend` 取消在途任务或将预览标为过期。`aiErrorMessage` 仅输出分类 i18n 文案，不暴露原始响应体、凭据或传输层细节。
@@ -202,4 +203,4 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 2. **UI 渲染纯度与保留式生命周期。** MyGo 1.0 视图与组件仅在挂载时运行一次，状态变化经 `*ui.Signal`、`s.Dynamic`、`ui.Show`、`ui.For`、`ui.DynamicOn` 与 `ui.Watch` 响应式更新；渲染与绑定函数不得执行磁盘 I/O、子进程调用或直接写信号。后台线程不得调用 `ui.Current()` 或读写信号，统一经 `postUI`（`win.Update`）回到主线程更新。`ui.Element` 仅可通过 `.Ref` 持有并在失效前依赖 `Valid()` 检查。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。
-5. **非交互与凭据隔离。** `jj` 与 `git` 子进程统一运行在非交互环境、有界 stdout/stderr 缓冲与进程树清理（Windows Job Object 与 Unix 进程组）下。GitHub Token 与 AI API Key 等凭据不得出现在远端 URL、明文配置、控制台日志或错误文案中，且不得跨目标或跨凭据源复用；AI 预览冻结的 `apiKeyFrozen` 必须在关闭或确认发送时立即清除。
+5. **非交互与凭据隔离。** `jj` 与 `git` 子进程统一运行在非交互环境、有界 stdout/stderr 缓冲与进程树清理（Windows Job Object 与 Unix 进程组）下。GitHub Token 与 AI API Key 等凭据不得出现在远端 URL、明文配置、控制台日志或错误文案中，且不得跨配置、目标或凭据源复用。AI 预览仅保留通过检查的待发文本，确认发送时按当前配置重新解析凭据。

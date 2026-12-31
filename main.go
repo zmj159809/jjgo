@@ -86,6 +86,9 @@ func initAppConfig() (string, config.Config, error, *i18n.Translator) {
 	if cfgPath != "" {
 		if loaded, err := config.Load(cfgPath); err == nil {
 			cfg = loaded
+			if cfgErr == nil {
+				cfg, cfgErr = config.MigrateSavedAIProfiles(cfgPath, cfg)
+			}
 		} else {
 			cfgErr = err
 			log.Printf("jjgo: %v", err)
