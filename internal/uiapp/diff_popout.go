@@ -68,7 +68,7 @@ func (p *ProjectUIState) activePreviewTarget() previewTarget {
 	}
 	switch p.activeViewValue() {
 	case ViewLog:
-		rev := p.selectedRevision()
+		rev := p.findRevisionByCommitID(p.selectedCommitIDValue())
 		if rev == nil {
 			return previewTarget{}
 		}
@@ -301,9 +301,6 @@ func (a *App) renderDiffPopoutOverlay() {
 						var rev uint64
 						if p.DataRevSig != nil {
 							rev = p.DataRevSig.Get()
-						}
-						if p.SelectedCommitIDSig != nil {
-							_ = p.SelectedCommitIDSig.Get()
 						}
 						target := p.activePreviewTarget()
 						return diffPopoutContentKey{

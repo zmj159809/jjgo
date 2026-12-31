@@ -846,21 +846,7 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 	}
 
 	ui.Watch(p.SelectedCommitIDSig.Get, func(commitID, _ string) {
-		if commitID == "" || commitID == p.SelectedCommitID {
-			return
-		}
-		ui.AfterFrame(func() {
-			if commitID == "" || commitID == p.SelectedCommitID {
-				return
-			}
-			revs := logData.Peek().revs
-			for i, rev := range revs {
-				if rev.CommitID == commitID {
-					a.onSelectLogRevision(p, i, rev)
-					return
-				}
-			}
-		})
+		a.selectLogRevisionAfterFrame(p, commitID, commitID)
 	})
 
 	hoverSig := p.logDropHoverSig
@@ -960,23 +946,34 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 	tbl.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 }
 
-func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, r jj.Revision) {
-	c := ui.Current()
-	if p.SelectedCommitID != r.CommitID {
-		visRevs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
-		row := 0
-		for i, rev := range visRevs {
-			if rev.CommitID == r.CommitID {
-				row = i
-				break
+func (a *App) selectLogRevisionAfterFrame(p *ProjectUIState, commitID, expectedSelection string) {
+	if commitID == "" || commitID == p.SelectedCommitID {
+		return
+	}
+	// AfterFrame 在组件存活期间每帧执行，每次选择只处理一次。
+	pending := true
+	ui.AfterFrame(func() {
+		if !pending {
+			return
+		}
+		pending = false
+		if p.SelectedCommitIDSig.Peek() != expectedSelection || commitID == p.SelectedCommitID {
+			return
+		}
+		revs, _ := p.visibleLogRevisions(a.cfg.SelfEmailAliases)
+		for i, rev := range revs {
+			if rev.CommitID == commitID {
+				a.onSelectLogRevision(p, i, rev)
+				return
 			}
 		}
-		ui.AfterFrame(func() {
-			if p.SelectedCommitID != r.CommitID {
-				a.onSelectLogRevision(p, row, r)
-			}
-		})
-	}
+	})
+}
+
+func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, r jj.Revision) {
+	c := ui.Current()
+	// 右键点击多选中的一行时，表格可能仍以另一行为主选中项。
+	a.selectLogRevisionAfterFrame(p, r.CommitID, p.SelectedCommitIDSig.Peek())
 	m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).OnClick(func() {
 		a.execNew(p, r.CommitID)
 	})
@@ -1327,27 +1324,39 @@ func (a *App) renderRevisionWorkspaceBadges(p *ProjectUIState, rev jj.Revision) 
 }
 
 func (a *App) renderLogRightPane(p *ProjectUIState) {
+	// Recheck the selected revision on data updates, but keep the note editor
+	// mounted when only review records or the file list change.
 	type detailKey struct {
-		commitID string
-		author   string
-		email    string
-		mine     bool
+		commitID, changeID, displayChangeID                  string
+		description, author, email, authorTime               string
+		localBookmarks, remoteBookmarks, tags, workingCopies string
+		mine, currentWorkingCopy, conflict, immutable        bool
 	}
 	ui.DynamicOn(func() detailKey {
 		_ = ensureSignal(&p.DataRevSig, 0).Get()
-		sel := p.SelectedCommitIDSig.Get()
-		if sel == "" {
-			sel = p.SelectedCommitID
+		rev := p.findRevisionByCommitID(p.selectedCommitIDValue())
+		if rev == nil {
+			return detailKey{}
 		}
-		k := detailKey{commitID: sel}
-		if rev := p.selectedRevision(); rev != nil {
-			k.author = rev.AuthorName
-			k.email = rev.AuthorEmail
-			k.mine = rev.Mine
+		return detailKey{
+			commitID:           rev.CommitID,
+			changeID:           rev.ChangeID,
+			displayChangeID:    rev.DisplayChangeID(),
+			description:        rev.Description,
+			author:             rev.AuthorName,
+			email:              rev.AuthorEmail,
+			authorTime:         rev.AuthorTime,
+			localBookmarks:     strings.Join(rev.LocalBookmarks, "\x00"),
+			remoteBookmarks:    strings.Join(rev.RemoteBookmarks, "\x00"),
+			tags:               strings.Join(rev.Tags, "\x00"),
+			workingCopies:      strings.Join(rev.WorkingCopies, "\x00"),
+			mine:               rev.Mine,
+			currentWorkingCopy: rev.CurrentWorkingCopy,
+			conflict:           rev.Conflict,
+			immutable:          rev.Immutable,
 		}
-		return k
-	}, func(_ detailKey) {
-		rev := p.selectedRevision()
+	}, func(k detailKey) {
+		rev := p.findRevisionByCommitID(k.commitID)
 		if rev == nil {
 			ui.Column().Style(
 				s.Width(s.Fill),

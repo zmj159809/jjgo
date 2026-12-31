@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +33,85 @@ func TestIsLongRevisionDesc(t *testing.T) {
 		if got := isLongRevisionDesc(tc.desc); got != tc.want {
 			t.Fatalf("%s: isLongRevisionDesc() = %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestLogDetailFollowsSameAuthorTableClicks(t *testing.T) {
+	t.Parallel()
+	app, tt, _ := newTestApp(t, i18n.LocaleEn)
+	revs := []jj.Revision{
+		{CommitID: "aaa111", ChangeID: "qqqqqqqq", Description: "first revision"},
+		{CommitID: "bbb222", ChangeID: "rrrrrrrr", Description: "second revision"},
+		{CommitID: "ccc333", ChangeID: "ssssssss", Description: "third revision"},
+	}
+	for i := range revs {
+		revs[i].AuthorName = "Alice"
+		revs[i].AuthorEmail = "alice@example.com"
+		revs[i].Mine = true
+	}
+	p := attachTestProject(app, "log-detail", "demo", t.TempDir(), revs)
+	tt.Frame()
+	checkDetail := func(want jj.Revision) {
+		t.Helper()
+		texts := tt.Texts()
+		// The table also shows the summary. Only match text after the detail header.
+		header := app.tr.T("detail.change_id") + ": " + want.DisplayChangeID()
+		idx := slices.Index(texts, header)
+		if idx < 0 || !slices.Contains(texts[idx+1:], want.Description) {
+			t.Fatalf("want detail %q and %q, got %q", header, want.Description, texts)
+		}
+	}
+	checkDetail(revs[0])
+	for _, rev := range revs[1:] {
+		if err := tt.Click(rev.Description); err != nil {
+			t.Fatal(err)
+		}
+		checkDetail(rev)
+		tt.Frame()
+		if p.SelectedCommitID != rev.CommitID || p.SelectedCommitIDSig.Peek() != rev.CommitID {
+			t.Fatalf("want %s, got model %s and signal %s", rev.CommitID, p.SelectedCommitID, p.SelectedCommitIDSig.Peek())
+		}
+		checkDetail(rev)
+	}
+	p.Revisions[2].Description = "updated description"
+	p.bumpData()
+	tt.Frame()
+	checkDetail(p.Revisions[2])
+}
+
+func TestLogSelectionIgnoresSupersededFrame(t *testing.T) {
+	t.Parallel()
+	app, _ := newTestModel(t, i18n.LocaleEn)
+	p := attachTestProject(app, "log-race", "demo", t.TempDir(), []jj.Revision{
+		{CommitID: "a", ChangeID: "qq", Description: "first"},
+		{CommitID: "b", ChangeID: "rr", Description: "second"},
+		{CommitID: "c", ChangeID: "ss", Description: "third"},
+	})
+	var previewCommit string
+	tt := ui.NewTester(func() {
+		ui.Watch(p.activePreviewTarget, func(target, _ previewTarget) {
+			previewCommit = target.afterRev
+		})
+		// Simulate C arriving after the frame rendered B but before the table syncs B.
+		ui.AfterFrame(func() {
+			if p.SelectedCommitIDSig.Peek() == "b" {
+				p.SelectedCommitIDSig.Set("c")
+			}
+		})
+		app.renderLogView(p)
+	}, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	tt.Frame()
+	if err := tt.Click("second"); err != nil {
+		t.Fatal(err)
+	}
+	if p.SelectedCommitIDSig.Peek() != "c" || p.SelectedCommitID == "b" {
+		t.Fatalf("stale selection applied: model %q, signal %q", p.SelectedCommitID, p.SelectedCommitIDSig.Peek())
+	}
+	tt.Frame()
+	if previewCommit != "c" || p.SelectedCommitID != "c" {
+		t.Fatalf("want c, got preview %q and model %q", previewCommit, p.SelectedCommitID)
 	}
 }
 

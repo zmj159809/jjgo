@@ -604,13 +604,19 @@ func revsetForPreset(preset string) string {
 	}
 }
 
-func (p *ProjectUIState) selectedRevision() *jj.Revision {
-	if p.SelectedCommitID != "" {
-		for i := range p.Revisions {
-			if p.Revisions[i].CommitID == p.SelectedCommitID {
-				return &p.Revisions[i]
-			}
+// The table updates the signal before onSelectLogRevision runs after the frame.
+func (p *ProjectUIState) selectedCommitIDValue() string {
+	if p.SelectedCommitIDSig != nil {
+		if id := p.SelectedCommitIDSig.Get(); id != "" {
+			return id
 		}
+	}
+	return p.SelectedCommitID
+}
+
+func (p *ProjectUIState) selectedRevision() *jj.Revision {
+	if rev := p.findRevisionByCommitID(p.SelectedCommitID); rev != nil {
+		return rev
 	}
 	if p.SelectedRow >= 0 && p.SelectedRow < len(p.Revisions) {
 		return &p.Revisions[p.SelectedRow]
