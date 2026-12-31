@@ -16,6 +16,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/theme"
 	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/workspace"
 )
@@ -835,5 +836,183 @@ func TestSplitDiffFastUndoPreservesView_Slow(t *testing.T) {
 	}
 	if !strings.Contains(string(restored), "line 02 modified") || !strings.Contains(string(restored), "line 22 modified") {
 		t.Fatalf("expected both chunks restored after undo, got:\n%s", string(restored))
+	}
+}
+
+func TestSplitOverviewMarkerRect(t *testing.T) {
+	t.Parallel()
+	bar := ui.Rect{X: 100, Y: 0, W: splitDiffOverviewWidth, H: 400}
+
+	near := func(a, b float32) bool { return math.Abs(float64(a-b)) < 0.01 }
+
+	// 2-line file inside a 400px viewport: line 2 (20..40px) stays compact at 20px, not 200px.
+	shortMod := splitOverviewMarkerRect(bar, 20, 40, 400)
+	if !near(shortMod.X, 102) || !near(shortMod.W, splitDiffOverviewWidth-4) || !near(shortMod.Y, 20) || !near(shortMod.H, 20) {
+		t.Fatalf("2-line modified marker = %+v, want {X:102 Y:20 W:6 H:20}", shortMod)
+	}
+
+	// 3-line added file inside a 400px viewport: occupies 0..60px, not full bar height.
+	shortAdd := splitOverviewMarkerRect(bar, 0, 60, 400)
+	if !near(shortAdd.Y, 0) || !near(shortAdd.H, 60) {
+		t.Fatalf("3-line added marker = %+v, want Y=0 H=60", shortAdd)
+	}
+
+	// Long file taller than viewport: scales proportionally across the whole document.
+	longMod := splitOverviewMarkerRect(bar, 1000, 1040, 2000)
+	if !near(longMod.Y, 200) || !near(longMod.H, 8) {
+		t.Fatalf("long-file marker = %+v, want Y=200 H=8", longMod)
+	}
+
+	// Zero-line chunk (pure deletion on new side) still renders a crisp 3px tick.
+	delTick := splitOverviewMarkerRect(bar, 120, 120, 400)
+	if !near(delTick.Y, 120) || !near(delTick.H, 3) {
+		t.Fatalf("zero-line deletion tick = %+v, want Y=120 H=3", delTick)
+	}
+
+	// Bottom-edge zero-line chunk clamps inside the overview bar rect.
+	offsetBar := ui.Rect{X: 100, Y: 10, W: splitDiffOverviewWidth, H: 400}
+	bottomTick := splitOverviewMarkerRect(offsetBar, 400, 400, 400)
+	if !near(bottomTick.Y, 407) || !near(bottomTick.H, 3) {
+		t.Fatalf("bottom-edge tick = %+v, want Y=407 H=3", bottomTick)
+	}
+
+	if empty := splitOverviewMarkerRect(ui.Rect{}, 0, 20, 400); empty.H != 0 {
+		t.Fatalf("empty bar rect should return zero marker, got %+v", empty)
+	}
+	if zeroScale := splitOverviewMarkerRect(bar, 0, 20, 0); zeroScale.H != 0 {
+		t.Fatalf("zero scaleH should return zero marker, got %+v", zeroScale)
+	}
+}
+
+func TestSplitDiffPaletteDarkAddedTintAndSoftRibbons(t *testing.T) {
+	t.Parallel()
+	app, _ := newTestModel(t, i18n.LocaleEn)
+
+	colorDist := func(a, b s.Color) float64 {
+		dr := float64(int(a.R) - int(b.R))
+		dg := float64(int(a.G) - int(b.G))
+		db := float64(int(a.B) - int(b.B))
+		return math.Sqrt(dr*dr + dg*dg + db*db)
+	}
+
+	checkTheme := func(themeID string, dark bool) splitDiffPalette {
+		app.setTheme(themeID)
+		var pal splitDiffPalette
+		ui.TakeTurn(t)
+		tt := ui.NewTester(func() {
+			app.BindFrameTheme()
+			pal = app.buildSplitDiffPalette()
+		}, 400, 200)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
+		tt.SetDark(dark)
+		tt.Frame()
+		return pal
+	}
+
+	darkPal := checkTheme(theme.ThemeJetBrainsDark, true)
+	darkTheme := theme.Resolve(theme.ThemeJetBrainsDark, true)
+	prevAdded := blendOverBG(darkPal.bg, darkTheme.Added, 0.20)
+	if got, prev := colorDist(darkPal.addedLine, darkPal.bg), colorDist(prevAdded, darkPal.bg); got <= prev+4 {
+		t.Fatalf("dark addedLine dist from bg = %.2f (col=%+v), want noticeably stronger than previous 0.20 blend %.2f (col=%+v)", got, darkPal.addedLine, prev, prevAdded)
+	}
+	if darkPal.addedLine.G <= prevAdded.G {
+		t.Fatalf("dark addedLine green channel %d should exceed previous %d", darkPal.addedLine.G, prevAdded.G)
+	}
+	if darkPal.modRibbon.A >= 55 || darkPal.modStroke.A >= 90 {
+		t.Fatalf("dark connector ribbon should be softened, got ribA=%d strkA=%d", darkPal.modRibbon.A, darkPal.modStroke.A)
+	}
+
+	lightPal := checkTheme(theme.ThemeJetBrainsLight, false)
+	if lightPal.modRibbon.A >= 42 || lightPal.modStroke.A >= 80 {
+		t.Fatalf("light connector ribbon should be softened, got ribA=%d strkA=%d", lightPal.modRibbon.A, lightPal.modStroke.A)
+	}
+}
+
+func TestSplitDiffReadOnlyCompareOverviewAndGutter(t *testing.T) {
+	t.Parallel()
+	app, _ := newTestModel(t, i18n.LocaleEn)
+	app.theme = theme.Resolve(theme.ThemeJetBrainsDark, true)
+	app.setTheme(theme.ThemeJetBrainsDark)
+
+	p := attachTestProject(app, "proj-compare", "demo", t.TempDir(), []jj.Revision{
+		{CommitID: "revA", ChangeID: "chA", Parents: []string{"root"}},
+		{CommitID: "revB", ChangeID: "chB", Parents: []string{"revA"}, CurrentWorkingCopy: true},
+	})
+	p.OpID = "op1"
+	p.setActiveViewValue(ViewCompare)
+	p.DiffLayout = editor.DiffSplit
+	p.CompareFromRev = "revA"
+	p.CompareToRev = "revB"
+	p.CompareFiles = []jj.ChangedFile{{Path: "README.md", Status: "M"}}
+	p.CompareFileTreeData = buildFileTree(p.CompareFiles)
+	p.CompareSelectedFile = "README.md"
+	ensureSignal(&p.CompareSelectedFileSig, "README.md").Set("README.md")
+
+	oldFull := "title\nold line\n"
+	newFull := "title\nnew line\n"
+	patchText := strings.Join([]string{
+		"diff --git a/README.md b/README.md",
+		"--- a/README.md",
+		"+++ b/README.md",
+		"@@ -1,2 +1,2 @@",
+		" title",
+		"-old line",
+		"+new line",
+		"",
+	}, "\n")
+	patches, err := editor.ParsePatch(patchText)
+	if err != nil || len(patches) != 1 {
+		t.Fatalf("parse patch: %v", err)
+	}
+	p.DiffResult = &jj.DiffResult{Patch: patchText}
+	p.DiffState.SetPatch(patches[0])
+	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", beforeRev: "revA", afterRev: "revB", patch: patches[0]}
+	p.diffLoadedKey = diffLoadKey{opID: "op1", beforeRev: "revA", afterRev: "revB", filePath: "README.md"}
+	p.SplitDiff.setModel(diffmodel.Build("README.md", patches[0], oldFull, newFull, true, false))
+
+	ui.TakeTurn(t)
+	tt := ui.NewTester(func() {
+		app.BindFrameTheme()
+		app.renderSplitDiffView(p, "revB", "README.md", false)
+	}, 960, 400)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	tt.SetDark(true)
+	tt.Frame()
+	if !p.SplitDiff.themeDark {
+		t.Fatal("expected split diff to render with dark theme")
+	}
+
+	if _, ok := tt.Find("Select old line 2"); ok {
+		t.Fatal("read-only compare split diff must not render checkboxes")
+	}
+	if _, ok := tt.Find(app.tr.T("diff.revert_chunk_tip") + " #1"); ok {
+		t.Fatal("read-only compare split diff must not render revert buttons")
+	}
+	if p.SplitDiff.overviewHeight <= 0 {
+		t.Fatalf("expected overviewHeight > 0 after frame, got %.2f", p.SplitDiff.overviewHeight)
+	}
+	oldH, newH, vh := p.SplitDiff.docHeights()
+	scaleH := max(max(oldH, newH), max(vh, float64(p.SplitDiff.overviewHeight)))
+	ch := p.SplitDiff.model.Chunks[0]
+	rect := splitOverviewMarkerRect(
+		ui.Rect{X: 0, Y: 0, W: splitDiffOverviewWidth, H: p.SplitDiff.overviewHeight},
+		p.SplitDiff.newEd.LineTop(ch.NewStart),
+		p.SplitDiff.newEd.LineTop(ch.NewEnd),
+		scaleH,
+	)
+	if rect.H <= 0 || rect.H > 40 {
+		t.Fatalf("2-line compare overview marker should be compact (~1 line height), got %+v (oldH=%.1f newH=%.1f vh=%.1f barH=%.1f)", rect, oldH, newH, vh, p.SplitDiff.overviewHeight)
+	}
+	if newH > vh {
+		t.Fatalf("expected 2-line file to fit inside 400px viewport: newH=%.1f vh=%.1f", newH, vh)
+	}
+	// Clicking overview bar on a file that fits in the viewport must keep ScrollY at 0.
+	p.SplitDiff.scrollFromNew(0)
+	tt.ClickAt(ui.Point{X: 955, Y: 300})
+	tt.Frame()
+	if got := p.SplitDiff.newEd.ScrollY(); got != 0 {
+		t.Fatalf("clicking overview bar on short file should not scroll, got ScrollY=%.2f", got)
 	}
 }

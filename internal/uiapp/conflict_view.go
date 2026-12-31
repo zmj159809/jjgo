@@ -869,14 +869,24 @@ func (a *App) renderConflictMergeEditors(
 	// 三栏标题行（与下方装订线宽度严格对齐）
 	leftHeader := a.tr.T("conflict.left")
 	rightHeader := a.tr.T("conflict.right")
+	var leftTip, rightTip string
 	if d.isMultiSided() && len(d.blocks) > 0 {
 		cur := &d.blocks[s.block]
 		leftHeader = conflictShortSideLabel(a.tr, d.sideLabels, cur.leftSideIdx)
 		rightHeader = conflictShortSideLabel(a.tr, d.sideLabels, cur.rightSideIdx)
+		if cur.leftSideIdx >= 0 && cur.leftSideIdx < len(d.sideLabels) {
+			leftTip = strings.TrimSpace(d.sideLabels[cur.leftSideIdx])
+		}
+		if cur.rightSideIdx >= 0 && cur.rightSideIdx < len(d.sideLabels) {
+			rightTip = strings.TrimSpace(d.sideLabels[cur.rightSideIdx])
+		}
 	}
 	ui.Row().Key("conflict-pane-headers").Style(style.Width(style.Fill), style.Gap(0), style.Padding(2, 0, 2, 0)).Children(func() {
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
-			uikit.Text(leftHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.leftMark), style.SingleLine(true), style.Ellipsis("…"))
+			txt := uikit.Text(leftHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.leftMark), style.SingleLine(true), style.Ellipsis("…"))
+			if leftTip != "" {
+				txt.Tooltip(leftTip)
+			}
 		})
 		ui.Box().Style(style.Width(leftGM.gutterW), style.NoShrink(true))
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
@@ -884,7 +894,10 @@ func (a *App) renderConflictMergeEditors(
 		})
 		ui.Box().Style(style.Width(rightGM.gutterW), style.NoShrink(true))
 		ui.Row().Style(style.Width(0), style.Grow(1), style.Padding(0, 6)).Children(func() {
-			uikit.Text(rightHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.rightMark), style.SingleLine(true), style.Ellipsis("…"))
+			txt := uikit.Text(rightHeader).Style(style.FontWeight(style.Bold), style.FontSize(11.5), style.TextColor(pal.rightMark), style.SingleLine(true), style.Ellipsis("…"))
+			if rightTip != "" {
+				txt.Tooltip(rightTip)
+			}
 		})
 	})
 

@@ -208,7 +208,7 @@ func TestConflictModifyDeleteCardAndSwitchTo3Way(t *testing.T) {
 		a.tr.T("conflict.openIn3Way"),
 		a.tr.T("conflict.external"),
 		a.tr.T("conflict.absentSide"),
-		"Mod/Del",
+		"改/删",
 		"add=file,absent rem=file",
 	} {
 		if !tt.HasText(want) {
@@ -258,8 +258,8 @@ func TestConflictMultiSidedSideTabsUseBaseAndExecToggle(t *testing.T) {
 		t.Fatalf("expected :ours/:theirs hidden for 3-sided conflict, texts=%q", tt.Texts())
 	}
 	for _, want := range []string{
-		"3-sided",
-		"No EOL",
+		"3 侧",
+		"无换行",
 		"+x",
 		a.tr.T("conflict.useBase"),
 		a.tr.T("conflict.useBaseAll"),
@@ -326,10 +326,10 @@ func TestConflictSidebarBadgesAndUnsupportedDetail(t *testing.T) {
 	assertNonFlatImage(t, tt.Image(), "conflict sidebar badges and unsupported")
 
 	for _, want := range []string{
-		"Add/Add",
-		"Mod/Del",
-		"3-sided",
-		"unsupported",
+		"增/增",
+		"改/删",
+		"3 侧",
+		"暂不支持",
 		"add=symlink,file",
 	} {
 		if !tt.HasText(want) {
@@ -358,8 +358,8 @@ func TestConflictSidebarBadgesAndUnsupportedDetail(t *testing.T) {
 	d.filePath = files[2].Path
 	d.applyEntryMeta(files[2])
 	tt.Frame()
-	if !tt.HasText("Add/Add") {
-		t.Fatalf("expected Add/Add badge in add/add conflict view, texts=%q", tt.Texts())
+	if !tt.HasText("增/增") {
+		t.Fatalf("expected 增/增 badge in add/add conflict view, texts=%q", tt.Texts())
 	}
 }
 

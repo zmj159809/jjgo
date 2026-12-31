@@ -491,8 +491,8 @@
       titleEn: "Compare code and rendered pages",
       descZh: "任意两次提交、书签或 Revset 对比，源码与渲染预览同步查看。",
       descEn: "Compare any commits, bookmarks, or Revsets and inspect source alongside rendered output.",
-      stepsZh: ["Alt+3 打开 Compare", "选择 From / To 或直接使用选中提交", "切换 Diff、Render Preview 或 Side-by-Side"],
-      stepsEn: ["Open Compare with Alt+3", "Choose From / To or use selected revisions", "Switch between Diff, Render Preview, or Side-by-Side"]
+      stepsZh: ["Alt+3 打开 Compare", "选择 From / To 或直接使用选中提交", "切换 Diff、渲染 或 并排预览"],
+      stepsEn: ["Open Compare with Alt+3", "Choose From / To or use selected revisions", "Switch between Diff, Render, or Side-by-Side"]
     },
     {
       titleZh: "恢复到历史操作点",

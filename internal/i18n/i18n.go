@@ -72,6 +72,26 @@ func (t *Translator) Tf(key string, args ...any) string {
 	return fmt.Sprintf(t.T(key), args...)
 }
 
+// TfCount 根据数量 n 格式化本地化模板；当 n == 1 时仅在当前语言词典中查找 "<key>.one" 单数形式，
+// 避免中文等无单复数区分的语言误回退到英文单数词条。
+func (t *Translator) TfCount(key string, n int) string {
+	if n == 1 {
+		t.mu.RLock()
+		loc := t.locale
+		t.mu.RUnlock()
+
+		singularKey := key + ".one"
+		if loc == LocaleZhHans {
+			if v, ok := zhHansMessages[singularKey]; ok {
+				return fmt.Sprintf(v, n)
+			}
+		} else if v, ok := enMessages[singularKey]; ok {
+			return fmt.Sprintf(v, n)
+		}
+	}
+	return t.Tf(key, n)
+}
+
 func matchSupported(tag string) string {
 	norm := strings.ToLower(strings.TrimSpace(tag))
 	switch {

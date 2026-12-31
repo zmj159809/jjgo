@@ -102,7 +102,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 	if err := tt.Click("README.md"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tt.Click("Render Preview"); err != nil {
+	if err := tt.Click("Render"); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, tt, q, "Markdown rendered", func() bool { return !p.Preview.Loading && p.Preview.AfterContent != nil })
@@ -118,7 +118,7 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 	if p.Preview.AfterEditor.Buffer != nil || p.Preview.BeforeEditor.Buffer != nil || p.Preview.AfterMD.LoadImage != nil || p.Preview.BeforeMD.LoadImage != nil {
 		t.Fatal("resetContent retained previous editor buffer or markdown image loader")
 	}
-	for _, label := range []string{"Render Preview", "Side-by-Side Preview"} {
+	for _, label := range []string{"Render", "Side-by-Side"} {
 		if _, ok := tt.Find(label); ok {
 			t.Fatalf("unexpected %q for plain text", label)
 		}
@@ -128,8 +128,8 @@ func TestCompareAndRenderedPreviews_Slow(t *testing.T) {
 	}
 
 	// 切换到并排预览并检查 Markdown、JSON 和 SVG。
-	if err := tt.Click("Side-by-Side Preview"); err != nil {
-		t.Fatalf("click Side-by-Side Preview: %v", err)
+	if err := tt.Click("Side-by-Side"); err != nil {
+		t.Fatalf("click Side-by-Side: %v", err)
 	}
 
 	for _, tc := range []struct {

@@ -410,18 +410,20 @@ func (a *App) buildSplitDiffPalette() splitDiffPalette {
 	if modC.A == 0 {
 		modC = t.Accent
 	}
-	lineA, gutA, ribA, strkA, wordA := float32(0.13), float32(0.10), float32(0.18), float32(0.42), float32(0.22)
+	lineA, gutA, ribA, strkA, wordA := float32(0.13), float32(0.10), float32(0.14), float32(0.25), float32(0.22)
+	addLineA, addGutA, addWordA := lineA, gutA, wordA
 	if t.Dark {
-		lineA, gutA, ribA, strkA, wordA = 0.20, 0.16, 0.24, 0.50, 0.30
+		lineA, gutA, ribA, strkA, wordA = 0.22, 0.17, 0.18, 0.28, 0.32
+		addLineA, addGutA, addWordA = 0.28, 0.22, 0.36
 	}
 	return splitDiffPalette{
 		bg:          bg,
 		gutterBg:    blendOverBG(bg, t.Background, 0.45),
 		border:      th.SubtleBorder,
-		addedLine:   blendOverBG(bg, addC, lineA),
+		addedLine:   blendOverBG(bg, addC, addLineA),
 		deletedLine: blendOverBG(bg, delC, lineA),
 		modLine:     blendOverBG(bg, modC, lineA),
-		addedGutter: blendOverBG(bg, addC, gutA),
+		addedGutter: blendOverBG(bg, addC, addGutA),
 		deletedGut:  blendOverBG(bg, delC, gutA),
 		modGutter:   blendOverBG(bg, modC, gutA),
 		addedRibbon: addC.Alpha(ribA),
@@ -430,7 +432,7 @@ func (a *App) buildSplitDiffPalette() splitDiffPalette {
 		addedStroke: addC.Alpha(strkA),
 		deletedStrk: delC.Alpha(strkA),
 		modStroke:   modC.Alpha(strkA),
-		addedWord:   addC.Alpha(wordA),
+		addedWord:   addC.Alpha(addWordA),
 		deletedWord: delC.Alpha(wordA),
 		modOldWord:  modC.Alpha(wordA),
 		modNewWord:  modC.Alpha(wordA),
@@ -938,11 +940,16 @@ func drawSplitCenterGutter(pt *ui.Painter, r ui.Rect, s *splitDiffState, pal *sp
 			Close()
 		pt.FillPath(&band, ribFill)
 
-		var topCurve, botCurve ui.Path
-		topCurve.MoveTo(x0, r.Y+oldTop).CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop)
-		botCurve.MoveTo(x0, r.Y+oldBot).CubeTo(x0+dx, r.Y+oldBot, x1-dx, r.Y+newBot, x1, r.Y+newBot)
-		pt.StrokePath(&topCurve, 1, ribStroke)
-		pt.StrokePath(&botCurve, 1, ribStroke)
+		// Skip outline strokes on flat same-height bands so aligned chunks read as
+		// a smooth translucent connector instead of an empty bordered box.
+		flatAligned := math.Abs(float64(oldTop-newTop)) <= 0.5 && math.Abs(float64(oldBot-newBot)) <= 0.5
+		if !flatAligned {
+			var topCurve, botCurve ui.Path
+			topCurve.MoveTo(x0, r.Y+oldTop).CubeTo(x0+dx, r.Y+oldTop, x1-dx, r.Y+newTop, x1, r.Y+newTop)
+			botCurve.MoveTo(x0, r.Y+oldBot).CubeTo(x0+dx, r.Y+oldBot, x1-dx, r.Y+newBot, x1, r.Y+newBot)
+			pt.StrokePath(&topCurve, 1, ribStroke)
+			pt.StrokePath(&botCurve, 1, ribStroke)
+		}
 	}
 }
 
@@ -1184,6 +1191,32 @@ func splitVisibleLineRange(ed *editor.State, lineCount int, scrollY, vh float64)
 	return first, min(lineCount-1, last)
 }
 
+func splitOverviewMarkerRect(r ui.Rect, top, bot, scaleH float64) ui.Rect {
+	if r.H <= 0 || scaleH <= 0 {
+		return ui.Rect{}
+	}
+	if top < 0 {
+		top = 0
+	}
+	if bot < top {
+		bot = top
+	}
+	y0 := r.Y + r.H*float32(top/scaleH)
+	h := max(float32(3), r.H*float32((bot-top)/scaleH))
+	if h > r.H {
+		h = r.H
+	}
+	if maxY := r.Y + r.H - h; y0 > maxY {
+		y0 = maxY
+	}
+	return ui.Rect{
+		X: r.X + 2,
+		Y: y0,
+		W: max(float32(2), r.W-4),
+		H: h,
+	}
+}
+
 func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 	bar := ui.Box().Key("split-overview-bar").Style(
 		style.Width(splitDiffOverviewWidth),
@@ -1196,20 +1229,23 @@ func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
 		s.overviewHeight = r.H
 		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
-		totalLines := max(1, max(s.model.NewLineCount, s.model.OldLineCount))
+		oldH, newH, vh := s.docHeights()
+		scaleH := max(max(oldH, newH), max(vh, float64(r.H)))
 		for _, ch := range s.model.Chunks {
 			_, _, _, _, mark := pal.chunkColors(ch.Kind)
-			start := ch.NewStart
-			end := max(ch.NewEnd, start+1)
-			if s.model.NewLineCount == 0 {
-				start = ch.OldStart
-				end = max(ch.OldEnd, start+1)
+			var top, bot float64
+			if s.model.NewLineCount == 0 || ch.NewEnd == ch.NewStart {
+				top = s.oldEd.LineTop(ch.OldStart)
+				bot = s.oldEd.LineTop(ch.OldEnd)
+			} else {
+				top = s.newEd.LineTop(ch.NewStart)
+				bot = s.newEd.LineTop(ch.NewEnd)
 			}
-			y0 := r.Y + r.H*float32(start)/float32(totalLines)
-			h := max(float32(3), r.H*float32(end-start)/float32(totalLines))
-			pt.Fill(ui.Rect{X: r.X + 2, Y: y0, W: max(2, r.W-3), H: h}, mark.Alpha(0.85), 1)
+			rect := splitOverviewMarkerRect(r, top, bot, scaleH)
+			if rect.H > 0 {
+				pt.Fill(rect, mark.Alpha(0.75), 1)
+			}
 		}
-		_, newH, vh := s.docHeights()
 		if newH > vh && vh > 0 {
 			thumbY := r.Y + r.H*float32(ui.Untrack(s.newEd.ScrollY)/newH)
 			thumbH := max(float32(16), r.H*float32(vh/newH))
@@ -1220,8 +1256,9 @@ func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 		if ev.Kind == ui.PointerPress && ev.Button == 0 && s.overviewHeight > 0 {
 			ratio := max(0, min(1, float64(ev.Y)/float64(s.overviewHeight)))
 			_, newH, vh := s.docHeights()
-			maxNew := max(0, newH-vh)
-			s.scrollFromNew(ratio * maxNew)
+			if newH > vh {
+				s.scrollFromNew(ratio * (newH - vh))
+			}
 		}
 	})
 }

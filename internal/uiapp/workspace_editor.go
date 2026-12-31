@@ -157,7 +157,7 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 			doc := &workspaceFileDocument{ReadOnlyNote: readOnlyNote, Original: text}
 			doc.Editor.Buffer = editor.NewBuffer(text)
 			doc.Editor.ReadOnly = readOnlyNote != ""
-			doc.Editor.LineNumbers = editor.LineNumbersRelative
+			doc.Editor.LineNumbers = editor.LineNumbersOn
 			if lang := editor.LanguageFor(rel); lang != nil {
 				doc.Editor.Buffer.SetLanguage(lang)
 			}

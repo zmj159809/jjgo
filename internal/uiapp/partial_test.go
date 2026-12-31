@@ -36,7 +36,7 @@ func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
 	}, 1280, 760)
 	defer view.Close()
 	defer assertCleanReactivity(t, view)
-	if err := view.Click("Select Hunks or Lines…"); err != nil {
+	if err := view.Click("Select Hunks…"); err != nil {
 		t.Fatal(err)
 	}
 	if err := view.Click("Old line 10 · New line 10"); err != nil {
@@ -187,7 +187,7 @@ func TestPartialDualSideCrossHunkAndPerLineDialog(t *testing.T) {
 	}, 1280, 760)
 	defer tt.Close()
 	defer assertCleanReactivity(t, tt)
-	if err := tt.Click("Select Hunks or Lines…"); err != nil {
+	if err := tt.Click("Select Hunks…"); err != nil {
 		t.Fatal(err)
 	}
 	if !togglePartialLine(&app.partialDlg.change, 0, 1) || !togglePartialLine(&app.partialDlg.change, 1, 1) {

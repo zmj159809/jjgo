@@ -382,7 +382,7 @@ func (a *App) renderPreviewHeaderEx(p *ProjectUIState, beforeRev, afterRev, sele
 		s.Background(s.Palette.Background),
 		s.Dynamic(func() s.Attr {
 			t := c.Theme()
-			return s.Of(s.Padding(t.Space(1.5), t.Space(2.5)), s.Gap(t.Space(1.5)))
+			return s.Of(s.Padding(t.Space(1.5), t.Space(2)), s.Gap(t.Space(1)))
 		}),
 	).Children(func() {
 		// 1. 渲染文件标题、只读徽章与“在工作副本中打开”入口。
@@ -419,7 +419,7 @@ func (a *App) renderPreviewHeaderTitle(p *ProjectUIState, afterRev, selectedFile
 	if selectedFile != "" {
 		title = selectedFile
 	}
-	uikit.Text(title).Style(s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(116))
+	uikit.Text(title).Style(s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(84))
 
 	if readOnly && selectedFile != "" {
 		uikit.Badge(a.tr.T("diff.readonly_badge"), uikit.BadgeOptions{}).Key("diff-readonly-badge")
@@ -442,30 +442,76 @@ func (a *App) renderPreviewHeaderTitle(p *ProjectUIState, afterRev, selectedFile
 	}
 }
 
-func (a *App) renderPreviewModeToggle(p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode) {
+func (a *App) previewSegmentGroup(key string, children func()) {
 	c := ui.Current()
-	ui.Row().Key("preview-mode-toggle").Style(
+	ui.Row().Key(key).Style(
+		s.Padding(2, 3),
+		s.Gap(2),
 		s.Align(s.Center),
-		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
-	).Children(func() {
-		modeBtn := func(key string, m PreviewMode, label string) {
-			variant := uikit.ButtonOutline
-			if mode == m {
-				variant = uikit.ButtonSecondary
+		s.Background(s.Palette.Background),
+		s.BorderWidth(1),
+		s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(
+				s.BorderColor(a.currentTheme().SubtleBorder),
+				s.Radius(t.Radius),
+			)
+		}),
+	).Children(children)
+}
+
+func previewSegmentButton(key, label string, active bool, onClick func()) {
+	c := ui.Current()
+	variant := uikit.ButtonGhost
+	if active {
+		variant = uikit.ButtonToolbar
+	}
+	btn := uikit.Button("", variant).
+		Label(label).
+		Style(s.Dynamic(func() s.Attr {
+			t := c.Theme()
+			return s.Of(s.Padding(t.Space(0.4), t.Space(1)), s.Radius(t.Radius))
+		})).
+		Children(func() {
+			attrs := []s.Attr{s.SingleLine(true)}
+			if active {
+				attrs = append(attrs, s.FontWeight(s.Bold))
+			} else {
+				attrs = append(attrs, s.TextColor(s.Palette.TextMuted))
 			}
-			uikit.Button(label, variant).
-				Key(key).
-				Style(s.Dynamic(func() s.Attr {
-					t := c.Theme()
-					return s.Padding(t.Space(0.75), t.Space(1.75))
-				})).
-				OnClick(func() {
-					a.setPreviewMode(p, m, beforeRev, afterRev, selectedFile)
-				})
-		}
-		modeBtn("pv-mode-diff", PreviewDiff, a.tr.T("preview.mode.diff"))
-		modeBtn("pv-mode-render", PreviewRender, a.tr.T("preview.mode.render"))
-		modeBtn("pv-mode-side", PreviewSideBySide, a.tr.T("preview.mode.side_by_side"))
+			uikit.Text(label).Style(attrs...)
+		}).
+		OnClick(onClick)
+	if key != "" {
+		btn.Key(key)
+	}
+}
+
+func previewHeaderIconButton(key string, icon *ui.SVG, label, tip string, onClick func()) {
+	btn := uikit.Button("", uikit.ButtonGhost).
+		Style(s.Width(24), s.Height(24), s.Padding(0), s.Align(s.Center), s.Justify(s.Center), s.Radius(4)).
+		Label(label).
+		Tooltip(tip).
+		Children(func() {
+			uikit.Icon(icon).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+		}).
+		OnClick(onClick)
+	if key != "" {
+		btn.Key(key)
+	}
+}
+
+func (a *App) renderPreviewModeToggle(p *ProjectUIState, beforeRev, afterRev, selectedFile string, mode PreviewMode) {
+	a.previewSegmentGroup("preview-mode-toggle", func() {
+		previewSegmentButton("pv-mode-diff", a.tr.T("preview.mode.diff"), mode == PreviewDiff, func() {
+			a.setPreviewMode(p, PreviewDiff, beforeRev, afterRev, selectedFile)
+		})
+		previewSegmentButton("pv-mode-render", a.tr.T("preview.mode.render"), mode == PreviewRender, func() {
+			a.setPreviewMode(p, PreviewRender, beforeRev, afterRev, selectedFile)
+		})
+		previewSegmentButton("pv-mode-side", a.tr.T("preview.mode.side_by_side"), mode == PreviewSideBySide, func() {
+			a.setPreviewMode(p, PreviewSideBySide, beforeRev, afterRev, selectedFile)
+		})
 	})
 }
 
@@ -501,19 +547,11 @@ func (a *App) renderPreviewDiffMetaControls(p *ProjectUIState, afterRev, selecte
 		badgeKey = "diff.chunk_count"
 	}
 	if chunkCount > 0 {
-		uikit.Badge(a.tr.Tf(badgeKey, chunkCount)).Key("diff-hunk-badge")
-		uikit.Button(a.tr.T("diff.prev_hunk"), uikit.ButtonGhost).
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.stepDiffHunk(p, -1) })
-		uikit.Button(a.tr.T("diff.next_hunk"), uikit.ButtonGhost).
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.stepDiffHunk(p, 1) })
+		uikit.Badge(a.tr.TfCount(badgeKey, chunkCount)).Key("diff-hunk-badge")
+		prevLabel := a.tr.T("diff.prev_hunk")
+		previewHeaderIconButton("", icons.ChevronUp(), prevLabel, prevLabel, func() { a.stepDiffHunk(p, -1) })
+		nextLabel := a.tr.T("diff.next_hunk")
+		previewHeaderIconButton("", icons.ChevronDown(), nextLabel, nextLabel, func() { a.stepDiffHunk(p, 1) })
 	}
 
 	// 归属（Blame）切换按钮：放在 Diff 标题栏，支持右键配置字段，不占用编辑区行高。
@@ -521,14 +559,14 @@ func (a *App) renderPreviewDiffMetaControls(p *ProjectUIState, afterRev, selecte
 		blameVar := uikit.ButtonOutline
 		blameTip := a.tr.T("diff.annotate.show")
 		if p.DiffAnnotations.shown {
-			blameVar = uikit.ButtonSecondary
+			blameVar = uikit.ButtonToolbar
 			blameTip = a.tr.T("diff.annotate.hide")
 		}
 		blameBtn := uikit.Button("", blameVar).
 			Key("diff-blame-toggle").
 			Style(s.Dynamic(func() s.Attr {
 				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
+				return s.Padding(t.Space(0.4), t.Space(1))
 			})).
 			Label(a.tr.T("diff.blame")).
 			Tooltip(blameTip).
@@ -580,9 +618,10 @@ func (a *App) renderPreviewDiffMetaControls(p *ProjectUIState, afterRev, selecte
 		ui.DynamicOn(p.isLoadingValue, func(loading bool) {
 			uikit.Button(a.tr.T("partial.open"), uikit.ButtonOutline).
 				Key("select-diff-hunks").
+				Tooltip(a.tr.T("partial.open_tip")).
 				Style(s.Dynamic(func() s.Attr {
 					t := c.Theme()
-					return s.Padding(t.Space(0.75), t.Space(1.5))
+					return s.Padding(t.Space(0.5), t.Space(1.25))
 				})).
 				Disabled(loading).
 				OnClick(func() { a.openPartialDialog(p, afterRev, selectedFile) })
@@ -608,14 +647,14 @@ func (a *App) renderPreviewDiffViewControls(p *ProjectUIState, beforeRev, afterR
 	c := ui.Current()
 	wsVar := uikit.ButtonOutline
 	if p.DiffIgnoreWhitespace {
-		wsVar = uikit.ButtonSecondary
+		wsVar = uikit.ButtonToolbar
 	}
 	uikit.Button(a.tr.T("diff.ignore_whitespace"), wsVar).
 		Key("diff-ignore-ws").
 		Tooltip(a.tr.T("diff.ignore_whitespace_tip")).
 		Style(s.Dynamic(func() s.Attr {
 			t := c.Theme()
-			return s.Padding(t.Space(0.75), t.Space(1.5))
+			return s.Padding(t.Space(0.4), t.Space(1))
 		})).
 		OnClick(func() {
 			p.DiffIgnoreWhitespace = !p.DiffIgnoreWhitespace
@@ -629,50 +668,33 @@ func (a *App) renderPreviewDiffViewControls(p *ProjectUIState, beforeRev, afterR
 			}
 		})
 
-	ui.Row().Key("diff-layout-toggle").Style(
-		s.Align(s.Center),
-		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) }),
-	).Children(func() {
-		splitVar := uikit.ButtonOutline
-		unifiedVar := uikit.ButtonOutline
-		if p.DiffLayout == editor.DiffSplit {
-			splitVar = uikit.ButtonSecondary
-		} else {
-			unifiedVar = uikit.ButtonSecondary
-		}
-		uikit.Button(a.tr.T("diff.layout.split"), splitVar).
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.setDiffLayout(p, editor.DiffSplit) })
-		uikit.Button(a.tr.T("diff.layout.unified"), unifiedVar).
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.setDiffLayout(p, editor.DiffUnified) })
+	a.previewSegmentGroup("diff-layout-toggle", func() {
+		previewSegmentButton("", a.tr.T("diff.layout.split"), p.DiffLayout == editor.DiffSplit, func() {
+			a.setDiffLayout(p, editor.DiffSplit)
+		})
+		previewSegmentButton("", a.tr.T("diff.layout.unified"), p.DiffLayout != editor.DiffSplit, func() {
+			a.setDiffLayout(p, editor.DiffUnified)
+		})
 	})
 }
 
 func (a *App) renderPreviewExternalControls(p *ProjectUIState, beforeRev, afterRev, selectedFile string, isRange, inPopout bool) {
-	c := ui.Current()
 	if selectedFile != "" {
-		uikit.Button(a.tr.T("diff.open_external"), uikit.ButtonGhost).
-			Key("pv-open-ext-diff").
-			Tooltip(a.tr.T("diff.open_external_tip")).
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange) })
-		uikit.Button(a.tr.T("preview.open_external"), uikit.ButtonGhost).
-			Key("pv-open-ext").
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			OnClick(func() { a.openPreviewFileExternal(p, selectedFile) })
+		previewHeaderIconButton(
+			"pv-open-ext-diff",
+			icons.ArrowLeftRight(),
+			a.tr.T("diff.open_external"),
+			a.tr.T("diff.open_external_tip"),
+			func() { a.openExternalDiffTool(p, beforeRev, afterRev, selectedFile, isRange) },
+		)
+		extLabel := a.tr.T("preview.open_external")
+		previewHeaderIconButton(
+			"pv-open-ext",
+			icons.ExternalLink(),
+			extLabel,
+			extLabel,
+			func() { a.openPreviewFileExternal(p, selectedFile) },
+		)
 	}
 
 	a.ensureDiffPopoutSignals()
@@ -680,24 +702,9 @@ func (a *App) renderPreviewExternalControls(p *ProjectUIState, beforeRev, afterR
 		return !a.diffPopout.openSig.Get() && !inPopout
 	}, func() {
 		popLabel := a.tr.T("diff.popout")
-		uikit.Button("", uikit.ButtonGhost).
-			Key("diff-popout").
-			Style(s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(0.75), t.Space(1.5))
-			})).
-			Label(popLabel).
-			Tooltip(popLabel).
-			Children(func() {
-				ui.Row().Style(
-					s.Align(s.Center),
-					s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) }),
-				).Children(func() {
-					uikit.Icon(icons.PictureInPicture2()).Style(s.Width(13), s.Height(13))
-					uikit.Text(popLabel).Style(s.FontSize(12))
-				})
-			}).
-			OnClick(func() { a.openDiffPopout() })
+		previewHeaderIconButton("diff-popout", icons.PictureInPicture2(), popLabel, popLabel, func() {
+			a.openDiffPopout()
+		})
 	})
 }
 

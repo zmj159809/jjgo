@@ -257,8 +257,8 @@ func (a *App) renderLogView(p *ProjectUIState) {
 			a.renderLogCenterPane(p)
 		}, func() {
 			a.renderLogRightPane(p)
-		}).Reset(56).Key("log-main-split").Style(s.Width(s.Fill), s.Height(s.Fill))
-	}).Reset(20).Key("repository-sidebar-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+		}).Reset(51).Key("log-main-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+	}).Reset(17).Key("repository-sidebar-split").Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
 type logCenterData struct {
@@ -838,11 +838,11 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 	initialGraph := logData.Peek().graph
 	graphW := graphColumnWidth(initialGraph)
 	cols := []ui.TableColumn{
-		{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 52, MaxWidth: 180},
-		{ID: "change", Title: a.tr.T("log.col.change"), Width: 90, MinWidth: 74},
+		{ID: "graph", Title: a.tr.T("log.col.graph"), Width: graphW, MinWidth: 68, MaxWidth: 180},
+		{ID: "change", Title: a.tr.T("log.col.change"), Width: 88, MinWidth: 74},
 		{ID: "summary", Title: a.tr.T("log.col.summary")},
-		{ID: "author", Title: a.tr.T("log.col.author"), Width: 110, MinWidth: 70},
-		{ID: "time", Title: a.tr.T("log.col.time"), Width: 130, MinWidth: 90},
+		{ID: "author", Title: a.tr.T("log.col.author"), Width: 100, MinWidth: 70},
+		{ID: "time", Title: a.tr.T("log.col.time"), Width: 156, MinWidth: 132},
 	}
 
 	ui.Watch(p.SelectedCommitIDSig.Get, func(commitID, _ string) {
@@ -1093,7 +1093,7 @@ func (a *App) renderLogPaginationBar(p *ProjectUIState) {
 			_ = p.DataRevSig.Get()
 			return len(p.Revisions)
 		}, func(n int) {
-			uikit.Text(a.tr.Tf("log.truncated_hint", n)).
+			uikit.Text(a.tr.TfCount("log.truncated_hint", n)).
 				Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
 		})
 		ui.DynamicOn(p.isLoadingValue, func(loading bool) {
@@ -1378,7 +1378,7 @@ func (a *App) renderLogRightPane(p *ProjectUIState) {
 			}, func(k previewKey) {
 				a.renderPreviewPaneEx(p, p.parentCommitOf(curRev.CommitID), curRev.CommitID, k.file, false, false, true)
 			})
-		}).Reset(40).Key("log-detail-split").Style(s.Width(s.Fill), s.Height(s.Fill))
+		}).Reset(48).Key("log-detail-split").Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
 }
 

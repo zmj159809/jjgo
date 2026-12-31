@@ -646,7 +646,7 @@ func (a *App) renderPartialDialog() {
 					}
 				})
 				if selectedLines := partialSelectedLineCount(s.change); selectedLines > 0 {
-					uikit.Text(a.tr.Tf("partial.line_count", selectedLines)).Style(style.TextColor(style.Palette.TextMuted))
+					uikit.Text(a.tr.TfCount("partial.line_count", selectedLines)).Style(style.TextColor(style.Palette.TextMuted))
 				}
 			}
 			stale := false

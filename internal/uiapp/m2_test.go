@@ -267,8 +267,8 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 	}
 
 	// 打开 Split 对话框 -> a.txt 已预勾选 -> 确认拆分。
-	if err := tt.Click("Split..."); err != nil {
-		t.Fatalf("click Split...: %v", err)
+	if err := tt.Click("Split…"); err != nil {
+		t.Fatalf("click Split…: %v", err)
 	}
 	if !app.splitDlg.Open {
 		t.Fatal("expected split dialog open")

@@ -11,7 +11,11 @@ import (
 	"image/png"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +29,291 @@ import (
 	"jjgo/internal/theme"
 )
 
-const docsCaptureEnv = "JJGO_CAPTURE_DOCS"
+const (
+	docsCaptureEnv       = "JJGO_CAPTURE_DOCS"
+	docsDemoPath         = "demo/jjgo-demo"
+	docsConflictDemoPath = "demo/conflict-demo"
+	docsWorkspacePath    = "demo/jjgo-workspace"
+	docsDemoUser         = "demo@jjgo-demo"
+	docsDemoHost         = "demo-host"
+	docsDemoHome         = "demo-home"
+	docsDemoUserName     = "demo"
+)
+
+type docsRedactRule struct {
+	re          *regexp.Regexp
+	replacement string
+}
+
+type docsRedactor struct {
+	rules           []docsRedactRule
+	forbiddenSubstr []string
+	forbiddenRe     []*regexp.Regexp
+	seenSubstr      map[string]struct{}
+	seenRule        map[string]struct{}
+}
+
+func newDocsRedactor(repo, displayPath, workspacePath string) *docsRedactor {
+	r := &docsRedactor{
+		seenSubstr: make(map[string]struct{}),
+		seenRule:   make(map[string]struct{}),
+	}
+	type rawRule struct {
+		pattern     string
+		replacement string
+		forbid      bool
+	}
+	var raw []rawRule
+	addPath := func(p, repl string) {
+		if strings.TrimSpace(p) == "" {
+			return
+		}
+		candidates := []string{p}
+		if abs, err := filepath.Abs(p); err == nil {
+			candidates = append(candidates, abs)
+		}
+		if resolved, err := filepath.EvalSymlinks(p); err == nil {
+			candidates = append(candidates, resolved)
+		}
+		for _, c := range candidates {
+			slash := filepath.ToSlash(c)
+			escaped := strings.ReplaceAll(c, `\`, `\\`)
+			for _, variant := range []string{c, slash, escaped} {
+				raw = append(raw, rawRule{pattern: variant, replacement: repl, forbid: true})
+			}
+		}
+	}
+
+	if workspacePath != "" {
+		addPath(workspacePath, docsWorkspacePath)
+	}
+	addPath(repo, displayPath)
+	buildDir := filepath.Dir(repo)
+	if buildDir != "" && buildDir != "." && buildDir != repo {
+		addPath(buildDir, docsDemoUserName)
+		repoRoot := filepath.Dir(buildDir)
+		if repoRoot != "" && repoRoot != "." && repoRoot != buildDir && len(repoRoot) > 4 {
+			addPath(repoRoot, docsDemoUserName)
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil && len(home) > 4 {
+		addPath(home, docsDemoHome)
+	}
+
+	for _, marker := range []string{"docs-demo", "docs-workspace", "docs-conflict-demo"} {
+		r.addForbiddenSubstr(marker)
+	}
+
+	hosts := make(map[string]struct{})
+	if h, err := os.Hostname(); err == nil && strings.TrimSpace(h) != "" {
+		hosts[strings.TrimSpace(h)] = struct{}{}
+	}
+	if h := strings.TrimSpace(os.Getenv("COMPUTERNAME")); h != "" {
+		hosts[h] = struct{}{}
+	}
+	if h := strings.TrimSpace(os.Getenv("HOSTNAME")); h != "" {
+		hosts[h] = struct{}{}
+	}
+	for h := range hosts {
+		if short, _, ok := strings.Cut(h, "."); ok && strings.TrimSpace(short) != "" {
+			hosts[strings.TrimSpace(short)] = struct{}{}
+		}
+	}
+
+	users := make(map[string]struct{})
+	if u, err := user.Current(); err == nil && strings.TrimSpace(u.Username) != "" {
+		full := strings.TrimSpace(u.Username)
+		if _, after, ok := strings.Cut(full, `\`); ok && strings.TrimSpace(after) != "" {
+			raw = append(raw, rawRule{pattern: full, replacement: docsDemoUserName, forbid: true})
+			users[strings.TrimSpace(after)] = struct{}{}
+		} else {
+			users[full] = struct{}{}
+		}
+	}
+	for _, envKey := range []string{"USERNAME", "USER"} {
+		if val := strings.TrimSpace(os.Getenv(envKey)); val != "" {
+			users[val] = struct{}{}
+		}
+	}
+
+	for u := range users {
+		for h := range hosts {
+			raw = append(raw, rawRule{pattern: u + "@" + h, replacement: docsDemoUser, forbid: true})
+		}
+	}
+	for h := range hosts {
+		if len(h) >= 3 && !strings.EqualFold(h, "localhost") {
+			raw = append(raw, rawRule{pattern: h, replacement: docsDemoHost, forbid: true})
+		}
+	}
+
+	sort.Slice(raw, func(i, j int) bool {
+		if len(raw[i].pattern) != len(raw[j].pattern) {
+			return len(raw[i].pattern) > len(raw[j].pattern)
+		}
+		return raw[i].pattern < raw[j].pattern
+	})
+	for _, item := range raw {
+		r.addLiteralRule(item.pattern, item.replacement, item.forbid)
+	}
+	for u := range users {
+		if len(u) >= 3 {
+			re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(u) + `\b`)
+			r.rules = append(r.rules, docsRedactRule{re: re, replacement: docsDemoUserName})
+			r.forbiddenRe = append(r.forbiddenRe, re)
+		}
+	}
+	return r
+}
+
+func (r *docsRedactor) addLiteralRule(pattern, replacement string, forbid bool) {
+	if pattern == "" {
+		return
+	}
+	key := strings.ToLower(pattern)
+	if _, ok := r.seenRule[key]; !ok {
+		r.seenRule[key] = struct{}{}
+		r.rules = append(r.rules, docsRedactRule{
+			re:          regexp.MustCompile("(?i)" + regexp.QuoteMeta(pattern)),
+			replacement: replacement,
+		})
+	}
+	if forbid {
+		r.addForbiddenSubstr(pattern)
+	}
+}
+
+func (r *docsRedactor) addForbiddenSubstr(s string) {
+	if s == "" {
+		return
+	}
+	key := strings.ToLower(s)
+	if _, ok := r.seenSubstr[key]; ok {
+		return
+	}
+	r.seenSubstr[key] = struct{}{}
+	r.forbiddenSubstr = append(r.forbiddenSubstr, s)
+}
+
+func (r *docsRedactor) withOpUsers(ops []jj.Operation) *docsRedactor {
+	extra := &docsRedactor{
+		rules:           slices.Clone(r.rules),
+		forbiddenSubstr: slices.Clone(r.forbiddenSubstr),
+		forbiddenRe:     slices.Clone(r.forbiddenRe),
+		seenSubstr:      make(map[string]struct{}, len(r.seenSubstr)),
+		seenRule:        make(map[string]struct{}, len(r.seenRule)),
+	}
+	for k := range r.seenSubstr {
+		extra.seenSubstr[k] = struct{}{}
+	}
+	for k := range r.seenRule {
+		extra.seenRule[k] = struct{}{}
+	}
+	var opUsers []string
+	for _, op := range ops {
+		u := strings.TrimSpace(op.User)
+		// jj 根操作的 user 为单个 "@" 占位符，不能作为子串规则或泄露禁用词。
+		if u != "" && u != "@" && !strings.EqualFold(u, docsDemoUser) {
+			opUsers = append(opUsers, u)
+		}
+	}
+	sort.Slice(opUsers, func(i, j int) bool {
+		return len(opUsers[i]) > len(opUsers[j])
+	})
+	var added []docsRedactRule
+	for _, u := range opUsers {
+		key := strings.ToLower(u)
+		if _, ok := extra.seenRule[key]; !ok {
+			extra.seenRule[key] = struct{}{}
+			added = append(added, docsRedactRule{
+				re:          regexp.MustCompile("(?i)" + regexp.QuoteMeta(u)),
+				replacement: docsDemoUser,
+			})
+		}
+		extra.addForbiddenSubstr(u)
+	}
+	if len(added) > 0 {
+		extra.rules = append(added, extra.rules...)
+	}
+	return extra
+}
+
+func (r *docsRedactor) redact(text string) string {
+	out := text
+	for _, rule := range r.rules {
+		out = rule.re.ReplaceAllLiteralString(out, rule.replacement)
+	}
+	return out
+}
+
+func assertDocsTextsSanitized(t *testing.T, tt *ui.Tester, viewName string, r *docsRedactor) {
+	t.Helper()
+	joined := strings.Join(tt.Texts(), "\n")
+	lower := strings.ToLower(joined)
+	for _, bad := range r.forbiddenSubstr {
+		if strings.Contains(lower, strings.ToLower(bad)) {
+			t.Fatalf("docs capture %s leaked sensitive text matching %q", viewName, bad)
+		}
+	}
+	for _, re := range r.forbiddenRe {
+		if re.MatchString(joined) {
+			t.Fatalf("docs capture %s leaked sensitive text matching pattern %q", viewName, re.String())
+		}
+	}
+}
+
+func withDocsSanitizedFrame(t *testing.T, tt *ui.Tester, p *ProjectUIState, displayPath string, base *docsRedactor, fn func(r *docsRedactor)) {
+	t.Helper()
+	r := base.withOpUsers(p.Operations)
+
+	origPath := p.Path
+	origOpShowText := p.OpShowText
+	origOps := p.Operations
+	origWorkspaces := p.Workspaces
+	origOpsCache := p.opsPageCache
+	origRefsCache := p.refsCache
+
+	p.Path = displayPath
+	p.OpShowText = r.redact(origOpShowText)
+	if len(origOps) > 0 {
+		redactedOps := make([]jj.Operation, len(origOps))
+		for i, op := range origOps {
+			if strings.TrimSpace(op.User) != "" {
+				op.User = docsDemoUser
+			}
+			op.Description = r.redact(op.Description)
+			redactedOps[i] = op
+		}
+		p.Operations = redactedOps
+		p.opsPageCache = opsPageViewCache{}
+	}
+	if len(origWorkspaces) > 0 {
+		redactedWS := make([]jj.Workspace, len(origWorkspaces))
+		for i, ws := range origWorkspaces {
+			if ws.Root != "" {
+				ws.Root = r.redact(ws.Root)
+			}
+			redactedWS[i] = ws
+		}
+		p.Workspaces = redactedWS
+		p.refsCache = refsSidebarCache{}
+	}
+	p.bumpData()
+	tt.Frame()
+
+	defer func() {
+		p.Path = origPath
+		p.OpShowText = origOpShowText
+		p.Operations = origOps
+		p.Workspaces = origWorkspaces
+		p.opsPageCache = origOpsCache
+		p.refsCache = origRefsCache
+		p.bumpData()
+		tt.Frame()
+	}()
+
+	fn(r)
+}
 
 type docsVariant struct {
 	name    string
@@ -233,7 +521,7 @@ func docsClickAccessible(t *testing.T, tt *ui.Tester, label string) (float32, fl
 	return x, y
 }
 
-func prepareDocsRepo(t *testing.T) string {
+func prepareDocsRepo(t *testing.T) (string, string) {
 	t.Helper()
 	source := createRealTestRepo(t)
 	buildDir, err := filepath.Abs(filepath.Join("..", "..", "build"))
@@ -288,7 +576,7 @@ func prepareDocsRepo(t *testing.T) string {
 	if err := client.Describe(ctx, "@", "wip: polish graph highlights"); err != nil {
 		t.Fatal(err)
 	}
-	return dst
+	return dst, workspacePath
 }
 
 func waitDocsLoaded(t *testing.T, app *App, tt *ui.Tester, queue *uiQueue) *ProjectUIState {
@@ -357,7 +645,8 @@ func TestGenerateDocsAssets(t *testing.T) {
 
 func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	t.Helper()
-	repo := prepareDocsRepo(t)
+	repo, workspacePath := prepareDocsRepo(t)
+	redactor := newDocsRedactor(repo, docsDemoPath, workspacePath)
 	app, tt, queue := newTestApp(t, v.locale)
 	app.cfg.ThemeID = v.themeID
 	app.syncThemeConfig()
@@ -375,11 +664,16 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 		}
 	}
 
-	tt.Frame()
-	if v.name == "en-dark" {
-		docsSaveVariantPNG(t, v.name, "screenshot-main.png", tt.Image())
-	}
-	docsSaveVariantPNG(t, v.name, "hero-main.png", tt.Image())
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		if !tt.HasText(docsDemoPath) {
+			t.Fatalf("docs capture hero-main.png missing sanitized status path %q", docsDemoPath)
+		}
+		assertDocsTextsSanitized(t, tt, "hero-main.png", r)
+		if v.name == "en-dark" {
+			docsSaveVariantPNG(t, v.name, "screenshot-main.png", tt.Image())
+		}
+		docsSaveVariantPNG(t, v.name, "hero-main.png", tt.Image())
+	})
 
 	reviewNote := "Check API error handling and fallback paths."
 	favs := []config.RevsetFavorite{
@@ -398,6 +692,7 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 		paletteQuery = "文件"
 	}
 
+	revsetCapture := docsCapture{}
 	for i := range p.Revisions {
 		if p.Revisions[i].Summary() != "docs: refresh onboarding" {
 			continue
@@ -419,25 +714,30 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 			p.reviewGraph = reviewGraphCache{}
 		}
 		p.syncReviewNoteFromStore(&rev)
-		p.bumpData()
-		tt.Frame()
-		tt.Advance(220 * time.Millisecond)
-		tt.Frame()
-		docsSaveVariantPNG(t, v.name, "view-code-review.png", tt.Image())
+		withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+			tt.Advance(220 * time.Millisecond)
+			tt.Frame()
+			assertDocsTextsSanitized(t, tt, "view-code-review.png", r)
+			docsSaveVariantPNG(t, v.name, "view-code-review.png", tt.Image())
+			revsetCapture.add(tt, 1600*time.Millisecond)
+		})
 		break
 	}
 
-	revsetCapture := docsCapture{}
-	revsetCapture.add(tt, 1600*time.Millisecond)
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("root()")
-	tt.Frame()
-	revsetCapture.add(tt, 900*time.Millisecond)
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		assertDocsTextsSanitized(t, tt, "demo-revset.gif (typing)", r)
+		revsetCapture.add(tt, 900*time.Millisecond)
+	})
 	tt.Key(0, ui.KeyEnter)
 	waitUntil(t, tt, queue, "docs root revset", func() bool {
 		return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1
 	})
-	revsetCapture.add(tt, 1900*time.Millisecond)
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		assertDocsTextsSanitized(t, tt, "demo-revset.gif (filtered)", r)
+		revsetCapture.add(tt, 1900*time.Millisecond)
+	})
 	docsSaveVariantGIF(t, v.name, "demo-revset.gif", revsetCapture)
 
 	app.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
@@ -445,28 +745,34 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	})
 	p.RevsetQuery = "root()"
 	p.LogSearchTextSig.Set("root()")
-	tt.Frame()
 	favoritesCapture := docsCapture{}
-	favoritesCapture.add(tt, 1200*time.Millisecond)
-	x, y := docsClick(t, tt, app.tr.T("log.saved.menu"))
-	favoritesCapture.addMarked(tt, 1400*time.Millisecond, x, y)
-	x, y = docsClick(t, tt, app.tr.T("log.saved.manage"))
-	tt.Advance(260 * time.Millisecond)
-	tt.Frame()
-	favoritesCapture.addMarked(tt, 2400*time.Millisecond, x, y)
-	docsSaveVariantGIF(t, v.name, "demo-revset-favorites.gif", favoritesCapture)
-	docsSaveVariantPNG(t, v.name, "dialog-revset-favorites.png", tt.Image())
-	app.closeRevsetFavoriteDialog()
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		assertDocsTextsSanitized(t, tt, "demo-revset-favorites.gif (initial)", r)
+		favoritesCapture.add(tt, 1200*time.Millisecond)
+		x, y := docsClick(t, tt, app.tr.T("log.saved.menu"))
+		favoritesCapture.addMarked(tt, 1400*time.Millisecond, x, y)
+		x, y = docsClick(t, tt, app.tr.T("log.saved.manage"))
+		tt.Advance(260 * time.Millisecond)
+		tt.Frame()
+		assertDocsTextsSanitized(t, tt, "dialog-revset-favorites.png", r)
+		favoritesCapture.addMarked(tt, 2400*time.Millisecond, x, y)
+		docsSaveVariantGIF(t, v.name, "demo-revset-favorites.gif", favoritesCapture)
+		docsSaveVariantPNG(t, v.name, "dialog-revset-favorites.png", tt.Image())
+		app.closeRevsetFavoriteDialog()
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	})
 	if err := tt.Click(app.tr.T("log.search_clear")); err == nil {
 		waitUntil(t, tt, queue, "docs revset cleared", func() bool { return !p.Loading && p.RevsetQuery == "" })
 	}
 
 	viewCapture := docsCapture{}
 	loadDocsView(t, app, tt, queue, p, ViewLog)
-	viewCapture.add(tt, 1400*time.Millisecond)
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		assertDocsTextsSanitized(t, tt, "demo-views.gif (log)", r)
+		viewCapture.add(tt, 1400*time.Millisecond)
+	})
 	for _, view := range []struct {
 		kind ViewKind
 		name string
@@ -484,33 +790,43 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 				return p.FileActivePath == "hello.txt" && doc != nil && !p.FileEditorBusy
 			})
 		}
-		docsSaveVariantPNG(t, v.name, view.name, tt.Image())
-		viewCapture.add(tt, 1500*time.Millisecond)
+		withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+			if view.kind == ViewOperations && len(p.Operations) > 0 && !tt.HasText(docsDemoUser) {
+				t.Fatalf("docs capture %s missing sanitized user %q", view.name, docsDemoUser)
+			}
+			assertDocsTextsSanitized(t, tt, view.name, r)
+			docsSaveVariantPNG(t, v.name, view.name, tt.Image())
+			viewCapture.add(tt, 1500*time.Millisecond)
+		})
 	}
 	docsSaveVariantGIF(t, v.name, "demo-views.gif", viewCapture)
 
 	loadDocsView(t, app, tt, queue, p, ViewLog)
 	paletteCapture := docsCapture{}
-	paletteCapture.add(tt, 1200*time.Millisecond)
-	tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
-	tt.Frame()
-	tt.Advance(220 * time.Millisecond)
-	tt.Frame()
-	paletteCapture.add(tt, 1200*time.Millisecond)
-	tt.Type(paletteQuery)
-	tt.Frame()
-	paletteCapture.add(tt, 2000*time.Millisecond)
-	docsSaveVariantPNG(t, v.name, "dialog-command-palette.png", tt.Image())
-	docsSaveVariantGIF(t, v.name, "demo-command-palette.gif", paletteCapture)
-	app.setCmdPaletteOpen(false)
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
+	withDocsSanitizedFrame(t, tt, p, docsDemoPath, redactor, func(r *docsRedactor) {
+		paletteCapture.add(tt, 1200*time.Millisecond)
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyA)
+		tt.Frame()
+		tt.Advance(220 * time.Millisecond)
+		tt.Frame()
+		assertDocsTextsSanitized(t, tt, "demo-command-palette.gif (open)", r)
+		paletteCapture.add(tt, 1200*time.Millisecond)
+		tt.Type(paletteQuery)
+		tt.Frame()
+		assertDocsTextsSanitized(t, tt, "dialog-command-palette.png", r)
+		paletteCapture.add(tt, 2000*time.Millisecond)
+		docsSaveVariantPNG(t, v.name, "dialog-command-palette.png", tt.Image())
+		docsSaveVariantGIF(t, v.name, "demo-command-palette.gif", paletteCapture)
+		app.setCmdPaletteOpen(false)
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+	})
 
 	app.cfg.Projects = []config.ProjectEntry{
-		{ID: "demo", Name: "jjgo-demo", Path: repo},
-		{ID: "widgets", Name: "desktop-widget", Path: filepath.Join(filepath.Dir(repo), "desktop-widget")},
-		{ID: "musicfree", Name: "musicfree-plugin", Path: filepath.Join(filepath.Dir(repo), "musicfree-plugin")},
+		{ID: "demo", Name: "jjgo-demo", Path: docsDemoPath},
+		{ID: "widgets", Name: "desktop-widget", Path: "demo/desktop-widget"},
+		{ID: "musicfree", Name: "musicfree-plugin", Path: "demo/musicfree-plugin"},
 	}
 	if !app.closeProject(p.ID) {
 		t.Fatal("docs capture: close demo project")
@@ -518,11 +834,13 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+	assertDocsTextsSanitized(t, tt, "welcome-recent.png", redactor)
 	docsSaveVariantPNG(t, v.name, "welcome-recent.png", tt.Image())
 	recentCapture := docsCapture{}
 	recentCapture.add(tt, 1500*time.Millisecond)
 	removeLabel := app.tr.Tf("welcome.remove_recent_named", "desktop-widget")
-	x, y = docsClickAccessible(t, tt, removeLabel)
+	x, y := docsClickAccessible(t, tt, removeLabel)
+	assertDocsTextsSanitized(t, tt, "demo-recent-history.gif (removed)", redactor)
 	recentCapture.addMarked(tt, 2200*time.Millisecond, x, y)
 	docsSaveVariantGIF(t, v.name, "demo-recent-history.gif", recentCapture)
 }
@@ -689,6 +1007,7 @@ func prepareDocsConflictRepo(t *testing.T) string {
 func captureDocsConflictViewForVariant(t *testing.T, v docsVariant) {
 	t.Helper()
 	repo := prepareDocsConflictRepo(t)
+	redactor := newDocsRedactor(repo, docsConflictDemoPath, "")
 	app, tt, queue := newTestApp(t, v.locale)
 	app.cfg.ThemeID = v.themeID
 	app.syncThemeConfig()
@@ -729,8 +1048,13 @@ func captureDocsConflictViewForVariant(t *testing.T, v docsVariant) {
 			return !p.ConflictUI.busy && !p.ConflictUI.fileLoading && p.ConflictUI.selected == targetIdx && p.ConflictUI.doc != nil
 		})
 	}
-	tt.Frame()
-	tt.Advance(250 * time.Millisecond)
-	tt.Frame()
-	docsSaveVariantPNG(t, v.name, "view-conflict.png", tt.Image())
+	withDocsSanitizedFrame(t, tt, p, docsConflictDemoPath, redactor, func(r *docsRedactor) {
+		tt.Advance(250 * time.Millisecond)
+		tt.Frame()
+		if !tt.HasText(docsConflictDemoPath) {
+			t.Fatalf("docs capture view-conflict.png missing sanitized status path %q", docsConflictDemoPath)
+		}
+		assertDocsTextsSanitized(t, tt, "view-conflict.png", r)
+		docsSaveVariantPNG(t, v.name, "view-conflict.png", tt.Image())
+	})
 }

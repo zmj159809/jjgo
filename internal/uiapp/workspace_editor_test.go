@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/i18n"
 )
 
@@ -107,4 +108,31 @@ func TestWorkspaceTreeErrorWaitsForRetry(t *testing.T) {
 	if p.FileTreeErr != "" || p.FileTreeGen != gen+1 {
 		t.Fatalf("explicit retry failed: %s", p.FileTreeErr)
 	}
+}
+
+func TestWorkspaceEditorUsesAbsoluteLineNumbers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sample.txt"), []byte("one\ntwo\nthree\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	p := newTestProject("", "editor", dir)
+	p.FileTreeGen = 1
+	a.openWorkspaceFile(p, "sample.txt")
+	a.WaitIdle()
+	q.drain(tt)
+
+	doc := p.FileDocuments["sample.txt"]
+	if doc == nil {
+		t.Fatalf("expected sample.txt opened, err=%q", p.FileEditorErr)
+	}
+	if doc.Editor.LineNumbers != editor.LineNumbersOn {
+		t.Fatalf("LineNumbers = %v, want %v (LineNumbersOn)", doc.Editor.LineNumbers, editor.LineNumbersOn)
+	}
+
+	filesTT := ui.NewTester(func() { a.renderWorkspaceFilesView(p) }, 1280, 820)
+	defer filesTT.Close()
+	defer assertCleanReactivity(t, filesTT)
+	filesTT.Frame()
 }

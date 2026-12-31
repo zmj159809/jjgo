@@ -387,7 +387,7 @@ func (a *App) renderHistoryEntries(s *historyDialogState) {
 			return
 		}
 		if s.hasMore {
-			uikit.Text(a.tr.Tf("history.limited", len(s.rows))).Style(
+			uikit.Text(a.tr.TfCount("history.limited", len(s.rows))).Style(
 				style.TextColor(style.Palette.TextMuted),
 				style.Dynamic(func() style.Attr {
 					t := c.Theme()

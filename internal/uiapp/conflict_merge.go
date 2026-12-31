@@ -870,7 +870,7 @@ func (a *App) syncConflictFolds(ms *conflictMergeState) {
 
 		gapIdx := gi
 		hidden := gap.left.end - gap.left.start
-		label := a.tr.Tf("conflict.expandLines", hidden)
+		label := a.tr.TfCount("conflict.expandLines", hidden)
 		makeBanner := func(side string) func(e ui.Element, _ editor.Block) {
 			return func(e ui.Element, _ editor.Block) {
 				c := ui.Current()

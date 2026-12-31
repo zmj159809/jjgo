@@ -1,6 +1,9 @@
 package i18n
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestResolveLocale(t *testing.T) {
 	cases := []struct {
@@ -26,11 +29,29 @@ func TestResolveLocale(t *testing.T) {
 
 func TestCatalogKeyParity(t *testing.T) {
 	for k := range enMessages {
+		if base, ok := strings.CutSuffix(k, ".one"); ok {
+			if _, hasBase := enMessages[base]; !hasBase {
+				t.Errorf("singular key %q has no base key in enMessages", k)
+			}
+			if _, hasBase := zhHansMessages[base]; !hasBase {
+				t.Errorf("singular key %q base %q missing from zhHansMessages", k, base)
+			}
+			continue
+		}
 		if _, ok := zhHansMessages[k]; !ok {
 			t.Errorf("key %q missing from zhHansMessages", k)
 		}
 	}
 	for k := range zhHansMessages {
+		if base, ok := strings.CutSuffix(k, ".one"); ok {
+			if _, hasBase := zhHansMessages[base]; !hasBase {
+				t.Errorf("singular key %q has no base key in zhHansMessages", k)
+			}
+			if _, hasBase := enMessages[base]; !hasBase {
+				t.Errorf("singular key %q base %q missing from enMessages", k, base)
+			}
+			continue
+		}
 		if _, ok := enMessages[k]; !ok {
 			t.Errorf("key %q missing from enMessages", k)
 		}
@@ -52,5 +73,86 @@ func TestTranslatorSwitchAndFormat(t *testing.T) {
 	}
 	if got := tr.Tf("detail.files_header", 5); got != "变更文件 (5)" {
 		t.Fatalf("zh-Hans formatted = %q", got)
+	}
+}
+
+func TestTranslatorTfCount(t *testing.T) {
+	tr := NewTranslator(LocaleEn)
+	enCases := []struct {
+		key  string
+		n    int
+		want string
+	}{
+		{"diff.chunk_count", 0, "0 changes"},
+		{"diff.chunk_count", 1, "1 change"},
+		{"diff.chunk_count", 2, "2 changes"},
+		{"diff.hunk_count", 1, "1 hunk"},
+		{"diff.hunk_count", 3, "3 hunks"},
+		{"status.conflicts", 1, "1 conflict"},
+		{"status.conflicts", 4, "4 conflicts"},
+		{"partial.line_count", 1, "1 changed line selected from the Diff"},
+		{"partial.line_count", 2, "2 changed lines selected from the Diff"},
+		{"conflict.expandLines", 1, "Expand 1 unchanged line"},
+		{"history.limited", 1, "Showing the latest 1 version"},
+		{"log.truncated_hint", 1, "Showing 1 revision — more available"},
+	}
+	for _, tc := range enCases {
+		if got := tr.TfCount(tc.key, tc.n); got != tc.want {
+			t.Errorf("en TfCount(%q, %d) = %q, want %q", tc.key, tc.n, got, tc.want)
+		}
+	}
+
+	tr.SetLocale(LocaleZhHans)
+	zhCases := []struct {
+		key  string
+		n    int
+		want string
+	}{
+		{"diff.chunk_count", 1, "1 处变更"},
+		{"diff.chunk_count", 2, "2 处变更"},
+		{"diff.hunk_count", 1, "1 处差异"},
+		{"status.conflicts", 1, "1 处冲突"},
+		{"partial.line_count", 1, "已从 Diff 中选择 1 行改动"},
+		{"conflict.expandLines", 1, "展开 1 行未冲突上下文"},
+		{"history.limited", 1, "显示最近的 1 个版本"},
+		{"log.truncated_hint", 1, "已显示前 1 条提交，还有更早记录"},
+	}
+	for _, tc := range zhCases {
+		if got := tr.TfCount(tc.key, tc.n); got != tc.want {
+			t.Errorf("zh-Hans TfCount(%q, %d) = %q, want %q", tc.key, tc.n, got, tc.want)
+		}
+	}
+}
+
+func TestChineseConflictBadgesLocalized(t *testing.T) {
+	tr := NewTranslator(LocaleZhHans)
+	cases := []struct {
+		got  string
+		want string
+	}{
+		{tr.T("conflict.badgeAddAdd"), "增/增"},
+		{tr.T("conflict.badgeModDel"), "改/删"},
+		{tr.Tf("conflict.badgeMultiSided", 3), "3 侧"},
+		{tr.T("conflict.badgeNoEOL"), "无换行"},
+		{tr.T("conflict.badgeUnsupported"), "暂不支持"},
+		{tr.T("conflict.badgeExec"), "+x"},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("got %q, want %q", tc.got, tc.want)
+		}
+	}
+}
+
+func TestNoASCIIEllipsisInCatalogs(t *testing.T) {
+	for name, cat := range map[string]map[string]string{
+		"enMessages":     enMessages,
+		"zhHansMessages": zhHansMessages,
+	} {
+		for k, v := range cat {
+			if strings.Contains(v, "...") {
+				t.Errorf("%s[%q] contains ASCII ellipsis: %q", name, k, v)
+			}
+		}
 	}
 }

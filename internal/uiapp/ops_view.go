@@ -242,10 +242,10 @@ func (a *App) renderOpsTable(p *ProjectUIState, pageOps []jj.Operation) {
 	}
 	selSig := ensureSignal(&p.SelectedOpIDSig, p.SelectedOpID)
 	cols := []ui.TableColumn{
-		{ID: "id", Title: a.tr.T("ops.col.id"), Width: 108, MinWidth: 92},
+		{ID: "id", Title: a.tr.T("ops.col.id"), Width: 124, MinWidth: 108},
 		{ID: "desc", Title: a.tr.T("ops.col.desc")},
-		{ID: "user", Title: a.tr.T("ops.col.user"), Width: 120, MinWidth: 80},
-		{ID: "time", Title: a.tr.T("ops.col.time"), Width: 130, MinWidth: 90},
+		{ID: "user", Title: a.tr.T("ops.col.user"), Width: 156, MinWidth: 100},
+		{ID: "time", Title: a.tr.T("ops.col.time"), Width: 156, MinWidth: 132},
 	}
 	tbl := ui.Table(pageOps, func(op jj.Operation) string { return op.ID }, cols, func(op jj.Operation, col int) {
 		selected := func() bool { return selSig.Get() == op.ID }

@@ -46,11 +46,11 @@ func TestParallelizeMultiSelection_Slow(t *testing.T) {
 	p.LogSelection.Add(firstID)
 	p.LogSelection.Add(secondID)
 	tt.Frame()
-	if !tt.HasText("2 revisions selected:") || !tt.HasText("Parallelize...") {
+	if !tt.HasText("2 revisions selected:") || !tt.HasText("Parallelize…") {
 		t.Fatalf("expected 2-selection banner with Parallelize, texts=%q", tt.Texts())
 	}
 
-	if err := tt.Click("Parallelize..."); err != nil {
+	if err := tt.Click("Parallelize…"); err != nil {
 		t.Fatalf("click Parallelize: %v", err)
 	}
 	tt.Frame()

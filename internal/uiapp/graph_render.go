@@ -24,8 +24,8 @@ func graphColumnWidth(rows []jj.GraphRow) float32 {
 		maxCols = 8
 	}
 	w := graphLeftPad*2 + float32(maxCols-1)*graphLaneSpacing + 8
-	if w < 52 {
-		w = 52
+	if w < 68 {
+		w = 68
 	}
 	return w
 }

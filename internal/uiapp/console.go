@@ -97,7 +97,7 @@ func (a *App) renderStatusBarProjectInfo(p *ProjectUIState) {
 		}).Key("status-wc-badge")
 	}
 	if n := p.conflictCount(); n > 0 {
-		uikit.Badge(a.tr.Tf("status.conflicts", n), uikit.BadgeOptions{
+		uikit.Badge(a.tr.TfCount("status.conflicts", n), uikit.BadgeOptions{
 			Tone: uikit.BadgeDanger,
 		}).Key("status-conflict-badge")
 	}

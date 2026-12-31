@@ -49,7 +49,7 @@ func Button[V ui.StringValue](label V, variant ButtonVariant) ui.Element {
 					base = t.Surface
 					hover = t.SurfaceHover
 					pressed = t.SurfacePressed
-					border = t.Border.Alpha(0.85)
+					border = t.Accent.Mix(t.Border, 0.50)
 					fg = t.Accent
 				}
 			default: // ButtonGhost

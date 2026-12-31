@@ -1125,6 +1125,7 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 	}
 	p.DiffLayout = layout
 	p.DiffState.Layout = layout
+	p.bumpData()
 	val := "split"
 	if layout == editor.DiffUnified {
 		val = "unified"
