@@ -27,6 +27,11 @@
 </p>
 
 <p align="center">
+  <a href="https://awesomemygo.dev/apps/jjgo"><img src="https://awesomemygo.dev/badge.svg" alt="Listed on Awesome MyGo"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+</p>
+
+<p align="center">
   <a href="https://zmj159809.github.io/jjgo/" title="jjgo 官网">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/images/zh-light/hero-main.png">
@@ -391,4 +396,8 @@ UI 测试使用 `ui.NewTester`，真实 `jj` 集成测试会自动创建隔离�
   Built with <a href="https://github.com/egoist/mygo">MyGo</a>,
   <a href="https://github.com/oneo-me/onevra">Onevra</a>,
   <a href="https://jj-vcs.github.io/jj/">Jujutsu</a> and Go.
+</p>
+
+<p align="center">
+  基于 <a href="LICENSE">MIT License</a> 开源。
 </p>
