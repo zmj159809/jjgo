@@ -26,6 +26,10 @@
 </p>
 
 <p align="center">
+  <a href="https://awesomemygo.dev/apps/jjgo"><img src="https://awesomemygo.dev/badge.svg" alt="Listed on Awesome MyGo"></a>
+</p>
+
+<p align="center">
   <a href="https://zmj159809.github.io/jjgo/" title="jjgo docs">
     <picture>
       <source media="(prefers-color-scheme: light)" srcset="docs/images/en-light/hero-main.png">
