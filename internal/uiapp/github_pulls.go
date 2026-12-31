@@ -411,7 +411,12 @@ func (a *App) renderGitHubPullDialog() {
 				remoteSelect.Item(remote).Children(func() { uikit.Text(remote.name + " · " + remote.source.Name) })
 			}
 		})
+		firstRemote := true
 		ui.Watch(s.remoteSig.Get, func(rem, _ githubPullRemote) {
+			if firstRemote {
+				firstRemote = false
+				return
+			}
 			s.remote = rem
 			if !s.busy && slices.Contains(remotes, rem) {
 				s.rows, s.page, s.next = nil, 0, false
@@ -475,7 +480,12 @@ func (a *App) renderGitHubPullList(p *ProjectUIState) {
 				filter.Item(state).Children(func() { uikit.Text(tr("pull." + state)) })
 			}
 		})
+		firstFilter := true
 		ui.Watch(s.filterSig.Get, func(f, _ string) {
+			if firstFilter {
+				firstFilter = false
+				return
+			}
 			s.filter = f
 			if !s.busy && f != "" {
 				s.rows, s.page, s.next = nil, 0, false

@@ -11,8 +11,10 @@ import (
 // DialogOptions 配置模态对话框的可访问标签与关闭行为。
 type DialogOptions struct {
 	Label                string
+	LabelFunc            func() string
 	DisableEscapeClose   bool
 	DisableBackdropClose bool
+	TopAnchored          bool
 }
 
 // dialogDragHeights 在 WithDialogWindowDrag* 的同步注册期间按窗口上下文地址记录顶部避让高度获取函数，
@@ -103,15 +105,23 @@ func Dialog(open *ui.Signal[bool], opts DialogOptions, fn func(panel ui.Element)
 						}),
 					).DragWindow()
 				}
+				justify := s.Justify(s.Center)
+				if opts.TopAnchored {
+					justify = s.Justify(s.Start)
+				}
 				backdrop := ui.Column().Style(
 					s.Width(s.Fill),
 					s.Grow(1),
 					s.MinHeight(0),
 					s.Align(s.Center),
-					s.Justify(s.Center),
+					justify,
 					s.Background(s.RGBA(0, 0, 0, 0.42)),
 					s.Dynamic(func() s.Attr {
-						return s.Padding(c.Theme().Space(4))
+						sp := c.Theme().Space(4)
+						if opts.TopAnchored {
+							return s.Padding(108, sp, sp, sp)
+						}
+						return s.Padding(sp)
 					}),
 				).Modal()
 				if !opts.DisableBackdropClose {
@@ -138,7 +148,9 @@ func Dialog(open *ui.Signal[bool], opts DialogOptions, fn func(panel ui.Element)
 					)
 					// 面板本身吞掉指针按下，防止点击面板内静态区域穿透到 backdrop 触发关闭。
 					panel.OnPointer(func(ui.PointerEvent) {})
-					if opts.Label != "" {
+					if opts.LabelFunc != nil {
+						panel.Label(opts.LabelFunc)
+					} else if opts.Label != "" {
 						panel.Label(opts.Label)
 					}
 					if !opts.DisableEscapeClose {

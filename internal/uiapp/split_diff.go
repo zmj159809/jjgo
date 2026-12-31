@@ -959,7 +959,6 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 		return
 	}
 
-	numFontSize := max(float32(10.5), a.currentTheme().MonoFont.Size-1)
 	scrollY := ui.Untrack(ed.ScrollY)
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
 	for i := first; i <= last; i++ {
@@ -982,7 +981,7 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 			Children(func() {
 				uikit.Text(strconv.Itoa(fileNo)).Style(
 					style.Font(func() string { return a.currentTheme().MonoFont.Family }),
-					style.FontSize(numFontSize),
+					style.FontSize(func() float32 { return max(float32(10.5), a.currentTheme().MonoFont.Size-1) }),
 					style.TextColor(style.Palette.TextMuted),
 					style.SingleLine(true),
 				)

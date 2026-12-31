@@ -18,8 +18,8 @@ func TextInput(value *ui.Signal[string], opts ...TextInputOptions) *ui.TextInput
 		opt = opts[0]
 	}
 	c := ui.Current()
+	inp := ui.TextInput(value)
 	if opt.LeadingIcon == nil {
-		inp := ui.TextInput(value)
 		inp.Style(s.Dynamic(func() s.Attr {
 			t := c.Theme()
 			return s.Padding(t.Space(2), t.Space(2.5))
@@ -27,34 +27,17 @@ func TextInput(value *ui.Signal[string], opts ...TextInputOptions) *ui.TextInput
 		return inp
 	}
 
-	var inp *ui.TextInputElement
-	wrap := ui.Row().Style(
-		s.Width(s.Fill),
-		s.Align(s.Center),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(1),
-		s.BorderColor(s.Palette.Border),
-		s.FocusWithin(s.BorderWidth(1.5), s.BorderColor(s.Palette.Focus)),
-		s.Dynamic(func() s.Attr {
-			t := c.Theme()
-			return s.Of(
-				s.Padding(0, t.Space(2)),
-				s.Gap(t.Space(1.5)),
-				s.Radius(t.Radius),
-			)
-		}),
-	)
-	wrap.Children(func() {
-		ui.Icon(opt.LeadingIcon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		inp = ui.TextInputBase(value)
-		inp.Key("input").FocusRing(false).Style(
-			s.Grow(1),
-			s.MinWidth(0),
-			s.Dynamic(func() s.Attr {
-				t := c.Theme()
-				return s.Padding(t.Space(1.25), 0)
-			}),
-		)
+	const iconSize float32 = 14
+	inp.Style(s.Dynamic(func() s.Attr {
+		t := c.Theme()
+		leftPad := t.Space(2) + iconSize + t.Space(1.5)
+		return s.Padding(t.Space(2), t.Space(2.5), t.Space(2), leftPad)
+	}))
+	inp.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		t := p.Theme()
+		ix := r.X + t.Space(2)
+		iy := r.Y + (r.H-iconSize)*0.5
+		p.Icon(opt.LeadingIcon, ui.Rect{X: ix, Y: iy, W: iconSize, H: iconSize}, t.TextMuted)
 	})
 	return inp
 }

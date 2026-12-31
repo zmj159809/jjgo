@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
@@ -169,11 +170,12 @@ type App struct {
 	globalErr       string
 	configLoadError string
 	globalToast     string
+	statusRevSig    *ui.Signal[uint64]
 	pendingToasts   []ui.Toast
 	toastSeqSig     *ui.Signal[uint64]
 
-	logSearchEl     ui.Element
-	compareFilterEl ui.Element
+	logSearchEl     *ui.TextInputElement
+	compareFilterEl *ui.TextInputElement
 
 	cmdPaletteOpen    bool
 	cmdPaletteOpenSig *ui.Signal[bool]
@@ -310,6 +312,7 @@ func NewApp(opts Options) *App {
 		commandLogsSig:        ui.NewSignalFunc([]jj.CommandLogEntry(nil), nil),
 		selectedLogIDSig:      ui.NewSignal[uint64](0),
 		toastSeqSig:           ui.NewSignal[uint64](0),
+		statusRevSig:          ui.NewSignal[uint64](0),
 		cmdPaletteOpenSig:     ui.NewSignal(false),
 		cmdPaletteState:       command.NewState(),
 	}
@@ -574,6 +577,12 @@ func (a *App) View() {
 			}
 			return toastInset
 		},
+		CloseLabelFunc: func() string {
+			if a.localeSig != nil {
+				_ = a.localeSig.Get()
+			}
+			return a.tr.T("dialog.close")
+		},
 	})
 }
 
@@ -764,9 +773,23 @@ func (a *App) installProjectNavShortcuts(p *ProjectUIState) {
 	ui.Shortcut(ui.Cmd, ui.KeyF, func() {
 		switch p.ActiveView {
 		case ViewLog:
-			a.logSearchEl.Focus()
+			if a.logSearchEl != nil {
+				text := ""
+				if p.LogSearchTextSig != nil {
+					text = p.LogSearchTextSig.Peek()
+				}
+				a.logSearchEl.SetTextSelection(0, utf8.RuneCountInString(text))
+				a.logSearchEl.Focus()
+			}
 		case ViewCompare:
-			a.compareFilterEl.Focus()
+			if a.compareFilterEl != nil {
+				text := ""
+				if p.CompareFileFilterSig != nil {
+					text = p.CompareFileFilterSig.Peek()
+				}
+				a.compareFilterEl.SetTextSelection(0, utf8.RuneCountInString(text))
+				a.compareFilterEl.Focus()
+			}
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
@@ -1227,12 +1250,18 @@ func (a *App) saveConfigQuietly() {
 	_ = config.WriteAtomic(a.cfgPath, data)
 }
 
+func (a *App) bumpStatus() {
+	bumpSignal(&a.statusRevSig)
+}
+
 func (a *App) setError(msg string) {
 	if p := a.activeProject(); p != nil {
 		p.StatusErr = msg
+		a.bumpStatus()
 		return
 	}
 	a.globalErr = msg
+	a.bumpStatus()
 }
 
 func (a *App) statusColor(st jj.FileStatus) s.Color {

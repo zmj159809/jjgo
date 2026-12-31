@@ -315,7 +315,7 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 
 	unselectedBg := a.theme.UI.Surface
 	isHighlighted := func(bg style.Color) bool {
-		return colorDist(bg, unselectedBg) > 20 || colorDist(bg, wantSel) <= 20
+		return colorDist(bg, wantSel) <= 20
 	}
 
 	// 初始打开 README.md（index 0 → row 2），首帧高亮必须在 README.md。

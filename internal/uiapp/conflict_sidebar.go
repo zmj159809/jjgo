@@ -538,7 +538,7 @@ func (a *App) renderConflictFileTree(
 		}
 	})
 
-	ui.Tree(tree.roots, func(item string) string { return item }, tree.childrenOf, func(item string, _ ui.TreeRow) {
+	conflictTree := ui.Tree(tree.roots, func(item string) string { return item }, tree.childrenOf, func(item string, _ ui.TreeRow) {
 		if tree.isDir(item) {
 			dc := cache.dirCounts[item]
 			ui.Row().Style(
@@ -578,9 +578,12 @@ func (a *App) renderConflictFileTree(
 		isPendingSave := activeAllDone && !info.resolved && info.fileIndex >= 0 && info.fileIndex == s.selected && !s.fileLoading
 		noEOL := isActive && s.doc != nil && s.doc.hasNoTrailingNewline
 		a.renderConflictSidebarFileRow(info, false, isActive, isPendingSave, noEOL)
-	}).Expanded(openSet).Select(selSig).RowHeight(24).
-		Key("conflict-file-tree").
+	}).Expanded(openSet).Select(selSig).RowHeight(24)
+	conflictTree.Key("conflict-file-tree").
 		Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+	ui.Effect(func() {
+		conflictTree.SelectionColor(a.currentTheme().UI.Selection)
+	})
 }
 
 func (a *App) renderConflictFileFlat(

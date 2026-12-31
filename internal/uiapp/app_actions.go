@@ -590,6 +590,7 @@ func (a *App) execGitInitColocate(dir string) {
 	a.globalLoading = true
 	a.globalBusyMsg = a.tr.T("status.loading")
 	a.globalErr = ""
+	a.bumpStatus()
 	a.goBG(func() {
 		err := jj.GitInitColocate(context.Background(), a.runner, dir)
 		a.postUI(func() {
@@ -600,6 +601,7 @@ func (a *App) execGitInitColocate(dir string) {
 				return
 			}
 			a.globalToast = a.tr.T("toast.colocated")
+			a.bumpStatus()
 			a.activateRepo(dir)
 		})
 	})

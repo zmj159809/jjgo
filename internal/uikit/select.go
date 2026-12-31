@@ -22,6 +22,8 @@ func (m SelectMenu[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 			s.Background(s.Palette.Surface),
 			s.BorderWidth(1),
 			s.BorderColor(s.Palette.Border),
+			s.MaxHeight(260),
+			s.Overflow(s.Clip),
 			s.Shadow(s.BoxShadow{Y: 10, Blur: 28, Color: s.RGBA(0, 0, 0, 0.30)}),
 			s.Dynamic(func() s.Attr {
 				t := c.Theme()
@@ -33,7 +35,12 @@ func (m SelectMenu[T]) Popup(fn func(panel ui.Element), place ...ui.Placement) {
 			}),
 		)
 		if fn != nil {
-			fn(panel)
+			ui.ScrollView().Style(
+				s.Width(s.Fill),
+				s.MaxHeight(244),
+			).Children(func() {
+				fn(panel)
+			})
 		}
 	}, place...)
 }

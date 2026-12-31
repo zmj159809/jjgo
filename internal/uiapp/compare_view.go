@@ -566,10 +566,11 @@ func (a *App) renderCompareFilesPane(p *ProjectUIState) {
 					return s.Of(s.Padding(t.Space(1), t.Space(2)), s.Gap(t.Space(1)))
 				}),
 			).Children(func() {
-				uikit.TextInput(p.CompareFileFilterSig, uikit.TextInputOptions{
+				inp := uikit.TextInput(p.CompareFileFilterSig, uikit.TextInputOptions{
 					LeadingIcon: icons.Search(),
-				}).Key("compare-file-filter-input").
-					Ref(&a.compareFilterEl).
+				})
+				a.compareFilterEl = inp
+				inp.Key("compare-file-filter-input").
 					Placeholder(a.tr.T("compare.filter_placeholder")).
 					Style(s.Width(s.Fill))
 				ui.Row().Style(
@@ -631,7 +632,14 @@ func (a *App) renderCompareFilesPane(p *ProjectUIState) {
 			p.CompareFileFilter = k.filter
 			p.CompareFileStatus = k.status
 			treeData, matchCount := p.filteredCompareFileTree()
-			ui.AfterFrame(func() { openAllTreeDirs(ensureSet(&p.CompareFileTreeOpen), treeData) })
+			needsExpand := true
+			ui.AfterFrame(func() {
+				if !needsExpand {
+					return
+				}
+				needsExpand = false
+				openAllTreeDirs(ensureSet(&p.CompareFileTreeOpen), treeData)
+			})
 			switch {
 			case p.CompareLoading:
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -795,22 +803,38 @@ func (a *App) renderCompareRevCombobox(p *ProjectUIState, wrapKey string, valueS
 
 	uikit.Popover(wrap, openSig, func(panel ui.Element) {
 		panel.Key(pickerKey+"-popover").Style(s.Width(460), s.Height(380), s.Padding(0), s.Gap(0), s.Overflow(s.Clip))
-		ui.DynamicOn(p.DataRevSig.Get, func(_ uint64) {
-			items, lookup := a.buildComparePickerItems(p)
-			command.CommandView(state, items, command.Options{
-				SearchLabel: a.tr.T("compare.picker_search"),
-				Placeholder: a.tr.T("compare.picker_placeholder"),
-				Loading:     p.CompareAllRevsLoading && len(p.CompareAllRevs) == 0,
-				Error:       p.CompareAllRevsErr,
-				LoadingText: a.tr.T("status.loading"),
-				EmptyText:   a.tr.T("compare.picker_empty"),
-				OnActivate: func(id string) {
-					openSig.Set(false)
-					if rev, ok := lookup[id]; ok {
-						onPick(rev)
-					}
-				},
-			})
+		var lookup map[string]string
+		itemsFn := func() []command.Item {
+			if p.DataRevSig != nil {
+				_ = p.DataRevSig.Get()
+			}
+			items, lk := a.buildComparePickerItems(p)
+			lookup = lk
+			return items
+		}
+		command.CommandView(state, itemsFn, command.Options{
+			SearchLabel: a.tr.T("compare.picker_search"),
+			Placeholder: a.tr.T("compare.picker_placeholder"),
+			LoadingFunc: func() bool {
+				if p.DataRevSig != nil {
+					_ = p.DataRevSig.Get()
+				}
+				return p.CompareAllRevsLoading && len(p.CompareAllRevs) == 0
+			},
+			ErrorFunc: func() string {
+				if p.DataRevSig != nil {
+					_ = p.DataRevSig.Get()
+				}
+				return p.CompareAllRevsErr
+			},
+			LoadingText: a.tr.T("status.loading"),
+			EmptyText:   a.tr.T("compare.picker_empty"),
+			OnActivate: func(id string) {
+				openSig.Set(false)
+				if rev, ok := lookup[id]; ok {
+					onPick(rev)
+				}
+			},
 		})
 	})
 }

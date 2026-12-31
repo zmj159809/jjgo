@@ -319,6 +319,16 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 func (a *App) renderWorkspaceFilePrompt(p *ProjectUIState) {
 	c := ui.Current()
 	openSig := ensureSignal(&p.FilePromptOpenSig, p.FilePromptOpen)
+	firstOpen := true
+	ui.Watch(openSig.Get, func(open, _ bool) {
+		if firstOpen {
+			firstOpen = false
+			return
+		}
+		if !open && p.FilePromptOpen {
+			a.resolveWorkspaceFilePrompt(p, "cancel")
+		}
+	})
 	uikit.Dialog(openSig, uikit.DialogOptions{
 		Label: a.tr.T("files.unsaved.title"),
 	}, func(panel ui.Element) {

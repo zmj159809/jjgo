@@ -299,14 +299,19 @@ func (a *App) renderPushDialog() {
 			return
 		}
 
-		// 监听远端与推送范围变更，自动触发干跑预览（挂载首帧不重复触发）。
+		// 监听远端与推送范围变更，自动触发干跑预览（跳过挂载首帧）。
 		type pushTriggerKey struct {
 			remote string
 			scope  string
 		}
+		firstTrigger := true
 		ui.Watch(func() pushTriggerKey {
 			return pushTriggerKey{remote: d.remoteSig.Get(), scope: d.scopeSig.Get()}
 		}, func(_, _ pushTriggerKey) {
+			if firstTrigger {
+				firstTrigger = false
+				return
+			}
 			a.runPushDryRun(p)
 		})
 
@@ -427,7 +432,12 @@ func (a *App) renderPushBookmarksPicker(p *ProjectUIState) {
 			if item.Deleted {
 				label += " (" + a.tr.T("refs.deleted_local") + ")"
 			}
+			firstCheck := true
 			ui.Watch(sig.Get, func(v, _ bool) {
+				if firstCheck {
+					firstCheck = false
+					return
+				}
 				item.Checked = v
 				bumpSignal(&d.itemCheckSig)
 				a.runPushDryRun(p)
@@ -491,7 +501,12 @@ func (a *App) renderPushTagsPicker(p *ProjectUIState) {
 			if item.Deleted {
 				label += " (" + a.tr.T("refs.deleted_local") + ")"
 			}
+			firstCheck := true
 			ui.Watch(sig.Get, func(v, _ bool) {
+				if firstCheck {
+					firstCheck = false
+					return
+				}
 				item.Checked = v
 				bumpSignal(&d.itemCheckSig)
 				a.runPushDryRun(p)

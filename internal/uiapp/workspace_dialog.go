@@ -11,7 +11,6 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
-	"jjgo/internal/uiapp/oslaunch"
 	"jjgo/internal/uikit"
 )
 
@@ -642,13 +641,11 @@ func (a *App) renderWorkspaceForgetNoticeDialog() {
 				s.Justify(s.End),
 				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
 			).Children(func() {
-				uikit.Button(a.tr.T("refs.workspace_reveal"), uikit.ButtonOutline).
+				uikit.Button(a.tr.T("dialog.workspace.forget_notice_open_dir"), uikit.ButtonOutline).
 					Key("ws-forget-reveal").
 					Disabled(root == "").
 					OnClick(func() {
-						if err := a.execLaunchPath(root, true, false); err != nil {
-							a.pushToast(uikit.ToastError, err.Error())
-						}
+						a.launchWorkspaceReveal(nil, root)
 					})
 				uikit.Button(a.tr.T("dialog.workspace.forget_notice_ok"), uikit.ButtonPrimary).
 					Key("ws-forget-close").
@@ -668,7 +665,5 @@ func (a *App) launchWorkspaceReveal(p *ProjectUIState, root string) {
 			p.StatusErr = err.Error()
 		}
 		a.pushToast(uikit.ToastError, err.Error())
-		return
 	}
-	_ = oslaunch.LaunchWorkspacePath
 }

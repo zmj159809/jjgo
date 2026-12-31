@@ -3,6 +3,7 @@ package command
 import (
 	"cmp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -120,10 +121,11 @@ type scoredItem struct {
 }
 
 type displayRow struct {
-	isHeader bool
-	group    string
-	itemIdx  int
-	item     Item
+	isHeader  bool
+	group     string
+	headerSeq int
+	itemIdx   int
+	item      Item
 }
 
 type listViewKind uint8
@@ -161,15 +163,8 @@ func CommandDialog[V ui.ListValue[Item]](open *ui.Signal[bool], state *State, it
 	}
 	c := ui.Current()
 	readItems := itemsReader(items)
-	ui.DialogBase(open, func(backdrop, panel ui.Element) {
-		backdrop.Style(
-			s.Justify(s.Start),
-			s.Background(s.RGBA(0, 0, 0, 0.42)),
-			s.Dynamic(func() s.Attr {
-				sp := c.Theme().Space(4)
-				return s.Padding(108, sp, sp, sp)
-			}),
-		)
+	dialogOpts.TopAnchored = true
+	uikit.Dialog(open, dialogOpts, func(panel ui.Element) {
 		panel.Style(
 			s.Width(620),
 			s.Height(460),
@@ -191,9 +186,6 @@ func CommandDialog[V ui.ListValue[Item]](open *ui.Signal[bool], state *State, it
 				return s.BorderColor(outerBorder)
 			}),
 		)
-		if dialogOpts.Label != "" {
-			panel.Label(dialogOpts.Label)
-		}
 		commandView(state, readItems, opts)
 	})
 }
@@ -225,10 +217,24 @@ func commandView(state *State, readItems func() []Item, opts Options) {
 	lastQuery := querySig.Peek()
 	keyboardScroll := false
 
-	ui.Watch(func() int {
-		_ = querySig.Get()
-		return len(matched.Get())
-	}, func(_, _ int) {
+	type watchKey struct {
+		query string
+		sig   string
+	}
+	ui.Watch(func() watchKey {
+		q := querySig.Get()
+		cur := matched.Get()
+		var b strings.Builder
+		b.Grow(len(cur) * 8)
+		for _, it := range cur {
+			b.WriteString(it.ID)
+			if it.Disabled {
+				b.WriteByte('!')
+			}
+			b.WriteByte('\x00')
+		}
+		return watchKey{query: q, sig: b.String()}
+	}, func(_, _ watchKey) {
 		q := querySig.Peek()
 		curItems := matched.Peek()
 		if q != lastQuery {
@@ -292,6 +298,9 @@ func commandView(state *State, readItems func() []Item, opts Options) {
 			inp = ui.TextInputBase(querySig).
 				Placeholder(opts.Placeholder).
 				OnSubmit(func() {
+					if opts.currentLoading() || opts.currentError() != "" {
+						return
+					}
 					curItems := matched.Peek()
 					idx := selected.Peek()
 					if idx >= 0 && idx < len(curItems) && !curItems[idx].Disabled {
@@ -373,7 +382,7 @@ func commandView(state *State, readItems func() []Item, opts Options) {
 					).Children(func() {
 						ui.For(displayRows, func(r displayRow) string {
 							if r.isHeader {
-								return "cmd-grp-" + r.group
+								return "cmd-grp-" + r.group + "#" + strconv.Itoa(r.headerSeq)
 							}
 							return "cmd-item-" + r.item.ID
 						}, func(r displayRow) {
@@ -491,9 +500,12 @@ func commandView(state *State, readItems func() []Item, opts Options) {
 func buildDisplayRows(items []Item) []displayRow {
 	rows := make([]displayRow, 0, len(items)+8)
 	lastGroup := ""
+	headerCounts := make(map[string]int, 8)
 	for i, it := range items {
 		if it.Group != "" && it.Group != lastGroup {
-			rows = append(rows, displayRow{isHeader: true, group: it.Group})
+			seq := headerCounts[it.Group]
+			headerCounts[it.Group] = seq + 1
+			rows = append(rows, displayRow{isHeader: true, group: it.Group, headerSeq: seq})
 			lastGroup = it.Group
 		}
 		rows = append(rows, displayRow{itemIdx: i, item: it})
@@ -521,9 +533,18 @@ func filterAndRank(items []Item, query string) []Item {
 		}
 		return cmp.Compare(a.index, b.index)
 	})
-	out := make([]Item, len(scored))
-	for i, s := range scored {
-		out[i] = s.item
+	groupOrder := make([]string, 0, 8)
+	byGroup := make(map[string][]Item, 8)
+	for _, sc := range scored {
+		g := sc.item.Group
+		if _, ok := byGroup[g]; !ok {
+			groupOrder = append(groupOrder, g)
+		}
+		byGroup[g] = append(byGroup[g], sc.item)
+	}
+	out := make([]Item, 0, len(scored))
+	for _, g := range groupOrder {
+		out = append(out, byGroup[g]...)
 	}
 	return out
 }

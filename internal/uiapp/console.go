@@ -34,16 +34,21 @@ func (a *App) renderStatusBar() {
 			}),
 		).Children(func() {
 			type statusBarKey struct {
-				id  string
-				rev uint64
+				id        string
+				rev       uint64
+				statusRev uint64
+				loading   bool
 			}
 			statusKey := func() statusBarKey {
 				id := a.activeProjectIDSig.Get()
+				statusRev := ensureSignal(&a.statusRevSig, 0).Get()
 				var rev uint64
+				var loading bool
 				if p := a.projects[id]; p != nil {
 					rev = ensureSignal(&p.DataRevSig, 0).Get()
+					loading = ensureSignal(&p.LoadingSig, p.Loading).Get()
 				}
-				return statusBarKey{id: id, rev: rev}
+				return statusBarKey{id: id, rev: rev, statusRev: statusRev, loading: loading}
 			}
 			// 1. 渲染左侧项目路径与状态徽章（工作区、@、冲突与未审核数）。
 			ui.DynamicOn(statusKey, func(k statusBarKey) {

@@ -166,16 +166,16 @@ func paintInWindowGlassWallpaper() {
 func inWindowWallpaperBase(dark bool) ui.LinearGradient {
 	if dark {
 		return ui.LinearGradient{Angle: 135, Stops: []ui.GradientStop{
-			{Color: s.RGBA(23, 28, 38, 255), At: 0},
-			{Color: s.RGBA(31, 26, 38, 255), At: 0.5},
-			{Color: s.RGBA(36, 28, 24, 255), At: 1},
+			{Color: s.RGBA(23, 28, 38, 1), At: 0},
+			{Color: s.RGBA(31, 26, 38, 1), At: 0.5},
+			{Color: s.RGBA(36, 28, 24, 1), At: 1},
 		}}
 	}
 	return ui.LinearGradient{Angle: 135, Stops: []ui.GradientStop{
-		{Color: s.RGBA(220, 233, 251, 255), At: 0},
-		{Color: s.RGBA(238, 227, 247, 255), At: 0.45},
-		{Color: s.RGBA(251, 233, 221, 255), At: 0.8},
-		{Color: s.RGBA(228, 242, 236, 255), At: 1},
+		{Color: s.RGBA(220, 233, 251, 1), At: 0},
+		{Color: s.RGBA(238, 227, 247, 1), At: 0.45},
+		{Color: s.RGBA(251, 233, 221, 1), At: 0.8},
+		{Color: s.RGBA(228, 242, 236, 1), At: 1},
 	}}
 }
 
@@ -184,30 +184,30 @@ func inWindowWallpaperGlows(dark bool) []ui.RadialGradient {
 	if dark {
 		return []ui.RadialGradient{
 			{Center: ui.Point{X: 0.12, Y: 0.08}, Radius: 640, Oklab: true, Stops: []ui.GradientStop{
-				{Color: s.RGBA(42, 76, 116, 180), At: 0},
+				{Color: s.RGBA(42, 76, 116, 180.0/255.0), At: 0},
 				{Color: s.RGBA(42, 76, 116, 0), At: 1},
 			}},
 			{Center: ui.Point{X: 0.92, Y: 0.12}, Radius: 560, Oklab: true, Stops: []ui.GradientStop{
-				{Color: s.RGBA(82, 54, 106, 170), At: 0},
+				{Color: s.RGBA(82, 54, 106, 170.0/255.0), At: 0},
 				{Color: s.RGBA(82, 54, 106, 0), At: 1},
 			}},
 			{Center: ui.Point{X: 0.85, Y: 0.92}, Radius: 680, Oklab: true, Stops: []ui.GradientStop{
-				{Color: s.RGBA(107, 67, 38, 150), At: 0},
+				{Color: s.RGBA(107, 67, 38, 150.0/255.0), At: 0},
 				{Color: s.RGBA(107, 67, 38, 0), At: 1},
 			}},
 		}
 	}
 	return []ui.RadialGradient{
 		{Center: ui.Point{X: 0.12, Y: 0.08}, Radius: 640, Oklab: true, Stops: []ui.GradientStop{
-			{Color: s.RGBA(191, 216, 250, 215), At: 0},
+			{Color: s.RGBA(191, 216, 250, 215.0/255.0), At: 0},
 			{Color: s.RGBA(191, 216, 250, 0), At: 1},
 		}},
 		{Center: ui.Point{X: 0.92, Y: 0.12}, Radius: 560, Oklab: true, Stops: []ui.GradientStop{
-			{Color: s.RGBA(232, 199, 240, 180), At: 0},
+			{Color: s.RGBA(232, 199, 240, 180.0/255.0), At: 0},
 			{Color: s.RGBA(232, 199, 240, 0), At: 1},
 		}},
 		{Center: ui.Point{X: 0.85, Y: 0.92}, Radius: 680, Oklab: true, Stops: []ui.GradientStop{
-			{Color: s.RGBA(248, 210, 180, 200), At: 0},
+			{Color: s.RGBA(248, 210, 180, 200.0/255.0), At: 0},
 			{Color: s.RGBA(248, 210, 180, 0), At: 1},
 		}},
 	}

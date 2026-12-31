@@ -171,7 +171,10 @@ func (a *App) renderDangerConfirmDialog() {
 	ui.Watch(dontAskSig.Get, func(v, _ bool) { a.confirmDlg.DontAskChecked = v })
 
 	uikit.Dialog(openSig, uikit.DialogOptions{
-		Label: a.confirmDlg.Title,
+		LabelFunc: func() string {
+			_ = revSig.Get()
+			return a.confirmDlg.Title
+		},
 	}, func(panel ui.Element) {
 		panel.Key("danger-confirm-dialog")
 		ui.DynamicOn(revSig.Get, func(_ uint64) {

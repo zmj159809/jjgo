@@ -294,7 +294,7 @@ func (a *App) renderDiffPopoutOverlay() {
 				// 2. 渲染 Diff 预览内容区。
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
 					ui.DynamicOn(func() diffPopoutContentKey {
-						p := a.activeProject()
+						p := a.activeProjectReactive()
 						if p == nil {
 							return diffPopoutContentKey{}
 						}
@@ -317,7 +317,7 @@ func (a *App) renderDiffPopoutOverlay() {
 							dataRev:      rev,
 						}
 					}, func(k diffPopoutContentKey) {
-						p := a.activeProject()
+						p := a.projects[k.projectID]
 						if p == nil || !k.ok {
 							ui.Column().Key("diff-popout-empty").Style(
 								s.Width(s.Fill),
@@ -380,7 +380,7 @@ func (a *App) renderDiffPopoutTitleBar(topMin float32) {
 	titleBar.Children(func() {
 		uikit.Icon(icons.PictureInPicture2()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 		ui.DynamicOn(func() string {
-			p := a.activeProject()
+			p := a.activeProjectReactive()
 			if p != nil && p.DataRevSig != nil {
 				_ = p.DataRevSig.Get()
 			}

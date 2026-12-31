@@ -27,9 +27,10 @@ func (p ToastPlacement) Top() bool {
 // ToastOptions 配置 Toast 视口的停靠位置与边缘避让距离（DIP）。
 // 当 InsetFunc 非空时优先按响应式函数计算避让距离，否则使用静态 Inset。
 type ToastOptions struct {
-	Placement ToastPlacement
-	Inset     float32
-	InsetFunc func() float32
+	Placement      ToastPlacement
+	Inset          float32
+	InsetFunc      func() float32
+	CloseLabelFunc func() string
 }
 
 func (o ToastOptions) inset() float32 {
@@ -43,7 +44,7 @@ func (o ToastOptions) inset() float32 {
 func Toasts(opts ToastOptions) {
 	c := ui.Current()
 	ui.ToastViewportBase(func(viewport ui.Element) {
-		viewport.Style(
+		viewport.PassThrough(true).Style(
 			s.Position(s.Absolute),
 			s.Align(s.End),
 			s.Dynamic(func() s.Attr {
@@ -116,7 +117,15 @@ func Toasts(opts ToastOptions) {
 				ui.Text(ts.Action).Style(s.FontSize(12), s.SingleLine(true))
 			})
 		}
-		ts.CloseButton().Label("Close").Style(
+		closeLabel := func() string {
+			if opts.CloseLabelFunc != nil {
+				if lbl := opts.CloseLabelFunc(); lbl != "" {
+					return lbl
+				}
+			}
+			return "Close"
+		}
+		ts.CloseButton().Label(closeLabel).Style(
 			s.Width(20),
 			s.Height(20),
 			s.Align(s.Center),

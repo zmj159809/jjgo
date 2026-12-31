@@ -600,6 +600,7 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	} else {
 		a.globalToast = msg
 	}
+	a.bumpStatus()
 	a.pushToast(uikit.ToastSuccess, msg)
 }
 

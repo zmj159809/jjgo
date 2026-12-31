@@ -377,12 +377,12 @@ func (a *App) renderLogSearchRow(p *ProjectUIState, apply func()) {
 		s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
 	).Children(func() {
 		ui.Column().Key("revset-search-wrap").Style(s.Grow(1), s.MinWidth(0)).Children(func() {
-			uikit.TextInput(p.LogSearchTextSig, uikit.TextInputOptions{
+			inp := uikit.TextInput(p.LogSearchTextSig, uikit.TextInputOptions{
 				LeadingIcon: icons.Search(),
-			}).
-				Placeholder(a.tr.T("log.search_placeholder")).
+			})
+			a.logSearchEl = inp
+			inp.Placeholder(a.tr.T("log.search_placeholder")).
 				OnSubmit(apply).
-				Ref(&a.logSearchEl).
 				Style(s.Width(s.Fill))
 		})
 		toggle := func(key, label string, sig *ui.Signal[bool]) {

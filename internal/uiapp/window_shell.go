@@ -237,6 +237,11 @@ func (sh *WindowShell) View() {
 	})
 
 	toasts := sh.options.Toasts
+	if toasts.CloseLabelFunc == nil {
+		toasts.CloseLabelFunc = func() string {
+			return sh.captionLabel("window.close", "Close")
+		}
+	}
 	if toasts.Placement.Top() {
 		baseInset := toasts.Inset
 		insetFn := sh.options.ToastInset
@@ -260,7 +265,7 @@ func (sh *WindowShell) captionLabel(key, fallback string) string {
 	return fallback
 }
 
-func windowCaptionButton(key string, icon *ui.SVG, name string) ui.Element {
+func windowCaptionButton(key string, icon *ui.SVG, name func() string) ui.Element {
 	c := ui.Current()
 	return uikit.Button("", uikit.ButtonGhost).Key(key).Label(name).Style(
 		s.Dynamic(func() s.Attr {
@@ -277,19 +282,26 @@ func windowCaptionButton(key string, icon *ui.SVG, name string) ui.Element {
 
 func (sh *WindowShell) captionButtons() {
 	w := sh.host
+	c := ui.Current()
+	labelFn := func(key, fallback string) func() string {
+		return func() string {
+			_ = c.Locale()
+			return sh.captionLabel(key, fallback)
+		}
+	}
 	ui.Row().Key("window-controls").Style(s.NoShrink(true), s.Gap(4)).Children(func() {
-		windowCaptionButton("window-minimize", icons.Minus(), sh.captionLabel("window.minimize", "Minimize")).
+		windowCaptionButton("window-minimize", icons.Minus(), labelFn("window.minimize", "Minimize")).
 			OnClick(func() {
 				if w != nil {
 					w.Minimize()
 				}
 			})
 		ui.DynamicOn(sh.maximized.Get, func(maxed bool) {
-			icon, name := icons.Square(), sh.captionLabel("window.maximize", "Maximize")
+			icon, key, fallback := icons.Square(), "window.maximize", "Maximize"
 			if maxed {
-				icon, name = icons.Copy(), sh.captionLabel("window.restore", "Restore")
+				icon, key, fallback = icons.Copy(), "window.restore", "Restore"
 			}
-			windowCaptionButton("window-maximize", icon, name).MaximizeButton().
+			windowCaptionButton("window-maximize", icon, labelFn(key, fallback)).MaximizeButton().
 				OnClick(func() {
 					if w != nil {
 						w.ToggleMaximize()
@@ -297,7 +309,7 @@ func (sh *WindowShell) captionButtons() {
 					}
 				})
 		})
-		windowCaptionButton("window-close", icons.X(), sh.captionLabel("window.close", "Close")).
+		windowCaptionButton("window-close", icons.X(), labelFn("window.close", "Close")).
 			OnClick(func() {
 				if w != nil {
 					w.Close()

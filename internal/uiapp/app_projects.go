@@ -101,6 +101,7 @@ func (a *App) openDirectoryInternal(dir string, restoring bool) {
 		a.globalErr = ""
 		a.globalToast = ""
 	}
+	a.bumpStatus()
 
 	a.goBG(func() {
 		kind, root, err := jj.DetectRepo(context.Background(), a.runner, clean)
@@ -111,6 +112,7 @@ func (a *App) openDirectoryInternal(dir string, restoring bool) {
 			if a.pendingOpens == 0 {
 				a.globalLoading = false
 				a.globalBusyMsg = ""
+				a.bumpStatus()
 			}
 			if err != nil {
 				if !restoring {
@@ -335,6 +337,7 @@ func (a *App) initRepoInDirectory() {
 			a.globalLoading = true
 			a.globalBusyMsg = a.tr.T("status.loading")
 			a.globalErr = ""
+			a.bumpStatus()
 			a.goBG(func() {
 				err := jj.InitGitRepo(context.Background(), a.runner, clean)
 				a.postUI(func() {
@@ -346,6 +349,7 @@ func (a *App) initRepoInDirectory() {
 					}
 					msg := a.tr.T("toast.repo_initialized")
 					a.globalToast = msg
+					a.bumpStatus()
 					a.pushToast(uikit.ToastSuccess, msg)
 					a.activateRepo(clean)
 				})
