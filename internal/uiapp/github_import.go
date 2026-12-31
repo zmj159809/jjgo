@@ -3,6 +3,7 @@ package uiapp
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,12 +21,14 @@ type githubBackend interface {
 	Clone(context.Context, string, string, gh.Auth, func(string)) (string, error)
 }
 type githubImportState struct {
-	open, busy, next, canRemember                   bool
+	open, busy, next, canRemember, patStateLoaded   bool
+	patState                                        secretCredentialState
 	source, parent, query, listedQuery, pat, notice string
 	rows                                            []gh.Repo
 	page                                            int
 	generation                                      uint64
 	cancel                                          context.CancelFunc
+	probeCancel                                     context.CancelFunc
 	backend                                         githubBackend // 测试可注入完全离线的实现
 	openSig                                         *ui.Signal[bool]
 	sourceSig                                       *ui.Signal[string]
@@ -79,27 +82,47 @@ func (a *App) invalidateGitHubAuth() {
 	bumpSignal(&s.revSig)
 }
 
+func (a *App) refreshGitHubImportSecretState() {
+	s := &a.importUI
+	if !s.open {
+		return
+	}
+	if s.probeCancel != nil {
+		s.probeCancel()
+	}
+	probeCtx, probeCancel := context.WithCancel(context.Background())
+	s.probeCancel = probeCancel
+	gen := s.generation
+	store := a.configStore()
+	cfgSnap := a.cfg.Clone()
+	a.goBG(func() {
+		defer probeCancel()
+		st := probeGitHubSecretState(probeCtx, store, cfgSnap)
+		if probeCtx.Err() != nil {
+			return
+		}
+		can := st.StoreStatus != secret.StatusUnavailable && st.StoreStatus != secret.StatusUnknown
+		a.postUI(func() {
+			if a.importUI.open && a.importUI.generation == gen {
+				a.importUI.canRemember = can
+				a.importUI.patState = st
+				a.importUI.patStateLoaded = true
+				bumpSignal(&a.importUI.revSig)
+			}
+		})
+	})
+}
+
 func (a *App) openGitHubImportDialog() {
 	a.ensureGitHubImportSignals()
 	s := &a.importUI
 	s.open = true
 	s.canRemember = gh.CanRemember
-	gen := s.generation
+	s.patState = secretCredentialState{}
+	s.patStateLoaded = false
 	s.revSig.Set(s.revSig.Peek() + 1)
 	s.openSig.Set(true)
-	store := a.configStore()
-	a.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		avail := store.Available(ctx, secret.InteractionNone)
-		can := avail.Status != secret.StatusUnavailable
-		a.postUI(func() {
-			if a.importUI.open && a.importUI.generation == gen && a.importUI.canRemember != can {
-				a.importUI.canRemember = can
-				bumpSignal(&a.importUI.revSig)
-			}
-		})
-	})
+	a.refreshGitHubImportSecretState()
 }
 
 func (a *App) cancelGitHubImport() {
@@ -107,6 +130,9 @@ func (a *App) cancelGitHubImport() {
 	s := &a.importUI
 	if s.cancel != nil {
 		s.cancel()
+	}
+	if s.probeCancel != nil {
+		s.probeCancel()
 	}
 	openSig, sourceSig, parentSig, querySig, patSig, revSig := s.openSig, s.sourceSig, s.parentSig, s.querySig, s.patSig, s.revSig
 	*s = githubImportState{
@@ -301,6 +327,7 @@ func (a *App) saveGitHubPAT(forget bool) {
 			}
 			a.cfg.EncryptedGitHubPAT = newCfg.EncryptedGitHubPAT
 			a.cfg.GitHubPATRef = newCfg.GitHubPATRef.Clone()
+			a.cfg.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
 			a.cfg.Revision = newRev
 			a.invalidateGitHubAuth()
 			a.settingsDlg.GHLogin = ""
@@ -312,11 +339,41 @@ func (a *App) saveGitHubPAT(forget bool) {
 			s.patSig.Set("")
 			if cleanupPending && cleanupErr != nil {
 				s.notice = cleanupErr.Error()
+			} else if cleanupPending {
+				s.notice = a.tr.T("secret.status.cleanup_pending")
 			} else {
 				s.notice = a.tr.T("gh.updated")
 			}
+			a.refreshGitHubImportSecretState()
 			bumpSignal(&s.revSig)
 		})
+	})
+}
+
+func (a *App) retryGitHubImportPATCleanup() {
+	a.ensureGitHubImportSignals()
+	s := &a.importUI
+	if s.busy {
+		return
+	}
+	_, gen := a.importJob()
+	a.retryPendingCleanupFor(secret.PurposeGitHubPAT, config.SecretGitHubTarget, func(deleted, remaining int, newCfg config.Config, newRev uint64, err error) {
+		if !a.finishImport(gen, err) {
+			return
+		}
+		if deleted > 0 && newRev > 0 {
+			a.cfg.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
+			a.cfg.Revision = newRev
+		}
+		if err != nil {
+			s.notice = err.Error()
+		} else if remaining > 0 {
+			s.notice = a.tr.T("secret.status.cleanup_pending")
+		} else {
+			s.notice = a.tr.T("secret.status.cleanup_done")
+		}
+		a.refreshGitHubImportSecretState()
+		bumpSignal(&s.revSig)
 	})
 }
 
@@ -344,9 +401,43 @@ func (a *App) renderGitHubImportDialog() {
 			button("choose", t("gh.choose"), busy, a.pickImportDirectory)
 		})
 		ui.TextInput(s.patSig).Placeholder(t("gh.pat")).Password(true).ReadOnly(busy).Key("gh-pat").Label(t("gh.pat")).Style(style.Width(style.Fill))
+		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+			if !s.patStateLoaded {
+				return
+			}
+			st := s.patState
+			ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Wrap(true), style.Gap(6)).Children(func() {
+					uikit.Text(t("settings.int.pat_store_label")).Style(style.FontSize(12), style.TextColor(style.Palette.TextMuted))
+					uikit.Badge(st.label(a.tr), uikit.BadgeOptions{
+						Tone: secretStateBadgeTone(st.Status),
+						Icon: secretStateIcon(st.Status),
+					})
+					if st.PendingCleanupCount > 0 {
+						button("retry-cleanup", t("settings.int.pat_retry_cleanup"), busy, a.retryGitHubImportPATCleanup)
+					}
+				})
+				if detail := githubPATStateDetail(a.tr, st); detail != "" {
+					clr := style.Palette.TextMuted
+					if st.Status == secretCredUnavailable || st.Corrupted {
+						clr = style.Palette.Danger
+					} else if st.Status == secretCredNeedsUnlock || st.Status == secretCredPendingCleanup {
+						clr = style.Palette.Warning
+					}
+					uikit.Text(detail).Style(style.FontSize(11), style.TextColor(clr), style.Width(style.Fill))
+				}
+				if st.OtherPlatform {
+					uikit.Text(t("settings.int.pat_replace_other_platform")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Width(style.Fill))
+				}
+			})
+		})
 		ui.Show(func() bool { _ = s.revSig.Get(); return s.canRemember }, func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				button("save", t("gh.save"), func() bool { return busy() || s.patSig.Get() == "" }, func() { a.saveGitHubPAT(false) })
+				saveLabel := t("gh.save")
+				if s.patStateLoaded && s.patState.Backend != "" {
+					saveLabel = a.tr.Tf("settings.int.pat_remember_backend", secretBackendLabel(a.tr, s.patState.Backend))
+				}
+				button("save", saveLabel, func() bool { return busy() || s.patSig.Get() == "" }, func() { a.saveGitHubPAT(false) })
 				button("forget", t("gh.forget"), func() bool {
 					return busy() || (a.cfg.EncryptedGitHubPAT == "" && a.cfg.GitHubPATRef == nil)
 				}, func() { a.saveGitHubPAT(true) })

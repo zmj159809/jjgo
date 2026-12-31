@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"context"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -198,10 +199,21 @@ type App struct {
 	secretStore       secret.Store
 	cfgUnknown        bool
 	cfgUnknownErr     string
-	aiConfigVersion   uint64
-	secretWorkersWG   sync.WaitGroup
+	aiConfigVersion    uint64
+	secretWorkersWG    sync.WaitGroup
 	cfgPostCommitHook  func(config.CommitKind, config.PublishResult) config.PublishResult
 	settingsDiagCancel context.CancelFunc
+
+	aiSession            aiSessionCredential
+	aiPreview            aiPreviewState
+	describeAIDraft      aiDraftState
+	describeDlgSeq       uint64
+	describeDlgInstID    uint64
+	describeDlgProjectID string
+	describeDlgCommitID  string
+	describeDlgChangeID  string
+	describeDescVer      uint64
+	aiHTTPClient         *http.Client
 
 	confirmDlg        ConfirmDialogState
 	describeDlg       DescribeDialogState
@@ -506,8 +518,10 @@ func (a *App) Close() {
 	a.cancelGitHubImport()
 	a.cancelGitHubPullDialog()
 	a.closeHistoryDialog()
+	a.cancelAllAI()
 	a.cancelPushDryRun()
 	for _, p := range a.projects {
+		p.releaseWCAIDrafts()
 		p.resetDiffAnnotations()
 		p.cancelJobs()
 	}
@@ -955,6 +969,89 @@ func (a *App) startUpdateMirrorProbe() {
 	})
 }
 
+func (a *App) cancelAllAI() {
+	a.describeAIDraft.cancelActive()
+	a.describeAIDraft.clearDraft()
+	a.describeAIDraft.clearError()
+	a.describeDlgInstID = 0
+	a.describeDlgProjectID = ""
+	a.describeDlgCommitID = ""
+	a.describeDlgChangeID = ""
+	a.describeDescVer = 0
+	a.aiPreview.clear()
+	a.aiSession.clear()
+	for _, p := range a.projects {
+		p.releaseWCAIDrafts()
+	}
+}
+
+func (a *App) beginDescribeDialogInstance(projectID, commitID, changeID string) uint64 {
+	a.describeAIDraft.cancelActive()
+	a.describeAIDraft.clearDraft()
+	a.describeAIDraft.clearError()
+	if a.aiPreview.Open && a.aiPreview.TargetKind == aiTargetDescribeDialog {
+		a.aiPreview.clear()
+	}
+	a.describeDlgSeq++
+	a.describeDlgInstID = a.describeDlgSeq
+	a.describeDlgProjectID = projectID
+	a.describeDlgCommitID = commitID
+	a.describeDlgChangeID = changeID
+	a.describeDescVer = 0
+	return a.describeDlgInstID
+}
+
+func (a *App) clearDescribeDialogAI() {
+	a.describeAIDraft.cancelActive()
+	a.describeAIDraft.clearDraft()
+	a.describeAIDraft.clearError()
+	if a.aiPreview.Open && a.aiPreview.TargetKind == aiTargetDescribeDialog {
+		a.aiPreview.clear()
+	}
+	a.describeDlgInstID = 0
+	a.describeDlgProjectID = ""
+	a.describeDlgCommitID = ""
+	a.describeDlgChangeID = ""
+	a.describeDescVer = 0
+}
+
+func (a *App) markDescribeTextEdited() {
+	a.describeDescVer++
+}
+
+func (a *App) setAISessionKey(protocol, rawURL, apiKey string) error {
+	return a.aiSession.set(protocol, rawURL, apiKey)
+}
+
+func (a *App) clearAISessionKey() {
+	a.aiSession.clear()
+}
+
+func (a *App) hasAISessionKeyFor(protocol, rawURL string) bool {
+	_, err := a.aiSession.match(protocol, rawURL)
+	return err == nil
+}
+
+func (a *App) onAIConfigChanged() {
+	ver := a.currentAIConfigVersion()
+	if a.aiSession.APIKey != "" {
+		if _, err := a.aiSession.match(a.cfg.AI.Protocol, a.cfg.AI.BaseURL); err != nil {
+			a.aiSession.clear()
+		}
+	}
+	if a.describeAIDraft.isBusy() && a.describeAIDraft.ConfigVersion != ver {
+		a.describeAIDraft.cancelActive()
+	}
+	for _, p := range a.projects {
+		if p.WCAIDraft.isBusy() && p.WCAIDraft.ConfigVersion != ver {
+			p.WCAIDraft.cancelActive()
+		}
+	}
+	if a.aiPreview.Open && a.aiPreview.ConfigVersion != ver {
+		a.aiPreview.markStale("config_changed")
+	}
+}
+
 func (a *App) cancelPushDryRun() {
 	if a.pushDryRunCancel != nil {
 		a.pushDryRunCancel()
@@ -991,7 +1088,11 @@ func (a *App) closeProjectDialogs(id string) {
 		return
 	}
 	if p := a.projects[id]; p != nil {
+		p.releaseWCAIDrafts()
 		a.closeHistoryForProject(p)
+	}
+	if a.aiPreview.Open && a.aiPreview.ProjectID == id {
+		a.aiPreview.clear()
 	}
 	if a.pullDlg.projectID == id {
 		a.cancelGitHubPullDialog()
@@ -1003,7 +1104,8 @@ func (a *App) closeProjectDialogs(id string) {
 	if a.confirmDlg.ProjectID == id {
 		a.closeConfirmDialog()
 	}
-	if a.describeDlg.ProjectID == id {
+	if a.describeDlg.ProjectID == id || a.describeDlgProjectID == id {
+		a.clearDescribeDialogAI()
 		a.closeDescribeDialog()
 	}
 	if a.bookmarkDlg.ProjectID == id {

@@ -316,6 +316,7 @@ func (a *App) setWCFileChecked(p *ProjectUIState, path string, checked bool) {
 	*ptr = checked
 	if checked || changed {
 		a.recomputeWCSelectionAfterUserChange(p, checked)
+		a.onWCSelectionChanged(p)
 	}
 	p.bumpData()
 }
@@ -339,6 +340,7 @@ func (a *App) setWCDirChecked(p *ProjectUIState, dir string, checked bool) {
 	p.setWCDirChecked(dir, checked)
 	if (checked && len(files) > 0) || changed {
 		a.recomputeWCSelectionAfterUserChange(p, checked && len(files) > 0)
+		a.onWCSelectionChanged(p)
 	}
 	p.bumpData()
 }
@@ -361,8 +363,10 @@ func (a *App) setAllWCChecked(p *ProjectUIState, checked bool) {
 	p.setAllWCChecked(checked)
 	if checked && len(p.WCFiles) > 0 {
 		a.recomputeWCSelectionAfterUserChange(p, true)
+		a.onWCSelectionChanged(p)
 	} else if !checked && changed {
 		a.recomputeWCSelectionAfterUserChange(p, false)
+		a.onWCSelectionChanged(p)
 	}
 	p.bumpData()
 }
@@ -419,6 +423,7 @@ func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) 
 			a.clearWCUnverified(p, change.Path)
 			if hadSelection {
 				a.recomputeWCSelectionAfterUserChange(p, false)
+				a.onWCSelectionChanged(p)
 			}
 		}
 		p.bumpData()
@@ -437,6 +442,7 @@ func (a *App) rememberPartialChange(p *ProjectUIState, change jj.PartialChange) 
 		}
 		a.clearWCUnverified(p, change.Path)
 		a.recomputeWCSelectionAfterUserChange(p, true)
+		a.onWCSelectionChanged(p)
 	}
 	p.bumpData()
 }
@@ -937,11 +943,13 @@ func (a *App) toggleSplitDiffLine(p *ProjectUIState, rev, path string, hunkIdx, 
 		a.clearWCUnverified(p, path)
 		*p.wcCheckPtr(path) = false
 		a.recomputeWCSelectionAfterUserChange(p, false)
+		a.onWCSelectionChanged(p)
 	case total > 0 && sel == total:
 		a.deletePartialSelection(p.ID, path)
 		a.clearWCUnverified(p, path)
 		*p.wcCheckPtr(path) = true
 		a.recomputeWCSelectionAfterUserChange(p, true)
+		a.onWCSelectionChanged(p)
 	default:
 		*p.wcCheckPtr(path) = false
 		a.rememberPartialChange(p, ch)
@@ -1101,6 +1109,7 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 		a.removeOptimisticCleanWCFile(p, path)
 		if hadActive {
 			a.invalidateWCSelection(p)
+			a.onWCSelectionChanged(p)
 		}
 	} else {
 		if saved, ok := a.wcPartialChange(p, path); ok {
@@ -1112,11 +1121,13 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 					a.clearWCUnverified(p, path)
 					*p.wcCheckPtr(path) = false
 					a.recomputeWCSelectionAfterUserChange(p, false)
+					a.onWCSelectionChanged(p)
 				case total > 0 && sel == total:
 					a.deletePartialSelection(p.ID, path)
 					a.clearWCUnverified(p, path)
 					*p.wcCheckPtr(path) = true
 					a.recomputeWCSelectionAfterUserChange(p, true)
+					a.onWCSelectionChanged(p)
 				default:
 					*p.wcCheckPtr(path) = false
 					a.rememberPartialChange(p, mapped)
@@ -1125,6 +1136,7 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 				a.deletePartialSelection(p.ID, path)
 				a.clearWCUnverified(p, path)
 				a.invalidateWCSelection(p)
+				a.onWCSelectionChanged(p)
 			}
 		}
 
@@ -1184,6 +1196,7 @@ func (a *App) removeOptimisticCleanWCFile(p *ProjectUIState, path string) {
 }
 
 func (a *App) enqueueChunkRevert(p *ProjectUIState, change jj.PartialChange, expectedDisk, targetDisk string) {
+	a.onProjectWriteStarted(p)
 	q := &p.chunkRevert
 	q.seq++
 	q.pending = append(q.pending, chunkRevertTask{
@@ -1339,6 +1352,10 @@ func (a *App) updateWCHeadFromSync(p *ProjectUIState, res workspace.WorkingCopyS
 	q := &p.chunkRevert
 	oldOpID := p.OpID
 	oldWCCommit := a.wcPartialCommitID(p)
+	oldWCChange := ""
+	if p.WorkingCopy != nil {
+		oldWCChange = p.WorkingCopy.ChangeID
+	}
 
 	p.OpID = res.OpID
 	p.clearOpsAbandonBackupIfStale()
@@ -1359,6 +1376,7 @@ func (a *App) updateWCHeadFromSync(p *ProjectUIState, res workspace.WorkingCopyS
 		p.FilesLoadedOpID = ""
 	}
 	a.rebindPartialSelectionsFrom(p, oldOpID, oldWCCommit, res.OpID, res.WorkingCopy.CommitID, res.WCFiles, !hasMore, nil)
+	p.syncWCAIDraftAfterSnapshot(a, oldWCCommit, oldWCChange, res.OpID)
 }
 
 func (a *App) continueWorkingCopySync(p *ProjectUIState) {

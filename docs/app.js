@@ -260,7 +260,8 @@
     { titleZh: "双侧行级选择与三态文件树", titleEn: "Dual-Side Line Select & Tri-State Tree", descZh: "双栏 Diff 支持双侧逐行勾选并与左侧三态文件树双向同步，支持整文件与部分选中行混合提交。", descEn: "Split Diff supports dual-side line selection synced with a tri-state WC tree, enabling mixed full-file and partial-line commits." },
     { titleZh: "对比筛选、重命名历史与 fix/revert", titleEn: "Compare Filters, History & fix/revert", descZh: "对比视图支持路径/状态筛选；文件历史沿 R/C 追踪并分页；日志右键新增带命令预览的 jj fix 与 jj revert。", descEn: "Compare adds path/status filters; file history follows R/C renames with paging; Log adds previewed jj fix and jj revert actions." },
     { titleZh: "分栏持久化与按需操作历史", titleEn: "Split Persistence & Lazy Op Log", descZh: "9 个分栏比例按仓库防抖异步持久化；非操作视图跳过初始 op log，diff summary/stat 并发读取并缓存视图派生数据。", descEn: "Nine split ratios persist per repo asynchronously; op log loads lazily, diff summary/stat run concurrently, and view caches cut rebuild work." },
-    { titleZh: "签名自更新与国内镜像测速", titleEn: "Signed Self-Updates & Mirror Probing", descZh: "公测版可升级到更新的预发布版或稳定版，稳定版只接收稳定版。支持镜像测速和直连回退，更新包强制通过 Ed25519 验签。系统包请用包管理器升级。", descEn: "Beta builds discover newer prereleases and stable versions. Stable builds follow stable releases only. Updates use mirror probing, direct fallback and Ed25519 verification. Upgrade system packages with your package manager." }
+    { titleZh: "签名自更新与国内镜像测速", titleEn: "Signed Self-Updates & Mirror Probing", descZh: "公测版可升级到更新的预发布版或稳定版，稳定版只接收稳定版。支持镜像测速和直连回退，更新包强制通过 Ed25519 验签。系统包请用包管理器升级。", descEn: "Beta builds discover newer prereleases and stable versions. Stable builds follow stable releases only. Updates use mirror probing, direct fallback and Ed25519 verification. Upgrade system packages with your package manager." },
+    { titleZh: "AI 提交描述草稿与跨平台凭据", titleEn: "AI Description Drafts & OS Credentials", descZh: "工作副本与 Describe 弹窗按需生成描述（OpenAI-Compatible / Anthropic），内置敏感过滤、私钥区间检查、预览与还原。GitHub PAT 与 AI Key 共用 DPAPI / Keychain / Secret Service 存储并独立隔离。", descEn: "On-demand draft generation in Working Copy and Describe (OpenAI-Compatible / Anthropic) with sensitive-file filtering, private-key range checks, preview, and revert. GitHub PATs and AI keys share DPAPI / Keychain / Secret Service with strict isolation." }
   ];
 
   const DEMOS = [
@@ -355,8 +356,8 @@
       titleEn: "Working Copy and Change Grooming",
       descZh: "从说明、提交、创建、编辑到拆分、压合、吸收和放弃，所有写操作都可配合评审保护与命令预览。",
       descEn: "Describe, commit, create, edit, split, squash, absorb, and abandon with review guards and command previews.",
-      bulletsZh: ["describe、commit、new、edit、duplicate（支持 -o/-A/-B 目标弹窗）、fix、revert", "三态目录/文件勾选，支持整文件与部分选中行混合提交", "双栏 Diff 双侧行级选择与 >> 块级乐观还原，Alt+Up/Down 跳转差异块", "危险操作二次确认并显示完整 jj 命令"],
-      bulletsEn: ["describe, commit, new, edit, duplicate (target dialog with -o/-A/-B), fix, and revert", "Tri-state file/folder checks supporting mixed full-file and partial-line commits", "Dual-side line selection and >> optimistic chunk revert; Alt+Up/Down steps hunks", "Destructive actions confirm and preview the exact jj command"],
+      bulletsZh: ["describe、commit、new、edit、duplicate（支持 -o/-A/-B 目标弹窗）、fix、revert", "三态目录/文件勾选，支持整文件与部分选中行混合提交", "双栏 Diff 双侧行级选择与 >> 块级乐观还原，Alt+Up/Down 跳转差异块", "可选 AI 描述草稿（敏感过滤、私钥检查、预览与还原），不自动写入仓库", "危险操作二次确认并显示完整 jj 命令"],
+      bulletsEn: ["describe, commit, new, edit, duplicate (target dialog with -o/-A/-B), fix, and revert", "Tri-state file/folder checks supporting mixed full-file and partial-line commits", "Dual-side line selection and >> optimistic chunk revert; Alt+Up/Down steps hunks", "Optional AI description drafts (privacy filtering, key checks, preview, revert) without auto-writing", "Destructive actions confirm and preview the exact jj command"],
       tags: ["Split", "Squash", "Absorb"]
     },
     {
@@ -399,8 +400,8 @@
       titleEn: "GitHub Import, Pull Requests & Checks",
       descZh: "从 GitHub 列表或 URL 克隆仓库，浏览 PR、检查状态、检出 head，以及推送源书签后创建 PR。",
       descEn: "Clone from a GitHub list or URL, browse PRs and checks, check out a head, and create a PR after pushing a source bookmark.",
-      bulletsZh: ["gh CLI 或加密 PAT 认证", "私有仓库列表搜索与分页", "Open/Closed/All PR 过滤和检查摘要", "检出 PR head 或以 PR 提交为父节点新建工作副本"],
-      bulletsEn: ["gh CLI or encrypted PAT auth", "Private repository search and pagination", "Open/Closed/All PR filters and check summary", "Check out a PR head or create a working-copy child"],
+      bulletsZh: ["gh CLI 登录或跨平台加密 PAT（DPAPI / Keychain / Secret Service，5 态徽章独立显示）", "私有仓库列表搜索与分页", "Open/Closed/All PR 过滤和检查摘要", "检出 PR head 或以 PR 提交为父节点新建工作副本"],
+      bulletsEn: ["gh CLI or OS-backed PAT (DPAPI / Keychain / Secret Service, independent 5-state badge)", "Private repository search and pagination", "Open/Closed/All PR filters and check summary", "Check out a PR head or create a working-copy child"],
       tags: ["GitHub", "Pull Requests", "Checks"]
     },
     {

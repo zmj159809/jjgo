@@ -21,14 +21,14 @@
 │   ├── config/                # 便携与安装路径解析、AIConfig/凭据引用模型、跨进程锁与原子配置协调器、项目历史与偏好
 │   ├── github/                # GitHub API、凭据解析（gh / secret.Store 与 Windows DPAPI 兼容层）、克隆与 PR
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
-│   ├── icons/                 # 精简的 67 个 Lucide ISC 矢量图标（按需解析并缓存 *ui.SVG）
+│   ├── icons/                 # 精简的 71 个 Lucide ISC 矢量图标（按需解析并缓存 *ui.SVG）
 │   ├── jj/                    # jj CLI 执行器、DAG 构建、revset/fileset 转义与仓库命令封装
 │   ├── preview/               # 文件类型识别、有界结构化格式化与 Markdown 相对资源解析
 │   ├── procutil/              # 桌面 PATH 补全、跨平台子进程树清理（Windows Job Object / Unix 进程组）
 │   ├── review/                # 基于 refs/jjgo/review 的评审存储、旧版迁移与 MergeGuard
 │   ├── secret/                # 跨平台共享凭据存储契约与后端（DPAPI、Keychain/purego、Secret Service/godbus 与兜底不可用实现）
 │   ├── theme/                 # 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、材质类型与辅助偏好适配
-│   ├── uiapp/                 # MyGo 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态与编辑器
+│   ├── uiapp/                 # MyGo 桌面视图、WindowShell 材质窗口壳层、液态玻璃工具栏、多项目 UI 状态、AI 提交说明草稿/预览（ai_describe.go、ai_preview_dialog.go）与编辑器
 │   │   ├── diffmodel/         # 纯内存双栏 Diff 数据模型、词级 LCS 差异与滚动锚点插值（零内部包依赖）
 │   │   ├── oslaunch/          # 跨平台终端模拟器与系统文件/目录启动辅助（零内部包依赖）
 │   │   └── query/             # 日志搜索 revset 推断与转义、操作历史时间分桶/分页与时间格式辅助
@@ -81,6 +81,7 @@ flowchart TD
     uiapp --> workspace
     uiapp --> review
     uiapp --> jj
+    uiapp --> ai
     uiapp --> config
     uiapp --> secret
     uiapp --> github
@@ -121,7 +122,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | 路径 | 职责边界 | 依赖的内部包 |
 | --- | --- | --- |
 | `main.go` | 补全桌面 PATH，初始化存储路径、配置、语言、执行器、自更新源（`internal/updater`）与 `mygo/plugins/updater` 原生更新插件、`uiapp.NewWindowShell` 窗口，桥接 `theme.WindowBackdrop` 与 MyGo 系统背景材质；识别 `--jjgo-partial-editor` 内部子进程模式 | `config`, `i18n`, `jj`, `procutil`, `theme`, `uiapp`, `uikit`, `updater`, `workspace`, `resources` |
-| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、配置协调与凭据生命周期编排（`config_coord.go`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `config`, `github`, `i18n`, `icons`, `jj`, `preview`, `review`, `secret`, `theme`, `uikit`, `uikit/command`, `workspace`, `resources`, `uiapp/diffmodel`, `uiapp/oslaunch`, `uiapp/query` |
+| `internal/uiapp` | 持有应用级与每项目 UI 状态（`App`、`ProjectUIState`）、支持系统背景透传的 `WindowShell`、基于 `mygo/plugins/glass` 的浮动液态玻璃工具栏、双栏平滑 Diff（`splitDiffState`）、乐观单块还原队列（`chunkRevertQueue`）、配置协调与凭据生命周期编排（`config_coord.go`）、AI 提交说明草稿/预览/取消与凭据解析（`ai_describe.go`、`ai_preview_dialog.go`）、六大主视图、悬浮 Diff、命令面板、多标签工作区编辑器与异步回调调度 | `ai`, `config`, `github`, `i18n`, `icons`, `jj`, `preview`, `review`, `secret`, `theme`, `uikit`, `uikit/command`, `workspace`, `resources`, `uiapp/diffmodel`, `uiapp/oslaunch`, `uiapp/query` |
 | `internal/uiapp/diffmodel` | 双栏平滑 Diff 纯数据模型（`Model`、`Chunk`、`Gap`、`ScrollAnchor`）、全文/紧凑构建、词级 LCS 高亮与滚动锚点插值（仅依赖第三方 `mygo/ui/editor` 补丁类型） | 无 |
 | `internal/uiapp/oslaunch` | 跨平台命令参数拆分、终端模拟器启动（`LaunchTerminalInDir`）与系统文件/目录打开（`LaunchWorkspacePath`） | 无 |
 | `internal/uiapp/query` | 日志搜索 `revset` 推断与字面量转义、操作历史时间分桶/分页（`BuildOpsPageView`）与短时间格式化（`ShortTime`） | `jj` |
@@ -135,7 +136,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | `internal/procutil` | `EnsureDesktopPath` 补全 GUI 进程的 CLI 搜索路径，管理 Windows Job Object 挂起绑定与取消清理、Unix 独立进程组 `SIGKILL` | 无 |
 | `internal/preview` | 文件类别判定、二进制检测、有界 JSON/TOML/YAML 格式化、仓库内相对 Markdown 资源安全路径解析 | 无 |
 | `internal/theme` | 9 项主题预设（含跟随系统、3 套液态玻璃与 5 套经典主题）、`ChromeMaterial`/`WindowBackdrop` 材质模型、`WithPreferences` 辅助功能偏好适配、`AppKey`/`FromUI` 主题扩展键、`mygo/style` 与等宽/编辑器字体（`MonoFontFamily`、`EditorFont`）及列表行密度（直接基于 `ui.DarkTheme()` / `ui.LightTheme()` 构建） | 无 |
-| `internal/icons` | 收录并懒加载缓存 `jjgo` 使用的 67 个 Lucide ISC 许可 SVG 矢量图标（返回 `*ui.SVG`，随包保留 `THIRD_PARTY_NOTICES.md`） | 无 |
+| `internal/icons` | 收录并懒加载缓存 `jjgo` 使用的 71 个 Lucide ISC 许可 SVG 矢量图标（返回 `*ui.SVG`，随包保留 `THIRD_PARTY_NOTICES.md`） | 无 |
 | `internal/uikit` | 基于 MyGo 1.0 `github.com/egoist/mygo/ui` 与 `mygo/style` 保留式信号原语构建的组件层（`Text`、`Icon`、`Button`、`TextInput`、`TextArea`、`Checkbox`、`Badge`、`Select`、`SelectOpen`、`MenuGroup`、`MenuButton`、`Dialog`、`WithDialogWindowDrag`、`WithDialogWindowDragFunc`、`Popover`、`Toasts`）；`Select`/`SelectOpen` 返回 `(ui.Element, SelectMenu[T])` 以避免结构体持有瞬态 UI 值 | 无 |
 | `internal/uikit/command` | 基于 `internal/uikit` 与 `mygo/ui` 构建的分组可搜索命令面板（`CommandDialog`）与嵌入式选择器（`CommandView`），通过 `NewState()` 持有查询与聚焦请求信号，支持多词/前缀/子序列打分排序、键盘导航及加载/错误/空态 | `uikit` |
 | `internal/i18n` | 中文（`zh-Hans`）与英文（`en`）文案注册与运行时切换 | 无 |
@@ -180,6 +181,13 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 - **局域网 Mac 构建。** Linux 或 Windows 的 `make release-all` 通过 `-macos-ssh` 读取当前无冲突的 `jj @`，由 `jj git root` 定位 Git 存储，使用只读 `git archive` 导出该快照。SSH 使用 `MACOS_SSH` 指定的账号或别名（默认 `mac`），不继承更新私钥。Mac 校验归档提交 ID，在系统临时目录的独立 `jjgo-build.*` 子目录执行 `scripts/macbuilder/build.sh`，Go 编译临时文件也存放在该目录。`GOCACHE` 和 `GOMODCACHE` 默认指向 `~/Library/Caches/jjgo-macbuilder/` 下的 `go-build/` 和 `mod/`。设置 `MACOS_KEEP_CACHE=0` 时，两类缓存随本次构建目录清理。脚本验证原始应用与 ZIP、tar.gz、DMG 中应用的 ad-hoc 签名，通过同一连接回传三个包和 `SHA256SUMS`，退出时清理。宿主机仅接收对应版本的四个普通文件，检查本地快照未变，复用 `importMacOSRelease` 和 `verifyUpdates` 合并签名。
 - **工作区文件操作。** 文件树读写与外部打开统一经 `os.Root` 沙箱与符号链接校验限制在仓库根目录内；文本保存（`writeWorkspaceTextFile`）执行 `expectedOriginal` 磁盘内容比对（CAS）并采用同目录临时文件 `Sync` 后原子重命名；冲突删除（`removeWorkspaceFile`）在 `os.Root` 内经 `os.SameFile` 与 `expectedOriginal` 校验后执行删除。
 
+### 5. AI 提交说明草稿、预览、取消与凭据链路
+
+- **严格单源凭据解析与目标绑定。** `internal/uiapp/ai_describe.go` 中的 `resolveAICredential` 严格按 `config.AIConfig.CredentialSource`（`AICredentialSourceNone` / `AICredentialSourceSession` / `AICredentialSourceEnv` / `AICredentialSourceStore`）单源解析凭据，缺失、格式非法或目标不匹配时在本地立即阻断，绝不跨源或回退。`aiSessionCredential` 仅在内存中保存会话级 API Key 并绑定 `Protocol`/`CanonicalURL`/`TargetDigest`，`onAIConfigChanged` 在目标变化时立即清空；`store` 模式读取前校验 `CredentialTarget`、后端可用性与平台兼容性，读取后立即 `clear(raw)`。
+- **只读快照采集与入口范围隔离。** `prepareAIDescription` 在当前 `--at-op` 快照上经 `jj.Client.NewChangeCollector`（`BuildChangeContext`、`BuildSelectedPartialPatch`、`DiffSingleFileGitPrefix`、`ReadDiffFileSide`）执行严格只读采集（不触发工作副本快照），并交由 `ai.Prepare` 完成隐私核查、敏感脱敏与有界裁剪。工作副本入口（`aiTargetWorkingCopy`）受 `WCSelectionVersion` 与 `aiScopeSummaryKey` 约束；提交说明弹窗入口（`aiTargetDescribeDialog`）固定以 `jj.ChangeScopeAll` 采集，二者范围完全隔离。
+- **草稿/预览状态机、代次取消与还原点。** `aiDraftState` 通过 `ActiveGen` 与项目级 `context.CancelFunc` 管理 `aiPhaseIdle` / `aiPhasePreparing` / `aiPhasePreview` / `aiPhaseGenerating`。直接生成经 `startAIGenerate` -> `enterAIGeneratePhase` 在 UI 线程校验后以 `nil` cancel 参数复用原上下文，避免自取消；预览模式（`openAIPreview` -> `finishAIPreviewReady`）经 `ai_preview_dialog.go`（`renderAIPreviewDialog`、`renderAIInlineActionButtons`、`renderAIDraftMetaStrip`）展示脱敏后的待发送快照，并在弹窗关闭（`closeAIPreview`）或确认发送（`confirmAIPreviewSend`）时调用 `aiPreviewState.clear()` 立即清除正文与 `apiKeyFrozen`。连续重生成同一编辑目标时，`completeGenerate` 保留首次生成前的还原点（`PreviousText` / `HadPrevious` / `OriginalDirty`）。
+- **失效保护与安全错误映射。** 配置变更（`onAIConfigChanged` 比对 `aiConfigVersion`）、加载/写锁忙态、快照/范围漂移、切换/关闭提交说明弹窗（`beginDescribeDialogInstance` / `clearDescribeDialogAI`）或关闭项目标签（`closeProjectDialogs`）时，统一由 `validateAIJobCurrent` 与 `confirmAIPreviewSend` 取消在途任务或将预览标为过期。`aiErrorMessage` 仅输出分类 i18n 文案，不暴露原始响应体、凭据或传输层细节。
+
 ## 架构不变量
 
 修改系统结构或新增能力时，必须保持以下约束：
@@ -188,4 +196,4 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 2. **UI 渲染纯度与保留式生命周期。** MyGo 1.0 视图与组件仅在挂载时运行一次，状态变化经 `*ui.Signal`、`s.Dynamic`、`ui.Show`、`ui.For`、`ui.DynamicOn` 与 `ui.Watch` 响应式更新；渲染与绑定函数不得执行磁盘 I/O、子进程调用或直接写信号。后台线程不得调用 `ui.Current()` 或读写信号，统一经 `postUI`（`win.Update`）回到主线程更新。`ui.Element` 仅可通过 `.Ref` 持有并在失效前依赖 `Valid()` 检查。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。
-5. **非交互与凭据隔离。** `jj` 与 `git` 子进程统一运行在非交互环境、有界 stdout/stderr 缓冲与进程树清理（Windows Job Object 与 Unix 进程组）下。GitHub Token 等凭据不得出现在远端 URL、明文配置或控制台日志中。
+5. **非交互与凭据隔离。** `jj` 与 `git` 子进程统一运行在非交互环境、有界 stdout/stderr 缓冲与进程树清理（Windows Job Object 与 Unix 进程组）下。GitHub Token 与 AI API Key 等凭据不得出现在远端 URL、明文配置、控制台日志或错误文案中，且不得跨目标或跨凭据源复用；AI 预览冻结的 `apiKeyFrozen` 必须在关闭或确认发送时立即清除。

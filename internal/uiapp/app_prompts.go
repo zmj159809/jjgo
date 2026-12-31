@@ -40,6 +40,10 @@ func (a *App) jumpToCommit(p *ProjectUIState, commitID, revsetFallback string) {
 }
 
 func (a *App) openDescribeDialog(p *ProjectUIState, rev jj.Revision) {
+	if p == nil {
+		return
+	}
+	a.beginDescribeDialogInstance(p.ID, rev.CommitID, rev.DisplayChangeID())
 	a.setDescribeDialog(DescribeDialogState{
 		Open:      true,
 		ProjectID: p.ID,

@@ -15,14 +15,17 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	t.Parallel()
 	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
+	q := &uiQueue{notify: make(chan struct{}, 1)}
 	a := NewApp(Options{
 		Config:         config.DefaultConfig(),
 		Translator:     tr,
 		EmbeddedHeader: true,
+		PostUI:         q.post,
 	})
 	t.Cleanup(func() {
 		a.Close()
-		a.WaitIdle()
+		appWait := a.WaitIdle
+		appWait()
 	})
 
 	entry := config.ProjectEntry{ID: "proj-1", Name: "demo-repo", Path: t.TempDir()}
@@ -45,6 +48,7 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	}, 1280, 800)
 	defer tt.Close()
 	defer assertCleanReactivity(t, tt)
+	defer q.drain(tt)
 	tt.Frame()
 
 	tt.Key(ui.Cmd, ui.KeyComma)

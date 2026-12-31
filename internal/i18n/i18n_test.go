@@ -156,3 +156,102 @@ func TestNoASCIIEllipsisInCatalogs(t *testing.T) {
 		}
 	}
 }
+
+func TestAICatalogKeysAndCompatibility(t *testing.T) {
+	required := []string{
+		// Backward compatibility
+		"settings.int.pat_saved",
+		"settings.int.pat_empty",
+		"settings.int.clear_pat",
+		// Secret backends & 5-state statuses
+		"secret.backend.dpapi",
+		"secret.backend.keychain",
+		"secret.backend.secret_service",
+		"secret.status.not_saved",
+		"secret.status.saved",
+		"secret.status.locked",
+		"secret.status.unavailable",
+		"secret.status.pending_cleanup",
+		// AI presets & settings
+		"settings.ai.enable",
+		"settings.ai.preset.openai",
+		"settings.ai.preset.deepseek",
+		"settings.ai.preset.openrouter",
+		"settings.ai.preset.anthropic",
+		"settings.ai.preset.ollama",
+		"settings.ai.preset.custom",
+		"settings.ai.test_billing_hint",
+		"settings.ai.privacy_limitation",
+		// Scope & preview & mixed commit
+		"ai.scope.all",
+		"ai.scope.files",
+		"ai.scope.hunks",
+		"ai.scope.lines",
+		"ai.scope.mixed",
+		"ai.scope.invalidated",
+		"ai.scope.empty",
+		"ai.scope.stale_draft",
+		"ai.scope.summary_only",
+		"ai.preview.title",
+		"ai.commit.mixed_split_ok_squash_failed",
+		// Error classifications
+		"ai.err.invalid_config",
+		"ai.err.missing_api_key",
+		"ai.err.invalid_api_key",
+		"ai.err.target_mismatch",
+		"ai.err.empty_scope",
+		"ai.err.only_sensitive",
+		"ai.err.no_usable_context",
+		"ai.err.input_too_large",
+		"ai.err.privacy_blocked",
+		"ai.err.canceled",
+		"ai.err.timeout",
+		"ai.err.redirect",
+		"ai.err.unauthorized",
+		"ai.err.not_found",
+		"ai.err.rate_limited",
+		"ai.err.server_error",
+		"ai.err.http_status",
+		"ai.err.network",
+		"ai.err.response_too_large",
+		"ai.err.incompatible_protocol",
+		"ai.err.incomplete_response",
+		"ai.err.refusal",
+		"ai.err.tool_call",
+		"ai.err.invalid_output",
+		"ai.err.key_echo",
+		"ai.err.empty_response",
+		"ai.err.endpoint_rejected",
+		"ai.err.no_changes",
+	}
+
+	for _, key := range required {
+		if strings.TrimSpace(enMessages[key]) == "" {
+			t.Errorf("enMessages[%q] is missing or empty", key)
+		}
+		if strings.TrimSpace(zhHansMessages[key]) == "" {
+			t.Errorf("zhHansMessages[%q] is missing or empty", key)
+		}
+	}
+
+	tr := NewTranslator(LocaleEn)
+	singularCases := []struct {
+		key  string
+		n    int
+		want string
+	}{
+		{"ai.scope.all", 1, "All changes, 1 file"},
+		{"ai.scope.all", 2, "All changes, 2 files"},
+		{"ai.scope.files", 1, "1 file selected"},
+		{"ai.scope.files", 3, "3 files selected"},
+		{"ai.scope.hunks", 1, "1 hunk selected"},
+		{"ai.scope.hunks", 2, "2 hunks selected"},
+		{"ai.scope.lines", 1, "1 line selected"},
+		{"ai.scope.lines", 4, "4 lines selected"},
+	}
+	for _, tc := range singularCases {
+		if got := tr.TfCount(tc.key, tc.n); got != tc.want {
+			t.Errorf("en TfCount(%q, %d) = %q, want %q", tc.key, tc.n, got, tc.want)
+		}
+	}
+}

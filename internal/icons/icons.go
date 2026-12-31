@@ -116,6 +116,16 @@ var svgExternalLink = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" wid
 // ExternalLink 返回 Lucide ExternalLink 矢量图标（首次调用时解析并缓存）。
 func ExternalLink() *ui.SVG { return svgExternalLink.get() }
 
+var svgEye = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>`}
+
+// Eye 返回 Lucide Eye 矢量图标（首次调用时解析并缓存）。
+func Eye() *ui.SVG { return svgEye.get() }
+
+var svgEyeOff = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" /></svg>`}
+
+// EyeOff 返回 Lucide EyeOff 矢量图标（首次调用时解析并缓存）。
+func EyeOff() *ui.SVG { return svgEyeOff.get() }
+
 var svgFileText = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></svg>`}
 
 // FileText 返回 Lucide FileText 矢量图标（首次调用时解析并缓存）。
@@ -271,6 +281,11 @@ var svgRefreshCw = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width=
 // RefreshCw 返回 Lucide RefreshCw 矢量图标（首次调用时解析并缓存）。
 func RefreshCw() *ui.SVG { return svgRefreshCw.get() }
 
+var svgRotateCcw = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>`}
+
+// RotateCcw 返回 Lucide RotateCcw 矢量图标（首次调用时解析并缓存）。
+func RotateCcw() *ui.SVG { return svgRotateCcw.get() }
+
 var svgRotateCcwClock = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></svg>`}
 
 // RotateCcwClock 返回 Lucide RotateCcwClock 矢量图标（首次调用时解析并缓存）。
@@ -300,6 +315,11 @@ var svgShieldCheck = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" widt
 
 // ShieldCheck 返回 Lucide ShieldCheck 矢量图标（首次调用时解析并缓存）。
 func ShieldCheck() *ui.SVG { return svgShieldCheck.get() }
+
+var svgSparkles = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /><path d="M20 2v4" /><path d="M22 4h-4" /><circle cx="4" cy="20" r="2" /></svg>`}
+
+// Sparkles 返回 Lucide Sparkles 矢量图标（首次调用时解析并缓存）。
+func Sparkles() *ui.SVG { return svgSparkles.get() }
 
 var svgSquare = &lazySVG{raw: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ><rect width="18" height="18" x="3" y="3" rx="2" /></svg>`}
 

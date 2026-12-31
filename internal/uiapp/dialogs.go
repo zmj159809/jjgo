@@ -1,9 +1,12 @@
 package uiapp
 
 import (
+	"context"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/icons"
+	"jjgo/internal/jj"
 	"jjgo/internal/uikit"
 )
 
@@ -107,6 +110,10 @@ func (a *App) setDescribeDialog(st DescribeDialogState) {
 func (a *App) closeDescribeDialog() {
 	openSig := ensureSignal(&a.describeDlg.openSig, false)
 	a.describeDlg.Open = false
+	if a.aiPreview.Open && a.aiPreview.TargetKind == aiTargetDescribeDialog {
+		a.closeAIPreview()
+	}
+	a.clearDescribeDialogAI()
 	openSig.Set(false)
 }
 
@@ -153,6 +160,7 @@ func (a *App) renderDialogs() {
 	a.renderPartialDialog()
 	a.renderHistoryDialog()
 	a.renderGitHubPullDialog()
+	a.renderAIPreviewDialog()
 	// Guard、Forget Notice 和 Danger 对话框最后渲染，以确保叠加在父操作对话框之上。
 	a.renderMergeGuardDialog()
 	a.renderWorkspaceForgetNoticeDialog()
@@ -316,51 +324,197 @@ func (a *App) renderDescribeDialog() {
 	openSig := ensureSignal(&a.describeDlg.openSig, a.describeDlg.Open)
 	msgSig := ensureSignal(&a.describeDlg.msgSig, a.describeDlg.Message)
 	revSig := ensureSignal(&a.describeDlg.revSig, 0)
-	ui.Watch(openSig.Get, func(open, _ bool) { a.describeDlg.Open = open })
+	statusSig := ensureSignal(&a.statusRevSig, 0)
+	ui.Watch(openSig.Get, func(open, wasOpen bool) {
+		a.describeDlg.Open = open
+		if wasOpen && !open {
+			a.clearDescribeDialogAI()
+		}
+	})
 	ui.Watch(msgSig.Get, func(msg, _ string) { a.describeDlg.Message = msg })
+
+	resolveProject := func() *ProjectUIState {
+		if a.describeDlg.ProjectID != "" {
+			return a.projects[a.describeDlg.ProjectID]
+		}
+		return a.activeProject()
+	}
+
+	type describeRenderKey struct {
+		rev           uint64
+		statusRev     uint64
+		projRev       uint64
+		loading       bool
+		phase         aiJobPhase
+		gen           uint64
+		hasDraft      bool
+		stale         bool
+		errText       string
+		aiEnabled     bool
+		commitID      string
+		changeID      string
+		targetChanged bool
+	}
+	readKey := func() describeRenderKey {
+		rev := revSig.Get()
+		statusRev := statusSig.Get()
+		p := resolveProject()
+		var projRev uint64
+		var loading bool
+		if p != nil {
+			if p.DataRevSig != nil {
+				projRev = p.DataRevSig.Get()
+			}
+			if p.LoadingSig != nil {
+				loading = p.LoadingSig.Get()
+			} else {
+				loading = p.Loading
+			}
+		}
+		dlg := a.describeDlg
+		k := describeRenderKey{
+			rev:           rev,
+			statusRev:     statusRev,
+			projRev:       projRev,
+			loading:       loading,
+			phase:         a.describeAIDraft.Phase,
+			gen:           a.describeAIDraft.ActiveGen,
+			hasDraft:      a.describeAIDraft.Draft != nil,
+			errText:       a.describeAIDraft.ErrorText,
+			aiEnabled:     a.cfg.AI.Enabled,
+			commitID:      dlg.CommitID,
+			changeID:      dlg.ChangeID,
+			targetChanged: a.describeTargetChanged(p, dlg.CommitID, dlg.ChangeID),
+		}
+		if d := a.describeAIDraft.Draft; d != nil {
+			k.stale = d.Stale
+		}
+		return k
+	}
 
 	uikit.Dialog(openSig, uikit.DialogOptions{
 		Label: a.tr.T("dialog.describe.title"),
 	}, func(panel ui.Element) {
 		panel.Key("describe-dialog")
-		ui.DynamicOn(revSig.Get, func(_ uint64) {
-			dlg := a.describeDlg
-			p := a.dialogProjectForOpen(dlg.ProjectID, openSig)
-			blocked := func() bool { return p == nil || p.isLoadingValue() }
+		ui.DynamicOn(readKey, func(k describeRenderKey) {
 			ui.Row().Style(
 				s.Align(s.Center),
 				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
 			).Children(func() {
 				uikit.Icon(icons.Pencil()).Style(s.Width(16), s.Height(16), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
 				uikit.Text(a.tr.T("dialog.describe.title")).Style(s.FontWeight(s.Bold), s.FontSize(15))
-				if dlg.ChangeID != "" {
-					uikit.Badge(dlg.ChangeID, uikit.BadgeOptions{Tone: uikit.BadgeAccent}).Key("desc-change-badge")
+				if k.changeID != "" {
+					uikit.Badge(k.changeID, uikit.BadgeOptions{Tone: uikit.BadgeAccent}).Key("desc-change-badge")
 				}
 			})
-			ui.Column().Key("describe-dialog-input").Style(s.Width(s.Fill)).Children(func() {
-				uikit.TextArea(msgSig).
-					Placeholder(a.tr.T("dialog.describe.placeholder")).
-					Lines(5, 8).
-					Style(s.Width(s.Fill)).
-					AutoFocus()
-			})
+			if k.targetChanged {
+				a.renderAIDraftNoticeRow(uikit.BadgeWarning, icons.TriangleAlert(), a.tr.T("ai.scope.stale_target_changed"), "", "", nil)
+			}
 			ui.Row().Style(
 				s.Width(s.Fill),
-				s.Justify(s.End),
-				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+				s.Align(s.Center),
+				s.Wrap(true),
+				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
 			).Children(func() {
-				uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).OnClick(func() {
-					a.closeDescribeDialog()
+				target := k.changeID
+				if target == "" {
+					target = k.commitID
+				}
+				if target != "" {
+					uikit.Badge(a.tr.Tf("ai.scope.describe_target", target), uikit.BadgeOptions{Tone: uikit.BadgeNeutral, Icon: icons.Info()}).Key("desc-ai-scope-badge")
+					uikit.Text(a.tr.T("ai.scope.snapshot_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				}
+				ui.Spacer()
+				p := resolveProject()
+				a.renderAIInlineActionButtons(aiInlineActionsOpts{
+					keyPrefix: "desc-ai",
+					state:     &a.describeAIDraft,
+					disabled:  p == nil || k.loading || k.targetChanged,
+					onGenerate: func() {
+						if cur := resolveProject(); cur != nil {
+							a.startDescribeAIGenerate(cur)
+						}
+					},
+					onPreview: func() {
+						if cur := resolveProject(); cur != nil {
+							a.openDescribeAIPreview(cur)
+						}
+					},
+					onCancel: func() {
+						a.cancelDescribeAIGenerate()
+					},
+					onRevert: func() {
+						a.revertDescribeAIDraft()
+					},
 				})
-				uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(blocked).OnClick(func() {
-					if blocked() {
+			})
+			a.renderAIDraftMetaStrip("desc-ai", &a.describeAIDraft, "", false, false, false, nil)
+		})
+
+		// TextArea 留在 DynamicOn 之外，确保 AI 阶段/统计/错误更新时保持实例、焦点与选区。
+		ui.Column().Key("describe-dialog-input").Style(s.Width(s.Fill)).Children(func() {
+			uikit.TextArea(msgSig).
+				Placeholder(a.tr.T("dialog.describe.placeholder")).
+				Lines(5, 8).
+				Style(s.Width(s.Fill)).
+				AutoFocus().
+				OnChange(func() {
+					a.markDescribeTextEdited()
+					wasBusy := a.describeAIDraft.isBusy() || a.describeAIDraft.Phase == aiPhasePreview
+					hadDraft := a.describeAIDraft.Draft != nil
+					if wasBusy {
+						a.cancelDescribeAIGenerate()
+					}
+					if hadDraft {
+						a.describeAIDraft.clearDraft()
+						bumpSignal(&a.describeDlg.revSig)
+					}
+				})
+		})
+
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Justify(s.End),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
+		).Children(func() {
+			uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).OnClick(func() {
+				a.closeDescribeDialog()
+			})
+			uikit.Button(a.tr.T("dialog.save"), uikit.ButtonPrimary).Disabled(func() bool {
+				_ = revSig.Get()
+				p := resolveProject()
+				if p == nil {
+					return true
+				}
+				return p.isLoadingValue()
+			}).OnClick(func() {
+				p := resolveProject()
+				if p == nil || p.isLoadingValue() {
+					return
+				}
+				commitID := a.describeDlg.CommitID
+				changeID := a.describeDlg.ChangeID
+				msg := msgSig.Peek()
+				instID := a.describeDlgInstID
+				a.cancelDescribeAIGenerate()
+				if a.describeTargetChanged(p, commitID, changeID) {
+					a.describeAIDraft.ErrorText = a.tr.T("ai.commit.target_changed_keep_draft")
+					bumpSignal(&a.describeDlg.revSig)
+					return
+				}
+				// 直接按精确 commitID 写入，避免静默跟随 changeTarget；写入成功后才关闭。
+				a.runWriteOpPost(p, "toast.described", false, func(ctx context.Context, client *jj.Client) error {
+					return client.Describe(ctx, commitID, msg)
+				}, func(err error) {
+					if err != nil {
+						if a.describeDlg.Open && a.describeDlgInstID == instID {
+							a.describeAIDraft.ErrorText = a.localizeRemoteError(err)
+							bumpSignal(&a.describeDlg.revSig)
+						}
 						return
 					}
-					commitID := dlg.CommitID
-					msg := msgSig.Peek()
-					a.closeDescribeDialog()
-					if p != nil {
-						a.execDescribe(p, commitID, msg)
+					if a.describeDlg.Open && a.describeDlgInstID == instID {
+						a.closeDescribeDialog()
 					}
 				})
 			})

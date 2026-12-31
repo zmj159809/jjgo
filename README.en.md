@@ -170,6 +170,7 @@ Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every li
 - Working-copy file tree supports select-all, **tri-state folder/file checkboxes** (all / partial / none), single-file restore, restore-all, and mixed full-file plus partial-line commits.
 - Smooth split Diff supports **dual-side line-level selection** synced with the tri-state tree and inline chunk revert (`>>`, with confirmation dialog and opt-out setting). Full-file single-chunk revert updates optimistically and queues `jj restore` (`--jjgo-partial-editor`) in FIFO order so every click produces a real undoable operation (`Ctrl+Z` / `jj undo`).
 - Dedicated partial-operation dialog supports bulk **Split, Squash, or Restore** by hunk or line.
+- **AI commit description drafts** (off by default): on-demand single-turn, non-streaming generation in both Working Copy and the Describe dialog, supporting `OpenAI-Compatible` (`/chat/completions`) and `Anthropic Messages` (`/messages`) with 6 presets (OpenAI, DeepSeek, OpenRouter, Anthropic, Ollama, Custom). Includes scope hints (all / selected files / partial or mixed / invalidated), memory-only send preview, sensitive-file filtering (`.env`, `*.key`/`*.pem`, etc.), source-side private-key range checks, secret redaction (`[REDACTED_SECRET]`), bounded diff budgets (16–128 KiB, default 32 KiB), cancel, and one-click revert to pre-generation text without auto-writing to the repo.
 - Risky actions preview full `jj` commands; stale operations block writes to avoid mutating an outdated snapshot.
 - Divergent Change IDs display a dedicated banner to switch kept revisions, compare variants, or abandon a specific divergent commit.
 
@@ -212,7 +213,7 @@ Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every li
 ### 8. GitHub Repositories and Pull Requests
 
 - Clone and open repositories from your GitHub list or `owner/repo` / HTTPS / SSH URLs.
-- Supports `gh` CLI authentication and Windows DPAPI-encrypted PAT storage.
+- Supports `gh` CLI authentication and cross-platform OS credential storage for PATs (Windows DPAPI, macOS Keychain, Linux Secret Service), displaying `gh CLI` login separately from the 5-state saved-credential badge (Not saved / Saved / Needs unlock / Unavailable / Pending cleanup).
 - PR list supports Open / Closed / All filtering, pagination, check summaries, and opening in browser.
 - Checking out a PR creates a new working copy parented at the PR head without overwriting local descriptions.
 - Creating a PR pushes the source bookmark first, then collects base branch, title, and body.
@@ -243,7 +244,7 @@ Verify the three `update-*.json` manifests and upload `SHA256SUMS` plus every li
   - Linux detects `ext-background-effect-v1` on Wayland (verified on niri 26.04) and `_KDE_NET_WM_BLUR_BEHIND_REGION` on X11.
   - macOS offers `Mica Alt`, `Acrylic`, `Mica`, and `In-Window Glass`. Respects system Reduced Transparency across all platforms.
 - Independent UI and monospace font stacks/sizes, 80%–150% global zoom, and Compact / Standard / Comfortable row density.
-- 6-tab Preferences: Appearance, Fonts, Jujutsu (including chunk-revert confirmation toggle), Integrations & Security, Shortcuts, and About (auto-updater, mirror speed testing, custom HTTPS mirror prefix, direct GitHub fallback).
+- 6-tab Preferences: Appearance, Fonts, Jujutsu (including chunk-revert confirmation toggle), Integrations & Security (GitHub credential state, AI description settings, credential source, privacy disclosure, and `Reply with OK.` connection test), Shortcuts, and About (auto-updater, mirror speed testing, custom HTTPS mirror prefix, direct GitHub fallback).
 - **Auto-updater** verifies Ed25519 signatures and SHA-256 checksums for full archives and delta patches. Prereleases track newer matching prereleases or stable releases; stable installs receive stable updates only. System-managed installs under `/opt` should be upgraded via the package manager.
 - Live Chinese / English switching, searchable shortcuts, accessibility labels, and debounced atomic persistence for preferences, favorites, layouts, and 9 split ratios.
 - Concurrent `diff --summary` / `diff --stat` loading, diff caching, and cached sidebar/review/op-log pagination.
@@ -332,7 +333,8 @@ Shortcuts below use Windows/Linux bindings. On macOS, `Ctrl` maps to `Cmd`, `Alt
 - Portable builds store config, cache, and logs under `data/` beside the executable; `go run` / `go test` use the working or temp directory.
 - Managed installs and read-only directories use OS user config/cache directories under `jjgo`. Linux `~/.local/jjgo.app` is treated as a managed install.
 - **Linux legacy users should back up `~/.local/jjgo.app/data/` before reinstalling.** MyGo's `install.sh` replaces the app directory. On launch, jjgo copies missing `config.json` and `reviews/*.json` into the user config dir while preserving originals and skipping existing/migrated files.
-- Config writes are atomic; corrupt configs are never silently overwritten. Failed migrations make config read-only for the session and retry next launch.
+- Config writes coordinate atomically via `config_revision` and a cross-process lock; corrupt configs are never silently overwritten. Failed migrations make config read-only for the session and retry next launch.
+- **Cross-platform credential isolation & AI privacy boundaries**: GitHub PATs and AI API keys are authorized independently and isolated by purpose and canonical endpoint target with no plaintext secrets on disk. Windows keeps DPAPI (preserving legacy `encrypted_github_pat` compatibility), macOS calls local Keychain via `purego`, and Linux accesses the local Secret Service session bus via `godbus/dbus/v5`. AI credentials resolve strictly from one selected source (session-only / env var / OS store / loopback keyless); generation requests exclude unsaved drafts, author email, absolute repo paths, and local op IDs, and disable 3xx redirects and automatic retries.
 - Removing a recent repository on Welcome never deletes files on disk.
 - Legacy `data/reviews/<repo_hash>.json` migrates to Git refs on repo open with a `.migrated` backup.
 - `refs/jjgo/review` lives as Git objects outside the working copy.
@@ -356,7 +358,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## Architecture and Layout
 
-`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo 1.0 retained signal-driven views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/jj`, `internal/config`, `internal/github`, `internal/preview`, `internal/theme`, `internal/icons`, `internal/uikit`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
+`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo 1.0 retained signal-driven views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/ai`, `internal/jj`, `internal/config`, `internal/secret`, `internal/github`, `internal/preview`, `internal/theme`, `internal/icons`, `internal/uikit`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full directory tree, dependency graph, core flows, and invariants.
 

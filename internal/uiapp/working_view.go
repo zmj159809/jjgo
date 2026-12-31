@@ -65,7 +65,52 @@ func (a *App) renderWorkingCopyView(p *ProjectUIState) {
 
 func (a *App) renderWorkingCopyHeaderCard(p *ProjectUIState) {
 	c := ui.Current()
+	loadingSig := ensureSignal(&p.LoadingSig, p.Loading)
+	statusSig := ensureSignal(&a.statusRevSig, 0)
 	ui.Watch(p.WCDescTextSig.Get, func(v, _ string) { p.WCDescText = v })
+
+	type wcAIKey struct {
+		rev       uint64
+		loading   bool
+		statusRev uint64
+		phase     aiJobPhase
+		gen       uint64
+		hasDraft  bool
+		stale     bool
+		scopeChg  bool
+		sumOnly   bool
+		errText   string
+		paused    bool
+		aiEnabled bool
+		selMode   WCSelectionMode
+		selVer    uint64
+		filesLen  int
+	}
+	readWCAIKey := func() wcAIKey {
+		rev := p.DataRevSig.Get()
+		loading := loadingSig.Get()
+		statusRev := statusSig.Get()
+		k := wcAIKey{
+			rev:       rev,
+			loading:   loading,
+			statusRev: statusRev,
+			phase:     p.WCAIDraft.Phase,
+			gen:       p.WCAIDraft.ActiveGen,
+			hasDraft:  p.WCAIDraft.Draft != nil,
+			errText:   p.WCAIDraft.ErrorText,
+			paused:    p.WCAIDraft.PausedBusy,
+			aiEnabled: a.cfg.AI.Enabled,
+			selMode:   p.WCSelectionMode,
+			selVer:    p.WCSelectionVersion,
+			filesLen:  len(p.WCFiles),
+		}
+		if d := p.WCAIDraft.Draft; d != nil {
+			k.stale = d.Stale
+			k.scopeChg = d.ScopeChanged
+			k.sumOnly = d.SummaryOnly
+		}
+		return k
+	}
 
 	ui.Column().Style(
 		s.Width(s.Fill),
@@ -103,13 +148,63 @@ func (a *App) renderWorkingCopyHeaderCard(p *ProjectUIState) {
 			})
 		})
 
-		uikit.Text(a.tr.T("wc.desc_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Align(s.Center),
+			s.Wrap(true),
+			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) }),
+		).Children(func() {
+			uikit.Text(a.tr.T("wc.desc_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.Spacer()
+			ui.DynamicOn(readWCAIKey, func(k wcAIKey) {
+				_, _, isInvalid, isEmpty := a.formatWCAIScopeLabel(p)
+				a.renderAIInlineActionButtons(aiInlineActionsOpts{
+					keyPrefix: "wc-ai",
+					state:     &p.WCAIDraft,
+					disabled:  k.loading || isInvalid || isEmpty,
+					onGenerate: func() {
+						a.startWCAIGenerate(p)
+					},
+					onPreview: func() {
+						a.openWCAIPreview(p)
+					},
+					onCancel: func() {
+						a.cancelWCAIGenerate(p)
+					},
+					onRevert: func() {
+						a.revertWCAIDraft(p)
+					},
+				})
+			})
+		})
+
+		ui.DynamicOn(readWCAIKey, func(_ wcAIKey) {
+			scopeLabel, isSubset, isInvalid, isEmpty := a.formatWCAIScopeLabel(p)
+			a.renderAIDraftMetaStrip("wc-ai", &p.WCAIDraft, scopeLabel, isSubset, isInvalid, isEmpty, func() {
+				a.resetWCSelectionToAll(p)
+			})
+		})
+
 		ui.Column().Key("wc-desc-wrap").Style(s.Width(s.Fill)).Children(func() {
 			uikit.TextArea(p.WCDescTextSig).
 				Placeholder(a.tr.T("wc.desc_placeholder")).
 				Lines(4, 6).
 				Style(s.Width(s.Fill)).
-				OnChange(func() { p.WCDescDirty = true })
+				OnChange(func() {
+					p.markWCDescEdited()
+					wasBusy := p.WCAIDraft.isBusy() || p.WCAIDraft.Phase == aiPhasePreview
+					hadDraft := p.WCAIDraft.Draft != nil
+					if wasBusy {
+						a.cancelWCAIGenerate(p)
+					}
+					if hadDraft {
+						p.WCAIDraft.clearDraft()
+						if p.WorkingCopy != nil {
+							delete(p.WCAIDraftsByCommit, p.WorkingCopy.CommitID)
+						}
+						p.bumpData()
+					}
+				})
 		})
 
 		noFiles := func() bool { _ = p.DataRevSig.Get(); return len(p.WCFiles) == 0 }
@@ -126,7 +221,7 @@ func (a *App) renderWorkingCopyHeaderCard(p *ProjectUIState) {
 				Disabled(p.isLoadingValue).
 				OnClick(func() {
 					if p.WorkingCopy != nil {
-						a.execDescribe(p, p.WorkingCopy.CommitID, p.WCDescTextSig.Peek())
+						a.execDescribeFromWorkingCopy(p, p.WorkingCopy.CommitID, p.WCDescTextSig.Peek())
 					}
 				})
 			ui.Box().Style(s.Width(1), s.Height(20), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))

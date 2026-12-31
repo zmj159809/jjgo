@@ -145,14 +145,20 @@ func makeTestApp(t *testing.T, locale string, configure func(*Options)) (*App, *
 	q := &uiQueue{notify: make(chan struct{}, 1)}
 	cfg := config.DefaultConfig()
 	cfg.Locale = locale
+	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	opts := Options{
-		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+		ConfigPath: cfgPath,
 		Config:     cfg,
 		Translator: i18n.NewTranslator(locale),
 		PostUI:     q.post,
 	}
 	if configure != nil {
 		configure(&opts)
+	}
+	if opts.ConfigPath == cfgPath {
+		if err := config.Save(cfgPath, opts.Config); err != nil {
+			t.Fatalf("seed test config: %v", err)
+		}
 	}
 	return NewApp(opts), q
 }

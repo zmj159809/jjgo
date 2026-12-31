@@ -132,13 +132,18 @@ type ProjectUIState struct {
 	WCFileSelectedRow int
 	WCSelectedFile    string
 	WCSelectedFileSig *ui.Signal[string]
-	WCDescText        string
-	WCDescTextSig     *ui.Signal[string]
+	WCDescText          string
+	WCDescTextSig       *ui.Signal[string]
 	WCDescDirty         bool
+	WCDescTextVersion   uint64
 	wcCheckPtrs         map[string]*bool
 	WCSelectionMode     WCSelectionMode
 	WCSelectionVersion  uint64
 	wcPartialUnverified map[string]bool
+	WCAIDraft           aiDraftState
+	WCAIDraftsByCommit  map[string]*aiStoredDraft
+	wcAICurrentCommitID string
+	wcAICurrentChangeID string
 
 	BrowserTreeOpen        *ui.Set[string]
 	BrowserTreeData        fileTreeData
@@ -282,9 +287,167 @@ func (p *ProjectUIState) bgContext() context.Context {
 }
 
 func (p *ProjectUIState) cancelJobs() {
-	if p != nil && p.cancel != nil {
+	if p == nil {
+		return
+	}
+	p.WCAIDraft.cancelActive()
+	if p.cancel != nil {
 		p.cancel()
 	}
+}
+
+func (p *ProjectUIState) markWCDescEdited() {
+	if p == nil {
+		return
+	}
+	p.WCDescDirty = true
+	p.WCDescTextVersion++
+}
+
+func (p *ProjectUIState) setWCDescText(text string, dirty bool) {
+	if p == nil {
+		return
+	}
+	p.WCDescText = text
+	if p.WCDescTextSig != nil {
+		p.WCDescTextSig.Set(text)
+	}
+	p.WCDescDirty = dirty
+	p.WCDescTextVersion++
+}
+
+func (p *ProjectUIState) currentWCDescText() string {
+	if p == nil {
+		return ""
+	}
+	if p.WCDescTextSig != nil {
+		return p.WCDescTextSig.Peek()
+	}
+	return p.WCDescText
+}
+
+func (p *ProjectUIState) matchesWCDescFrozen(commitID, text string, version uint64) bool {
+	if p == nil || commitID == "" {
+		return false
+	}
+	curCommit := ""
+	if p.WorkingCopy != nil {
+		curCommit = p.WorkingCopy.CommitID
+	}
+	return curCommit == commitID && p.WCDescTextVersion == version && p.currentWCDescText() == text
+}
+
+func (p *ProjectUIState) parkWCAIDraft(commitID string) {
+	if p == nil || commitID == "" || p.WCAIDraft.Draft == nil {
+		return
+	}
+	if p.WCAIDraftsByCommit == nil {
+		p.WCAIDraftsByCommit = make(map[string]*aiStoredDraft)
+	}
+	cp := *p.WCAIDraft.Draft
+	p.WCAIDraftsByCommit[commitID] = &cp
+}
+
+func (p *ProjectUIState) releaseWCAIDrafts() {
+	if p == nil {
+		return
+	}
+	p.WCAIDraft.cancelActive()
+	p.WCAIDraft.clearDraft()
+	p.WCAIDraft.clearError()
+	p.WCAIDraftsByCommit = nil
+	p.wcAICurrentCommitID = ""
+	p.wcAICurrentChangeID = ""
+}
+
+func (p *ProjectUIState) pauseWCAIForWrite() {
+	if p == nil {
+		return
+	}
+	if p.WCAIDraft.isBusy() {
+		p.WCAIDraft.cancelActive()
+		p.WCAIDraft.PausedBusy = true
+	}
+}
+
+func (p *ProjectUIState) syncWCAIDraftAfterSnapshot(a *App, prevCommitID, prevChangeID, newOpID string) {
+	if p == nil {
+		return
+	}
+	newCommitID := ""
+	newChangeID := ""
+	if p.WorkingCopy != nil {
+		newCommitID = p.WorkingCopy.CommitID
+		newChangeID = p.WorkingCopy.ChangeID
+	}
+
+	sameChangeNewCommit := prevCommitID != "" && newCommitID != "" && prevCommitID != newCommitID &&
+		prevChangeID != "" && newChangeID != "" && prevChangeID == newChangeID
+	switchedCommit := prevCommitID != "" && newCommitID != "" && prevCommitID != newCommitID && !sameChangeNewCommit
+
+	scopeKey := ""
+	if a != nil && p.WCSelectionMode != WCSelectionInvalidated {
+		if scope, _, err := a.wcAISelectionScope(p); err == nil {
+			scopeKey = aiScopeSummaryKey(scope)
+		}
+	}
+
+	switch {
+	case switchedCommit:
+		p.WCAIDraft.cancelActive()
+		p.WCAIDraft.clearError()
+		if p.WCAIDraft.Draft != nil {
+			draftCommit := p.WCAIDraft.Draft.CommitID
+			if draftCommit == "" {
+				draftCommit = prevCommitID
+			}
+			p.parkWCAIDraft(draftCommit)
+		}
+		if saved := p.WCAIDraftsByCommit[newCommitID]; saved != nil {
+			cp := *saved
+			p.WCAIDraft.Draft = &cp
+			p.WCAIDraft.syncDraftWithSnapshot(newOpID, newCommitID, newChangeID, p.WCSelectionVersion, scopeKey)
+		} else {
+			p.WCAIDraft.Draft = nil
+			p.WCAIDraft.Elapsed = 0
+		}
+		if a != nil && a.aiPreview.Open && a.aiPreview.ProjectID == p.ID && a.aiPreview.TargetKind == aiTargetWorkingCopy {
+			a.aiPreview.markStale("target_changed")
+		}
+
+	case sameChangeNewCommit:
+		p.WCAIDraft.cancelActive()
+		if p.WCAIDraft.Draft != nil {
+			p.parkWCAIDraft(prevCommitID)
+			p.WCAIDraft.markDraftStale("target_changed")
+			if p.WCSelectionMode == WCSelectionInvalidated {
+				p.WCAIDraft.markDraftScopeChanged()
+			}
+		}
+		if a != nil && a.aiPreview.Open && a.aiPreview.ProjectID == p.ID && a.aiPreview.TargetKind == aiTargetWorkingCopy {
+			a.aiPreview.markStale("target_changed")
+		}
+
+	default:
+		p.WCAIDraft.syncDraftWithSnapshot(newOpID, newCommitID, newChangeID, p.WCSelectionVersion, scopeKey)
+		if p.WCSelectionMode == WCSelectionInvalidated {
+			p.WCAIDraft.cancelActive()
+			p.WCAIDraft.markDraftStale("selection_invalidated")
+			p.WCAIDraft.markDraftScopeChanged()
+		} else if a != nil && p.WCAIDraft.isBusy() && p.WCAIDraft.ConfigVersion != a.currentAIConfigVersion() {
+			p.WCAIDraft.cancelActive()
+		}
+		if a != nil && a.aiPreview.Open && a.aiPreview.ProjectID == p.ID && a.aiPreview.TargetKind == aiTargetWorkingCopy {
+			if p.WCSelectionMode == WCSelectionInvalidated {
+				a.aiPreview.markStale("selection_invalidated")
+			} else if !a.aiPreview.matchesTarget(p.ID, newOpID, newCommitID, p.WCSelectionVersion, scopeKey, a.currentAIConfigVersion()) {
+				a.aiPreview.markStale("stale_draft")
+			}
+		}
+	}
+
+	p.wcAICurrentCommitID = newCommitID
+	p.wcAICurrentChangeID = newChangeID
 }
 
 type chunkRevertTask struct {
@@ -337,6 +500,7 @@ func (p *ProjectUIState) beginWrite(busyMsg string) bool {
 	p.writing = true
 	p.StatusErr = ""
 	p.ToastMsg = ""
+	p.pauseWCAIForWrite()
 	p.syncLoading(busyMsg)
 	return true
 }
@@ -346,6 +510,7 @@ func (p *ProjectUIState) beginConflictWrite(busyMsg string) bool {
 		return false
 	}
 	p.writing = true
+	p.pauseWCAIForWrite()
 	p.syncLoading(busyMsg)
 	return true
 }
@@ -886,6 +1051,9 @@ func (p *ProjectUIState) syncWCCheckboxes(files []jj.ChangedFile) {
 	}
 	if lostChecked {
 		p.invalidateWCSelection()
+		p.WCAIDraft.cancelActive()
+		p.WCAIDraft.markDraftStale("selection_invalidated")
+		p.WCAIDraft.markDraftScopeChanged()
 	}
 }
 
@@ -1269,6 +1437,12 @@ func (p *ProjectUIState) clearOpsAbandonBackupIfStale() {
 
 func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	prevOpID := p.OpID
+	prevCommitID := p.wcAICurrentCommitID
+	prevChangeID := p.wcAICurrentChangeID
+	if prevCommitID == "" && p.WorkingCopy != nil {
+		prevCommitID = p.WorkingCopy.CommitID
+		prevChangeID = p.WorkingCopy.ChangeID
+	}
 	var prev wcSelectionSnapshot
 	if a != nil {
 		prev = a.captureWCSelectionSnapshot(p)
@@ -1353,6 +1527,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	} else if p.WCSelectionMode != WCSelectionInvalidated {
 		p.recomputeWCSelectionCoverage(a)
 	}
+	p.syncWCAIDraftAfterSnapshot(a, prevCommitID, prevChangeID, snap.OpID)
 	p.Bookmarks = snap.Bookmarks
 	p.Tags = snap.Tags
 	p.Remotes = snap.Remotes

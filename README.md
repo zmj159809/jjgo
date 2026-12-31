@@ -171,6 +171,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 - 工作副本文件列表支持全选、**三态目录/文件勾选**（全选 / 部分选中 / 未选）、单文件还原、全部还原，以及在同一提交中混合整文件与部分选中行提交。
 - 在双栏平滑 Diff 中支持**双侧行级部分选择**（与左侧三态文件树双向同步）和变更块内联还原按钮（`>>`，默认弹出确认框，可勾选「不再询问」并在设置页恢复）；在全文模式下单块还原采用原地乐观更新，后台按 FIFO 队列调用 `jj restore`（`--jjgo-partial-editor`）生成真实操作记录并即时同步操作历史，支持逐块 `Ctrl+Z` / `jj undo` 撤销。
 - 也可以打开局部操作对话框按 hunk 或具体代码行批量 **Split、Squash 或 Restore**。
+- **AI 提交描述草稿生成**（默认关闭）：在工作副本与 Describe 弹窗中按需发起单轮非流式请求，支持 `OpenAI-Compatible`（`/chat/completions`）与 `Anthropic Messages`（`/messages`）及 6 项预设（OpenAI、DeepSeek、OpenRouter、Anthropic、Ollama、自定义）。内置范围提示（全部变更 / 已选文件 / 局部或混合 / 选择失效）、内存级发送预览、敏感文件过滤（`.env`、`*.key`/`*.pem` 等）、来源侧私钥区间核查、常规脱敏（`[REDACTED_SECRET]`）、有界 Diff 预算裁剪（16–128 KiB，默认 32 KiB）、随时取消与还原首次生成前文本，不会自动写入仓库。
 - 危险操作显示完整 `jj` 命令预览；陈旧 operation 会让提交操作失效，避免在错误快照上继续写入。
 - 分歧 Change ID 会显示独立横幅，支持切换保留版本、切换对比对象、比较差异和放弃指定 divergent commit。
 
@@ -213,7 +214,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
 ### 8. GitHub 仓库与 Pull Requests
 
 - 从 GitHub 仓库列表或 `owner/repo` / HTTPS / SSH 地址克隆并打开。
-- 支持 `gh` CLI 登录，也支持 Windows DPAPI 加密保存 PAT。
+- 支持 `gh` CLI 登录，也支持跨平台系统安全存储保存 PAT（Windows DPAPI、macOS Keychain、Linux Secret Service），并将 `gh CLI` 登录态与本地保存项的 5 态徽章（未保存 / 已保存 / 需解锁 / 服务不可用 / 待清理）分开展示。
 - PR 列表支持 Open / Closed / All 过滤、分页、检查状态摘要和浏览器打开。
 - 检出 PR 时以 PR head 为父节点创建新的工作副本，不覆盖本地未提交说明。
 - 创建 PR 前推送源书签，再选择目标 base、标题和正文提交。
@@ -248,7 +249,7 @@ make release-signed PLATFORM=linux/amd64,windows/amd64,darwin/arm64 MACOS_RELEAS
   - macOS 提供 `Mica Alt`、`Acrylic 亚克力`、`Mica 云母` 与「仅窗口内玻璃」。开启系统「降低透明度」时，所有平台都使用不透明背景。
 - UI 字体与等宽字体独立配置，支持自定义字体栈和字号。
 - 全局缩放 80%–150%，列表行高支持紧凑 / 标准 / 宽松。
-- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
+- 6 分页偏好设置：外观、字体、Jujutsu（含「还原单个差异代码块（`>>`）前弹出确认框」开关）、集成与安全（含 GitHub 凭据状态、AI 提交描述配置、凭据来源选择、隐私说明与 `Reply with OK.` 连接测试）、快捷键、关于（含应用自更新、国内镜像自动测速优选、自定义 HTTPS 镜像前缀与保底回退直连开关）。
 - **应用自更新** 支持镜像测速、自定义 HTTPS 镜像和 GitHub 直连回退。公测版按语义版本查找包含当前平台更新清单的更高预发布版或稳定版。升级到稳定版后只接收稳定版。所有更新包和增量补丁都通过 Ed25519 签名和 SHA-256 校验。应用内安装需要可写的安装目录，通过系统包管理器安装到 `/opt` 的用户请用包管理器升级。
 - 中文 / English 运行时切换；应用内还包含快捷键搜索和可访问性名称。
 - Revset 收藏、最近项目、视图、Diff 布局、9 个分栏比例（防抖异步原子写入）、字体、主题、缩放和仓库偏好持久化。
@@ -338,7 +339,8 @@ make docs-assets
 - 便携模式把配置、缓存和日志放在可执行文件旁 `data/`；`go run` / `go test` 使用当前工作目录或临时目录。
 - 受管安装版和不可写目录使用系统用户配置与缓存目录下的 `jjgo`。Linux 的 `~/.local/jjgo.app` 也按安装版处理。
 - **Linux 旧版用户重装前请备份 `~/.local/jjgo.app/data/`**。MyGo 的 `install.sh` 会替换整个应用目录。若启动新版时旧数据仍在，jjgo 会将缺失的 `config.json` 和 `reviews/*.json` 复制到用户配置目录，保留原件并跳过已有配置和已迁移的评审。若已重装，可先将备份恢复到原位置再启动。
-- 配置原子写入，损坏的配置不会被静默覆盖。迁移失败时本次会话的配置只读，下次启动重试。
+- 配置通过 `config_revision` 与跨进程锁原子合并写入，损坏的配置不会被静默覆盖。迁移失败时本次会话的配置只读，下次启动重试。
+- **跨平台凭据隔离与 AI 隐私边界**：GitHub PAT 与 AI API Key 独立授权、按用途与规范化端点隔离，禁止明文落盘。Windows 沿用 DPAPI（保留既有 `encrypted_github_pat` 格式兼容），macOS 通过 `purego` 调用本地 Keychain，Linux 通过 `godbus/dbus/v5` 访问本机 Secret Service 会话总线。AI 凭据严格单源解析（仅本次会话 / 环境变量 / 系统安全存储 / 仅环回无 Key）；生成请求不含未保存草稿、作者邮箱、仓库绝对路径或本地操作号，且拒绝 3xx 重定向与自动重试。
 - 欢迎页可直接移除最近仓库历史，磁盘上的仓库文件不会被删除。
 - 旧版 `data/reviews/<repo_hash>.json` 会在打开仓库时迁移到 Git ref，并保留 `.migrated` 备份。
 - `refs/jjgo/review` 以 Git 对象存储，不会出现在工作区，也不产生代码改动。
@@ -362,7 +364,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## 架构与目录
 
-`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo 1.0 保留式信号驱动视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/icons`、`internal/uikit`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
+`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo 1.0 保留式信号驱动视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/ai`、`internal/jj`、`internal/config`、`internal/secret`、`internal/github`、`internal/preview`、`internal/theme`、`internal/icons`、`internal/uikit`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
 
 完整目录树、模块依赖图、核心数据流与安全不变量已拆分至 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

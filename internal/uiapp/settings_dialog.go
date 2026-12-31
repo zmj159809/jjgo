@@ -2,6 +2,9 @@ package uiapp
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -11,9 +14,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"jjgo/internal/ai"
 	"jjgo/internal/config"
 	gh "jjgo/internal/github"
 	"jjgo/internal/i18n"
@@ -112,10 +117,45 @@ type SettingsDialogState struct {
 	JJStatusMsg    string
 	JJErr          string
 
-	GHChecking bool
-	GHLogin    string
-	GHErr      string
-	ClearPAT   bool
+	GHChecking     bool
+	GHLogin        string
+	GHErr          string
+	ClearPAT       bool
+	GHSecretState  secretCredentialState
+	GHSecretLoaded bool
+
+	// AI 提交描述设置与凭据状态（绝不回显已保存的 API Key）。
+	AIEnabled               bool
+	AIPresetID              string
+	AIProtocol              string
+	AIBaseURL               string
+	AIModel                 string
+	AICredentialSource      string
+	AICredentialTarget      string
+	AIAPIKeyEnvVar          string
+	AIAPIKeyInput           string
+	AIAPIKeyReveal          bool
+	AIClearStoredKey        bool
+	AITargetChanged         bool
+	AIAdvancedOpen          bool
+	AIMaxDiffBytes          int
+	AITimeoutSecText        string
+	AIRedactSecrets         bool
+	AIIncludeRecentSubjects bool
+	AIIncludeExistingDesc   bool
+	AIInstructions          string
+	AIErrorText             string
+	AIStatusMsg             string
+	AIBusy                  bool
+	AITestBusy              bool
+	AITestOK                bool
+	AITestElapsedMs         int64
+	AITestResultMsg         string
+	AITestGen               uint64
+	aiTestCancel            context.CancelFunc
+	aiLastTargetKey         string
+	AISecretState           secretCredentialState
+	AISecretLoaded          bool
 
 	openSig               *ui.Signal[bool]
 	tabSig                *ui.Signal[SettingsTab]
@@ -146,6 +186,20 @@ type SettingsDialogState struct {
 	updateFallbackSig     *ui.Signal[bool]
 	updateAutoCheckSig    *ui.Signal[bool]
 	updateAutoDownloadSig *ui.Signal[bool]
+	aiEnabledSig          *ui.Signal[bool]
+	aiPresetSig           *ui.Signal[string]
+	aiProtocolSig         *ui.Signal[string]
+	aiBaseURLSig          *ui.Signal[string]
+	aiModelSig            *ui.Signal[string]
+	aiCredSourceSig       *ui.Signal[string]
+	aiAPIKeySig           *ui.Signal[string]
+	aiAPIKeyRevealSig     *ui.Signal[bool]
+	aiEnvVarSig           *ui.Signal[string]
+	aiTimeoutSecSig       *ui.Signal[string]
+	aiRedactSecretsSig    *ui.Signal[bool]
+	aiIncludeSubjectsSig  *ui.Signal[bool]
+	aiIncludeExistingSig  *ui.Signal[bool]
+	aiInstructionsSig     *ui.Signal[string]
 }
 
 func (d *SettingsDialogState) ensureSignals() {
@@ -181,6 +235,20 @@ func (d *SettingsDialogState) ensureSignals() {
 	ensureSignal(&d.updateFallbackSig, d.UpdateFallbackDirect)
 	ensureSignal(&d.updateAutoCheckSig, d.UpdateAutoCheck)
 	ensureSignal(&d.updateAutoDownloadSig, d.UpdateAutoDownload)
+	ensureSignal(&d.aiEnabledSig, d.AIEnabled)
+	ensureSignal(&d.aiPresetSig, d.AIPresetID)
+	ensureSignal(&d.aiProtocolSig, d.AIProtocol)
+	ensureSignal(&d.aiBaseURLSig, d.AIBaseURL)
+	ensureSignal(&d.aiModelSig, d.AIModel)
+	ensureSignal(&d.aiCredSourceSig, d.AICredentialSource)
+	ensureSignal(&d.aiAPIKeySig, d.AIAPIKeyInput)
+	ensureSignal(&d.aiAPIKeyRevealSig, d.AIAPIKeyReveal)
+	ensureSignal(&d.aiEnvVarSig, d.AIAPIKeyEnvVar)
+	ensureSignal(&d.aiTimeoutSecSig, d.AITimeoutSecText)
+	ensureSignal(&d.aiRedactSecretsSig, d.AIRedactSecrets)
+	ensureSignal(&d.aiIncludeSubjectsSig, d.AIIncludeRecentSubjects)
+	ensureSignal(&d.aiIncludeExistingSig, d.AIIncludeExistingDesc)
+	ensureSignal(&d.aiInstructionsSig, d.AIInstructions)
 }
 
 func (d *SettingsDialogState) syncSignalsFromFields() {
@@ -212,6 +280,20 @@ func (d *SettingsDialogState) syncSignalsFromFields() {
 	d.updateFallbackSig.Set(d.UpdateFallbackDirect)
 	d.updateAutoCheckSig.Set(d.UpdateAutoCheck)
 	d.updateAutoDownloadSig.Set(d.UpdateAutoDownload)
+	d.aiEnabledSig.Set(d.AIEnabled)
+	d.aiPresetSig.Set(d.AIPresetID)
+	d.aiProtocolSig.Set(d.AIProtocol)
+	d.aiBaseURLSig.Set(d.AIBaseURL)
+	d.aiModelSig.Set(d.AIModel)
+	d.aiCredSourceSig.Set(d.AICredentialSource)
+	d.aiAPIKeySig.Set(d.AIAPIKeyInput)
+	d.aiAPIKeyRevealSig.Set(d.AIAPIKeyReveal)
+	d.aiEnvVarSig.Set(d.AIAPIKeyEnvVar)
+	d.aiTimeoutSecSig.Set(d.AITimeoutSecText)
+	d.aiRedactSecretsSig.Set(d.AIRedactSecrets)
+	d.aiIncludeSubjectsSig.Set(d.AIIncludeRecentSubjects)
+	d.aiIncludeExistingSig.Set(d.AIIncludeExistingDesc)
+	d.aiInstructionsSig.Set(d.AIInstructions)
 	d.revSig.Set(d.revSig.Peek() + 1)
 }
 
@@ -220,7 +302,9 @@ func (a *App) closeSettingsDialog() {
 		a.settingsDiagCancel()
 		a.settingsDiagCancel = nil
 	}
+	a.cancelAITestConnection()
 	a.settingsDlg.ensureSignals()
+	a.clearSettingsTempAPIKey()
 	a.settingsDlg.Open = false
 	a.settingsDlg.WasOpen = false
 	a.settingsDlg.openSig.Set(false)
@@ -251,6 +335,20 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	d := &a.settingsDlg
 	d.ensureSignals()
 	prev := *d
+	if prev.aiTestCancel != nil {
+		prev.aiTestCancel()
+	}
+	aiCfg := a.cfg.AI.Clone()
+	aiProtocol := aiCfg.Protocol
+	if aiProtocol == "" {
+		aiProtocol = config.AIProtocolOpenAICompat
+	}
+	aiMaxDiff := aiCfg.MaxDiffBytes
+	if aiMaxDiff <= 0 {
+		aiMaxDiff = config.DefaultAIMaxDiffBytes
+	}
+	aiTimeout := aiEffectiveTimeoutSec(aiCfg.TimeoutSec)
+	aiPreset := detectAIPresetID(aiProtocol, aiCfg.BaseURL)
 	nextGen := prev.LoadGen + 1
 	a.settingsDlg = SettingsDialogState{
 		Open:                     true,
@@ -287,6 +385,22 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		UpdateFallbackDirect:     a.cfg.UpdateFallbackDirect,
 		UpdateAutoCheck:          a.updateStatus.AutomaticChecks,
 		UpdateAutoDownload:       a.updateStatus.AutomaticDownloads,
+		AIEnabled:                aiCfg.Enabled,
+		AIPresetID:               aiPreset,
+		AIProtocol:               aiProtocol,
+		AIBaseURL:                aiCfg.BaseURL,
+		AIModel:                  aiCfg.Model,
+		AICredentialSource:       aiCfg.CredentialSource,
+		AICredentialTarget:       aiCfg.CredentialTarget,
+		AIAPIKeyEnvVar:           aiCfg.APIKeyEnvVar,
+		AIMaxDiffBytes:           aiMaxDiff,
+		AITimeoutSecText:         strconv.Itoa(aiTimeout),
+		AIRedactSecrets:          aiCfg.EffectiveRedactSecrets(),
+		AIIncludeRecentSubjects:  aiCfg.EffectiveIncludeRecentSubjects(),
+		AIIncludeExistingDesc:    aiCfg.EffectiveIncludeExistingDescription(),
+		AIInstructions:           aiCfg.Instructions,
+		AITestGen:                prev.AITestGen + 1,
+		aiLastTargetKey:          aiFormTargetKey(aiProtocol, aiCfg.BaseURL),
 		OrigThemeID:              a.cfg.ThemeID,
 		OrigWindowBackdrop:       a.cfg.WindowBackdrop,
 		OrigUIFontFamily:         a.cfg.UIFontFamily,
@@ -332,6 +446,20 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		updateFallbackSig:        prev.updateFallbackSig,
 		updateAutoCheckSig:       prev.updateAutoCheckSig,
 		updateAutoDownloadSig:    prev.updateAutoDownloadSig,
+		aiEnabledSig:             prev.aiEnabledSig,
+		aiPresetSig:              prev.aiPresetSig,
+		aiProtocolSig:            prev.aiProtocolSig,
+		aiBaseURLSig:             prev.aiBaseURLSig,
+		aiModelSig:               prev.aiModelSig,
+		aiCredSourceSig:          prev.aiCredSourceSig,
+		aiAPIKeySig:              prev.aiAPIKeySig,
+		aiAPIKeyRevealSig:        prev.aiAPIKeyRevealSig,
+		aiEnvVarSig:              prev.aiEnvVarSig,
+		aiTimeoutSecSig:          prev.aiTimeoutSecSig,
+		aiRedactSecretsSig:       prev.aiRedactSecretsSig,
+		aiIncludeSubjectsSig:     prev.aiIncludeSubjectsSig,
+		aiIncludeExistingSig:     prev.aiIncludeExistingSig,
+		aiInstructionsSig:        prev.aiInstructionsSig,
 	}
 	a.settingsDlg.Scroll.ScrollTo(0, 0)
 	a.settingsDlg.syncSignalsFromFields()
@@ -379,7 +507,7 @@ func (a *App) loadSettingsDiagnostics() {
 			return
 		}
 		a.postUI(func() {
-			if a.settingsDlg.LoadGen != gen {
+			if diagCtx.Err() != nil || !a.settingsDlg.Open || a.settingsDlg.LoadGen != gen {
 				return
 			}
 			a.settingsDlg.JJLoading = false
@@ -407,17 +535,18 @@ func (a *App) loadSettingsDiagnostics() {
 		})
 	})
 
-	saved := savedGitHubPAT(a.cfg, secret.InteractionNone)
+	// 仅探测 gh CLI 登录状态，不读取已保存的 PAT，避免混淆两类状态。
 	store := a.configStore()
+	cfgSnap := a.cfg.Clone()
 	a.goBG(func() {
 		ctx, cancel := context.WithTimeout(diagCtx, 5*time.Second)
 		defer cancel()
-		auth, err := gh.Service{JJ: bin, Store: store}.Authenticate(ctx, "", saved, true)
+		auth, err := gh.Service{JJ: bin, Store: store}.Authenticate(ctx, "", gh.SavedPAT{}, true)
 		if diagCtx.Err() != nil {
 			return
 		}
 		a.postUI(func() {
-			if a.settingsDlg.LoadGen != gen {
+			if diagCtx.Err() != nil || !a.settingsDlg.Open || a.settingsDlg.LoadGen != gen {
 				return
 			}
 			a.settingsDlg.GHChecking = false
@@ -426,6 +555,25 @@ func (a *App) loadSettingsDiagnostics() {
 			} else {
 				a.settingsDlg.GHLogin = auth.Login()
 			}
+			bumpSignal(&a.settingsDlg.revSig)
+		})
+	})
+
+	// 无交互探测 GitHub PAT 与 AI API Key 的统一五态凭据状态（绝不调用 store.Get）。
+	a.goBG(func() {
+		ghState := probeGitHubSecretState(diagCtx, store, cfgSnap)
+		aiState := probeAISecretState(diagCtx, store, cfgSnap)
+		if diagCtx.Err() != nil {
+			return
+		}
+		a.postUI(func() {
+			if diagCtx.Err() != nil || !a.settingsDlg.Open || a.settingsDlg.LoadGen != gen {
+				return
+			}
+			a.settingsDlg.GHSecretState = ghState
+			a.settingsDlg.GHSecretLoaded = true
+			a.settingsDlg.AISecretState = aiState
+			a.settingsDlg.AISecretLoaded = true
 			bumpSignal(&a.settingsDlg.revSig)
 		})
 	})
@@ -509,11 +657,15 @@ func (a *App) applySettings() bool {
 	if a.cfgPath != "" {
 		orig := a.settingsDlg.OrigConfig
 		clearPAT := a.settingsDlg.ClearPAT
+		clearAIKey := a.settingsDlg.AIClearStoredKey
+		sensitiveSecrets := a.collectActiveAISecretValues()
 		var oldRefPending *config.PendingSecretCleanup
+		var oldAIRefPending *config.PendingSecretCleanup
 		res := a.commitConfig(context.Background(), config.CommitRequest{
-			Kind: config.CommitSettings,
+			Kind:            config.CommitSettings,
+			SensitiveValues: sensitiveSecrets,
 			CheckConflict: func(latest config.Config, existed bool) error {
-				if existed && settingsFieldsConflict(latest, orig, clearPAT) {
+				if existed && settingsFieldsConflict(latest, orig, clearPAT, clearAIKey) {
 					return config.ErrConfigConflict
 				}
 				return nil
@@ -534,12 +686,38 @@ func (a *App) applySettings() bool {
 					latest.EncryptedGitHubPAT = ""
 					latest.GitHubPATRef = nil
 				}
+				if clearAIKey {
+					if latest.AI.CredentialRef != nil {
+						if digest := aiStoredTargetDigest(latest.AI); digest != "" {
+							old := config.PendingSecretCleanup{
+								Backend: latest.AI.CredentialRef.Backend,
+								Purpose: config.SecretPurposeAI,
+								Target:  digest,
+								ID:      latest.AI.CredentialRef.ID,
+							}
+							oldAIRefPending = &old
+							latest.AddPendingCleanup(old)
+						}
+					}
+					latest.AI.EncryptedAPIKey = ""
+					latest.AI.CredentialRef = nil
+					latest.AI.CredentialTarget = ""
+					if latest.AI.CredentialSource == config.AICredentialSourceStore {
+						latest.AI.CredentialSource = ""
+					}
+				}
 				return true, nil
 			},
 		})
 		if res.Status != config.PublishPublished {
 			a.revertSettingsPreview()
-			a.pushToast(uikit.ToastError, res.Err.Error())
+			errMsg := res.Err.Error()
+			if errors.Is(res.Err, config.ErrPlaintextSecret) {
+				errMsg = a.tr.T("ai.err.privacy_blocked")
+			} else if errors.Is(res.Err, config.ErrPublishUnknown) {
+				errMsg = a.tr.T("secret.status.config_unknown")
+			}
+			a.pushToast(uikit.ToastError, errMsg)
 			return false
 		}
 		next = res.Config
@@ -552,8 +730,23 @@ func (a *App) applySettings() bool {
 			a.settingsDlg.LoadGen++
 			bumpSignal(&a.settingsDlg.revSig)
 		}
+		if clearAIKey {
+			a.settingsDlg.AIClearStoredKey = false
+			if a.settingsDlg.AICredentialSource == config.AICredentialSourceStore {
+				a.settingsDlg.AICredentialSource = ""
+				a.settingsDlg.aiCredSourceSig.Set("")
+				a.settingsDlg.AICredentialTarget = ""
+			}
+			bumpSignal(&a.settingsDlg.revSig)
+		}
+		cleanupPending := []*config.PendingSecretCleanup{}
 		if oldRefPending != nil {
-			entry := *oldRefPending
+			cleanupPending = append(cleanupPending, oldRefPending)
+		}
+		if oldAIRefPending != nil {
+			cleanupPending = append(cleanupPending, oldAIRefPending)
+		}
+		if len(cleanupPending) > 0 {
 			coord := a.ensureConfigCoord()
 			store := a.configStore()
 			a.goBG(func() {
@@ -561,15 +754,21 @@ func (a *App) applySettings() bool {
 					return
 				}
 				avail := store.Available(context.Background(), secret.InteractionNone)
-				if !avail.UsesRef || entry.Backend != string(avail.Backend) || avail.Status == secret.StatusUnavailable {
+				if !avail.UsesRef || avail.Status == secret.StatusUnavailable {
 					return
 				}
-				lock, lockErr := coord.AcquireEntryLock(context.Background(), entry, secretEntryLockTimeout)
-				if lockErr != nil {
-					return
+				for _, ptr := range cleanupPending {
+					entry := *ptr
+					if entry.Backend != string(avail.Backend) {
+						continue
+					}
+					lock, lockErr := coord.AcquireEntryLock(context.Background(), entry, secretEntryLockTimeout)
+					if lockErr != nil {
+						continue
+					}
+					_, _ = a.cleanupPendingEntryLocked(context.Background(), coord, store, entry, secret.InteractionAllow)
+					_ = lock.Unlock()
 				}
-				defer lock.Unlock()
-				_, _ = a.cleanupPendingEntryLocked(context.Background(), coord, store, entry, secret.InteractionAllow)
 			})
 		}
 	}
@@ -578,7 +777,7 @@ func (a *App) applySettings() bool {
 	return true
 }
 
-func settingsFieldsConflict(latest, orig config.Config, clearPAT bool) bool {
+func settingsFieldsConflict(latest, orig config.Config, clearPAT, clearAIKey bool) bool {
 	if latest.ThemeID != orig.ThemeID ||
 		latest.WindowBackdrop != orig.WindowBackdrop ||
 		latest.Locale != orig.Locale ||
@@ -607,7 +806,25 @@ func settingsFieldsConflict(latest, orig config.Config, clearPAT bool) bool {
 		latest.UpdateFallbackDirect != orig.UpdateFallbackDirect {
 		return true
 	}
+	if latest.AI.Enabled != orig.AI.Enabled ||
+		latest.AI.Protocol != orig.AI.Protocol ||
+		latest.AI.BaseURL != orig.AI.BaseURL ||
+		latest.AI.Model != orig.AI.Model ||
+		latest.AI.CredentialSource != orig.AI.CredentialSource ||
+		latest.AI.CredentialTarget != orig.AI.CredentialTarget ||
+		latest.AI.APIKeyEnvVar != orig.AI.APIKeyEnvVar ||
+		latest.AI.Instructions != orig.AI.Instructions ||
+		latest.AI.MaxDiffBytes != orig.AI.MaxDiffBytes ||
+		latest.AI.TimeoutSec != orig.AI.TimeoutSec ||
+		!equalOptionalBool(latest.AI.RedactSecrets, orig.AI.RedactSecrets) ||
+		!equalOptionalBool(latest.AI.IncludeRecentSubjects, orig.AI.IncludeRecentSubjects) ||
+		!equalOptionalBool(latest.AI.IncludeExistingDescription, orig.AI.IncludeExistingDescription) {
+		return true
+	}
 	if clearPAT && (latest.EncryptedGitHubPAT != orig.EncryptedGitHubPAT || !latest.GitHubPATRef.Equal(orig.GitHubPATRef)) {
+		return true
+	}
+	if clearAIKey && (latest.AI.EncryptedAPIKey != orig.AI.EncryptedAPIKey || !latest.AI.CredentialRef.Equal(orig.AI.CredentialRef)) {
 		return true
 	}
 	return false
@@ -640,11 +857,24 @@ func applySettingsFields(dst *config.Config, src config.Config) {
 	dst.RemoteTimeoutSec = src.RemoteTimeoutSec
 	dst.UpdateMirror = src.UpdateMirror
 	dst.UpdateFallbackDirect = src.UpdateFallbackDirect
+	dst.AI.Enabled = src.AI.Enabled
+	dst.AI.Protocol = src.AI.Protocol
+	dst.AI.BaseURL = src.AI.BaseURL
+	dst.AI.Model = src.AI.Model
+	dst.AI.CredentialSource = src.AI.CredentialSource
+	dst.AI.CredentialTarget = src.AI.CredentialTarget
+	dst.AI.APIKeyEnvVar = src.AI.APIKeyEnvVar
+	dst.AI.Instructions = src.AI.Instructions
+	dst.AI.MaxDiffBytes = src.AI.MaxDiffBytes
+	dst.AI.TimeoutSec = src.AI.TimeoutSec
+	dst.AI.RedactSecrets = cloneOptionalBool(src.AI.RedactSecrets)
+	dst.AI.IncludeRecentSubjects = cloneOptionalBool(src.AI.IncludeRecentSubjects)
+	dst.AI.IncludeExistingDescription = cloneOptionalBool(src.AI.IncludeExistingDescription)
 }
 
 func (a *App) buildNextSettingsConfig() (config.Config, bool) {
 	d := &a.settingsDlg
-	next := a.cfg
+	next := a.cfg.Clone()
 	next.ThemeID = d.ThemeID
 	next.WindowBackdrop = d.WindowBackdrop
 	next.UIFontFamily = strings.TrimSpace(d.UIFontFamily)
@@ -713,6 +943,124 @@ func (a *App) buildNextSettingsConfig() (config.Config, bool) {
 		next.EncryptedGitHubPAT = ""
 		next.GitHubPATRef = nil
 	}
+
+	// AI 设置构建与本地校验（阻止明文 Key 混入任意配置字段）。
+	failAI := func(msg string) (config.Config, bool) {
+		d.AIErrorText = msg
+		d.Tab = SettingsTabIntegrations
+		d.tabSig.Set(SettingsTabIntegrations)
+		bumpSignal(&d.revSig)
+		return next, false
+	}
+	aiProtocol := strings.TrimSpace(d.AIProtocol)
+	if aiProtocol == "" {
+		aiProtocol = config.AIProtocolOpenAICompat
+	}
+	aiBaseURL := strings.TrimSpace(d.AIBaseURL)
+	aiModel := strings.TrimSpace(d.AIModel)
+	aiSource := strings.TrimSpace(d.AICredentialSource)
+	aiEnvVar := strings.TrimSpace(d.AIAPIKeyEnvVar)
+	aiMaxDiff := d.AIMaxDiffBytes
+	if aiMaxDiff <= 0 {
+		aiMaxDiff = config.DefaultAIMaxDiffBytes
+	} else if aiMaxDiff < config.MinAIMaxDiffBytes {
+		aiMaxDiff = config.MinAIMaxDiffBytes
+	} else if aiMaxDiff > config.MaxAIMaxDiffBytes {
+		aiMaxDiff = config.MaxAIMaxDiffBytes
+	}
+	aiTimeout := config.DefaultAITimeoutSec
+	if parsed, err := strconv.Atoi(strings.TrimSpace(d.AITimeoutSecText)); err == nil && parsed > 0 {
+		aiTimeout = aiEffectiveTimeoutSec(parsed)
+	}
+	redact := d.AIRedactSecrets
+	incSubj := d.AIIncludeRecentSubjects
+	incDesc := d.AIIncludeExistingDesc
+	next.AI.Enabled = d.AIEnabled
+	next.AI.Protocol = aiProtocol
+	next.AI.BaseURL = aiBaseURL
+	next.AI.Model = aiModel
+	next.AI.CredentialSource = aiSource
+	next.AI.CredentialTarget = d.AICredentialTarget
+	next.AI.APIKeyEnvVar = aiEnvVar
+	next.AI.Instructions = d.AIInstructions
+	next.AI.MaxDiffBytes = aiMaxDiff
+	next.AI.TimeoutSec = aiTimeout
+	next.AI.RedactSecrets = &redact
+	next.AI.IncludeRecentSubjects = &incSubj
+	next.AI.IncludeExistingDescription = &incDesc
+	if d.AIClearStoredKey {
+		next.AI.EncryptedAPIKey = ""
+		next.AI.CredentialRef = nil
+		next.AI.CredentialTarget = ""
+		if next.AI.CredentialSource == config.AICredentialSourceStore {
+			next.AI.CredentialSource = ""
+		}
+	}
+
+	if utf8.RuneCountInString(next.AI.Instructions) > config.MaxAIInstructionsRunes {
+		return failAI(a.tr.T("settings.ai.err_instructions_too_long"))
+	}
+	if next.AI.APIKeyEnvVar != "" && !aiEnvVarNameRe.MatchString(next.AI.APIKeyEnvVar) {
+		return failAI(a.tr.T("settings.ai.err_env_var_invalid"))
+	}
+
+	activeSecrets := a.collectActiveAISecretValues()
+	for _, sec := range activeSecrets {
+		if sec != "" && strings.Contains(next.AI.Instructions, sec) {
+			return failAI(a.tr.T("settings.ai.err_instructions_has_key"))
+		}
+	}
+	if marshaled, err := json.Marshal(next); err == nil {
+		if err := config.RejectPlaintextSecrets(marshaled, activeSecrets); err != nil {
+			return failAI(a.tr.T("ai.err.privacy_blocked"))
+		}
+	}
+
+	if next.AI.CredentialSource == config.AICredentialSourceNone && next.AI.BaseURL != "" && !aiKeylessAllowed(next.AI.Protocol, next.AI.BaseURL) {
+		return failAI(a.tr.T("settings.ai.err_keyless_not_loopback"))
+	}
+	if next.AI.Enabled {
+		target, err := resolveAITarget(next.AI.Protocol, next.AI.BaseURL)
+		if err != nil {
+			return failAI(a.tr.T("settings.ai.err_base_url_invalid"))
+		}
+		if next.AI.Model == "" {
+			return failAI(a.tr.T("settings.ai.err_model_required"))
+		}
+		switch next.AI.CredentialSource {
+		case config.AICredentialSourceNone:
+			if !aiKeylessAllowed(next.AI.Protocol, next.AI.BaseURL) {
+				return failAI(a.tr.T("settings.ai.err_keyless_not_loopback"))
+			}
+			next.AI.CredentialTarget = ""
+		case config.AICredentialSourceEnv:
+			if next.AI.APIKeyEnvVar == "" || !aiEnvVarNameRe.MatchString(next.AI.APIKeyEnvVar) {
+				return failAI(a.tr.T("settings.ai.err_env_var_invalid"))
+			}
+			next.AI.CredentialTarget = target.Target
+		case config.AICredentialSourceSession:
+			typed := d.aiAPIKeySig.Peek()
+			if typed != "" {
+				if err := ai.ValidateAPIKey(typed); err != nil {
+					return failAI(aiErrorMessage(a.tr, err))
+				}
+			} else if !a.hasAISessionKeyFor(next.AI.Protocol, next.AI.BaseURL) {
+				return failAI(a.tr.T("settings.ai.err_cred_source_required"))
+			}
+			next.AI.CredentialTarget = target.Target
+		case config.AICredentialSourceStore:
+			hasStored := next.AI.EncryptedAPIKey != "" || next.AI.CredentialRef != nil
+			if !hasStored || !ai.MatchesCredentialTarget(next.AI.CredentialTarget, next.AI.Protocol, next.AI.BaseURL) {
+				return failAI(a.tr.T("settings.ai.err_cred_source_required"))
+			}
+		default:
+			return failAI(a.tr.T("settings.ai.err_cred_source_required"))
+		}
+	}
+	if err := next.AI.Validate(); err != nil {
+		return failAI(a.tr.T("settings.ai.err_invalid_config"))
+	}
+	d.AIErrorText = ""
 	return next, true
 }
 
@@ -720,7 +1068,16 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	a.settingsDlg.Saved = true
 	prefsDirty := a.settingsDlg.UpdatePrefsDirty
 	a.settingsDlg.UpdatePrefsDirty = false
+	aiChanged := config.AIConfigChanged(a.cfg, *next)
 	a.cfg = *next
+	if next.AI.CredentialSource == config.AICredentialSourceSession {
+		if typed := a.settingsDlg.aiAPIKeySig.Peek(); typed != "" {
+			if err := a.setAISessionKey(next.AI.Protocol, next.AI.BaseURL, typed); err == nil {
+				aiChanged = true
+			}
+		}
+	}
+	a.clearSettingsTempAPIKey()
 	a.previewSettings()
 	a.setLocale(a.settingsDlg.Locale)
 	a.runner.SetConfig(a.cfg.JJBinary, time.Duration(a.cfg.RemoteTimeoutSec)*time.Second)
@@ -729,6 +1086,9 @@ func (a *App) commitAppliedSettings(next *config.Config, prevLogLimit int) {
 	}
 	if prefsDirty && a.onUpdatePrefsSync != nil {
 		a.onUpdatePrefsSync(a.settingsDlg.UpdateAutoCheck, a.settingsDlg.UpdateAutoDownload)
+	}
+	if aiChanged {
+		a.onAIConfigChanged()
 	}
 
 	if a.cfg.LogLimit != prevLogLimit {
@@ -876,8 +1236,12 @@ func (a *App) watchSettingsFieldSignals() {
 	d := &a.settingsDlg
 	ui.Watch(d.openSig.Get, func(open, prev bool) {
 		d.Open = open
-		if prev && !open && !d.Saved {
-			a.revertSettingsPreview()
+		if prev && !open {
+			a.cancelAITestConnection()
+			a.clearSettingsTempAPIKey()
+			if !d.Saved {
+				a.revertSettingsPreview()
+			}
 		}
 		d.WasOpen = open
 	})
@@ -908,6 +1272,90 @@ func (a *App) watchSettingsFieldSignals() {
 	ui.Watch(d.updateFallbackSig.Get, func(v, _ bool) { d.UpdateFallbackDirect = v })
 	ui.Watch(d.updateAutoCheckSig.Get, func(v, _ bool) { d.UpdateAutoCheck = v })
 	ui.Watch(d.updateAutoDownloadSig.Get, func(v, _ bool) { d.UpdateAutoDownload = v })
+	ui.Watch(d.aiEnabledSig.Get, func(v, prev bool) {
+		d.AIEnabled = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiPresetSig.Get, func(v, _ string) {
+		if d.Open && v != d.AIPresetID {
+			a.applyAIPreset(v)
+		} else {
+			d.AIPresetID = v
+		}
+	})
+	ui.Watch(d.aiProtocolSig.Get, func(v, prev string) {
+		d.AIProtocol = v
+		if d.Open && v != prev {
+			a.onAITargetFieldChanged()
+		}
+	})
+	ui.Watch(d.aiBaseURLSig.Get, func(v, prev string) {
+		d.AIBaseURL = v
+		if d.Open && v != prev {
+			a.onAITargetFieldChanged()
+		}
+	})
+	ui.Watch(d.aiModelSig.Get, func(v, prev string) {
+		d.AIModel = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiCredSourceSig.Get, func(v, prev string) {
+		d.AICredentialSource = v
+		if d.Open && v != prev {
+			if v != config.AICredentialSourceSession && v != config.AICredentialSourceStore {
+				a.clearSettingsTempAPIKey()
+			}
+			a.onAIFormEdited()
+			bumpSignal(&d.revSig)
+		}
+	})
+	ui.Watch(d.aiAPIKeySig.Get, func(v, prev string) {
+		d.AIAPIKeyInput = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiAPIKeyRevealSig.Get, func(v, _ bool) { d.AIAPIKeyReveal = v })
+	ui.Watch(d.aiEnvVarSig.Get, func(v, prev string) {
+		d.AIAPIKeyEnvVar = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiTimeoutSecSig.Get, func(v, prev string) {
+		d.AITimeoutSecText = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiRedactSecretsSig.Get, func(v, prev bool) {
+		d.AIRedactSecrets = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiIncludeSubjectsSig.Get, func(v, prev bool) {
+		d.AIIncludeRecentSubjects = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiIncludeExistingSig.Get, func(v, prev bool) {
+		d.AIIncludeExistingDesc = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
+	ui.Watch(d.aiInstructionsSig.Get, func(v, prev string) {
+		d.AIInstructions = v
+		if d.Open && v != prev {
+			a.onAIFormEdited()
+		}
+	})
 }
 
 func (a *App) renderSettingsDialog() {
@@ -1891,20 +2339,53 @@ func (a *App) renderSettingsIntegrationsTab() {
 
 	a.settingsSectionCard("sec-int-gh", a.tr.T("settings.int.github_title"), func() {
 		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
-			if d.GHChecking {
-				uikit.Text(a.tr.T("settings.int.gh_checking")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			} else if d.GHLogin != "" {
-				uikit.Badge(a.tr.Tf("settings.int.gh_connected", d.GHLogin), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
-			} else {
-				uikit.Text(a.tr.T("settings.int.gh_unavailable")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			}
+			// 1. gh CLI 登录状态（独立于已保存的 PAT）
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+				uikit.Text(a.tr.T("settings.int.gh_login_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				if d.GHChecking {
+					uikit.Text(a.tr.T("settings.int.gh_checking")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				} else if d.GHLogin != "" {
+					uikit.Badge(a.tr.Tf("settings.int.gh_connected", d.GHLogin), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+				} else {
+					uikit.Text(a.tr.T("settings.int.gh_unavailable")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+
+			// 2. 系统凭据存储五态状态（与 gh CLI 登录状态分离）
 			hasPAT := (a.cfg.EncryptedGitHubPAT != "" || a.cfg.GitHubPATRef != nil) && !d.ClearPAT
-			if hasPAT {
-				uikit.Text(a.tr.T("settings.int.pat_saved")).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
-			} else {
-				uikit.Text(a.tr.T("settings.int.pat_empty")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+					uikit.Text(a.tr.T("settings.int.pat_store_label")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					if d.ClearPAT {
+						uikit.Badge(a.tr.T("settings.int.pat_pending_clear"), uikit.BadgeOptions{Tone: uikit.BadgeWarning, Icon: icons.TriangleAlert()})
+					} else if d.GHSecretLoaded {
+						uikit.Badge(d.GHSecretState.label(a.tr), uikit.BadgeOptions{
+							Tone: secretStateBadgeTone(d.GHSecretState.Status),
+							Icon: secretStateIcon(d.GHSecretState.Status),
+						})
+					} else if hasPAT {
+						uikit.Badge(a.tr.T("secret.status.saved"), uikit.BadgeOptions{Tone: uikit.BadgeSuccess, Icon: icons.ShieldCheck()})
+					} else {
+						uikit.Badge(a.tr.T("secret.status.not_saved"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
+					}
+				})
+				if d.GHSecretLoaded && !d.ClearPAT {
+					if detail := githubPATStateDetail(a.tr, d.GHSecretState); detail != "" {
+						clr := s.Palette.TextMuted
+						if d.GHSecretState.Status == secretCredUnavailable || d.GHSecretState.Corrupted {
+							clr = s.Palette.Danger
+						} else if d.GHSecretState.Status == secretCredNeedsUnlock || d.GHSecretState.Status == secretCredPendingCleanup {
+							clr = s.Palette.Warning
+						}
+						uikit.Text(detail).Style(s.FontSize(11), s.TextColor(clr), s.Width(s.Fill))
+					}
+					if d.GHSecretState.OtherPlatform {
+						uikit.Text(a.tr.T("settings.int.pat_replace_other_platform")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+					}
+				}
+			})
+
+			ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
 				uikit.Button(a.tr.T("settings.int.open_import"), uikit.ButtonOutline).Key("settings-open-gh").OnClick(func() {
 					a.closeSettingsDialog()
 					a.openGitHubImportDialog()
@@ -1918,9 +2399,19 @@ func (a *App) renderSettingsIntegrationsTab() {
 							bumpSignal(&d.revSig)
 						})
 				}
+				if d.GHSecretLoaded && d.GHSecretState.PendingCleanupCount > 0 {
+					uikit.Button(a.tr.T("settings.int.pat_retry_cleanup"), uikit.ButtonOutline).
+						Key("settings-retry-pat-cleanup").
+						Disabled(func() bool { _ = d.revSig.Get(); return d.AIBusy }).
+						OnClick(func() {
+							a.retrySettingsGitHubPATCleanup()
+						})
+				}
 			})
 		})
 	})
+
+	a.renderSettingsAICard()
 
 	a.settingsSectionCard("sec-int-safety", a.tr.T("settings.int.safety_title"), func() {
 		uikit.Checkbox(d.reviewGuardSig, a.tr.T("dialog.settings.review_guard")).Key("settings-review-guard")
@@ -1936,6 +2427,1115 @@ func (a *App) renderSettingsIntegrationsTab() {
 		uikit.TextInput(d.terminalCmdSig).Key("settings-terminal-cmd").
 			Placeholder(a.tr.T("settings.int.terminal_placeholder")).Style(s.Width(s.Fill))
 		uikit.Text(a.tr.T("settings.int.terminal_hint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+	})
+}
+
+func secretStateBadgeTone(status secretCredentialStatus) uikit.BadgeTone {
+	switch status {
+	case secretCredSaved:
+		return uikit.BadgeSuccess
+	case secretCredNeedsUnlock, secretCredPendingCleanup:
+		return uikit.BadgeWarning
+	case secretCredUnavailable:
+		return uikit.BadgeDanger
+	default:
+		return uikit.BadgeNeutral
+	}
+}
+
+func secretStateIcon(status secretCredentialStatus) *ui.SVG {
+	switch status {
+	case secretCredSaved:
+		return icons.ShieldCheck()
+	case secretCredNeedsUnlock:
+		return icons.Lock()
+	case secretCredPendingCleanup, secretCredUnavailable:
+		return icons.TriangleAlert()
+	default:
+		return nil
+	}
+}
+
+func githubPATStateDetail(tr *i18n.Translator, st secretCredentialState) string {
+	if st.DetailKey != "" {
+		return tr.T(st.DetailKey)
+	}
+	switch st.Status {
+	case secretCredNeedsUnlock:
+		return tr.T("settings.int.pat_status_locked")
+	case secretCredUnavailable:
+		return tr.T("settings.int.pat_status_unavailable")
+	case secretCredPendingCleanup:
+		return tr.T("settings.int.pat_status_pending_cleanup")
+	default:
+		return ""
+	}
+}
+
+func equalOptionalBool(a, b *bool) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func cloneOptionalBool(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func aiFormTargetKey(protocol, rawURL string) string {
+	if target, err := resolveAITarget(protocol, rawURL); err == nil {
+		return target.Target
+	}
+	return strings.TrimSpace(protocol) + "\nINVALID:" + strings.TrimSpace(rawURL)
+}
+
+func aiStoredTargetDigest(cfg config.AIConfig) string {
+	if cfg.CredentialTarget != "" {
+		sum := sha256.Sum256([]byte(cfg.CredentialTarget))
+		return hex.EncodeToString(sum[:])
+	}
+	if target, err := resolveAITarget(cfg.Protocol, cfg.BaseURL); err == nil {
+		return target.TargetDigest
+	}
+	return ""
+}
+
+func detectAIPresetID(protocol, rawURL string) string {
+	if strings.TrimSpace(rawURL) == "" {
+		return "custom"
+	}
+	canon, err := ai.CanonicalizeEndpoint(protocol, rawURL)
+	if err != nil {
+		return "custom"
+	}
+	for _, p := range aiPresets() {
+		if p.IsCustom {
+			continue
+		}
+		pCanon, pErr := ai.CanonicalizeEndpoint(p.Protocol, p.BaseURL)
+		if pErr == nil && p.Protocol == protocol && pCanon == canon {
+			return p.ID
+		}
+	}
+	return "custom"
+}
+
+func (d *SettingsDialogState) clearAITestResult() {
+	d.AITestOK = false
+	d.AITestElapsedMs = 0
+	d.AITestResultMsg = ""
+}
+
+func (a *App) cancelAITestConnection() {
+	d := &a.settingsDlg
+	d.AITestGen++
+	if d.aiTestCancel != nil {
+		d.aiTestCancel()
+		d.aiTestCancel = nil
+	}
+	d.AITestBusy = false
+}
+
+func (a *App) clearSettingsTempAPIKey() {
+	d := &a.settingsDlg
+	d.AIAPIKeyInput = ""
+	d.AIAPIKeyReveal = false
+	if d.aiAPIKeySig != nil {
+		d.aiAPIKeySig.Set("")
+	}
+	if d.aiAPIKeyRevealSig != nil {
+		d.aiAPIKeyRevealSig.Set(false)
+	}
+}
+
+func (a *App) onAIFormEdited() {
+	d := &a.settingsDlg
+	a.cancelAITestConnection()
+	d.clearAITestResult()
+	d.AIErrorText = ""
+	d.AIStatusMsg = ""
+	bumpSignal(&d.revSig)
+}
+
+func (a *App) resetAICredentialSelectionForTargetChange() {
+	d := &a.settingsDlg
+	d.AICredentialSource = ""
+	d.AICredentialTarget = ""
+	d.AIAPIKeyEnvVar = ""
+	d.AITargetChanged = true
+	d.AIErrorText = ""
+	d.AIStatusMsg = ""
+	if d.aiCredSourceSig != nil {
+		d.aiCredSourceSig.Set("")
+	}
+	if d.aiEnvVarSig != nil {
+		d.aiEnvVarSig.Set("")
+	}
+	a.clearSettingsTempAPIKey()
+	a.cancelAITestConnection()
+	d.clearAITestResult()
+}
+
+func (a *App) onAITargetFieldChanged() {
+	d := &a.settingsDlg
+	a.cancelAITestConnection()
+	d.clearAITestResult()
+	newKey := aiFormTargetKey(d.AIProtocol, d.AIBaseURL)
+	if newKey != d.aiLastTargetKey {
+		d.aiLastTargetKey = newKey
+		a.resetAICredentialSelectionForTargetChange()
+	}
+	bumpSignal(&d.revSig)
+}
+
+func (a *App) applyAIPreset(presetID string) {
+	d := &a.settingsDlg
+	if presetID == d.AIPresetID {
+		return
+	}
+	d.AIPresetID = presetID
+	if preset, ok := ai.FindPreset(presetID); ok && !preset.IsCustom {
+		d.AIProtocol = preset.Protocol
+		d.AIBaseURL = preset.BaseURL
+		d.aiLastTargetKey = aiFormTargetKey(preset.Protocol, preset.BaseURL)
+		d.aiProtocolSig.Set(preset.Protocol)
+		d.aiBaseURLSig.Set(preset.BaseURL)
+	}
+	a.resetAICredentialSelectionForTargetChange()
+	bumpSignal(&d.revSig)
+}
+
+func (a *App) collectActiveAISecretValues() []string {
+	var out []string
+	if a.settingsDlg.aiAPIKeySig != nil {
+		if k := a.settingsDlg.aiAPIKeySig.Peek(); k != "" {
+			out = append(out, k)
+		}
+	} else if a.settingsDlg.AIAPIKeyInput != "" {
+		out = append(out, a.settingsDlg.AIAPIKeyInput)
+	}
+	if a.aiSession.APIKey != "" {
+		out = append(out, a.aiSession.APIKey)
+	}
+	return out
+}
+
+func (a *App) refreshSettingsSecretStates() {
+	d := &a.settingsDlg
+	if !d.Open {
+		return
+	}
+	gen := d.LoadGen
+	store := a.configStore()
+	cfgSnap := a.cfg.Clone()
+	a.goBG(func() {
+		ghState := probeGitHubSecretState(context.Background(), store, cfgSnap)
+		aiState := probeAISecretState(context.Background(), store, cfgSnap)
+		a.postUI(func() {
+			if !a.settingsDlg.Open || a.settingsDlg.LoadGen != gen {
+				return
+			}
+			a.settingsDlg.GHSecretState = ghState
+			a.settingsDlg.GHSecretLoaded = true
+			a.settingsDlg.AISecretState = aiState
+			a.settingsDlg.AISecretLoaded = true
+			bumpSignal(&a.settingsDlg.revSig)
+		})
+	})
+}
+
+func (a *App) retryPendingCleanupFor(purpose secret.Purpose, target string, onDone func(deleted, remaining int, newCfg config.Config, newRev uint64, err error)) {
+	coord := a.ensureConfigCoord()
+	store := a.configStore()
+	a.goBG(func() {
+		if coord == nil {
+			a.postUI(func() { onDone(0, 0, config.Config{}, 0, config.ErrNoConfigPath) })
+			return
+		}
+		if a.isConfigUnknown() {
+			a.postUI(func() { onDone(0, 0, config.Config{}, 0, config.ErrPublishUnknown) })
+			return
+		}
+		availCtx, availCancel := withAICredentialTimeout(context.Background(), secret.InteractionNone)
+		avail := store.Available(availCtx, secret.InteractionNone)
+		availCancel()
+		snap := coord.ReadSnapshot()
+		if snap.State != config.StateLoaded {
+			err := snap.Err
+			if err == nil {
+				err = config.ErrConfigRead
+			}
+			a.postUI(func() { onDone(0, 0, config.Config{}, 0, err) })
+			return
+		}
+		var (
+			deleted   int
+			remaining int
+			lastCfg   config.Config
+			lastRev   uint64
+			lastErr   error
+		)
+		for _, entry := range snap.Config.PendingSecretCleanup {
+			if entry.Purpose != string(purpose) {
+				continue
+			}
+			if target != "" && entry.Target != target {
+				continue
+			}
+			if avail.Status == secret.StatusUnavailable || !avail.UsesRef || entry.Backend != string(avail.Backend) {
+				remaining++
+				continue
+			}
+			lock, lockErr := coord.AcquireEntryLock(context.Background(), entry, secretEntryLockTimeout)
+			if lockErr != nil {
+				remaining++
+				lastErr = lockErr
+				continue
+			}
+			delCtx, delCancel := withAICredentialTimeout(context.Background(), secret.InteractionAllow)
+			res, delErr := a.cleanupPendingEntryLocked(delCtx, coord, store, entry, secret.InteractionAllow)
+			delCancel()
+			_ = lock.Unlock()
+			if delErr != nil {
+				remaining++
+				lastErr = delErr
+			} else {
+				deleted++
+				if res.Status == config.PublishPublished {
+					lastCfg = res.Config
+					lastRev = res.Revision
+				}
+			}
+		}
+		a.postUI(func() { onDone(deleted, remaining, lastCfg, lastRev, lastErr) })
+	})
+}
+
+func (a *App) retrySettingsGitHubPATCleanup() {
+	d := &a.settingsDlg
+	if d.AIBusy {
+		return
+	}
+	d.AIBusy = true
+	bumpSignal(&d.revSig)
+	a.retryPendingCleanupFor(secret.PurposeGitHubPAT, config.SecretGitHubTarget, func(deleted, remaining int, newCfg config.Config, newRev uint64, err error) {
+		d.AIBusy = false
+		if deleted > 0 && newRev > 0 {
+			a.cfg.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
+			a.cfg.Revision = newRev
+			d.OrigConfig.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
+		}
+		if err != nil {
+			a.pushToast(uikit.ToastError, a.tr.T("secret.status.cleanup_pending"))
+		} else if remaining > 0 {
+			a.pushToast(uikit.ToastWarning, a.tr.T("secret.status.cleanup_pending"))
+		} else {
+			a.pushToast(uikit.ToastSuccess, a.tr.T("secret.status.cleanup_done"))
+		}
+		a.refreshSettingsSecretStates()
+		bumpSignal(&d.revSig)
+	})
+}
+
+func (a *App) retrySettingsAICleanup() {
+	d := &a.settingsDlg
+	if d.AIBusy {
+		return
+	}
+	d.AIBusy = true
+	d.AIErrorText = ""
+	d.AIStatusMsg = ""
+	bumpSignal(&d.revSig)
+	a.retryPendingCleanupFor(secret.PurposeAIKey, "", func(deleted, remaining int, newCfg config.Config, newRev uint64, err error) {
+		d.AIBusy = false
+		if deleted > 0 && newRev > 0 {
+			a.cfg.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
+			a.cfg.Revision = newRev
+			d.OrigConfig.PendingSecretCleanup = slices.Clone(newCfg.PendingSecretCleanup)
+		}
+		if err != nil {
+			d.AIErrorText = a.tr.T("secret.status.cleanup_pending")
+		} else if remaining > 0 {
+			d.AIStatusMsg = a.tr.T("secret.status.cleanup_pending")
+		} else {
+			d.AIStatusMsg = a.tr.T("secret.status.cleanup_done")
+		}
+		a.refreshSettingsSecretStates()
+		bumpSignal(&d.revSig)
+	})
+}
+
+func (a *App) rememberAISecret() {
+	d := &a.settingsDlg
+	if d.AIBusy {
+		return
+	}
+	if a.cfgPath == "" || a.configLoadError != "" {
+		d.AIErrorText = a.tr.T("settings.ai.err_invalid_config")
+		bumpSignal(&d.revSig)
+		return
+	}
+	protocol := strings.TrimSpace(d.aiProtocolSig.Peek())
+	if protocol == "" {
+		protocol = config.AIProtocolOpenAICompat
+	}
+	baseURL := strings.TrimSpace(d.aiBaseURLSig.Peek())
+	target, err := resolveAITarget(protocol, baseURL)
+	if err != nil {
+		d.AIErrorText = a.tr.T("settings.ai.err_base_url_invalid")
+		bumpSignal(&d.revSig)
+		return
+	}
+	apiKey := d.aiAPIKeySig.Peek()
+	if err := ai.ValidateAPIKey(apiKey); err != nil {
+		d.AIErrorText = aiErrorMessage(a.tr, err)
+		bumpSignal(&d.revSig)
+		return
+	}
+	expectedCipher := a.cfg.AI.EncryptedAPIKey
+	expectedRef := a.cfg.AI.CredentialRef.Clone()
+	d.AIBusy = true
+	d.AIErrorText = ""
+	d.AIStatusMsg = ""
+	bumpSignal(&d.revSig)
+
+	a.goBG(func() {
+		ctx, cancel := withAICredentialTimeout(context.Background(), secret.InteractionAllow)
+		defer cancel()
+		secretBytes := []byte(apiKey)
+		res := a.saveSecret(ctx, saveSecretRequest{
+			Purpose:        secret.PurposeAIKey,
+			Target:         target.TargetDigest,
+			Secret:         secretBytes,
+			ExpectedCipher: expectedCipher,
+			ExpectedRef:    expectedRef,
+			ExtraAIApply: func(cfg *config.Config) {
+				cfg.AI.Protocol = target.Protocol
+				cfg.AI.BaseURL = baseURL
+				cfg.AI.CredentialSource = config.AICredentialSourceStore
+				cfg.AI.CredentialTarget = target.Target
+			},
+		})
+		clear(secretBytes)
+		a.postUI(func() {
+			d.AIBusy = false
+			if res.Status != config.PublishPublished {
+				switch {
+				case errors.Is(res.Err, config.ErrPublishUnknown):
+					d.AIErrorText = a.tr.T("secret.status.config_unknown")
+				case errors.Is(res.Err, config.ErrConfigConflict):
+					d.AIErrorText = a.tr.T("ai.err.config_conflict")
+				default:
+					d.AIErrorText = aiErrorMessage(a.tr, res.Err)
+				}
+				bumpSignal(&d.revSig)
+				return
+			}
+			a.cfg.AI.Protocol = res.Config.AI.Protocol
+			a.cfg.AI.BaseURL = res.Config.AI.BaseURL
+			a.cfg.AI.CredentialSource = res.Config.AI.CredentialSource
+			a.cfg.AI.CredentialTarget = res.Config.AI.CredentialTarget
+			a.cfg.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
+			a.cfg.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
+			a.cfg.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
+			a.cfg.Revision = res.Revision
+			// 同步已直接落盘的凭据元数据，避免后续点击保存误报冲突。
+			d.OrigConfig.AI.Protocol = res.Config.AI.Protocol
+			d.OrigConfig.AI.BaseURL = res.Config.AI.BaseURL
+			d.OrigConfig.AI.CredentialSource = res.Config.AI.CredentialSource
+			d.OrigConfig.AI.CredentialTarget = res.Config.AI.CredentialTarget
+			d.OrigConfig.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
+			d.OrigConfig.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
+			d.OrigConfig.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
+
+			d.AIClearStoredKey = false
+			d.AITargetChanged = false
+			d.AICredentialSource = config.AICredentialSourceStore
+			d.AICredentialTarget = target.Target
+			d.aiCredSourceSig.Set(config.AICredentialSourceStore)
+			d.aiLastTargetKey = target.Target
+			a.clearSettingsTempAPIKey()
+			a.clearAISessionKey()
+			a.onAIConfigChanged()
+			if res.CleanupPending {
+				d.AIStatusMsg = a.tr.T("secret.status.cleanup_pending")
+			} else {
+				d.AIStatusMsg = a.tr.T("settings.ai.save_ok")
+			}
+			a.refreshSettingsSecretStates()
+			bumpSignal(&d.revSig)
+		})
+	})
+}
+
+func (a *App) clearAISecret() {
+	d := &a.settingsDlg
+	if d.AIBusy {
+		return
+	}
+	expectedCipher := a.cfg.AI.EncryptedAPIKey
+	expectedRef := a.cfg.AI.CredentialRef.Clone()
+	if expectedCipher == "" && expectedRef == nil {
+		return
+	}
+	targetDigest := aiStoredTargetDigest(a.cfg.AI)
+	if targetDigest == "" {
+		d.AIErrorText = a.tr.T("ai.err.cred_corrupted")
+		bumpSignal(&d.revSig)
+		return
+	}
+	d.AIBusy = true
+	d.AIErrorText = ""
+	d.AIStatusMsg = ""
+	bumpSignal(&d.revSig)
+
+	a.goBG(func() {
+		ctx, cancel := withAICredentialTimeout(context.Background(), secret.InteractionAllow)
+		defer cancel()
+		res := a.clearSecret(ctx, clearSecretRequest{
+			Purpose:        secret.PurposeAIKey,
+			Target:         targetDigest,
+			ExpectedCipher: expectedCipher,
+			ExpectedRef:    expectedRef,
+			Policy:         secret.InteractionAllow,
+			ExtraAIApply: func(cfg *config.Config) {
+				cfg.AI.CredentialTarget = ""
+				if cfg.AI.CredentialSource == config.AICredentialSourceStore {
+					cfg.AI.CredentialSource = ""
+				}
+			},
+		})
+		a.postUI(func() {
+			d.AIBusy = false
+			if res.Status != config.PublishPublished {
+				switch {
+				case errors.Is(res.Err, config.ErrPublishUnknown):
+					d.AIErrorText = a.tr.T("secret.status.config_unknown")
+				case errors.Is(res.Err, config.ErrConfigConflict):
+					d.AIErrorText = a.tr.T("ai.err.config_conflict")
+				default:
+					d.AIErrorText = aiErrorMessage(a.tr, res.Err)
+				}
+				bumpSignal(&d.revSig)
+				return
+			}
+			a.cfg.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
+			a.cfg.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
+			a.cfg.AI.CredentialTarget = res.Config.AI.CredentialTarget
+			a.cfg.AI.CredentialSource = res.Config.AI.CredentialSource
+			a.cfg.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
+			a.cfg.Revision = res.Revision
+			d.OrigConfig.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
+			d.OrigConfig.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
+			d.OrigConfig.AI.CredentialTarget = res.Config.AI.CredentialTarget
+			d.OrigConfig.AI.CredentialSource = res.Config.AI.CredentialSource
+			d.OrigConfig.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
+
+			d.AIClearStoredKey = false
+			if d.AICredentialSource == config.AICredentialSourceStore {
+				d.AICredentialSource = ""
+				d.AICredentialTarget = ""
+				d.aiCredSourceSig.Set("")
+			}
+			a.clearSettingsTempAPIKey()
+			a.onAIConfigChanged()
+			if res.CleanupPending {
+				d.AIStatusMsg = a.tr.T("secret.status.cleanup_pending")
+			} else {
+				d.AIStatusMsg = a.tr.T("secret.status.cleanup_done")
+			}
+			a.refreshSettingsSecretStates()
+			bumpSignal(&d.revSig)
+		})
+	})
+}
+
+func (a *App) startAITestConnection() {
+	d := &a.settingsDlg
+	a.cancelAITestConnection()
+	d.clearAITestResult()
+
+	protocol := strings.TrimSpace(d.aiProtocolSig.Peek())
+	if protocol == "" {
+		protocol = config.AIProtocolOpenAICompat
+	}
+	baseURL := strings.TrimSpace(d.aiBaseURLSig.Peek())
+	model := strings.TrimSpace(d.aiModelSig.Peek())
+	source := strings.TrimSpace(d.aiCredSourceSig.Peek())
+	envVar := strings.TrimSpace(d.aiEnvVarSig.Peek())
+	typedKey := d.aiAPIKeySig.Peek()
+	timeoutSec := config.DefaultAITimeoutSec
+	if parsed, err := strconv.Atoi(strings.TrimSpace(d.aiTimeoutSecSig.Peek())); err == nil && parsed > 0 {
+		timeoutSec = aiEffectiveTimeoutSec(parsed)
+	}
+
+	target, err := resolveAITarget(protocol, baseURL)
+	if err != nil {
+		d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", a.tr.T("settings.ai.err_base_url_invalid"))
+		bumpSignal(&d.revSig)
+		return
+	}
+	if model == "" {
+		d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", a.tr.T("settings.ai.err_model_required"))
+		bumpSignal(&d.revSig)
+		return
+	}
+
+	// 仅使用当前表单快照构造测试请求，不读取仓库/附加指令，也不保存配置。
+	cfgSnap := config.AIConfig{
+		Protocol:         protocol,
+		BaseURL:          baseURL,
+		Model:            model,
+		CredentialSource: source,
+		CredentialTarget: d.AICredentialTarget,
+		APIKeyEnvVar:     envVar,
+		TimeoutSec:       timeoutSec,
+	}
+	if source == config.AICredentialSourceStore && !d.AIClearStoredKey && typedKey == "" {
+		cfgSnap.EncryptedAPIKey = a.cfg.AI.EncryptedAPIKey
+		cfgSnap.CredentialRef = a.cfg.AI.CredentialRef.Clone()
+		cfgSnap.CredentialTarget = a.cfg.AI.CredentialTarget
+	}
+
+	var sessionForTest *aiSessionCredential
+	if typedKey != "" && (source == config.AICredentialSourceSession || source == config.AICredentialSourceStore) {
+		tmp := &aiSessionCredential{}
+		if err := tmp.set(protocol, baseURL, typedKey); err != nil {
+			d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", aiErrorMessage(a.tr, err))
+			bumpSignal(&d.revSig)
+			return
+		}
+		cfgSnap.CredentialSource = config.AICredentialSourceSession
+		cfgSnap.CredentialTarget = target.Target
+		sessionForTest = tmp
+	} else if source == config.AICredentialSourceSession {
+		cp := a.aiSession
+		sessionForTest = &cp
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	d.aiTestCancel = cancel
+	gen := d.AITestGen
+	d.AITestBusy = true
+	d.AITestOK = false
+	d.AITestElapsedMs = 0
+	d.AITestResultMsg = ""
+	bumpSignal(&d.revSig)
+
+	store := a.configStore()
+	httpClient := a.aiHTTPClient
+	start := time.Now()
+	a.goBG(func() {
+		defer cancel()
+		cred, err := resolveAICredential(ctx, cfgSnap, sessionForTest, store, aiCredentialResolveOptions{
+			Policy: secret.InteractionAllow,
+		})
+		var res ai.TestConnectionResult
+		if err == nil {
+			res, err = runAITestConnection(ctx, cfgSnap, cred, httpClient)
+		}
+		elapsed := res.Latency.Milliseconds()
+		if elapsed <= 0 {
+			elapsed = time.Since(start).Milliseconds()
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		a.postUI(func() {
+			if !a.settingsDlg.Open || a.settingsDlg.AITestGen != gen {
+				return
+			}
+			a.settingsDlg.AITestBusy = false
+			a.settingsDlg.aiTestCancel = nil
+			if err != nil {
+				a.settingsDlg.AITestOK = false
+				if errors.Is(err, context.Canceled) || errors.Is(err, ai.ErrCanceled) {
+					a.settingsDlg.AITestResultMsg = a.tr.T("settings.ai.test_canceled")
+				} else {
+					a.settingsDlg.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", aiErrorMessage(a.tr, err))
+				}
+			} else {
+				a.settingsDlg.AITestOK = true
+				a.settingsDlg.AITestElapsedMs = elapsed
+				a.settingsDlg.AITestResultMsg = a.tr.Tf("settings.ai.test_ok_ms", elapsed)
+			}
+			bumpSignal(&a.settingsDlg.revSig)
+		})
+	})
+}
+
+func (a *App) renderSettingsAICard() {
+	c := ui.Current()
+	d := &a.settingsDlg
+	presets := aiPresets()
+
+	protocolLabel := func(p string) string {
+		if p == config.AIProtocolAnthropic {
+			return a.tr.T("settings.ai.protocol.anthropic")
+		}
+		return a.tr.T("settings.ai.protocol.openai_compat")
+	}
+	renderProtocolSelect := func(key string) {
+		uikit.Text(a.tr.T("settings.ai.protocol")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+		protoTrigger, protoSel := uikit.Select(d.aiProtocolSig)
+		protoTrigger.Key(key).Style(s.Width(s.Fill)).Children(func() {
+			uikit.Text(func() string { return protocolLabel(d.aiProtocolSig.Get()) }).Style(s.SingleLine(true))
+		})
+		protoSel.Popup(func(_ ui.Element) {
+			for _, p := range []string{config.AIProtocolOpenAICompat, config.AIProtocolAnthropic} {
+				p := p
+				protoSel.Item(p).Children(func() {
+					uikit.Text(protocolLabel(p)).Style(s.SingleLine(true))
+				})
+			}
+		})
+	}
+	credLabel := func(src string) string {
+		switch src {
+		case config.AICredentialSourceSession:
+			return a.tr.T("settings.ai.cred_source.session")
+		case config.AICredentialSourceEnv:
+			return a.tr.T("settings.ai.cred_source.env")
+		case config.AICredentialSourceStore:
+			return a.tr.T("settings.ai.cred_source.store")
+		case config.AICredentialSourceNone:
+			return a.tr.T("settings.ai.cred_source.none")
+		default:
+			return a.tr.T("settings.ai.cred_source.unset")
+		}
+	}
+	presetLabel := func(id string) string {
+		key := "settings.ai.preset." + id
+		if label := a.tr.T(key); label != key {
+			return label
+		}
+		return id
+	}
+	presetModelPlaceholder := func(id string) string {
+		if p, ok := ai.FindPreset(id); ok && p.ExampleModel != "" {
+			return p.ExampleModel
+		}
+		return a.tr.T("settings.ai.model_placeholder")
+	}
+
+	a.settingsSectionCard("sec-int-ai", "", func() {
+		ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+			uikit.Icon(icons.Sparkles()).Style(s.Width(15), s.Height(15), s.TextColor(func() s.Color { return a.currentTheme().SelectedAccent }))
+			uikit.Text(a.tr.T("settings.ai.title")).Style(s.FontWeight(s.Bold), s.FontSize(13))
+		})
+
+		uikit.Checkbox(d.aiEnabledSig, a.tr.T("settings.ai.enable")).Key("settings-ai-enable")
+		ui.Show(func() bool { return !d.aiEnabledSig.Get() }, func() {
+			uikit.Text(a.tr.T("settings.ai.disabled_hint")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+		})
+
+		// 预设选择（6 项）
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+			uikit.Text(a.tr.T("settings.ai.preset")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			presetTrigger, presetSel := uikit.Select(d.aiPresetSig)
+			presetTrigger.Key("settings-ai-preset").Style(s.Width(s.Fill)).Children(func() {
+				uikit.Text(func() string { return presetLabel(d.aiPresetSig.Get()) }).Style(s.SingleLine(true))
+			})
+			presetSel.Popup(func(_ ui.Element) {
+				for _, p := range presets {
+					id := p.ID
+					presetSel.Item(id).Children(func() {
+						uikit.Text(presetLabel(id)).Style(s.SingleLine(true))
+					})
+				}
+			})
+		})
+
+		// 自定义预设直接展示协议选择
+		ui.Show(func() bool { return d.aiPresetSig.Get() == "custom" }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+				renderProtocolSelect("settings-ai-protocol")
+			})
+		})
+
+		// Base URL 与规范化主机预览
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+			uikit.Text(a.tr.T("settings.ai.base_url")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			uikit.TextInput(d.aiBaseURLSig).Key("settings-ai-base-url").
+				Placeholder(a.tr.T("settings.ai.base_url_placeholder")).Style(s.Width(s.Fill))
+			ui.DynamicOn(func() string {
+				return aiFormTargetKey(d.aiProtocolSig.Get(), d.aiBaseURLSig.Get())
+			}, func(_ string) {
+				if target, err := resolveAITarget(d.aiProtocolSig.Peek(), d.aiBaseURLSig.Peek()); err == nil && target.EndpointHost != "" {
+					uikit.Text(a.tr.Tf("settings.ai.target_host", target.EndpointHost)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+			ui.Show(func() bool { _ = d.revSig.Get(); return d.AITargetChanged }, func() {
+				ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Icon(icons.TriangleAlert()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Warning))
+					uikit.Text(a.tr.T("settings.ai.target_changed_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
+				})
+			})
+		})
+
+		// 模型名称
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+			uikit.Text(a.tr.T("settings.ai.model")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.DynamicOn(d.aiPresetSig.Get, func(presetID string) {
+				uikit.TextInput(d.aiModelSig).Key("settings-ai-model").
+					Placeholder(presetModelPlaceholder(presetID)).Style(s.Width(s.Fill))
+			})
+		})
+
+		// 凭据来源（none 仅对严格环回端点开放）
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+			uikit.Text(a.tr.T("settings.ai.cred_source")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+			ui.DynamicOn(func() bool {
+				return aiKeylessAllowed(d.aiProtocolSig.Get(), d.aiBaseURLSig.Get())
+			}, func(allowKeyless bool) {
+				srcTrigger, srcSel := uikit.Select(d.aiCredSourceSig)
+				srcTrigger.Key("settings-ai-cred-source").Style(s.Width(s.Fill)).Children(func() {
+					uikit.Text(func() string { return credLabel(d.aiCredSourceSig.Get()) }).Style(s.SingleLine(true))
+				})
+				srcSel.Popup(func(_ ui.Element) {
+					sources := []string{
+						"",
+						config.AICredentialSourceSession,
+						config.AICredentialSourceEnv,
+						config.AICredentialSourceStore,
+					}
+					if allowKeyless {
+						sources = append(sources, config.AICredentialSourceNone)
+					}
+					for _, src := range sources {
+						src := src
+						srcSel.Item(src).Children(func() {
+							uikit.Text(credLabel(src)).Style(s.SingleLine(true))
+						})
+					}
+				})
+			})
+		})
+
+		// 凭据来源对应表单区
+		ui.DynamicOn(d.aiCredSourceSig.Get, func(src string) {
+			renderPasswordRow := func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+						ui.DynamicOn(d.aiAPIKeyRevealSig.Get, func(reveal bool) {
+							uikit.TextInput(d.aiAPIKeySig).
+								Placeholder(a.tr.T("settings.ai.api_key_placeholder")).
+								Password(!reveal).
+								Key("settings-ai-api-key").
+								Style(s.Width(s.Fill))
+						})
+					})
+					ui.DynamicOn(d.aiAPIKeyRevealSig.Get, func(reveal bool) {
+						icon := icons.Eye()
+						if reveal {
+							icon = icons.EyeOff()
+						}
+						uikit.Button("", uikit.ButtonSecondary).
+							Key("settings-ai-key-reveal").
+							Label(a.tr.T("settings.ai.api_key")).
+							Children(func() {
+								uikit.Icon(icon).Style(s.Width(14), s.Height(14))
+							}).
+							OnClick(func() {
+								next := !d.aiAPIKeyRevealSig.Peek()
+								d.AIAPIKeyReveal = next
+								d.aiAPIKeyRevealSig.Set(next)
+							})
+					})
+				})
+			}
+
+			switch src {
+			case config.AICredentialSourceSession:
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Text(a.tr.T("settings.ai.api_key")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					renderPasswordRow()
+					uikit.Text(a.tr.T("settings.ai.api_key_session_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+					ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+						if a.hasAISessionKeyFor(d.AIProtocol, d.AIBaseURL) {
+							uikit.Badge(a.tr.T("secret.status.saved"), uikit.BadgeOptions{Tone: uikit.BadgeSuccess, Icon: icons.ShieldCheck()})
+						}
+					})
+				})
+
+			case config.AICredentialSourceEnv:
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					uikit.Text(a.tr.T("settings.ai.env_var")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					uikit.TextInput(d.aiEnvVarSig).Key("settings-ai-env-var").
+						Placeholder(a.tr.T("settings.ai.env_var_placeholder")).Style(s.Width(s.Fill))
+					uikit.Text(a.tr.T("settings.ai.env_var_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+					ui.DynamicOn(d.aiEnvVarSig.Get, func(name string) {
+						trimmed := strings.TrimSpace(name)
+						if trimmed == "" || !aiEnvVarNameRe.MatchString(trimmed) {
+							return
+						}
+						if val, ok := os.LookupEnv(trimmed); ok && val != "" {
+							uikit.Badge(a.tr.Tf("settings.ai.env_var_set", trimmed), uikit.BadgeOptions{Tone: uikit.BadgeSuccess})
+						} else {
+							uikit.Badge(a.tr.Tf("settings.ai.env_var_missing", trimmed), uikit.BadgeOptions{Tone: uikit.BadgeWarning})
+						}
+					})
+				})
+
+			case config.AICredentialSourceStore:
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+					ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+						hasStored := (a.cfg.AI.EncryptedAPIKey != "" || a.cfg.AI.CredentialRef != nil) && !d.AIClearStoredKey
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+							if d.AISecretLoaded {
+								uikit.Badge(d.AISecretState.label(a.tr), uikit.BadgeOptions{
+									Tone: secretStateBadgeTone(d.AISecretState.Status),
+									Icon: secretStateIcon(d.AISecretState.Status),
+								})
+							} else if hasStored {
+								uikit.Badge(a.tr.T("secret.status.saved"), uikit.BadgeOptions{Tone: uikit.BadgeSuccess, Icon: icons.ShieldCheck()})
+							} else {
+								uikit.Badge(a.tr.T("secret.status.not_saved"), uikit.BadgeOptions{Tone: uikit.BadgeNeutral})
+							}
+						})
+						if d.AISecretLoaded {
+							if d.AISecretState.DetailKey != "" {
+								clr := s.Palette.TextMuted
+								if d.AISecretState.Status == secretCredUnavailable || d.AISecretState.Corrupted {
+									clr = s.Palette.Danger
+								} else if d.AISecretState.Status == secretCredPendingCleanup {
+									clr = s.Palette.Warning
+								}
+								uikit.Text(a.tr.T(d.AISecretState.DetailKey)).Style(s.FontSize(11), s.TextColor(clr), s.Width(s.Fill))
+							} else if d.AISecretState.Status == secretCredUnavailable {
+								uikit.Text(a.tr.T("settings.ai.store_unavailable_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Width(s.Fill))
+							} else if d.AISecretState.Status == secretCredNeedsUnlock {
+								uikit.Text(a.tr.T("settings.ai.store_locked_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning), s.Width(s.Fill))
+							}
+							if d.AISecretState.TargetMismatch {
+								uikit.Text(a.tr.T("ai.err.target_mismatch")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning), s.Width(s.Fill))
+							}
+						}
+					})
+
+					uikit.Text(a.tr.T("settings.ai.api_key")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					renderPasswordRow()
+					uikit.Text(a.tr.T("settings.ai.api_key_not_echoed")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+
+					ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+						hasStored := (a.cfg.AI.EncryptedAPIKey != "" || a.cfg.AI.CredentialRef != nil) && !d.AIClearStoredKey
+						rememberLabel := a.tr.T("settings.ai.remember")
+						if d.AISecretLoaded && d.AISecretState.Backend != "" {
+							rememberLabel = a.tr.Tf("settings.ai.remember_backend", secretBackendLabel(a.tr, d.AISecretState.Backend))
+						}
+						ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+							uikit.Button(rememberLabel, uikit.ButtonSecondary).
+								Key("settings-ai-remember").
+								Disabled(func() bool {
+									_ = d.revSig.Get()
+									return d.AIBusy || d.aiAPIKeySig.Get() == "" || (d.AISecretLoaded && d.AISecretState.StoreStatus == secret.StatusUnavailable)
+								}).
+								OnClick(a.rememberAISecret)
+							if hasStored {
+								uikit.Button(a.tr.T("settings.ai.clear_key"), uikit.ButtonOutline).
+									Key("settings-ai-clear-key").
+									Style(s.TextColor(s.Palette.Danger)).
+									Disabled(func() bool { _ = d.revSig.Get(); return d.AIBusy }).
+									OnClick(a.clearAISecret)
+							}
+						})
+					})
+				})
+
+			case config.AICredentialSourceNone:
+				ui.DynamicOn(func() bool {
+					return aiKeylessAllowed(d.aiProtocolSig.Get(), d.aiBaseURLSig.Get())
+				}, func(loopback bool) {
+					if loopback {
+						uikit.Text(a.tr.T("settings.ai.keyless_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+					} else {
+						uikit.Text(a.tr.T("settings.ai.keyless_loopback_only")).Style(s.FontSize(11), s.TextColor(s.Palette.Danger), s.Width(s.Fill))
+					}
+				})
+			}
+		})
+
+		// 若存在待清理 AI 系统凭据条目，无论当前选择何种来源都提供恢复重试入口
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			if d.AISecretLoaded && d.AISecretState.PendingCleanupCount > 0 {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+					uikit.Badge(a.tr.T("secret.status.pending_cleanup"), uikit.BadgeOptions{Tone: uikit.BadgeWarning, Icon: icons.TriangleAlert()})
+					uikit.Button(a.tr.T("settings.ai.retry_cleanup"), uikit.ButtonOutline).
+						Key("settings-ai-retry-cleanup").
+						Disabled(func() bool { _ = d.revSig.Get(); return d.AIBusy }).
+						OnClick(a.retrySettingsAICleanup)
+				})
+			}
+		})
+
+		// 隐私与脱敏局限说明
+		ui.Column().Key("settings-ai-privacy").Style(
+			s.Width(s.Fill),
+			s.Background(s.Palette.Background),
+			s.BorderWidth(1),
+			s.Dynamic(func() s.Attr {
+				t := c.Theme()
+				return s.Of(
+					s.Padding(t.Space(2)),
+					s.Gap(t.Space(0.75)),
+					s.BorderColor(a.currentTheme().SubtleBorder),
+					s.Radius(t.Radius),
+				)
+			}),
+		).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+				uikit.Icon(icons.ShieldCheck()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
+				uikit.Text(a.tr.T("settings.ai.privacy_title")).Style(s.FontWeight(s.Bold), s.FontSize(12))
+			})
+			ui.DynamicOn(func() string {
+				return aiFormTargetKey(d.aiProtocolSig.Get(), d.aiBaseURLSig.Get())
+			}, func(_ string) {
+				if target, err := resolveAITarget(d.aiProtocolSig.Peek(), d.aiBaseURLSig.Peek()); err == nil && target.EndpointHost != "" {
+					uikit.Text(a.tr.Tf("settings.ai.target_host", target.EndpointHost)).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted))
+				}
+			})
+			uikit.Text(a.tr.T("settings.ai.privacy_body")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+			ui.Show(d.aiIncludeSubjectsSig.Get, func() {
+				uikit.Text(a.tr.T("settings.ai.privacy_recent_subjects")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning), s.Width(s.Fill))
+			})
+			ui.Show(d.aiIncludeExistingSig.Get, func() {
+				uikit.Text(a.tr.T("settings.ai.privacy_existing_desc")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning), s.Width(s.Fill))
+			})
+			uikit.Text(a.tr.T("settings.ai.privacy_excluded")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+			uikit.Text(a.tr.T("settings.ai.privacy_limitation")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+		})
+
+		// 测试连接（仅发送表单快照与固定探测文本 "Reply with OK."）
+		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.5)) })).Children(func() {
+				ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+					label := a.tr.T("settings.ai.test_btn")
+					if d.AITestBusy {
+						label = a.tr.T("settings.ai.testing")
+					}
+					uikit.Button(label, uikit.ButtonSecondary).
+						Key("settings-ai-test").
+						Disabled(func() bool { _ = d.revSig.Get(); return d.AITestBusy || d.AIBusy }).
+						OnClick(a.startAITestConnection)
+					if d.AITestResultMsg != "" {
+						tone := uikit.BadgeDanger
+						if d.AITestOK {
+							tone = uikit.BadgeSuccess
+						}
+						uikit.Badge(d.AITestResultMsg, uikit.BadgeOptions{Tone: tone})
+					}
+				})
+			})
+			uikit.Text(a.tr.T("settings.ai.test_billing_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+		})
+
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			if d.AIErrorText != "" {
+				uikit.Text(d.AIErrorText).Style(s.FontSize(12), s.TextColor(s.Palette.Danger), s.Width(s.Fill))
+			} else if d.AIStatusMsg != "" {
+				uikit.Text(d.AIStatusMsg).Style(s.FontSize(12), s.TextColor(s.Palette.Success), s.Width(s.Fill))
+			}
+		})
+
+		// 可折叠高级设置
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(func() s.Color { return a.currentTheme().PanelDivider }))
+		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
+			chevron := "▸ "
+			if d.AIAdvancedOpen {
+				chevron = "▾ "
+			}
+			uikit.Button(chevron+a.tr.T("settings.ai.advanced_title"), uikit.ButtonGhost).
+				Key("settings-ai-advanced-toggle").
+				OnClick(func() {
+					d.AIAdvancedOpen = !d.AIAdvancedOpen
+					bumpSignal(&d.revSig)
+				})
+		})
+		ui.Show(func() bool { _ = d.revSig.Get(); return d.AIAdvancedOpen }, func() {
+			ui.Column().Key("settings-ai-advanced").Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1.75)) })).Children(func() {
+				// 非自定义预设下，在高级设置中展示协议选择
+				ui.Show(func() bool { return d.aiPresetSig.Get() != "custom" }, func() {
+					ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+						renderProtocolSelect("settings-ai-protocol-adv")
+					})
+				})
+
+				// Diff 预算：16 / 32 / 64 / 128 KiB
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+					uikit.Text(a.tr.T("settings.ai.max_diff_bytes")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+						for _, kib := range []int{16, 32, 64, 128} {
+							bytesVal := kib * 1024
+							label := a.tr.Tf("settings.ai.max_diff_kib", kib)
+							ui.DynamicOn(func() bool {
+								_ = d.revSig.Get()
+								return d.AIMaxDiffBytes == bytesVal
+							}, func(active bool) {
+								variant := uikit.ButtonSecondary
+								if active {
+									variant = uikit.ButtonPrimary
+								}
+								uikit.Button(label, variant).
+									Key(fmt.Sprintf("settings-ai-diff-%d", kib)).
+									OnClick(func() {
+										d.AIMaxDiffBytes = bytesVal
+										a.onAIFormEdited()
+									})
+							})
+						}
+					})
+				})
+
+				// 请求超时：10–180 s
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+					uikit.Text(a.tr.T("settings.ai.timeout_sec")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+					ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
+						uikit.TextInput(d.aiTimeoutSecSig).Key("settings-ai-timeout").Style(s.Width(96))
+						uikit.Text(fmt.Sprintf("%d–%d s", config.MinAITimeoutSec, config.MaxAITimeoutSec)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					})
+				})
+
+				// 脱敏与可选上下文开关
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.5)) })).Children(func() {
+					uikit.Checkbox(d.aiRedactSecretsSig, a.tr.T("settings.ai.redact_secrets")).Key("settings-ai-redact-secrets")
+					uikit.Text(a.tr.T("settings.ai.redact_secrets_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+				})
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.5)) })).Children(func() {
+					uikit.Checkbox(d.aiIncludeSubjectsSig, a.tr.T("settings.ai.include_recent_subjects")).Key("settings-ai-include-subjects")
+					uikit.Text(a.tr.T("settings.ai.include_recent_subjects_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+				})
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.5)) })).Children(func() {
+					uikit.Checkbox(d.aiIncludeExistingSig, a.tr.T("settings.ai.include_existing_desc")).Key("settings-ai-include-existing")
+					uikit.Text(a.tr.T("settings.ai.include_existing_desc_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+				})
+
+				// 附加指令（2–4 行、最多 2000 码点）
+				ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
+						uikit.Text(a.tr.T("settings.ai.instructions")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+						ui.Spacer()
+						ui.DynamicOn(d.aiInstructionsSig.Get, func(txt string) {
+							n := utf8.RuneCountInString(txt)
+							clr := s.Palette.TextMuted
+							if n > config.MaxAIInstructionsRunes {
+								clr = s.Palette.Danger
+							}
+							uikit.Text(a.tr.Tf("settings.ai.instructions_count", n, config.MaxAIInstructionsRunes)).Style(s.FontSize(11), s.TextColor(clr))
+						})
+					})
+					uikit.TextArea(d.aiInstructionsSig).
+						Key("settings-ai-instructions").
+						Placeholder(a.tr.T("settings.ai.instructions_placeholder")).
+						Style(s.Width(s.Fill), s.Height(82))
+					uikit.Text(a.tr.T("settings.ai.instructions_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Width(s.Fill))
+				})
+			})
+		})
 	})
 }
 
