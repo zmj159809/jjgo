@@ -1,6 +1,7 @@
 package uiapp
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -200,13 +201,33 @@ func (a *App) persistRevsetFavorites(p *ProjectUIState, favorites []config.Revse
 	if idx < 0 {
 		return fmt.Errorf("project %q is not registered", p.ID)
 	}
-	next := a.cfg
-	next.Projects = slices.Clone(a.cfg.Projects)
-	next.Projects[idx].RevsetFavorites = slices.Clone(favorites)
-	if err := config.Save(a.cfgPath, next); err != nil {
-		return err
+	baseFavorites := slices.Clone(a.cfg.Projects[idx].RevsetFavorites)
+	wantFavorites := slices.Clone(favorites)
+	res := a.commitConfig(context.Background(), config.CommitRequest{
+		Kind: config.CommitRevsetFavorites,
+		Apply: func(latest *config.Config) (bool, error) {
+			targetIdx := slices.IndexFunc(latest.Projects, func(entry config.ProjectEntry) bool {
+				return entry.ID == p.ID
+			})
+			if targetIdx < 0 {
+				return false, fmt.Errorf("project %q is not registered", p.ID)
+			}
+			if !slices.Equal(latest.Projects[targetIdx].RevsetFavorites, baseFavorites) {
+				return false, config.ErrConfigConflict
+			}
+			latest.Projects[targetIdx].RevsetFavorites = slices.Clone(wantFavorites)
+			return true, nil
+		},
+	})
+	if res.Status != config.PublishPublished {
+		return res.Err
 	}
-	a.cfg.Projects = next.Projects
+	a.cfg.Revision = res.Revision
+	if updated, ok := res.Config.FindProject(p.ID); ok {
+		a.cfg.Projects[idx].RevsetFavorites = slices.Clone(updated.RevsetFavorites)
+	} else {
+		a.cfg.Projects[idx].RevsetFavorites = slices.Clone(wantFavorites)
+	}
 	return nil
 }
 

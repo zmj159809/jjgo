@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
 	"jjgo/internal/uikit"
@@ -890,7 +891,13 @@ func (a *App) requestRevertSplitChunk(p *ProjectUIState, rev, path string, ch di
 		OnConfirm: func() {
 			if a.confirmDlg.dontAskSig != nil && a.confirmDlg.dontAskSig.Peek() {
 				a.cfg.SkipChunkRevertConfirm = true
-				a.saveConfigQuietly()
+				a.commitGeneralPref(func(latest *config.Config) bool {
+					if latest.SkipChunkRevertConfirm {
+						return false
+					}
+					latest.SkipChunkRevertConfirm = true
+					return true
+				})
 			}
 			a.execRevertSplitChunk(p, change, oldRange)
 		},

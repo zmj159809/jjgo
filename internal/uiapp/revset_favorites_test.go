@@ -43,6 +43,9 @@ func TestRevsetFavoriteSaveEditReuseAndDelete(t *testing.T) {
 		Name: p.Name,
 		Path: p.Path,
 	}}
+	if err := config.Save(app.cfgPath, app.cfg); err != nil {
+		t.Fatalf("seed config.Save: %v", err)
+	}
 	p.OpID = "op"
 	p.RevsetQuery = "mine()"
 	p.LogSearchTextSig.Set("mine()")

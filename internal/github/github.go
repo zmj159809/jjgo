@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jjgo/internal/secret"
 )
 
 var ownerName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
@@ -22,9 +24,32 @@ var ownerName = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?
 // Service 封装外部边界依赖；零值默认使用 GitHub.com 与系统可执行文件。
 type Service struct {
 	JJ         string
+	Store      secret.Store
 	httpClient *http.Client
 	ghToken    func(context.Context) string
 	runClone   cloneRunner
+}
+
+// SavedPAT 是已保存 GitHub PAT 的只读快照；Ciphertext 与 Ref 互斥。
+type SavedPAT struct {
+	Ciphertext string
+	Ref        *secret.Ref
+	Policy     secret.InteractionPolicy
+}
+
+// Present 报告快照中是否包含任一已保存凭据句柄。
+func (p SavedPAT) Present() bool {
+	return p.Ciphertext != "" || p.Ref != nil
+}
+
+// StoredItem 返回供 secret.Store.Get 使用的只读副本。
+func (p SavedPAT) StoredItem() secret.StoredItem {
+	var ref *secret.Ref
+	if p.Ref != nil {
+		cp := *p.Ref
+		ref = &cp
+	}
+	return secret.StoredItem{Ciphertext: p.Ciphertext, Ref: ref}
 }
 
 // Auth 保存已通过验证的 GitHub 访问令牌及其登录用户名。
@@ -41,9 +66,9 @@ type cappedOutput struct{ bytes.Buffer }
 // Login 返回已认证的 GitHub 用户名（若可用）。
 func (a Auth) Login() string { return a.login }
 
-// Authenticate 优先使用 gh CLI（除非显式提供了 PAT）；gh 失败或未登录时回退到已保存的 PAT。
-// 当 optional=true 且缺少凭据时，允许匿名 HTTPS 克隆。
-func (s Service) Authenticate(ctx context.Context, manual, sealed string, optional bool) (Auth, error) {
+// Authenticate 优先使用显式提供的 PAT，其次尝试 gh CLI；gh 缺失或验证失败时按需经 secret.Store 读取已保存的 PAT。
+// 当 optional=true 且无手动输入、可用凭据耗尽且未被取消/超时时，允许匿名 HTTPS 访问。
+func (s Service) Authenticate(ctx context.Context, manual string, saved SavedPAT, optional bool) (Auth, error) {
 	try := func(token string) (Auth, error) {
 		if !validToken(token) {
 			return Auth{}, errors.New("invalid GitHub token")
@@ -77,16 +102,39 @@ func (s Service) Authenticate(ctx context.Context, manual, sealed string, option
 	if err := ctx.Err(); err != nil {
 		return Auth{}, err
 	}
-	if sealed != "" {
-		t, err := Unseal(sealed)
-		if err == nil {
-			var a Auth
-			a, err = try(t)
-			if err == nil {
-				return a, nil
+	if saved.Present() {
+		item := saved.StoredItem()
+		if err := item.Validate(); err != nil {
+			ghErr = err
+		} else {
+			store := s.Store
+			if store == nil {
+				store = secret.NewPlatformStore()
 			}
+			raw, err := store.Get(ctx, secret.GetRequest{
+				Purpose: secret.PurposeGitHubPAT,
+				Target:  secret.GitHubTarget,
+				Item:    item,
+				Policy:  saved.Policy,
+			})
+			if raw != nil {
+				defer clear(raw)
+			}
+			if err == nil {
+				var a Auth
+				a, err = try(string(raw))
+				if err == nil {
+					return a, nil
+				}
+			}
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return Auth{}, ctxErr
+			}
+			if errors.Is(err, secret.ErrCanceled) || errors.Is(err, secret.ErrTimeout) {
+				return Auth{}, err
+			}
+			ghErr = err
 		}
-		ghErr = err
 	}
 	if err := ctx.Err(); err != nil {
 		return Auth{}, err

@@ -182,8 +182,12 @@ func (a *App) activateRepoInternal(root string, restoring bool) {
 			a.cfg.ActiveProjectID = savedActive
 		}
 	} else {
-		entry = a.cfg.UpsertProject(root, time.Now())
-		a.saveConfigQuietly()
+		now := time.Now()
+		entry = a.cfg.UpsertProject(root, now)
+		a.commitProjectHistory(func(latest *config.Config) (bool, error) {
+			latest.UpsertProject(root, now)
+			return true, nil
+		})
 	}
 
 	proj, added := a.wsMgr.Open(entry, a.runner, func(observed *workspace.Project, newOpID string) {
@@ -249,7 +253,13 @@ func (a *App) switchProject(id string) {
 	a.setActiveProjectID(id)
 	a.wsMgr.SetActive(id)
 	a.cfg.ActiveProjectID = id
-	a.saveConfigQuietly()
+	a.commitProjectHistory(func(latest *config.Config) (bool, error) {
+		if latest.ActiveProjectID == id {
+			return false, nil
+		}
+		latest.ActiveProjectID = id
+		return true, nil
+	})
 }
 
 func (a *App) closeProject(id string) bool {
@@ -288,7 +298,10 @@ func (a *App) closeProject(id string) bool {
 		a.closeDiffPopout()
 	}
 	a.cfg.RemoveOpenProject(id)
-	a.saveConfigQuietly()
+	a.commitProjectHistory(func(latest *config.Config) (bool, error) {
+		latest.RemoveOpenProject(id)
+		return true, nil
+	})
 	return true
 }
 
@@ -305,17 +318,19 @@ func (a *App) removeRecentProject(id string) bool {
 		name = filepath.Base(entry.Path)
 	}
 
-	next := a.cfg
-	next.Projects = slices.Clone(a.cfg.Projects)
-	next.OpenProjectIDs = slices.Clone(a.cfg.OpenProjectIDs)
+	next := a.cfg.Clone()
 	if !next.RemoveProject(id) {
 		return false
 	}
 	if a.cfgPath != "" {
-		if err := config.Save(a.cfgPath, next); err != nil {
-			a.pushToast(uikit.ToastError, a.tr.Tf("toast.recent_remove_failed", err))
+		res := a.commitProjectHistory(func(latest *config.Config) (bool, error) {
+			return latest.RemoveProject(id), nil
+		})
+		if res.Status != config.PublishPublished {
+			a.pushToast(uikit.ToastError, a.tr.Tf("toast.recent_remove_failed", res.Err))
 			return false
 		}
+		next.Revision = res.Revision
 	}
 	a.cfg = next
 	a.pushToast(uikit.ToastSuccess, a.tr.Tf("toast.recent_removed", name))

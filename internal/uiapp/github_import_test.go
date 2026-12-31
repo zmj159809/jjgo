@@ -14,7 +14,7 @@ type fixtureGitHub struct {
 	fail bool
 }
 
-func (f fixtureGitHub) Authenticate(context.Context, string, string, bool) (gh.Auth, error) {
+func (f fixtureGitHub) Authenticate(context.Context, string, gh.SavedPAT, bool) (gh.Auth, error) {
 	return gh.Auth{}, nil
 }
 func (f fixtureGitHub) Repos(context.Context, gh.Auth, string, int) ([]gh.Repo, bool, error) {

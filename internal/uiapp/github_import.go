@@ -2,7 +2,6 @@ package uiapp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,16 +10,17 @@ import (
 	"github.com/egoist/mygo/ui"
 	"jjgo/internal/config"
 	gh "jjgo/internal/github"
+	"jjgo/internal/secret"
 	"jjgo/internal/uikit"
 )
 
 type githubBackend interface {
-	Authenticate(context.Context, string, string, bool) (gh.Auth, error)
+	Authenticate(context.Context, string, gh.SavedPAT, bool) (gh.Auth, error)
 	Repos(context.Context, gh.Auth, string, int) ([]gh.Repo, bool, error)
 	Clone(context.Context, string, string, gh.Auth, func(string)) (string, error)
 }
 type githubImportState struct {
-	open, busy, next                                bool
+	open, busy, next, canRemember                   bool
 	source, parent, query, listedQuery, pat, notice string
 	rows                                            []gh.Repo
 	page                                            int
@@ -45,12 +45,61 @@ func (a *App) ensureGitHubImportSignals() {
 	ensureSignal(&s.revSig, 0)
 }
 
+func savedGitHubPAT(cfg config.Config, policy secret.InteractionPolicy) gh.SavedPAT {
+	var ref *secret.Ref
+	if cfg.GitHubPATRef != nil {
+		ref = &secret.Ref{
+			Version: cfg.GitHubPATRef.Version,
+			Backend: secret.Backend(cfg.GitHubPATRef.Backend),
+			ID:      cfg.GitHubPATRef.ID,
+		}
+	}
+	return gh.SavedPAT{
+		Ciphertext: cfg.EncryptedGitHubPAT,
+		Ref:        ref,
+		Policy:     policy,
+	}
+}
+
+func (a *App) invalidateGitHubAuth() {
+	s := &a.pullDlg
+	s.auth = gh.Auth{}
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+		s.busy = false
+	}
+	s.generation++
+	if s.cancelChecks != nil {
+		s.cancelChecks()
+		s.cancelChecks = nil
+	}
+	s.checkGeneration++
+	s.checks = ""
+	bumpSignal(&s.revSig)
+}
+
 func (a *App) openGitHubImportDialog() {
 	a.ensureGitHubImportSignals()
 	s := &a.importUI
 	s.open = true
+	s.canRemember = gh.CanRemember
+	gen := s.generation
 	s.revSig.Set(s.revSig.Peek() + 1)
 	s.openSig.Set(true)
+	store := a.configStore()
+	a.goBG(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		avail := store.Available(ctx, secret.InteractionNone)
+		can := avail.Status != secret.StatusUnavailable
+		a.postUI(func() {
+			if a.importUI.open && a.importUI.generation == gen && a.importUI.canRemember != can {
+				a.importUI.canRemember = can
+				bumpSignal(&a.importUI.revSig)
+			}
+		})
+	})
 }
 
 func (a *App) cancelGitHubImport() {
@@ -113,7 +162,8 @@ func (a *App) startGitHub(list bool, page int) {
 	if !s.open || s.busy {
 		return
 	}
-	input, parent, query, pat, sealed := s.sourceSig.Peek(), s.parentSig.Peek(), s.querySig.Peek(), s.patSig.Peek(), a.cfg.EncryptedGitHubPAT
+	input, parent, query, pat := s.sourceSig.Peek(), s.parentSig.Peek(), s.querySig.Peek(), s.patSig.Peek()
+	saved := savedGitHubPAT(a.cfg, secret.InteractionAllow)
 	s.source, s.parent, s.query, s.pat = input, parent, query, pat
 	var source gh.Source
 	if !list {
@@ -132,14 +182,14 @@ func (a *App) startGitHub(list bool, page int) {
 	}
 	backend := s.backend
 	if backend == nil {
-		backend = gh.Service{JJ: a.cfg.JJBinary}
+		backend = gh.Service{JJ: a.cfg.JJBinary, Store: a.configStore()}
 	}
 	ctx, gen := a.importJob()
 	a.goBG(func() {
 		var auth gh.Auth
 		var err error
 		if !source.SSH {
-			auth, err = backend.Authenticate(ctx, pat, sealed, !list)
+			auth, err = backend.Authenticate(ctx, pat, saved, !list)
 		}
 		var rows []gh.Repo
 		var next bool
@@ -199,33 +249,72 @@ func (a *App) saveGitHubPAT(forget bool) {
 	}
 	pat := s.patSig.Peek()
 	s.pat = pat
-	_, gen := a.importJob()
+	expectedCipher := a.cfg.EncryptedGitHubPAT
+	expectedRef := a.cfg.GitHubPATRef.Clone()
+	ctx, gen := a.importJob()
 	a.goBG(func() {
-		var cipher string
-		var err error
-		if !forget {
-			cipher, err = gh.Seal(pat)
+		var (
+			err            error
+			newCfg         config.Config
+			newRev         uint64
+			cleanupPending bool
+			cleanupErr     error
+		)
+		if forget {
+			res := a.clearSecret(ctx, clearSecretRequest{
+				Purpose:        secret.PurposeGitHubPAT,
+				Target:         secret.GitHubTarget,
+				ExpectedCipher: expectedCipher,
+				ExpectedRef:    expectedRef,
+				Policy:         secret.InteractionAllow,
+			})
+			if res.Status != config.PublishPublished {
+				err = res.Err
+			} else {
+				newCfg = res.Config
+				newRev = res.Revision
+				cleanupPending = res.CleanupPending
+				cleanupErr = res.Err
+			}
+		} else {
+			secretBytes := []byte(pat)
+			res := a.saveSecret(ctx, saveSecretRequest{
+				Purpose:        secret.PurposeGitHubPAT,
+				Target:         secret.GitHubTarget,
+				Secret:         secretBytes,
+				ExpectedCipher: expectedCipher,
+				ExpectedRef:    expectedRef,
+			})
+			clear(secretBytes)
+			if res.Status != config.PublishPublished {
+				err = res.Err
+			} else {
+				newCfg = res.Config
+				newRev = res.Revision
+				cleanupPending = res.CleanupPending
+				cleanupErr = res.Err
+			}
 		}
 		a.postUI(func() {
 			if !a.finishImport(gen, err) || err != nil {
 				return
 			}
-			cfg := a.cfg
-			cfg.EncryptedGitHubPAT = cipher
-			if a.cfgPath == "" {
-				err = errors.New("no configuration location")
-			} else {
-				err = config.Save(a.cfgPath, cfg)
-			}
-			if err != nil {
-				s.notice = err.Error()
-				bumpSignal(&s.revSig)
-				return
-			}
-			a.cfg.EncryptedGitHubPAT = cipher
+			a.cfg.EncryptedGitHubPAT = newCfg.EncryptedGitHubPAT
+			a.cfg.GitHubPATRef = newCfg.GitHubPATRef.Clone()
+			a.cfg.Revision = newRev
+			a.invalidateGitHubAuth()
+			a.settingsDlg.GHLogin = ""
+			a.settingsDlg.GHErr = ""
+			a.settingsDlg.GHChecking = false
+			a.settingsDlg.LoadGen++
+			bumpSignal(&a.settingsDlg.revSig)
 			s.pat = ""
 			s.patSig.Set("")
-			s.notice = a.tr.T("gh.updated")
+			if cleanupPending && cleanupErr != nil {
+				s.notice = cleanupErr.Error()
+			} else {
+				s.notice = a.tr.T("gh.updated")
+			}
 			bumpSignal(&s.revSig)
 		})
 	})
@@ -255,12 +344,14 @@ func (a *App) renderGitHubImportDialog() {
 			button("choose", t("gh.choose"), busy, a.pickImportDirectory)
 		})
 		ui.TextInput(s.patSig).Placeholder(t("gh.pat")).Password(true).ReadOnly(busy).Key("gh-pat").Label(t("gh.pat")).Style(style.Width(style.Fill))
-		if gh.CanRemember {
+		ui.Show(func() bool { _ = s.revSig.Get(); return s.canRemember }, func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
 				button("save", t("gh.save"), func() bool { return busy() || s.patSig.Get() == "" }, func() { a.saveGitHubPAT(false) })
-				button("forget", t("gh.forget"), func() bool { return busy() || a.cfg.EncryptedGitHubPAT == "" }, func() { a.saveGitHubPAT(true) })
+				button("forget", t("gh.forget"), func() bool {
+					return busy() || (a.cfg.EncryptedGitHubPAT == "" && a.cfg.GitHubPATRef == nil)
+				}, func() { a.saveGitHubPAT(true) })
 			})
-		}
+		})
 		ui.Row().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 			ui.TextInput(s.querySig).Placeholder(t("gh.search")).ReadOnly(busy).Key("gh-search").Label(t("gh.search")).Style(style.Grow(1))
 			button("browse", t("gh.browse"), busy, func() { a.startGitHub(true, 1) })

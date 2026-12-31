@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/uikit"
 
+	"jjgo/internal/config"
 	"jjgo/internal/jj"
 	"jjgo/internal/uiapp/diffmodel"
 )
@@ -420,9 +421,31 @@ func (a *App) attachDiffAnnotationsMenu(target ui.Element, p *ProjectUIState) {
 				text = "✓ " + text
 			}
 			m.Item(text).Disabled(current && enabledCount <= 1).OnClick(func() {
-				*val = !current
+				nextVal := !current
+				*val = nextVal
 				a.syncAnnotateFields()
-				a.saveConfigQuietly()
+				a.commitGeneralPref(func(latest *config.Config) bool {
+					switch key {
+					case "diff.annotate.menu_show_change_id":
+						if latest.AnnotateShowChangeID == nextVal {
+							return false
+						}
+						latest.AnnotateShowChangeID = nextVal
+					case "diff.annotate.menu_show_author":
+						if latest.AnnotateShowAuthor == nextVal {
+							return false
+						}
+						latest.AnnotateShowAuthor = nextVal
+					case "diff.annotate.menu_show_time":
+						if latest.AnnotateShowTime == nextVal {
+							return false
+						}
+						latest.AnnotateShowTime = nextVal
+					default:
+						return false
+					}
+					return true
+				})
 				p.bumpData()
 			})
 		}

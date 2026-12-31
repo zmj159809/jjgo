@@ -7,9 +7,9 @@ import (
 	"errors"
 	"os/exec"
 	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"jjgo/internal/secret"
 )
 
 // CanRemember 报告当前平台是否支持持久化加密保存 GitHub PAT。
@@ -22,46 +22,33 @@ func Seal(t string) (string, error) {
 	}
 	b := []byte(t)
 	defer clear(b)
-	cipher, e := dpapi(b, true)
-	return base64.StdEncoding.EncodeToString(cipher), e
+	cipher, e := secret.ProtectDPAPI(b)
+	if e != nil {
+		return "", errors.New("Windows DPAPI could not process GitHub PAT")
+	}
+	return base64.StdEncoding.EncodeToString(cipher), nil
 }
 
 // Unseal 使用 Windows DPAPI 解密此前通过 Seal 保存的 Base64 编码 GitHub PAT。
 func Unseal(s string) (string, error) {
-	if len(s) > 24000 {
+	if len(s) > 28000 {
 		return "", errors.New("invalid saved PAT")
 	}
 	b, e := base64.StdEncoding.DecodeString(s)
-	if e != nil {
+	if e != nil || len(b) == 0 {
 		return "", errors.New("invalid saved PAT")
 	}
-	plain, e := dpapi(b, false)
+	plain, e := secret.UnprotectDPAPI(b)
+	if e != nil {
+		return "", errors.New("Windows DPAPI could not process GitHub PAT")
+	}
 	defer clear(plain)
-	return string(plain), e
+	if secret.IsAIEnvelope(plain) {
+		return "", errors.New("invalid saved PAT")
+	}
+	return string(plain), nil
 }
 
 func hideWindow(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
-}
-
-// 仅当前 Windows 用户可解密；绝不启用 CRYPTPROTECT_LOCAL_MACHINE。
-func dpapi(data []byte, encrypt bool) ([]byte, error) {
-	if len(data) == 0 || len(data) > 16384 {
-		return nil, errors.New("invalid credential blob")
-	}
-	in := windows.DataBlob{Size: uint32(len(data)), Data: &data[0]}
-	var out windows.DataBlob
-	var err error
-	if encrypt {
-		err = windows.CryptProtectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	} else {
-		err = windows.CryptUnprotectData(&in, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &out)
-	}
-	if err != nil {
-		return nil, errors.New("Windows DPAPI could not process GitHub PAT")
-	}
-	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	b := unsafe.Slice(out.Data, out.Size)
-	defer clear(b)
-	return append([]byte(nil), b...), nil
 }

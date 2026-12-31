@@ -17,7 +17,7 @@ type pullFixture struct {
 	head    string
 }
 
-func (f pullFixture) Authenticate(context.Context, string, string, bool) (gh.Auth, error) {
+func (f pullFixture) Authenticate(context.Context, string, gh.SavedPAT, bool) (gh.Auth, error) {
 	return gh.Auth{}, nil
 }
 

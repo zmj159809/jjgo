@@ -108,9 +108,13 @@ type Config struct {
 	SelfEmailAliases     []string       `json:"self_email_aliases,omitempty"`
 	MaxPreviewBytes      int64          `json:"max_preview_bytes"`
 	RemoteTimeoutSec     int            `json:"remote_timeout_sec"`
-	EncryptedGitHubPAT   string         `json:"encrypted_github_pat,omitempty"`
-	UpdateMirror         string         `json:"update_mirror,omitempty"`
-	UpdateFallbackDirect bool           `json:"update_fallback_direct"`
+	EncryptedGitHubPAT   string                 `json:"encrypted_github_pat,omitempty"`
+	GitHubPATRef         *SecretRef             `json:"github_pat_ref,omitempty"`
+	PendingSecretCleanup []PendingSecretCleanup `json:"pending_secret_cleanup,omitempty"`
+	Revision             uint64                 `json:"config_revision,omitempty"`
+	AI                   AIConfig               `json:"ai"`
+	UpdateMirror         string                 `json:"update_mirror,omitempty"`
+	UpdateFallbackDirect bool                   `json:"update_fallback_direct"`
 }
 
 // BuiltInUpdateMirrors 返回内置国内镜像节点列表（每次返回新切片以避免调用方修改共享状态）。
@@ -141,6 +145,7 @@ func DefaultConfig() Config {
 		ReviewGuardEnabled:   true,
 		MaxPreviewBytes:      DefaultMaxPreviewBytes,
 		RemoteTimeoutSec:     DefaultRemoteTimeout,
+		AI:                   DefaultAIConfig(),
 		UpdateMirror:         DefaultUpdateMirror,
 		UpdateFallbackDirect: true,
 	}
@@ -199,10 +204,11 @@ func Marshal(cfg Config) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// WriteAtomic 将预先序列化的 JSON 字节原子写入 path。
-// 先写入同目录临时文件并 fsync，再通过 os.Rename 替换目标文件（非 Windows 平台同时同步父目录）。
+// WriteAtomic 将预先序列化的 JSON 字节通过规范化路径协调器原子写入 path。
+// 先获取同进程队列与跨进程文件锁，拒绝覆盖损坏/意外消失或 Unknown 状态配置，
+// 再写入临时文件、fsync 并 os.Rename 替换目标文件（非 Windows 平台同时同步父目录）。
 func WriteAtomic(path string, data []byte) error {
-	return writeAtomic(path, data, true)
+	return CoordinatorForPath(path).writeRawAtomic(nil, data)
 }
 
 func writeAtomic(path string, data []byte, replace bool) error {
@@ -258,13 +264,21 @@ func writeAtomic(path string, data []byte, replace bool) error {
 	return nil
 }
 
-// Save 将 cfg 作为格式化 JSON 原子写入 path。
+// Save 将 cfg 通过规范化路径协调器原子写入 path，并递增 config_revision。
 func Save(path string, cfg Config) error {
-	data, err := Marshal(cfg)
-	if err != nil {
-		return err
+	res := CoordinatorForPath(path).Commit(nil, CommitRequest{
+		Kind: CommitSettings,
+		Apply: func(latest *Config) (bool, error) {
+			next := cfg.Clone()
+			next.Revision = latest.Revision
+			*latest = next
+			return true, nil
+		},
+	})
+	if res.Status != PublishPublished {
+		return res.Err
 	}
-	return WriteAtomic(path, data)
+	return nil
 }
 
 // UpsertProject 在 Projects 中注册或更新仓库路径，并将其设为当前活动项目。
@@ -497,6 +511,7 @@ func (c *Config) applyDefaults() {
 		c.DefaultDiffLayout = DefaultDiffLayoutName
 	}
 	c.UpdateMirror = NormalizeUpdateMirror(c.UpdateMirror)
+	c.AI.applyDefaults()
 	if len(c.Projects) > 0 {
 		c.Projects = slices.Clone(c.Projects)
 		for i := range c.Projects {

@@ -19,6 +19,9 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := config.DefaultConfig()
 	entry := cfg.UpsertProject(t.TempDir(), time.Now())
+	if err := config.Save(cfgPath, cfg); err != nil {
+		t.Fatalf("seed config.Save: %v", err)
+	}
 	app := NewApp(Options{ConfigPath: cfgPath, Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
 	defer app.Close()
 

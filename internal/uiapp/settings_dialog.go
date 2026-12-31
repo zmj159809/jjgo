@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"jjgo/internal/i18n"
 	"jjgo/internal/icons"
 	"jjgo/internal/jj"
+	"jjgo/internal/secret"
 	"jjgo/internal/theme"
 	"jjgo/internal/uikit"
 )
@@ -93,6 +95,7 @@ type SettingsDialogState struct {
 	OrigAnnotateShowChangeID bool
 	OrigAnnotateShowAuthor   bool
 	OrigAnnotateShowTime     bool
+	OrigConfig               config.Config
 
 	// 异步 JJ / GitHub 环境诊断。
 	LoadGen        uint64
@@ -293,6 +296,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 		OrigAnnotateShowChangeID: a.cfg.AnnotateShowChangeID,
 		OrigAnnotateShowAuthor:   a.cfg.AnnotateShowAuthor,
 		OrigAnnotateShowTime:     a.cfg.AnnotateShowTime,
+		OrigConfig:               a.cfg.Clone(),
 		LoadGen:                  nextGen,
 		JJConfigScope:            scope,
 		openSig:                  prev.openSig,
@@ -390,11 +394,12 @@ func (a *App) loadSettingsDiagnostics() {
 		})
 	})
 
-	sealed := a.cfg.EncryptedGitHubPAT
+	saved := savedGitHubPAT(a.cfg, secret.InteractionNone)
+	store := a.configStore()
 	a.goBG(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		auth, err := gh.Service{JJ: bin}.Authenticate(ctx, "", sealed, true)
+		auth, err := gh.Service{JJ: bin, Store: store}.Authenticate(ctx, "", saved, true)
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
 				return
@@ -486,15 +491,139 @@ func (a *App) applySettings() bool {
 	}
 
 	if a.cfgPath != "" {
-		if err := config.Save(a.cfgPath, next); err != nil {
+		orig := a.settingsDlg.OrigConfig
+		clearPAT := a.settingsDlg.ClearPAT
+		var oldRefPending *config.PendingSecretCleanup
+		res := a.commitConfig(context.Background(), config.CommitRequest{
+			Kind: config.CommitSettings,
+			CheckConflict: func(latest config.Config, existed bool) error {
+				if existed && settingsFieldsConflict(latest, orig, clearPAT) {
+					return config.ErrConfigConflict
+				}
+				return nil
+			},
+			Apply: func(latest *config.Config) (bool, error) {
+				applySettingsFields(latest, next)
+				if clearPAT {
+					if latest.GitHubPATRef != nil {
+						old := config.PendingSecretCleanup{
+							Backend: latest.GitHubPATRef.Backend,
+							Purpose: config.SecretPurposeGitHub,
+							Target:  config.SecretGitHubTarget,
+							ID:      latest.GitHubPATRef.ID,
+						}
+						oldRefPending = &old
+						latest.AddPendingCleanup(old)
+					}
+					latest.EncryptedGitHubPAT = ""
+					latest.GitHubPATRef = nil
+				}
+				return true, nil
+			},
+		})
+		if res.Status != config.PublishPublished {
 			a.revertSettingsPreview()
-			a.pushToast(uikit.ToastError, err.Error())
+			a.pushToast(uikit.ToastError, res.Err.Error())
 			return false
+		}
+		next = res.Config
+		if clearPAT {
+			a.invalidateGitHubAuth()
+			a.settingsDlg.GHLogin = ""
+			a.settingsDlg.GHErr = ""
+			a.settingsDlg.GHChecking = false
+			a.settingsDlg.ClearPAT = false
+			a.settingsDlg.LoadGen++
+			bumpSignal(&a.settingsDlg.revSig)
+		}
+		if oldRefPending != nil {
+			entry := *oldRefPending
+			coord := a.ensureConfigCoord()
+			store := a.configStore()
+			a.goBG(func() {
+				if coord == nil {
+					return
+				}
+				avail := store.Available(context.Background(), secret.InteractionNone)
+				if !avail.UsesRef || entry.Backend != string(avail.Backend) || avail.Status == secret.StatusUnavailable {
+					return
+				}
+				lock, lockErr := coord.AcquireEntryLock(context.Background(), entry, secretEntryLockTimeout)
+				if lockErr != nil {
+					return
+				}
+				defer lock.Unlock()
+				_, _ = a.cleanupPendingEntryLocked(context.Background(), coord, store, entry, secret.InteractionAllow)
+			})
 		}
 	}
 
 	a.commitAppliedSettings(&next, prevLogLimit)
 	return true
+}
+
+func settingsFieldsConflict(latest, orig config.Config, clearPAT bool) bool {
+	if latest.ThemeID != orig.ThemeID ||
+		latest.WindowBackdrop != orig.WindowBackdrop ||
+		latest.Locale != orig.Locale ||
+		latest.UIFontFamily != orig.UIFontFamily ||
+		latest.UIFontSize != orig.UIFontSize ||
+		latest.MonoFontFamily != orig.MonoFontFamily ||
+		latest.MonoFontSize != orig.MonoFontSize ||
+		latest.UIZoom != orig.UIZoom ||
+		latest.RowDensity != orig.RowDensity ||
+		latest.DefaultDiffLayout != orig.DefaultDiffLayout ||
+		latest.JJBinary != orig.JJBinary ||
+		latest.TerminalCommand != orig.TerminalCommand ||
+		latest.DefaultCloneDir != orig.DefaultCloneDir ||
+		latest.BookmarkSwitchMode != orig.BookmarkSwitchMode ||
+		latest.HideGitTrackingRefs != orig.HideGitTrackingRefs ||
+		latest.AnnotateShowChangeID != orig.AnnotateShowChangeID ||
+		latest.AnnotateShowAuthor != orig.AnnotateShowAuthor ||
+		latest.AnnotateShowTime != orig.AnnotateShowTime ||
+		latest.SkipChunkRevertConfirm != orig.SkipChunkRevertConfirm ||
+		latest.LogLimit != orig.LogLimit ||
+		latest.ReviewGuardEnabled != orig.ReviewGuardEnabled ||
+		!slices.Equal(latest.SelfEmailAliases, orig.SelfEmailAliases) ||
+		latest.MaxPreviewBytes != orig.MaxPreviewBytes ||
+		latest.RemoteTimeoutSec != orig.RemoteTimeoutSec ||
+		latest.UpdateMirror != orig.UpdateMirror ||
+		latest.UpdateFallbackDirect != orig.UpdateFallbackDirect {
+		return true
+	}
+	if clearPAT && (latest.EncryptedGitHubPAT != orig.EncryptedGitHubPAT || !latest.GitHubPATRef.Equal(orig.GitHubPATRef)) {
+		return true
+	}
+	return false
+}
+
+func applySettingsFields(dst *config.Config, src config.Config) {
+	dst.ThemeID = src.ThemeID
+	dst.WindowBackdrop = src.WindowBackdrop
+	dst.Locale = src.Locale
+	dst.UIFontFamily = src.UIFontFamily
+	dst.UIFontSize = src.UIFontSize
+	dst.MonoFontFamily = src.MonoFontFamily
+	dst.MonoFontSize = src.MonoFontSize
+	dst.UIZoom = src.UIZoom
+	dst.RowDensity = src.RowDensity
+	dst.DefaultDiffLayout = src.DefaultDiffLayout
+	dst.JJBinary = src.JJBinary
+	dst.TerminalCommand = src.TerminalCommand
+	dst.DefaultCloneDir = src.DefaultCloneDir
+	dst.BookmarkSwitchMode = src.BookmarkSwitchMode
+	dst.HideGitTrackingRefs = src.HideGitTrackingRefs
+	dst.AnnotateShowChangeID = src.AnnotateShowChangeID
+	dst.AnnotateShowAuthor = src.AnnotateShowAuthor
+	dst.AnnotateShowTime = src.AnnotateShowTime
+	dst.SkipChunkRevertConfirm = src.SkipChunkRevertConfirm
+	dst.LogLimit = src.LogLimit
+	dst.ReviewGuardEnabled = src.ReviewGuardEnabled
+	dst.SelfEmailAliases = slices.Clone(src.SelfEmailAliases)
+	dst.MaxPreviewBytes = src.MaxPreviewBytes
+	dst.RemoteTimeoutSec = src.RemoteTimeoutSec
+	dst.UpdateMirror = src.UpdateMirror
+	dst.UpdateFallbackDirect = src.UpdateFallbackDirect
 }
 
 func (a *App) buildNextSettingsConfig() (config.Config, bool) {
@@ -566,6 +695,7 @@ func (a *App) buildNextSettingsConfig() (config.Config, bool) {
 	next.Locale = d.Locale
 	if d.ClearPAT {
 		next.EncryptedGitHubPAT = ""
+		next.GitHubPATRef = nil
 	}
 	return next, true
 }
@@ -1752,7 +1882,7 @@ func (a *App) renderSettingsIntegrationsTab() {
 			} else {
 				uikit.Text(a.tr.T("settings.int.gh_unavailable")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 			}
-			hasPAT := a.cfg.EncryptedGitHubPAT != "" && !d.ClearPAT
+			hasPAT := (a.cfg.EncryptedGitHubPAT != "" || a.cfg.GitHubPATRef != nil) && !d.ClearPAT
 			if hasPAT {
 				uikit.Text(a.tr.T("settings.int.pat_saved")).Style(s.FontSize(12), s.TextColor(s.Palette.Success))
 			} else {

@@ -17,6 +17,7 @@ import (
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
+	"jjgo/internal/secret"
 	"jjgo/internal/theme"
 	"jjgo/internal/uiapp/oslaunch"
 	"jjgo/internal/uikit"
@@ -76,6 +77,8 @@ type UpdateStatus struct {
 type Options struct {
 	ConfigPath           string
 	ConfigLoadError      error
+	ConfigCoordinator    *config.Coordinator
+	SecretStore          secret.Store
 	ReviewsDir           string
 	Config               config.Config
 	Translator           *i18n.Translator
@@ -183,11 +186,21 @@ type App struct {
 
 	bgWG sync.WaitGroup
 
-	cfgSaveMu    sync.Mutex
-	cfgWriteMu   sync.Mutex
-	cfgSaveTimer *time.Timer
-	cfgSaveSeq   uint64
-	cfgSaveDirty bool
+	cfgSaveMu        sync.Mutex
+	cfgInFlightWG    sync.WaitGroup
+	cfgSaveTimer     *time.Timer
+	cfgSaveSeq       uint64
+	cfgSaveDirty     bool
+	cfgPendingLayout map[string]layoutDelta
+
+	cfgStateMu        sync.Mutex
+	cfgCoord          *config.Coordinator
+	secretStore       secret.Store
+	cfgUnknown        bool
+	cfgUnknownErr     string
+	aiConfigVersion   uint64
+	secretWorkersWG   sync.WaitGroup
+	cfgPostCommitHook func(config.CommitKind, config.PublishResult) config.PublishResult
 
 	confirmDlg        ConfirmDialogState
 	describeDlg       DescribeDialogState
@@ -273,6 +286,8 @@ func NewApp(opts Options) *App {
 
 	a := &App{
 		cfgPath:               opts.ConfigPath,
+		cfgCoord:              opts.ConfigCoordinator,
+		secretStore:           opts.SecretStore,
 		dataDir:               dataDir,
 		reviewsDir:            reviewsDir,
 		cfg:                   cfg,
@@ -325,8 +340,14 @@ func NewApp(opts Options) *App {
 	})
 	if opts.ConfigLoadError != nil {
 		a.cfgPath = ""
+		a.cfgCoord = nil
 		a.configLoadError = opts.ConfigLoadError.Error()
 		a.pushToast(uikit.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
+	} else if a.cfgPath != "" && a.cfgCoord == nil {
+		a.cfgCoord = config.CoordinatorForPath(a.cfgPath)
+	}
+	if a.secretStore == nil {
+		a.secretStore = secret.NewPlatformStore()
 	}
 	return a
 }
@@ -1173,7 +1194,10 @@ func (a *App) setActiveView(p *ProjectUIState, v ViewKind) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.ActiveView = viewName
 	})
-	a.scheduleConfigSave()
+	a.recordLayoutDelta(p.ID, func(d *layoutDelta) {
+		d.hasActiveView = true
+		d.activeView = viewName
+	})
 }
 
 func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
@@ -1190,7 +1214,10 @@ func (a *App) setDiffLayout(p *ProjectUIState, layout editor.DiffLayout) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.DiffLayout = val
 	})
-	a.scheduleConfigSave()
+	a.recordLayoutDelta(p.ID, func(d *layoutDelta) {
+		d.hasDiffLayout = true
+		d.diffLayout = val
+	})
 }
 
 func (a *App) setTheme(id string) {
@@ -1198,7 +1225,13 @@ func (a *App) setTheme(id string) {
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
 	a.syncThemeConfig()
-	a.saveConfigQuietly()
+	a.commitGeneralPref(func(latest *config.Config) bool {
+		if latest.ThemeID == id {
+			return false
+		}
+		latest.ThemeID = id
+		return true
+	})
 }
 
 func (a *App) cycleTheme() {
@@ -1226,28 +1259,6 @@ func (a *App) setLocale(locale string) {
 	if a.onLocaleSync != nil {
 		a.onLocaleSync(a.cfg.Locale)
 	}
-}
-
-func (a *App) saveConfigQuietly() {
-	if a.cfgPath == "" {
-		return
-	}
-	a.cfgSaveMu.Lock()
-	if a.cfgSaveTimer != nil {
-		a.cfgSaveTimer.Stop()
-		a.cfgSaveTimer = nil
-	}
-	a.cfgSaveDirty = false
-	a.cfgSaveSeq++
-	a.cfgSaveMu.Unlock()
-
-	data, err := config.Marshal(a.cfg)
-	if err != nil {
-		return
-	}
-	a.cfgWriteMu.Lock()
-	defer a.cfgWriteMu.Unlock()
-	_ = config.WriteAtomic(a.cfgPath, data)
 }
 
 func (a *App) bumpStatus() {

@@ -138,6 +138,9 @@ func TestRemoveRecentRepositoryFromWelcome(t *testing.T) {
 			{ID: "recent-beta", Name: "beta-recent", Path: betaDir},
 		}
 	})
+	if err := config.Save(app.cfgPath, app.cfg); err != nil {
+		t.Fatalf("seed config.Save: %v", err)
+	}
 
 	removeLabel := app.tr.Tf("welcome.remove_recent_named", "alpha-recent")
 	info, ok := tt.AccessByRole(ui.RoleButton, removeLabel)

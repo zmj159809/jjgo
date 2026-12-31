@@ -1,6 +1,7 @@
 package uiapp
 
 import (
+	"context"
 	"maps"
 	"strings"
 	"time"
@@ -124,17 +125,42 @@ func (a *App) persistSplitRatios(p *ProjectUIState, cur [9]float32) {
 	a.cfg.UpdateProject(p.ID, func(entry *config.ProjectEntry) {
 		entry.SplitRatios = maps.Clone(ratios)
 	})
-	a.scheduleConfigSave()
+	a.recordLayoutDelta(p.ID, func(d *layoutDelta) {
+		d.hasSplitRatios = true
+		d.splitRatios = maps.Clone(ratios)
+	})
 }
 
-func (a *App) scheduleConfigSave() {
-	if a.cfgPath == "" {
+func (a *App) recordLayoutDelta(projectID string, mutate func(*layoutDelta)) {
+	if a.cfgPath == "" || a.configLoadError != "" || projectID == "" {
 		return
 	}
 	a.cfgSaveMu.Lock()
-	a.cfgSaveDirty = true
 	a.cfgSaveSeq++
 	seq := a.cfgSaveSeq
+	if a.cfgPendingLayout == nil {
+		a.cfgPendingLayout = make(map[string]layoutDelta)
+	}
+	d := a.cfgPendingLayout[projectID]
+	before := d.clone()
+	mutate(&d)
+	if d.hasActiveView && d.activeViewSeq <= before.activeViewSeq && d.activeView != before.activeView || (d.hasActiveView && !before.hasActiveView) {
+		d.activeViewSeq = seq
+	} else if d.hasActiveView && d.activeView == before.activeView && before.activeViewSeq == 0 {
+		d.activeViewSeq = seq
+	}
+	if d.hasDiffLayout && d.diffLayoutSeq <= before.diffLayoutSeq && d.diffLayout != before.diffLayout || (d.hasDiffLayout && !before.hasDiffLayout) {
+		d.diffLayoutSeq = seq
+	} else if d.hasDiffLayout && d.diffLayout == before.diffLayout && before.diffLayoutSeq == 0 {
+		d.diffLayoutSeq = seq
+	}
+	if d.hasSplitRatios && d.splitRatiosSeq <= before.splitRatiosSeq && !maps.Equal(d.splitRatios, before.splitRatios) || (d.hasSplitRatios && !before.hasSplitRatios) {
+		d.splitRatiosSeq = seq
+	} else if d.hasSplitRatios && maps.Equal(d.splitRatios, before.splitRatios) && before.splitRatiosSeq == 0 {
+		d.splitRatiosSeq = seq
+	}
+	a.cfgPendingLayout[projectID] = d
+	a.cfgSaveDirty = true
 	if a.cfgSaveTimer != nil {
 		a.cfgSaveTimer.Stop()
 	}
@@ -147,26 +173,117 @@ func (a *App) scheduleConfigSave() {
 			}
 			a.cfgSaveDirty = false
 			a.cfgSaveTimer = nil
+			snapshot := cloneLayoutDeltaMap(a.cfgPendingLayout)
 			a.cfgSaveMu.Unlock()
-			a.writeConfigAsync()
+			a.writeLayoutAsync(snapshot, seq)
 		})
 	})
 	a.cfgSaveMu.Unlock()
 }
 
-func (a *App) writeConfigAsync() {
-	path := a.cfgPath
-	if path == "" {
+func cloneLayoutDeltaMap(src map[string]layoutDelta) map[string]layoutDelta {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]layoutDelta, len(src))
+	for k, v := range src {
+		out[k] = v.clone()
+	}
+	return out
+}
+
+func (a *App) clearCommittedLayoutDeltas(committed map[string]layoutDelta) {
+	if len(committed) == 0 {
 		return
 	}
-	data, err := config.Marshal(a.cfg)
-	if err != nil {
+	a.cfgSaveMu.Lock()
+	defer a.cfgSaveMu.Unlock()
+	for id, done := range committed {
+		cur, ok := a.cfgPendingLayout[id]
+		if !ok {
+			continue
+		}
+		if done.hasActiveView && cur.activeViewSeq <= done.activeViewSeq {
+			cur.hasActiveView = false
+			cur.activeView = ""
+			cur.activeViewSeq = 0
+		}
+		if done.hasDiffLayout && cur.diffLayoutSeq <= done.diffLayoutSeq {
+			cur.hasDiffLayout = false
+			cur.diffLayout = ""
+			cur.diffLayoutSeq = 0
+		}
+		if done.hasSplitRatios && cur.splitRatiosSeq <= done.splitRatiosSeq {
+			cur.hasSplitRatios = false
+			cur.splitRatios = nil
+			cur.splitRatiosSeq = 0
+		}
+		if cur.empty() {
+			delete(a.cfgPendingLayout, id)
+		} else {
+			a.cfgPendingLayout[id] = cur
+		}
+	}
+	if len(a.cfgPendingLayout) == 0 {
+		a.cfgSaveDirty = false
+	}
+}
+
+func (a *App) commitLayoutDeltas(snapshot map[string]layoutDelta, seq uint64, debounce bool) config.PublishResult {
+	if len(snapshot) == 0 || a.cfgPath == "" || a.configLoadError != "" {
+		return config.PublishResult{Status: config.PublishPublished, NoOp: true}
+	}
+	req := config.CommitRequest{
+		Kind: config.CommitLayout,
+		Seq:  seq,
+		Apply: func(latest *config.Config) (bool, error) {
+			changed := false
+			for projectID, d := range snapshot {
+				updated := latest.UpdateProject(projectID, func(entry *config.ProjectEntry) {
+					if d.hasActiveView && entry.ActiveView != d.activeView {
+						entry.ActiveView = d.activeView
+						changed = true
+					}
+					if d.hasDiffLayout && entry.DiffLayout != d.diffLayout {
+						entry.DiffLayout = d.diffLayout
+						changed = true
+					}
+					if d.hasSplitRatios && !maps.Equal(entry.SplitRatios, d.splitRatios) {
+						entry.SplitRatios = maps.Clone(d.splitRatios)
+						changed = true
+					}
+				})
+				_ = updated
+			}
+			return changed, nil
+		},
+	}
+	if debounce {
+		req.DebounceKey = "layout"
+	}
+	res := a.commitConfig(context.Background(), req)
+	if res.Status == config.PublishPublished {
+		a.clearCommittedLayoutDeltas(snapshot)
+	}
+	return res
+}
+
+func (a *App) writeLayoutAsync(snapshot map[string]layoutDelta, seq uint64) {
+	if len(snapshot) == 0 || a.cfgPath == "" || a.configLoadError != "" {
 		return
 	}
+	a.cfgInFlightWG.Add(1)
 	a.goBG(func() {
-		a.cfgWriteMu.Lock()
-		defer a.cfgWriteMu.Unlock()
-		_ = config.WriteAtomic(path, data)
+		defer a.cfgInFlightWG.Done()
+		res := a.commitLayoutDeltas(snapshot, seq, true)
+		if res.Status == config.PublishPublished && !res.NoOp {
+			rev := res.Revision
+			a.postUI(func() {
+				if rev > a.cfg.Revision {
+					a.cfg.Revision = rev
+				}
+			})
+		}
 	})
 }
 
@@ -176,21 +293,26 @@ func (a *App) flushPendingConfigSave() {
 		a.cfgSaveTimer.Stop()
 		a.cfgSaveTimer = nil
 	}
-	dirty := a.cfgSaveDirty
 	a.cfgSaveDirty = false
 	a.cfgSaveSeq++
 	a.cfgSaveMu.Unlock()
 
-	if !dirty || a.cfgPath == "" {
+	// Wait for any in-flight async layout writes before committing remaining deltas.
+	a.cfgInFlightWG.Wait()
+
+	a.cfgSaveMu.Lock()
+	snapshot := cloneLayoutDeltaMap(a.cfgPendingLayout)
+	a.cfgSaveSeq++
+	seq := a.cfgSaveSeq
+	a.cfgSaveMu.Unlock()
+
+	if len(snapshot) == 0 || a.cfgPath == "" || a.configLoadError != "" {
 		return
 	}
-	data, err := config.Marshal(a.cfg)
-	if err != nil {
-		return
+	res := a.commitLayoutDeltas(snapshot, seq, false)
+	if res.Status == config.PublishPublished && res.Revision > a.cfg.Revision {
+		a.cfg.Revision = res.Revision
 	}
-	a.cfgWriteMu.Lock()
-	defer a.cfgWriteMu.Unlock()
-	_ = config.WriteAtomic(a.cfgPath, data)
 }
 
 func (a *App) jumpToRevisionByID(p *ProjectUIState, commitID, changeID string) {

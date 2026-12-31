@@ -11,11 +11,12 @@ import (
 	"github.com/egoist/mygo/ui"
 	gh "jjgo/internal/github"
 	"jjgo/internal/jj"
+	"jjgo/internal/secret"
 	"jjgo/internal/uikit"
 )
 
 type githubPullBackend interface {
-	Authenticate(context.Context, string, string, bool) (gh.Auth, error)
+	Authenticate(context.Context, string, gh.SavedPAT, bool) (gh.Auth, error)
 	PullRequests(context.Context, gh.Auth, string, string, int) ([]gh.PullRequest, bool, error)
 	CreatePullRequest(context.Context, gh.Auth, string, gh.PullRequestDraft) (gh.PullRequest, error)
 	PullChecks(context.Context, gh.Auth, string, string) (gh.PullCheckSummary, error)
@@ -172,11 +173,11 @@ func (s *githubPullDialog) clearSelection() {
 	s.checks = ""
 }
 
-func (s *githubPullDialog) service() githubPullBackend {
-	if s.backend != nil {
-		return s.backend
+func (a *App) pullService() githubPullBackend {
+	if a.pullDlg.backend != nil {
+		return a.pullDlg.backend
 	}
-	return gh.Service{}
+	return gh.Service{Store: a.configStore()}
 }
 
 func (a *App) beginGitHubPullJob(p *ProjectUIState) (context.Context, uint64) {
@@ -219,10 +220,11 @@ func (a *App) loadGitHubPulls(p *ProjectUIState, page int) {
 	filter := s.filterSig.Peek()
 	pat := s.patSig.Peek()
 	s.filter, s.pat = filter, pat
-	backend, repo, sealed := s.service(), s.remote.source.Name, a.cfg.EncryptedGitHubPAT
+	backend, repo := a.pullService(), s.remote.source.Name
+	saved := savedGitHubPAT(a.cfg, secret.InteractionNone)
 	ctx, generation := a.beginGitHubPullJob(p)
 	a.goBG(func() {
-		auth, err := backend.Authenticate(ctx, pat, sealed, true)
+		auth, err := backend.Authenticate(ctx, pat, saved, true)
 		var rows []gh.PullRequest
 		var next bool
 		if err == nil {
@@ -245,7 +247,7 @@ func (a *App) selectGitHubPull(p *ProjectUIState, pull gh.PullRequest) {
 	bumpSignal(&s.revSig)
 	ctx, cancel := context.WithTimeout(p.bgContext(), 30*time.Second)
 	s.cancelChecks = cancel
-	backend, auth, repo, generation := s.service(), s.auth, s.remote.source.Name, s.checkGeneration
+	backend, auth, repo, generation := a.pullService(), s.auth, s.remote.source.Name, s.checkGeneration
 	a.goBG(func() {
 		checks, err := backend.PullChecks(ctx, auth, repo, pull.Head.CommitID)
 		a.postUI(func() {
@@ -284,7 +286,7 @@ func (a *App) checkoutGitHubPull(p *ProjectUIState) {
 		bumpSignal(&s.revSig)
 		return
 	}
-	backend, auth, remote, pull := s.service(), s.auth, s.remote.source, s.selected
+	backend, auth, remote, pull := a.pullService(), s.auth, s.remote.source, s.selected
 	timeout := time.Duration(a.cfg.RemoteTimeoutSec) * time.Second
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
@@ -312,10 +314,11 @@ func (a *App) createGitHubPull(p *ProjectUIState) {
 		return
 	}
 	draft := gh.PullRequestDraft{HeadRepo: head.remote.source.Name, Head: head.name, Base: strings.TrimSpace(base), Title: title, Body: body}
-	backend, repo, sealed := s.service(), s.remote.source.Name, a.cfg.EncryptedGitHubPAT
+	backend, repo := a.pullService(), s.remote.source.Name
+	saved := savedGitHubPAT(a.cfg, secret.InteractionAllow)
 	ctx, generation := a.beginGitHubPullJob(p)
 	a.goBG(func() {
-		auth, err := backend.Authenticate(ctx, pat, sealed, false)
+		auth, err := backend.Authenticate(ctx, pat, saved, false)
 		var created gh.PullRequest
 		if err == nil {
 			created, err = backend.CreatePullRequest(ctx, auth, repo, draft)
