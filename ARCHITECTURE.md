@@ -17,6 +17,7 @@
 │   ├── macbuilder/            # 局域网 Mac 临时构建与原生验签
 │   └── release/               # 独立发布工具（跨端打包、导入 macOS 原生产物、更新验签与 SHA256SUMS）
 └── internal/
+│   ├── ai/                    # AI 提交说明数据契约、端点校验、隐私脱敏、提示词准备、响应清洗与双协议 HTTP 客户端（零内部包依赖）
 │   ├── config/                # 便携与安装路径解析、AIConfig/凭据引用模型、跨进程锁与原子配置协调器、项目历史与偏好
 │   ├── github/                # GitHub API、凭据解析（gh / secret.Store 与 Windows DPAPI 兼容层）、克隆与 PR
 │   ├── i18n/                  # 运行时双语翻译表（zh-Hans / en）与语言解析
@@ -51,6 +52,7 @@ flowchart TD
     workspace["internal/workspace"]
     review["internal/review"]
     jj["internal/jj"]
+    ai["internal/ai"]
     config["internal/config"]
     secret["internal/secret"]
     github["internal/github"]
@@ -126,6 +128,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 | `internal/workspace` | `Manager` 管理打开项目生命周期；`Project` 负责 `--at-op` 原子快照读取（含 `opLimit < 0` 按需跳过操作历史）、`SyncWorkingCopy` / `SyncWorkingCopyHead` 轻量 `@` 与操作历史同步及 `.jj/repo/op_heads` 外部变化监听 | `config`, `jj` |
 | `internal/review` | 按评审人隔离管理评审记录、`GitRefBackend` 读写 `refs/jjgo/review`、远端同步、旧版 JSON 迁移、Markdown 导出与 `MergeGuard` 校验 | `config`, `jj`, `procutil` |
 | `internal/jj` | `ExecRunner` 进程执行与命令日志、DAG 泳道计算、参数与 fileset 安全转义、冲突/工作区/历史/配置/局部改写命令封装及纯内存 `PreviewPartialRestore` 预览（仅依赖第三方 `mygo/ui/editor` 补丁类型） | `procutil` |
+| `internal/ai` | 定义 AI 提交说明数据契约与错误分类（`Error`、`PrepareInput`、`GenerateRequest`、`GenerateResponse`、`TestConnectionResult`、`Provider`），提供 OpenAI-Compatible 与 Anthropic 端点规范化/预设与凭据校验（`Presets`、`CanonicalizeEndpoint`、`CredentialTargetDigest`、`ValidateAPIKey`）、文件规划与敏感过滤（`PlanFiles`、`IsSensitiveFile`、`ClassifyFileSkip`）、私钥区间本地核验与敏感脱敏（`RedactText`、`IsSafeDisplayPath`、`ValidatePreparedContent`）、有界提示词组装（`Prepare`）、响应清洗（`CleanDescription`）及非流式双协议客户端（`NewClient`、`Client`，经 `mygo/netproxy` 复用代理） | 无 |
 | `internal/config` | 解析便携版与受管安装版路径、迁移 Linux 用户安装数据，定义 `AIConfig`、`SecretRef`、`PendingSecretCleanup` 与 `config_revision`，通过 `Coordinator` / `CoordinatorForPath` 与独立跨进程锁（`LockFileEx` / `flock`）串行化并按字段合并全部 `config.json` 写入、判定 `PublishNotPublished`/`PublishPublished`/`PublishUnknown`、提供 `Reconcile`、`AcquireEntryLock`、`RejectPlaintextSecrets`，并维护项目历史、窗口背景材质偏好（`WindowBackdrop`）、单块还原确认偏好（`SkipChunkRevertConfirm`）、自更新镜像源与回退策略（`BuiltInUpdateMirrors`、`UpdateMirror`、`UpdateFallbackDirect`、`ValidateUpdateMirror`）与其他偏好 | 无 |
 | `internal/secret` | 定义跨平台凭据存储契约（`Store`、`Purpose`、`Backend`、`Ref`、`InteractionPolicy`、`Availability`、`StoredItem`、`Error` 错误分类）、随机 ID 生成（`NewID`）、AI 目标摘要（`AITargetDigest`）、账户名格式化（`AccountName`）与值校验（`ValidateSecretValue`）；提供 `store_windows.go`（当前用户范围 DPAPI、导出 `ProtectDPAPI`/`UnprotectDPAPI`、GitHub PAT 旧格式兼容与 AI Key 结构化信封）、`store_darwin.go`（`purego` 调用本地 Security.framework 与 CoreFoundation）、`secret_service.go` + `store_linux.go`（`github.com/godbus/dbus/v5` 连接本机 Unix 会话总线、`plain` 会话、精确属性匹配、解锁提示订阅/取消与服务所有者变更监听）与 `store_other.go`（不可用占位） | 无 |
 | `internal/github` | GitHub REST API、PR 列表/创建/检查状态拉取、仓库克隆，`SavedPAT` 只读快照与 `Service.Store` 延迟读取，以及 `gh` CLI 与 Windows `Seal`/`Unseal` DPAPI 兼容入口（复用 `internal/secret`） | `procutil`, `secret` |
@@ -181,7 +184,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 修改系统结构或新增能力时，必须保持以下约束：
 
-1. **单向分层。** 基础包（`config`、`i18n`、`icons`、`preview`、`procutil`、`secret`、`theme`、`uikit`、`updater`、`resources`、`uiapp/diffmodel`、`uiapp/oslaunch`）不得反向依赖其他内部包；`uikit/command` 仅可依赖 `uikit`；`github` 仅可依赖 `procutil` 与 `secret`；`jj` 与 `uiapp/query` 仅可依赖 `procutil` 或 `jj`；`workspace`、`review` 及 `uiapp` 子包不得反向依赖 `uiapp`。业务代码不再直接引入第三方 UI 组件库。
+1. **单向分层。** 基础包（`ai`、`config`、`i18n`、`icons`、`preview`、`procutil`、`secret`、`theme`、`uikit`、`updater`、`resources`、`uiapp/diffmodel`、`uiapp/oslaunch`）不得反向依赖其他内部包；`uikit/command` 仅可依赖 `uikit`；`github` 仅可依赖 `procutil` 与 `secret`；`jj` 与 `uiapp/query` 仅可依赖 `procutil` 或 `jj`；`workspace`、`review` 及 `uiapp` 子包不得反向依赖 `uiapp`。业务代码不再直接引入第三方 UI 组件库。
 2. **UI 渲染纯度与保留式生命周期。** MyGo 1.0 视图与组件仅在挂载时运行一次，状态变化经 `*ui.Signal`、`s.Dynamic`、`ui.Show`、`ui.For`、`ui.DynamicOn` 与 `ui.Watch` 响应式更新；渲染与绑定函数不得执行磁盘 I/O、子进程调用或直接写信号。后台线程不得调用 `ui.Current()` 或读写信号，统一经 `postUI`（`win.Update`）回到主线程更新。`ui.Element` 仅可通过 `.Ref` 持有并在失效前依赖 `Valid()` 检查。关闭项目标签时必须取消该项目在途上下文并关闭归属弹窗。
 3. **写锁与快照一致性。** 同批只读查询必须共享同一个 `--at-op` 操作号。读刷新与守卫检查不得清除正在进行的写锁。
 4. **CLI 与路径安全。** 传给 `jj` 的文件路径必须经 `root-file:"..."` 字面 fileset 转义，位置参数前必须加 `--` 分隔符。对分叉提交执行具体版本读写时必须使用精确 Commit ID。
