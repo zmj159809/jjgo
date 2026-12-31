@@ -200,7 +200,8 @@ type App struct {
 	cfgUnknownErr     string
 	aiConfigVersion   uint64
 	secretWorkersWG   sync.WaitGroup
-	cfgPostCommitHook func(config.CommitKind, config.PublishResult) config.PublishResult
+	cfgPostCommitHook  func(config.CommitKind, config.PublishResult) config.PublishResult
+	settingsDiagCancel context.CancelFunc
 
 	confirmDlg        ConfirmDialogState
 	describeDlg       DescribeDialogState
@@ -493,6 +494,10 @@ func (a *App) Close() {
 	if a.updateProbeCancel != nil {
 		a.updateProbeCancel()
 		a.updateProbeCancel = nil
+	}
+	if a.settingsDiagCancel != nil {
+		a.settingsDiagCancel()
+		a.settingsDiagCancel = nil
 	}
 	if a.runner != nil {
 		a.runner.SetOnCommand(nil)

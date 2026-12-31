@@ -27,7 +27,10 @@ func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 	tt := ui.NewTester(app.View, winW, winH)
 	defer tt.Close()
 	defer assertCleanReactivity(t, tt)
-	t.Cleanup(func() { app.Close() })
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+	})
 
 	const total = 35
 	revs := make([]jj.Revision, total)

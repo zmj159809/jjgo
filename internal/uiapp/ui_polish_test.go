@@ -469,7 +469,10 @@ func TestSettingsDefaultFontAndReadOnlySaveRollback(t *testing.T) {
 			ConfigLoadError: errors.New("broken json"),
 			Translator:      i18n.NewTranslator(i18n.LocaleEn),
 		})
-		t.Cleanup(roApp.Close)
+		t.Cleanup(func() {
+			roApp.Close()
+			roApp.WaitIdle()
+		})
 		roApp.openSettingsDialog(SettingsTabAppearance)
 		roApp.settingsDlg.ThemeID = theme.ThemeNord
 		roApp.previewSettings()
@@ -485,7 +488,10 @@ func TestSettingsDefaultFontAndReadOnlySaveRollback(t *testing.T) {
 			Config:     badCfg,
 			Translator: i18n.NewTranslator(i18n.LocaleEn),
 		})
-		t.Cleanup(badApp.Close)
+		t.Cleanup(func() {
+			badApp.Close()
+			badApp.WaitIdle()
+		})
 		badApp.openSettingsDialog(SettingsTabAppearance)
 		badApp.settingsDlg.ThemeID = theme.ThemeNord
 		badApp.previewSettings()

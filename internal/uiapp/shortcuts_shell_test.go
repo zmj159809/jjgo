@@ -20,7 +20,10 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 		Translator:     tr,
 		EmbeddedHeader: true,
 	})
-	t.Cleanup(a.Close)
+	t.Cleanup(func() {
+		a.Close()
+		a.WaitIdle()
+	})
 
 	entry := config.ProjectEntry{ID: "proj-1", Name: "demo-repo", Path: t.TempDir()}
 	proj := workspace.NewProject(entry, nil)

@@ -216,6 +216,10 @@ func (d *SettingsDialogState) syncSignalsFromFields() {
 }
 
 func (a *App) closeSettingsDialog() {
+	if a.settingsDiagCancel != nil {
+		a.settingsDiagCancel()
+		a.settingsDiagCancel = nil
+	}
 	a.settingsDlg.ensureSignals()
 	a.settingsDlg.Open = false
 	a.settingsDlg.WasOpen = false
@@ -354,16 +358,25 @@ func (a *App) loadSettingsDiagnostics() {
 	d.GHErr = ""
 	bumpSignal(&d.revSig)
 
+	if a.settingsDiagCancel != nil {
+		a.settingsDiagCancel()
+	}
+	diagCtx, diagCancel := context.WithCancel(context.Background())
+	a.settingsDiagCancel = diagCancel
+
 	scope := d.JJConfigScope
 	runner := jj.NewExecRunner(bin)
 	a.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		ctx, cancel := context.WithTimeout(diagCtx, 6*time.Second)
 		defer cancel()
 		ver, verErr := jj.Version(ctx, runner)
 		snap, cfgErr := jj.ReadJJConfig(ctx, runner, repoDir, scope)
 		cfgExists := false
 		if cfgErr == nil {
 			cfgExists = jjConfigFileExists(snap.ConfigPath)
+		}
+		if diagCtx.Err() != nil {
+			return
 		}
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
@@ -397,9 +410,12 @@ func (a *App) loadSettingsDiagnostics() {
 	saved := savedGitHubPAT(a.cfg, secret.InteractionNone)
 	store := a.configStore()
 	a.goBG(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(diagCtx, 5*time.Second)
 		defer cancel()
 		auth, err := gh.Service{JJ: bin, Store: store}.Authenticate(ctx, "", saved, true)
+		if diagCtx.Err() != nil {
+			return
+		}
 		a.postUI(func() {
 			if a.settingsDlg.LoadGen != gen {
 				return

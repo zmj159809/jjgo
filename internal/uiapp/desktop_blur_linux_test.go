@@ -17,7 +17,10 @@ func TestDesktopBlurPreviewAndCapabilityChanges(t *testing.T) {
 	cfg.ThemeID = theme.ThemeLiquidGlassDark
 	cfg.WindowBackdrop = "mica"
 	app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn), EmbeddedHeader: true})
-	t.Cleanup(app.Close)
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+	})
 	advertised := false
 	app.setDesktopBlur = func(mode theme.WindowBackdrop) bool {
 		return wantsDesktopBlur(mode, advertised)

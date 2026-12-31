@@ -498,7 +498,10 @@ func TestSettingsConflictDoesNotOverwriteConcurrentEdit(t *testing.T) {
 		Config:     cfg,
 		Translator: i18n.NewTranslator(i18n.LocaleEn),
 	})
-	defer app.Close()
+	defer func() {
+		app.Close()
+		app.WaitIdle()
+	}()
 
 	app.openSettingsDialog(SettingsTabAppearance)
 	app.settingsDlg.ThemeID = "nord"
