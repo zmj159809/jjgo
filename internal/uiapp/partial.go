@@ -541,7 +541,13 @@ func (a *App) renderPartialDialog() {
 		panel.Key("partial-diff").Style(style.Width(710))
 		uikit.Text(a.tr.T("partial.title")).Style(style.FontWeight(style.Bold))
 
-		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
+		ui.DynamicOn(func() [2]uint64 {
+			key := [2]uint64{s.revSig.Get()}
+			if p := a.projects[s.projectID]; p != nil {
+				key[1] = p.DataRevSig.Get()
+			}
+			return key
+		}, func(_ [2]uint64) {
 			p := a.dialogProjectForOpen(s.projectID, s.openSig)
 			if p == nil {
 				return

@@ -16,7 +16,8 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "jj", "config.toml")
 
-	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	a, _ := newTestModel(t, i18n.LocaleEn)
+	a.settingsDlg.ensureSignals()
 
 	type launchCall struct {
 		path      string
@@ -29,14 +30,18 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 		return nil
 	}
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		a.renderSettingsJJConfigCard()
 	}, 960, 480)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 
 	// 状态 A1：路径为空时应显示“打开配置文件”且禁用，不应误显示“创建配置文件”。
 	a.settingsDlg.JJConfigPath = ""
 	a.settingsDlg.JJConfigExists = false
 	a.settingsDlg.JJLoading = false
+	bumpSignal(&a.settingsDlg.revSig)
 	tt.Frame()
 	if tt.HasText(a.tr.T("settings.jj.create_config")) {
 		t.Fatalf("did not expect create label when JJConfigPath is empty")
@@ -54,6 +59,7 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 	a.settingsDlg.JJConfigPath = cfgPath
 	a.settingsDlg.JJConfigExists = false
 	a.settingsDlg.JJLoading = true
+	bumpSignal(&a.settingsDlg.revSig)
 	tt.Frame()
 	if tt.HasText(a.tr.T("settings.jj.create_config")) {
 		t.Fatalf("did not expect create label while JJLoading is true")
@@ -67,6 +73,7 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 	// 状态 B：路径已知且文件不存在时，应显示“创建配置文件”，点击弹确认框，确认后创建并置 Exists=true。
 	a.settingsDlg.JJLoading = false
 	a.settingsDlg.JJConfigExists = false
+	bumpSignal(&a.settingsDlg.revSig)
 	tt.Frame()
 	if err := tt.Click(a.tr.T("settings.jj.create_config")); err != nil {
 		t.Fatalf("click create config: %v", err)
@@ -126,7 +133,8 @@ func TestSettingsOpenJJConfigStatesAndFallback(t *testing.T) {
 func TestSettingsAboutOpenDataDirUsesLauncherAndReportsError(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
-	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	a, _ := newTestModel(t, i18n.LocaleEn)
+	a.settingsDlg.ensureSignals()
 	a.dataDir = dataDir
 
 	type launchCall struct {
@@ -141,10 +149,10 @@ func TestSettingsAboutOpenDataDirUsesLauncherAndReportsError(t *testing.T) {
 		return launchErr
 	}
 
-	tt := ui.NewTester(func() {
-		// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		a.renderSettingsAboutInfoCards(ui.Services{})
-	}, 960, 640)
+	ui.TakeTurn(t)
+	tt := ui.NewTester(a.renderSettingsAboutInfoCards, 960, 640)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 
 	if err := tt.Click(a.tr.T("settings.about.open_data")); err != nil {
 		t.Fatalf("click open data dir: %v", err)

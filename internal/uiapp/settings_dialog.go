@@ -439,6 +439,9 @@ func (a *App) previewSettings() {
 	}
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	for _, p := range a.projects {
+		p.bumpData()
+	}
 	bumpSignal(&d.revSig)
 }
 
@@ -458,6 +461,9 @@ func (a *App) revertSettingsPreview() {
 	a.cfg.AnnotateShowTime = a.settingsDlg.OrigAnnotateShowTime
 	a.syncNativeTheme()
 	a.syncWindowBackdrop()
+	for _, p := range a.projects {
+		p.bumpData()
+	}
 }
 
 func (a *App) applySettings() bool {
@@ -1289,7 +1295,7 @@ type settingsFontCardSpec struct {
 
 func (a *App) renderSettingsFontsTab() {
 	d := &a.settingsDlg
-	baseTheme := theme.Resolve(d.ThemeID, a.currentTheme().Dark)
+	baseTheme := theme.Resolve(d.ThemeID, ui.Untrack(a.currentTheme).Dark)
 	defaultUIFont := baseTheme.UI.Font
 	defaultMonoFont := baseTheme.MonoFont.Family
 

@@ -23,7 +23,10 @@ func TestCorruptConfigRemainsUntouched(t *testing.T) {
 	}
 	_, loadErr := config.Load(path)
 	app := NewApp(Options{ConfigPath: path, ConfigLoadError: loadErr, Config: config.DefaultConfig()})
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	if !tt.HasText("Settings are read-only this session") {
 		t.Fatalf("expected a visible configuration error: %q", tt.Texts())
 	}
@@ -127,21 +130,21 @@ func TestPreferencesSixTabsLivePreviewRollbackAndSave(t *testing.T) {
 
 func TestRemoveRecentRepositoryFromWelcome(t *testing.T) {
 	t.Parallel()
-	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 	alphaDir := t.TempDir()
 	betaDir := t.TempDir()
-	app.cfg.Projects = []config.ProjectEntry{
-		{ID: "recent-alpha", Name: "alpha-recent", Path: alphaDir},
-		{ID: "recent-beta", Name: "beta-recent", Path: betaDir},
-	}
-	tt.Frame()
+	app, tt, _ := newTestAppWithOptions(t, i18n.LocaleEn, func(opts *Options) {
+		opts.Config.Projects = []config.ProjectEntry{
+			{ID: "recent-alpha", Name: "alpha-recent", Path: alphaDir},
+			{ID: "recent-beta", Name: "beta-recent", Path: betaDir},
+		}
+	})
 
 	removeLabel := app.tr.Tf("welcome.remove_recent_named", "alpha-recent")
 	info, ok := tt.AccessByRole(ui.RoleButton, removeLabel)
 	if !ok {
 		t.Fatalf("missing recent repository remove button %q in %+v", removeLabel, tt.AccessAll())
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 
 	if _, ok := app.cfg.FindProject("recent-alpha"); ok {
@@ -276,7 +279,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 		{Name: "main", Present: true, TargetCommitID: "2222222222222222222222222222222222222222", TargetChangeID: "bbbbbbbb"},
 		{Name: "main", Remote: "git", Present: true, Tracked: true, Synced: true, TargetCommitID: "2222222222222222222222222222222222222222", TargetChangeID: "bbbbbbbb"},
 	}
-	tt.Frame()
+	p.bumpData()
 	tt.Frame()
 
 	// @git 跟踪引用默认必须在 Remotes 侧边栏和 Log 摘要徽章中都隐藏。
@@ -293,7 +296,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 	if r, ok := tt.Find("JJ Executable & Environment"); !ok {
 		t.Fatalf("missing Jujutsu heading in texts=%q", tt.Texts())
 	} else {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 400)
+		tt.Scroll(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2}, 0, 400)
 		tt.Frame()
 	}
 	if err := tt.Click("Hide local @git tracking refs in Remotes and Log"); err != nil {
@@ -319,7 +322,7 @@ func TestHideGitTrackingRefsPreference(t *testing.T) {
 	if r, ok := tt.Find("JJ Executable & Environment"); !ok {
 		t.Fatalf("missing Jujutsu heading in texts=%q", tt.Texts())
 	} else {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 400)
+		tt.Scroll(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2}, 0, 400)
 		tt.Frame()
 	}
 	if err := tt.Click("Hide local @git tracking refs in Remotes and Log"); err != nil {
@@ -341,11 +344,11 @@ func TestLogListUsesTranslucentSelectionColor(t *testing.T) {
 		{ChangeID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ChangeIDShort: "bb", CommitID: "2222222222222222222222222222222222222222", Description: "base"},
 	})
 	tt.Frame()
-	if p.LogList.SelectionColor == s.Transparent || p.LogList.SelectionColor != app.theme.UI.Selection {
-		t.Fatalf("expected LogList.SelectionColor = theme Selection (%+v), got %+v", app.theme.UI.Selection, p.LogList.SelectionColor)
+	if !tt.HasText("wip") || p.SelectedCommitIDSig.Peek() != p.Revisions[0].CommitID {
+		t.Fatalf("expected the working copy row to be selected, got %q", tt.Texts())
 	}
-	if p.LogList.SelectionColor.A >= 200 {
-		t.Fatalf("expected translucent SelectionColor to preserve row contrast, got alpha=%d", p.LogList.SelectionColor.A)
+	if alpha := app.theme.UI.Selection.A; alpha == 0 || alpha >= 200 {
+		t.Fatalf("expected translucent selection to preserve row contrast, got alpha=%d", alpha)
 	}
 }
 
@@ -358,8 +361,8 @@ func TestImmutableRowVisualDistinction(t *testing.T) {
 		mut := jj.Revision{CommitID: "a1", ChangeID: "qpvuntsm", Description: "feat: wip"}
 		imm := jj.Revision{CommitID: "b1", ChangeID: "zzzzzzzz", Description: "release: v1", Immutable: true}
 
-		mP, _, mS, mM := app.logRowColors(mut, false)
-		iP, iR, iS, iM := app.logRowColors(imm, false)
+		mP, _, mS, mM := logRowColors(app.theme, mut, false)
+		iP, iR, iS, iM := logRowColors(app.theme, imm, false)
 		if iP != app.theme.Immutable || iS != app.theme.Immutable {
 			t.Fatalf("theme %s: expected immutable row to use Immutable gray, got prefix=%+v summary=%+v", tid, iP, iS)
 		}
@@ -367,8 +370,8 @@ func TestImmutableRowVisualDistinction(t *testing.T) {
 			t.Fatalf("theme %s: expected immutable row colors distinct from mutable row", tid)
 		}
 
-		_, _, mSelS, _ := app.logRowColors(mut, true)
-		iSelP, _, iSelS, iSelM := app.logRowColors(imm, true)
+		_, _, mSelS, _ := logRowColors(app.theme, mut, true)
+		iSelP, _, iSelS, iSelM := logRowColors(app.theme, imm, true)
 		if iSelS == mSelS || iSelP == app.theme.SelectedAccent || iSelM == s.Transparent {
 			t.Fatalf("theme %s: expected selected immutable row to stay muted yet legible", tid)
 		}
@@ -390,7 +393,7 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 	if r, ok := tt.Find("JJ Executable & Environment"); !ok {
 		t.Fatalf("missing Jujutsu heading in texts=%q", tt.Texts())
 	} else {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 400)
+		tt.Scroll(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2}, 0, 400)
 		tt.Frame()
 	}
 	if err := tt.Click("Author"); err != nil {
@@ -417,7 +420,7 @@ func TestAnnotationFieldsPreferenceCheckboxes(t *testing.T) {
 	if r, ok := tt.Find("JJ Executable & Environment"); !ok {
 		t.Fatalf("missing Jujutsu heading in texts=%q", tt.Texts())
 	} else {
-		tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, 400)
+		tt.Scroll(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2}, 0, 400)
 		tt.Frame()
 	}
 	if err := tt.Click("Change ID"); err != nil {

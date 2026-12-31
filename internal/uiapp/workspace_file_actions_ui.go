@@ -152,8 +152,8 @@ func (a *App) renderWorkspaceCreate(p *ProjectUIState) {
 		}
 		return a.tr.T("files.action.new_file")
 	}
-	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: label()}, func(panel ui.Element) {
-		panel.Key("workspace-create-dialog")
+	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: a.tr.T("files.action.new_file")}, func(panel ui.Element) {
+		panel.Key("workspace-create-dialog").Label(label)
 		uikit.Text(func() string {
 			_ = s.revSig.Get()
 			return a.tr.Tf("files.action.create_in", s.parent)
@@ -233,7 +233,7 @@ func (a *App) runWorkspaceFileAction(p *ProjectUIState, mutate bool, fn func(roo
 			if projectWrite {
 				p.endWrite()
 			}
-			if p.Path != root || (p.Project != nil && a.projects[p.ID] != p) {
+			if p.Path != root || (p.ID != "" && p.Project != nil && a.projects[p.ID] != p) {
 				return
 			}
 			if err != nil {

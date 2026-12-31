@@ -24,6 +24,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 		p.clearLoadedDiff()
 		p.DiffLoading = true
 		p.DiffErr = ""
+		p.bumpData()
 	}
 	gen := p.DiffGen
 
@@ -56,11 +57,13 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 			if err != nil {
 				p.DiffErr = err.Error()
 				p.DiffResult = nil
+				p.bumpData()
 				return
 			}
 			if parseErr != nil {
 				p.DiffErr = parseErr.Error()
 				p.DiffResult = nil
+				p.bumpData()
 				return
 			}
 			p.DiffResult = &res
@@ -85,6 +88,7 @@ func (a *App) loadSingleFileDiff(p *ProjectUIState, commitID, filePath string, f
 				p.SplitDiff.reset()
 				p.resetDiffAnnotations()
 			}
+			p.bumpData()
 		})
 	})
 }
@@ -97,6 +101,7 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 	gen := p.DiffGen
 	p.DiffLoading = true
 	p.DiffErr = ""
+	p.bumpData()
 
 	maxBytes := a.cfg.MaxPreviewBytes
 	if force {
@@ -118,11 +123,13 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 			if err != nil {
 				p.DiffErr = err.Error()
 				p.DiffResult = nil
+				p.bumpData()
 				return
 			}
 			if parseErr != nil {
 				p.DiffErr = parseErr.Error()
 				p.DiffResult = nil
+				p.bumpData()
 				return
 			}
 			p.DiffResult = &res
@@ -134,6 +141,7 @@ func (a *App) loadRangeSingleFileDiff(p *ProjectUIState, fromRev, toRev, filePat
 					p.SplitDiff.setModel(splitModel)
 				}
 			}
+			p.bumpData()
 		})
 	})
 }

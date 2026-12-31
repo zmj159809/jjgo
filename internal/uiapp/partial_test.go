@@ -16,7 +16,7 @@ import (
 )
 
 func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	project := newProjectUIState(&workspace.Project{ID: "partial"}, nil, editor.DiffSplit, ViewLog, "")
 	app.projects[project.ID] = project
 	project.OpID = "current"
@@ -27,12 +27,15 @@ func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
 	}
 	project.DiffResult = &jj.DiffResult{Patch: "patch"}
 	project.DiffAnnotations.source = diffAnnotationSource{opID: project.OpID, afterRev: "child", patch: patches[0]}
+	ui.TakeTurn(t)
 	view := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			app.renderPreviewPane(project, "parent", "child", "notes.txt", false)
 			app.renderPartialDialog()
 		})
 	}, 1280, 760)
+	defer view.Close()
+	defer assertCleanReactivity(t, view)
 	if err := view.Click("Select Hunks or Lines…"); err != nil {
 		t.Fatal(err)
 	}
@@ -43,6 +46,7 @@ func TestPartialDialogSelectsHunkAndBlocksStaleRevision(t *testing.T) {
 		t.Fatalf("checkbox edited the wrong hunk: %v", app.partialDlg.change.Selected)
 	}
 	project.OpID = "later"
+	project.bumpData()
 	view.Frame()
 	if !view.HasText("The repository changed. Reopen the diff to select hunks again.") {
 		t.Fatal("stale diff warning not visible")
@@ -63,7 +67,7 @@ func TestPartialLinesForDiffRangeAndRememberedFiles(t *testing.T) {
 		t.Fatalf("selected patch lines = %v, want only the added line", selected)
 	}
 
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	project := newProjectUIState(&workspace.Project{ID: "partial-multi"}, nil, editor.DiffSplit, ViewWorkingCopy, "")
 	project.OpID = "current"
 	project.WorkingCopy = &jj.Revision{CommitID: "commit"}
@@ -85,7 +89,7 @@ func TestPartialSelectionScopedToWorkingCopy(t *testing.T) {
 	if err != nil || len(patches) != 1 {
 		t.Fatalf("parse patch: %v", err)
 	}
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := newProjectUIState(&workspace.Project{ID: "scope"}, nil, editor.DiffSplit, ViewLog, "")
 	p.OpID = "op1"
 	p.WorkingCopy = &jj.Revision{CommitID: "wcB"}
@@ -165,7 +169,7 @@ func TestPartialDualSideCrossHunkAndPerLineDialog(t *testing.T) {
 	}
 
 	// 通过 UI 交互独立选择旧行(-old1)与新行(+new2)并点击加入跨文件选择。
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := newProjectUIState(&workspace.Project{ID: "dlg-lines"}, nil, editor.DiffSplit, ViewWorkingCopy, "")
 	p.OpID = "op1"
 	p.WorkingCopy = &jj.Revision{CommitID: "wc1", Parents: []string{"p0"}}
@@ -174,18 +178,22 @@ func TestPartialDualSideCrossHunkAndPerLineDialog(t *testing.T) {
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "wc1", patch: patch}
 	app.projects[p.ID] = p
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			app.renderPreviewPaneEx(p, "p0", "wc1", "notes.txt", false, false, false)
 			app.renderPartialDialog()
 		})
 	}, 1280, 760)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	if err := tt.Click("Select Hunks or Lines…"); err != nil {
 		t.Fatal(err)
 	}
 	if !togglePartialLine(&app.partialDlg.change, 0, 1) || !togglePartialLine(&app.partialDlg.change, 1, 1) {
 		t.Fatal("failed to toggle dual-side lines")
 	}
+	bumpSignal(&app.partialDlg.revSig)
 	tt.Frame()
 	if !tt.HasText("2 changed lines selected from the Diff") {
 		t.Fatalf("expected 2 changed lines label, texts=%v", tt.Texts())
@@ -214,7 +222,7 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 		t.Fatalf("parse 9-hunk patch: err=%v patches=%+v", err, patches)
 	}
 
-	app, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	app, _ := newTestModel(t, i18n.LocaleZhHans)
 	p := newProjectUIState(&workspace.Project{ID: "wc-tree"}, nil, editor.DiffSplit, ViewWorkingCopy, "")
 	p.OpID = "op1"
 	p.WorkingCopy = &jj.Revision{CommitID: "wc1", ChangeID: "chg1", Parents: []string{"p0"}}
@@ -224,7 +232,7 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 		{Path: "src/doctor.go", Status: "M"},
 	}
 	p.WCFileTreeData = buildFileTree(p.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(p.WCFiles)
 	app.projects[p.ID] = p
 
@@ -238,9 +246,12 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 		Selected: selected,
 	})
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
-		app.renderWorkingCopyView(p)
+		ui.DynamicOn(app.localeSig.Get, func(_ string) { app.renderWorkingCopyView(p) })
 	}, 1100, 760)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	if !tt.HasText("9 个中的 3 个发生更改") {
 		t.Fatalf("expected zh-Hans partial count label, texts=%v", tt.Texts())
 	}
@@ -248,7 +259,7 @@ func TestWorkingCopyTreeTriStateAndPartialLabel(t *testing.T) {
 		t.Fatalf("src dir state = %v, want CheckMixed", got)
 	}
 
-	app.tr.SetLocale(i18n.LocaleEn)
+	app.setLocale(i18n.LocaleEn)
 	tt.Frame()
 	if !tt.HasText("3 of 9 changes") {
 		t.Fatalf("expected en partial count label, texts=%v", tt.Texts())

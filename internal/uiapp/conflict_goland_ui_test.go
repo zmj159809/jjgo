@@ -37,8 +37,8 @@ func newGolandConflictTestApp(t *testing.T, locale, themeID string, dark bool, f
 	entry := config.ProjectEntry{ID: "goland-" + t.Name(), Name: "goland", Path: t.TempDir()}
 	p := newProjectUIState(workspace.NewProject(entry, nil), nil, editor.DiffSplit, ViewConflict, themeID)
 	a.projects[p.ID] = p
-	a.projectOrder = []string{p.ID}
-	a.activeProjectID = p.ID
+	a.setProjectOrder([]string{p.ID})
+	a.setActiveProjectID(p.ID)
 
 	if doc != nil && selected >= 0 && selected < len(files) {
 		doc.filePath = files[selected].Path
@@ -183,6 +183,7 @@ func sampleGoLandFiles() []jj.ConflictEntry {
 
 func TestConflictModifyDeleteCardAndSwitchTo3Way(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	d, err := parseConflictDocument(sampleModDelSnapshot())
 	if err != nil {
 		t.Fatalf("parse mod/del snapshot: %v", err)
@@ -195,6 +196,8 @@ func TestConflictModifyDeleteCardAndSwitchTo3Way(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 	assertNonFlatImage(t, tt.Image(), "conflict mod/del card")
@@ -231,6 +234,7 @@ func TestConflictModifyDeleteCardAndSwitchTo3Way(t *testing.T) {
 
 func TestConflictMultiSidedSideTabsUseBaseAndExecToggle(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	d, err := parseConflictDocument(sampleThreeSidedSnapshot())
 	if err != nil {
 		t.Fatalf("parse 3-sided snapshot: %v", err)
@@ -243,6 +247,8 @@ func TestConflictMultiSidedSideTabsUseBaseAndExecToggle(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 	assertNonFlatImage(t, tt.Image(), "conflict 3-sided view")
@@ -299,6 +305,7 @@ func TestConflictMultiSidedSideTabsUseBaseAndExecToggle(t *testing.T) {
 
 func TestConflictSidebarBadgesAndUnsupportedDetail(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	files := sampleGoLandFiles()
 	d, err := parseConflictDocument(sampleAddAddSnapshot())
 	if err != nil {
@@ -312,6 +319,8 @@ func TestConflictSidebarBadgesAndUnsupportedDetail(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 	assertNonFlatImage(t, tt.Image(), "conflict sidebar badges and unsupported")
@@ -368,8 +377,8 @@ func setupAsyncConflictProject(t *testing.T, root string, runner jj.Runner, file
 	entry := config.ProjectEntry{ID: "async-" + t.Name(), Name: "async", Path: root}
 	p := newProjectUIState(workspace.NewProject(entry, runner), nil, editor.DiffSplit, ViewConflict, theme.ThemeJetBrainsDark)
 	a.projects[p.ID] = p
-	a.projectOrder = []string{p.ID}
-	a.activeProjectID = p.ID
+	a.setProjectOrder([]string{p.ID})
+	a.setActiveProjectID(p.ID)
 	if doc != nil && selected >= 0 && selected < len(files) {
 		doc.filePath = files[selected].Path
 		doc.applyEntryMeta(files[selected])
@@ -510,6 +519,7 @@ func TestConflictFinishDeleteVerifyFailureClearsDoc(t *testing.T) {
 
 func TestConflictUseBaseAllClearsEditedCommonLines(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	d, err := parseConflictDocument(sampleThreeSidedSnapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -522,6 +532,8 @@ func TestConflictUseBaseAllClearsEditedCommonLines(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 
@@ -554,6 +566,7 @@ func TestConflictUseBaseAllClearsEditedCommonLines(t *testing.T) {
 
 func TestConflictMultiSidedTabClickSwapsInsteadOfSameSide(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	d, err := parseConflictDocument(sampleThreeSidedSnapshot())
 	if err != nil {
 		t.Fatal(err)
@@ -566,6 +579,8 @@ func TestConflictMultiSidedTabClickSwapsInsteadOfSameSide(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 
@@ -586,6 +601,7 @@ func TestConflictMultiSidedTabClickSwapsInsteadOfSameSide(t *testing.T) {
 
 func TestConflictEmptyModDelFailureKeepsCardClean(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	emptyModDel := strings.Join([]string{
 		"<<<<<<< conflict 1 of 1",
 		"+++++++ side #1 (deleted-here)",
@@ -619,6 +635,8 @@ func TestConflictEmptyModDelFailureKeepsCardClean(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer view.Close()
+	defer assertCleanReactivity(t, view)
 	view.Frame()
 	view.Frame()
 	if err := view.Click(a.tr.T("conflict.keepPresent")); err != nil {
@@ -635,6 +653,7 @@ func TestConflictEmptyModDelFailureKeepsCardClean(t *testing.T) {
 
 func TestEmptyModifyDeleteSnapshotFallback(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	entry := jj.ConflictEntry{
 		Path:    "empty_mod_del.txt",
 		Manual:  true,
@@ -656,6 +675,8 @@ func TestEmptyModifyDeleteSnapshotFallback(t *testing.T) {
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 780)
+	defer view.Close()
+	defer assertCleanReactivity(t, view)
 	view.Frame()
 	for _, key := range []string{"conflict.keepPresent", "conflict.acceptDelete", "conflict.openIn3Way", "conflict.external"} {
 		if _, ok := view.Find(a.tr.T(key)); !ok {
@@ -674,6 +695,7 @@ func TestEmptyModifyDeleteSnapshotFallback(t *testing.T) {
 
 func TestConflictModDelBackToDecisionCard(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	root := t.TempDir()
 	entry := jj.ConflictEntry{
 		Path:    "empty_mod_del.txt",
@@ -707,6 +729,8 @@ func TestConflictModDelBackToDecisionCard(t *testing.T) {
 		a.renderConflictView(p)
 		a.renderDialogs()
 	}, 1280, 780)
+	defer view.Close()
+	defer assertCleanReactivity(t, view)
 	view.Frame()
 	view.Frame()
 

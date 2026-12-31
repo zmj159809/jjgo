@@ -87,7 +87,7 @@ func (a *App) renderDoctor(p *ProjectUIState) {
 
 	title := a.tr.T("doctor.title")
 	// 1. 渲染工具栏诊断胶囊按钮。
-	a.renderDoctorTrigger(p, s, title)
+	ui.Dynamic(func() { a.renderDoctorTrigger(p, s, title) })
 
 	// 2. 渲染诊断对话框（身份检查与远端快速管理）。
 	uikit.Dialog(s.openSig, uikit.DialogOptions{Label: title}, func(panel ui.Element) {
@@ -133,7 +133,7 @@ func (a *App) renderDoctorTrigger(p *ProjectUIState, s *doctorUIState, title str
 			style.Dynamic(func() style.Attr { return style.Padding(0, c.Theme().Space(2)) }),
 		).
 		Label(label).Tooltip(title)
-	a.styleCapsule(btn, barRadius, style.Palette.Surface, true).Children(func() {
+	a.styleCapsule(a.capsuleStyle(), btn, barRadius, style.Palette.Surface, true).Children(func() {
 		ui.DynamicOn(unhealthy, func(bad bool) {
 			ui.Row().Style(
 				style.Align(style.Center),

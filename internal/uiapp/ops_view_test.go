@@ -22,7 +22,7 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 	t.Parallel()
 	app, tt, _ := newTestApp(t, i18n.LocaleEn)
 	p := attachTestProject(app, "p-ops-snap", "ops-snap", "/tmp/ops-snap", nil)
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 	p.Operations = []jj.Operation{
 		{ID: "op-444444444444", Description: "new empty commit", User: "tester", Time: "2026-12-08 00:04", Current: true},
 		{ID: "op-333333333333", Description: "snapshot working copy", User: "tester", Time: "2026-12-08 00:03", Snapshot: true},
@@ -31,7 +31,9 @@ func TestOperationsViewHidesAndShowsSnapshots(t *testing.T) {
 	}
 	p.OpSelectedRow = p.resolveOpSelectionRow(p.Operations)
 	p.SelectedOpID = p.Operations[p.OpSelectedRow].ID
+	p.SelectedOpIDSig.Set(p.SelectedOpID)
 	p.OpShowText = "operation op-444444444444 detail"
+	p.bumpData()
 	tt.Frame()
 	tt.Frame()
 
@@ -129,6 +131,7 @@ func TestBuildOpsPageViewClampingAndSummaries(t *testing.T) {
 
 func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	q := &uiQueue{notify: make(chan struct{}, 1)}
 	cfg := config.DefaultConfig()
 	cfg.Locale = i18n.LocaleEn
@@ -140,11 +143,13 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	})
 	const winW, winH = 1280, 600
 	tt := ui.NewTester(app.View, winW, winH)
-	t.Cleanup(func() {
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	defer func() {
 		app.Close()
 		app.WaitIdle()
 		q.drain(tt)
-	})
+	}()
 
 	ops := make([]jj.Operation, 0, 65)
 	for i := 0; i < 30; i++ {
@@ -187,10 +192,12 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 
 	p := attachTestProject(app, "p-ops-page", "ops-page", "/tmp/ops-page-status-marker", nil)
 	p.OpID = "op-dec08-0000"
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 	p.Operations = ops
 	p.SelectedOpID = ops[0].ID
+	p.SelectedOpIDSig.Set(p.SelectedOpID)
 	p.OpShowText = "initial op show"
+	p.bumpData()
 
 	tt.Frame()
 	tt.Frame()
@@ -371,6 +378,7 @@ func TestOperationsViewTimeAndPagePagination(t *testing.T) {
 	p.OpsPagination.TimeUnit = query.OpsTimeMonth
 	p.OpsPagination.SelectedBucket = "2026-12"
 	p.OpsPagination.Page = 2
+	p.bumpData()
 	tt.Frame()
 	if err := tt.Click("Select time period"); err != nil {
 		t.Fatalf("open period select from page 2: %v", err)
@@ -432,7 +440,7 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 
 	p := attachTestProject(app, "p-ops-retry", "ops-retry", "/tmp/ops-retry", nil)
 	p.Project.Client = jj.NewClient(p.Path, runner)
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 
 	p.applySnapshot(workspace.Snapshot{
 		OpID:       "op-4",
@@ -471,6 +479,7 @@ func TestOperationsViewLoadRetryAndSnapshotPreservation(t *testing.T) {
 	callsAfterFull := opLogCalls.Load()
 
 	p.SelectedOpID = "op-1"
+	p.SelectedOpIDSig.Set(p.SelectedOpID)
 	p.applySnapshot(workspace.Snapshot{
 		OpID:       "op-4",
 		Operations: fullOps[:2],
@@ -637,7 +646,7 @@ func TestOperationsViewLoadMoreOnNextPageAndPeriod(t *testing.T) {
 
 	p := attachTestProject(app, "p-ops-more", "ops-more", "/tmp/ops-more", nil)
 	p.Project.Client = jj.NewClient(p.Path, runner)
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 	p.OpsPagination.PageSize = 1
 	p.applySnapshot(workspace.Snapshot{
 		OpID:       "op-5",
@@ -702,6 +711,7 @@ func TestOperationsViewLoadMoreOnNextPageAndPeriod(t *testing.T) {
 	p.OpID = "op-5"
 	p.OpsPagination.SelectedBucket = "2026-12-07"
 	p.OpsPagination.Page = 1
+	p.bumpData()
 	tt.Frame()
 
 	// Next page on oldest bucket (2026-12-07, currently 1 page) loads remaining ops and advances to page 2.
@@ -774,6 +784,7 @@ func TestOperationsViewLoadsRecentThenAllOnDemand_Slow(t *testing.T) {
 
 	p.OpsPagination.PageSize = 2
 	p.OpsPagination.Page = 1
+	p.bumpData()
 	tt.Frame()
 	tt.Frame()
 	if err := tt.Click("Last page"); err != nil {
@@ -837,9 +848,10 @@ func TestOperationsViewAbandonConfirmAndOptionalGC(t *testing.T) {
 
 	p := attachTestProject(app, "p-ops-abandon", "ops-abandon", "/tmp/ops-abandon", nil)
 	p.Project.Client = jj.NewClient(p.Path, runner)
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 	p.OpID = "op-333333333333"
 	p.Operations = ops
+	p.bumpData()
 
 	// Current and root operations must never open delete dialog.
 	app.promptOpAbandon(p, ops[0])
@@ -975,6 +987,7 @@ func TestOperationsViewAbandonConfirmAndOptionalGC(t *testing.T) {
 
 	// Backup clears when OpID changes or when leaving ViewOperations.
 	p.OpsAbandonBackup = &opsAbandonBackup{OldOpID: "op-old", AfterOpID: p.OpID, Label: "op-222"}
+	p.bumpData()
 	tt.Frame()
 	if !tt.HasText(app.tr.T("ops.abandon.rollback_btn")) {
 		t.Fatalf("expected rollback banner button, texts=%q", tt.Texts())

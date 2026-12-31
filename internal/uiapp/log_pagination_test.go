@@ -13,6 +13,7 @@ import (
 
 func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	q := &uiQueue{notify: make(chan struct{}, 1)}
 	cfg := config.DefaultConfig()
 	cfg.Locale = i18n.LocaleEn
@@ -24,6 +25,8 @@ func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 	})
 	const winW, winH = 1280, 600
 	tt := ui.NewTester(app.View, winW, winH)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	t.Cleanup(func() { app.Close() })
 
 	const total = 35
@@ -62,7 +65,7 @@ func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 	p := attachTestProject(app, "p-scroll", "scroll-repo", "/tmp/scroll-repo-status-marker", revs)
 	p.RevsetPreset = "all"
 	p.RevsetQuery = "all()"
-	p.LogSearchText = "all()"
+	p.LogSearchTextSig.Set("all()")
 
 	tt.Frame()
 	tt.Frame()
@@ -80,7 +83,7 @@ func TestLogTableScrollsToRootWithinWindow(t *testing.T) {
 		t.Fatalf("first revision row missing: %q", tt.Texts())
 	}
 	for i := 0; i < 40; i++ {
-		tt.Scroll(firstRect.X+20, firstRect.Y+20, 0, 200)
+		tt.Scroll(ui.Point{X: firstRect.X+20, Y: firstRect.Y+20}, 0, 200)
 		tt.Frame()
 	}
 

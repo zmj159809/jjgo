@@ -54,9 +54,12 @@ func TestWorkspaceTrackingMenu(t *testing.T) {
 			} else {
 				run("add", "-f", "--", ".")
 			}
-			app, _, queue := newTestApp(t, i18n.LocaleEn)
-			project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
+			app, queue := newTestModel(t, i18n.LocaleEn)
+			project := newTestProject("", "tracking", root)
+			ui.TakeTurn(t)
 			tester := ui.NewTester(func() { app.renderWorkspaceFilesView(project) }, 1060, 620)
+			defer tester.Close()
+			defer assertCleanReactivity(t, tester)
 			drain := func() {
 				for {
 					app.WaitIdle()
@@ -139,10 +142,13 @@ func TestWorkspaceTreeTrackingRefresh(t *testing.T) {
 		}
 	}
 	git("add", "-f", "--", ".gitignore")
-	app, _, queue := newTestApp(t, i18n.LocaleEn)
-	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1, FileSplitRatio: 30}
-	project.BrowserTree.Open.Add("src")
+	app, queue := newTestModel(t, i18n.LocaleEn)
+	project := newTestProject("", "tracking", root)
+	ensureSet(&project.BrowserTreeOpen).Add("src")
+	ui.TakeTurn(t)
 	tester := ui.NewTester(func() { app.renderWorkspaceFilesView(project) }, 1060, 304)
+	defer tester.Close()
+	defer assertCleanReactivity(t, tester)
 	drain := func() {
 		app.WaitIdle()
 		queue.drain(tester)

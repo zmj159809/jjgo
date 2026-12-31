@@ -21,11 +21,11 @@ import (
 // 设置对话框高度固定，不同平台字体度量不同，目标行可能落在滚动视口之外。
 func revealSettingsRow(t *testing.T, tt *ui.Tester, label string) {
 	t.Helper()
-	for i := 0; i < 8; i++ {
-		if r, ok := tt.Find(label); ok && r.W > 0 && r.H > 0 {
+	for i := 0; i < 10; i++ {
+		if r, ok := tt.Find(label); ok && r.W > 0 && r.H > 0 && r.Y >= 60 && r.Y+r.H <= 600 {
 			return
 		}
-		tt.Scroll(600, 400, 0, 200)
+		tt.Scroll(ui.Point{X: 600, Y: 400}, 0, 200)
 		tt.Frame()
 	}
 	t.Fatalf("settings row %q never became visible", label)
@@ -44,13 +44,17 @@ type noopTestRunner struct{}
 
 func (noopTestRunner) Run(_ context.Context, _ jj.RunRequest) jj.RunResult { return jj.RunResult{} }
 
-func attachTestProject(app *App, id, name, path string, revs []jj.Revision) *ProjectUIState {
-	p := newProjectUIState(&workspace.Project{
+func newTestProject(id, name, path string) *ProjectUIState {
+	return newProjectUIState(&workspace.Project{
 		ID:     id,
 		Name:   name,
 		Path:   path,
 		Client: jj.NewClient(path, noopTestRunner{}),
 	}, nil, editor.DiffSplit, ViewLog, "default")
+}
+
+func attachTestProject(app *App, id, name, path string, revs []jj.Revision) *ProjectUIState {
+	p := newTestProject(id, name, path)
 	p.Revisions = revs
 	p.GraphRows = jj.BuildGraph(revs)
 	if len(revs) > 0 {
@@ -65,9 +69,10 @@ func attachTestProject(app *App, id, name, path string, revs []jj.Revision) *Pro
 		p.SelectedCommitID = revs[0].CommitID
 		p.SelectedChangeID = revs[0].ChangeID
 	}
+	p.syncLogSignals()
 	app.projects[p.ID] = p
-	app.projectOrder = append(app.projectOrder, p.ID)
-	app.activeProjectID = p.ID
+	app.setProjectOrder(append(app.projectOrder, p.ID))
+	app.setActiveProjectID(p.ID)
 	return p
 }
 

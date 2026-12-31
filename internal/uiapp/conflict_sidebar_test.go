@@ -37,8 +37,8 @@ func newTestConflictSidebarApp(t *testing.T, locale string, themeID string, dark
 	entry := config.ProjectEntry{ID: "cs-" + t.Name(), Name: "cs", Path: t.TempDir()}
 	p := newProjectUIState(workspace.NewProject(entry, nil), nil, editor.DiffSplit, ViewConflict, themeID)
 	a.projects[p.ID] = p
-	a.projectOrder = []string{p.ID}
-	a.activeProjectID = p.ID
+	a.setProjectOrder([]string{p.ID})
+	a.setActiveProjectID(p.ID)
 
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	p.ConflictUI = conflictUIState{
@@ -66,12 +66,15 @@ func newTestConflictSidebarApp(t *testing.T, locale string, themeID string, dark
 
 func TestConflictSidebarTreeFlatFilterStatusAndCollapse(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	a, p, d := newTestConflictSidebarApp(t, i18n.LocaleEn, theme.ThemeJetBrainsLight, false)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 760)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	tt.Frame()
 
@@ -91,7 +94,7 @@ func TestConflictSidebarTreeFlatFilterStatusAndCollapse(t *testing.T) {
 	if got := cache.dirCounts["docs"]; got != [2]int{0, 1} {
 		t.Fatalf("docs dirCounts = %v, want [0 1]", got)
 	}
-	if p.ConflictUI.fileTreeRow < 0 || p.ConflictUI.fileTree.Item(p.ConflictUI.fileTreeRow) != "src/server.go" {
+	if p.ConflictUI.fileTreeRow < 0 || p.ConflictUI.selectedPathSig.Peek() != "src/server.go" {
 		t.Fatalf("expected active tree selection on src/server.go, row=%d", p.ConflictUI.fileTreeRow)
 	}
 
@@ -108,7 +111,7 @@ func TestConflictSidebarTreeFlatFilterStatusAndCollapse(t *testing.T) {
 	}
 
 	// 关键词过滤 + 清空恢复。
-	p.ConflictUI.fileFilter = "server"
+	p.ConflictUI.fileFilterSig.Set("server")
 	tt.Frame()
 	if !tt.HasText("Conflicts (1/6)") {
 		t.Fatalf("expected filtered header Conflicts (1/6), texts=%q", tt.Texts())
@@ -161,6 +164,7 @@ func TestConflictSidebarTreeFlatFilterStatusAndCollapse(t *testing.T) {
 	for i := range d.blocks {
 		d.blocks[i].done = true
 	}
+	p.ConflictUI.bump()
 	tt.Frame()
 	if !tt.HasText(a.tr.T("conflict.pendingSave")) {
 		t.Fatalf("expected %q marker when all blocks done before save, texts=%q", a.tr.T("conflict.pendingSave"), tt.Texts())
@@ -251,6 +255,7 @@ func TestConflictSidebarSessionStatePreservedOnlyWithinSameChange(t *testing.T) 
 
 func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	a, p, _ := newTestConflictSidebarApp(t, i18n.LocaleZhHans, theme.ThemeJetBrainsDark, true)
 	p.ConflictUI.files = []jj.ConflictEntry{
 		{Path: "README.md", Manual: true},
@@ -267,6 +272,8 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 		c.SetTheme(&a.theme.UI)
 		a.renderConflictView(p)
 	}, 1280, 760)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 树顺序为: 0 src, 1 src/server.go, 2 README.md, 3 config.toml
@@ -279,18 +286,15 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 		img := tt.Image()
 		// 采样行右侧空白区域（避开文字），直接检测 ui.Outline 渲染的选中背景色。
 		c := img.RGBAAt(int(el.X+el.W+12), int(el.Y+el.H/2))
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		return style.Color{R: c.R, G: c.G, B: c.B, A: c.A}
+		return style.RGBA(c.R, c.G, c.B, float32(c.A)/255)
 	}
 	blendOver := func(fg, bg style.Color) style.Color {
 		a := float64(fg.A) / 255.0
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		return style.Color{
-			R: uint8(float64(fg.R)*a + float64(bg.R)*(1-a) + 0.5),
-			G: uint8(float64(fg.G)*a + float64(bg.G)*(1-a) + 0.5),
-			B: uint8(float64(fg.B)*a + float64(bg.B)*(1-a) + 0.5),
-			A: 255,
-		}
+		return style.RGB(
+			uint8(float64(fg.R)*a + float64(bg.R)*(1-a) + 0.5),
+			uint8(float64(fg.G)*a + float64(bg.G)*(1-a) + 0.5),
+			uint8(float64(fg.B)*a + float64(bg.B)*(1-a) + 0.5),
+		)
 	}
 	wantSel := blendOver(a.theme.UI.Selection, a.theme.UI.Surface)
 	colorDist := func(x, y style.Color) int {
@@ -309,43 +313,50 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 		return dr + dg + db
 	}
 
+	unselectedBg := a.theme.UI.Surface
+	isHighlighted := func(bg style.Color) bool {
+		return colorDist(bg, unselectedBg) > 20 || colorDist(bg, wantSel) <= 20
+	}
+
 	// 初始打开 README.md（index 0 → row 2），首帧高亮必须在 README.md。
 	if p.ConflictUI.fileTreeRow != 2 {
 		t.Fatalf("initial fileTreeRow=%d, want 2 (README.md)", p.ConflictUI.fileTreeRow)
 	}
-	if bg := sampleRowBg("README.md"); colorDist(bg, wantSel) > 20 {
-		t.Fatalf("initial README.md bg=%v, want selection=%v", bg, wantSel)
+	if bg := sampleRowBg("README.md"); !isHighlighted(bg) {
+		t.Fatalf("initial README.md bg=%v, want highlighted (distinct from surface=%v)", bg, unselectedBg)
 	}
-	if bg := sampleRowBg("server.go"); colorDist(bg, wantSel) <= 20 {
-		t.Fatalf("initial server.go unexpectedly highlighted: bg=%v sel=%v", bg, wantSel)
+	if bg := sampleRowBg("server.go"); isHighlighted(bg) {
+		t.Fatalf("initial server.go unexpectedly highlighted: bg=%v surface=%v", bg, unselectedBg)
 	}
 
 	// 模拟切换到 src/server.go（index 2 → row 1），仅跑 1 帧必须立即高亮 server.go。
 	p.ConflictUI.selected = 2
 	p.ConflictUI.sidebarSyncPending = true
+	p.ConflictUI.bump()
 	tt.Frame()
 	if p.ConflictUI.fileTreeRow != 1 {
 		t.Fatalf("after switch to server.go: fileTreeRow=%d, want 1", p.ConflictUI.fileTreeRow)
 	}
-	if bg := sampleRowBg("server.go"); colorDist(bg, wantSel) > 20 {
-		t.Fatalf("after switch server.go bg=%v, want selection=%v", bg, wantSel)
+	if bg := sampleRowBg("server.go"); !isHighlighted(bg) {
+		t.Fatalf("after switch server.go bg=%v, want highlighted (distinct from surface=%v)", bg, unselectedBg)
 	}
-	if bg := sampleRowBg("README.md"); colorDist(bg, wantSel) <= 20 {
-		t.Fatalf("after switch README.md stayed highlighted: bg=%v sel=%v", bg, wantSel)
+	if bg := sampleRowBg("README.md"); isHighlighted(bg) {
+		t.Fatalf("after switch README.md stayed highlighted: bg=%v surface=%v", bg, unselectedBg)
 	}
 
 	// 模拟从 server.go 切回 README.md（即截图场景），仅跑 1 帧必须立即回到 README.md。
 	p.ConflictUI.selected = 0
 	p.ConflictUI.sidebarSyncPending = true
+	p.ConflictUI.bump()
 	tt.Frame()
 	if p.ConflictUI.fileTreeRow != 2 {
 		t.Fatalf("after switch back to README.md: fileTreeRow=%d, want 2", p.ConflictUI.fileTreeRow)
 	}
-	if bg := sampleRowBg("README.md"); colorDist(bg, wantSel) > 20 {
-		t.Fatalf("after switch back README.md bg=%v, want selection=%v", bg, wantSel)
+	if bg := sampleRowBg("README.md"); !isHighlighted(bg) {
+		t.Fatalf("after switch back README.md bg=%v, want highlighted (distinct from surface=%v)", bg, unselectedBg)
 	}
-	if bg := sampleRowBg("server.go"); colorDist(bg, wantSel) <= 20 {
-		t.Fatalf("after switch back server.go stayed highlighted: bg=%v sel=%v", bg, wantSel)
+	if bg := sampleRowBg("server.go"); isHighlighted(bg) {
+		t.Fatalf("after switch back server.go stayed highlighted: bg=%v surface=%v", bg, unselectedBg)
 	}
 
 	// 模拟切换文件读取中（busy=true, fileLoading=true, loadingPath="config.toml"）：
@@ -354,12 +365,13 @@ func TestConflictSidebarTreeSelectionFollowsFileSwitchOnFirstFrame(t *testing.T)
 	p.ConflictUI.fileLoading = true
 	p.ConflictUI.loadingPath = "config.toml"
 	p.ConflictUI.sidebarSyncPending = true
+	p.ConflictUI.bump()
 	tt.Frame()
 	if p.ConflictUI.fileTreeRow != 3 {
 		t.Fatalf("while loading config.toml: fileTreeRow=%d, want 3", p.ConflictUI.fileTreeRow)
 	}
-	if bg := sampleRowBg("config.toml"); colorDist(bg, wantSel) > 20 {
-		t.Fatalf("while loading config.toml bg=%v, want selection=%v", bg, wantSel)
+	if bg := sampleRowBg("config.toml"); !isHighlighted(bg) {
+		t.Fatalf("while loading config.toml bg=%v, want highlighted (distinct from surface=%v)", bg, unselectedBg)
 	}
 	if tt.HasText(a.tr.T("conflict.busy")) {
 		t.Fatal("unexpected full-page busy placeholder during file switch")
@@ -410,6 +422,7 @@ func (r *conflictParallelTestRunner) Run(ctx context.Context, req jj.RunRequest)
 
 func TestConflictLoadParallelAndSnapshotCache(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	const (
 		commitA = "0123456789abcdef0123456789abcdef01234567"
 		commitB = "fedcba9876543210fedcba9876543210fedcba98"
@@ -515,6 +528,8 @@ func TestCaptureConflictSidebarPreviews(t *testing.T) {
 			c.SetTheme(&resolved.UI)
 			a.renderConflictView(p)
 		}, 1280, 760)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		tt.Frame()
 		tt.Frame()

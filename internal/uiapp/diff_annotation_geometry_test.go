@@ -14,7 +14,7 @@ import (
 
 func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := new(ProjectUIState)
 	patch := editor.FilePatch{OldName: "a.txt", NewName: "a.txt", Hunks: []editor.PatchHunk{
 		{OldStart: 1, NewStart: 1, Lines: []string{"-removed", "+added"}},
@@ -35,12 +35,21 @@ func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	p.DiffAnnotations.oldByLine = oldMap
 	p.DiffAnnotations.newByLine = newMap
 	p.DiffAnnotations.lines = diffLineAnnotations(patch, oldMap, newMap)
-	tt := ui.NewTester(func() { app.renderAnnotatedDiff(p) }, 960, 230)
+	ensureSignal(&p.DataRevSig, 0)
+	ui.TakeTurn(t)
+	tt := ui.NewTester(func() {
+		ui.DynamicOn(p.DataRevSig.Get, func(_ uint64) {
+			app.renderAnnotatedDiff(p)
+		})
+	}, 960, 230)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 
 	// Unified 模式仍使用原生 DiffView，归属列位于代码行左侧。
 	p.DiffLayout = editor.DiffUnified
 	p.DiffState.Layout = editor.DiffUnified
 	p.DiffState.SetScrollY(0)
+	p.bumpData()
 	tt.Frame()
 	assertDiffIDOnRow(t, tt, "qp · Alice · 15:00", "removed", ui.RoleDeletion)
 	assertDiffIDOnRow(t, tt, "xq · Carol · 15:20", "added", ui.RoleInsertion)
@@ -57,6 +66,7 @@ func TestDiffAnnotationRailTracksVisibleRows(t *testing.T) {
 	tt.SetScale(1)
 	p.DiffLayout = editor.DiffSplit
 	p.SplitDiff.scrollFromNew(0)
+	p.bumpData()
 	tt.Frame()
 	beforeRect, okB := tt.Find("qp · Alice · 15:00")
 	afterRect, okA := tt.Find("xq · Carol · 15:20")

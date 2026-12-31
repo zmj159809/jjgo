@@ -159,7 +159,6 @@ func windowShellHeaderHeight() float32 {
 // View 渲染窗口根背景、自定义可拖拽头部、主内容区与 Toast 通知层。
 func (sh *WindowShell) View() {
 	c := ui.Current()
-	sh.syncMaximized()
 	if sh.options.Theme != nil {
 		if t := sh.options.Theme(); t != nil {
 			c.SetTheme(t)

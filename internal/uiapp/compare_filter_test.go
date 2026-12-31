@@ -3,6 +3,7 @@ package uiapp
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/jj"
 	"jjgo/internal/workspace"
@@ -10,6 +11,7 @@ import (
 
 func TestCompareFileTreeFilter(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	p := newProjectUIState(&workspace.Project{ID: "p-cmp", Name: "cmp", Path: t.TempDir()}, nil, editor.DiffSplit, ViewCompare, "default")
 	p.CompareFiles = []jj.ChangedFile{
 		{Path: "src/main.go", Status: jj.FileModified},

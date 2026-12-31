@@ -80,7 +80,7 @@ func (a *App) ViewHeaderLeading() {
 				a.promptOpenDirectory()
 			})
 			m.Item(a.tr.T("gh.launch")).OnClick(func() {
-				a.importUI.open = true
+				a.openGitHubImportDialog()
 			})
 			m.Item(a.tr.T("toolbar.init_repo")).OnClick(func() {
 				a.initRepoInDirectory()
@@ -134,20 +134,17 @@ func (a *App) ViewHeaderActions() {
 		active := a.activeProjectReactive()
 		return active == nil || strings.TrimSpace(active.Path) == ""
 	}
-	termKey := func() glassPanelKey {
-		cur := a.currentTheme()
-		return glassPanelKey{mode: a.frameBackdrop(), dark: cur.Dark, clarity: cur.GlassClarity}
-	}
+	termKey := a.capsuleStyle
 	ui.DynamicOn(func() struct {
-		glass    glassPanelKey
+		glass    capsuleKey
 		disabled bool
 	} {
 		return struct {
-			glass    glassPanelKey
+			glass    capsuleKey
 			disabled bool
 		}{glass: termKey(), disabled: termDisabled()}
 	}, func(st struct {
-		glass    glassPanelKey
+		glass    capsuleKey
 		disabled bool
 	}) {
 		termBtn := uikit.Button("", uikit.ButtonGhost).Key("header-open-terminal").
@@ -155,14 +152,14 @@ func (a *App) ViewHeaderActions() {
 			Tooltip(a.tr.T("toolbar.open_terminal")).
 			Disabled(st.disabled).
 			Style(s.Width(28), s.Height(28), s.Padding(0), s.Align(s.Center), s.Justify(s.Center))
-		a.styleCapsule(termBtn, pillRadius, s.Palette.Surface, !st.disabled).Children(func() {
+		a.styleCapsule(st.glass, termBtn, pillRadius, s.Palette.Surface, !st.disabled).Children(func() {
 			uikit.Icon(icons.Terminal()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 		}).OnClick(func() {
 			a.openRepoTerminal(a.activeProject())
 		})
 	})
 
-	ui.DynamicOn(termKey, func(_ glassPanelKey) {
+	ui.DynamicOn(a.capsuleStyle, func(k capsuleKey) {
 		cmdBtn := uikit.Button("", uikit.ButtonGhost).Key("header-cmd-palette").
 			Label(a.tr.T("toolbar.commands")).
 			Tooltip(a.tr.T("toolbar.commands") + " (" + shortcuts.primary + "+Shift+A)").
@@ -172,7 +169,7 @@ func (a *App) ViewHeaderActions() {
 					return s.Padding(0, c.Theme().Space(1.75))
 				}),
 			)
-		a.styleCapsule(cmdBtn, pillRadius, s.Palette.Surface, true).Children(func() {
+		a.styleCapsule(k, cmdBtn, pillRadius, s.Palette.Surface, true).Children(func() {
 			ui.Row().Style(s.Gap(func() float32 { return c.Theme().Space(1.25) }), s.Align(s.Center)).Children(func() {
 				uikit.Icon(icons.Search()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 				ui.Show(func() bool {
@@ -310,7 +307,7 @@ func (a *App) renderProjectTabsInline() {
 				a.promptOpenDirectory()
 			})
 			m.Item(a.tr.T("gh.launch")).OnClick(func() {
-				a.importUI.open = true
+				a.openGitHubImportDialog()
 			})
 			m.Item(a.tr.T("toolbar.init_repo")).OnClick(func() {
 				a.initRepoInDirectory()
@@ -402,26 +399,12 @@ func (a *App) renderToolbarActions(p *ProjectUIState) {
 		a.toolbarIcon("redo", icons.Redo2(), p.Loading, func() { a.execRedo(p) })
 		a.toolbarIcon("refresh", icons.RefreshCw(), p.Loading, func() { a.RefreshProject(p, true) })
 	}
-	type toolbarGlassKey struct {
-		controls bool
-		backdrop bool
-		dark     bool
-		clarity  float32
-	}
-	ui.DynamicOn(func() toolbarGlassKey {
-		cur := a.currentTheme()
-		return toolbarGlassKey{
-			controls: a.glassControls(),
-			backdrop: a.UsesWindowBackdrop(),
-			dark:     cur.Dark,
-			clarity:  cur.GlassClarity,
-		}
-	}, func(k toolbarGlassKey) {
+	ui.DynamicOn(a.capsuleStyle, func(k capsuleKey) {
 		if k.controls {
 			g := glass.NewGroup(glass.Group{
 				Radius:  barRadius,
 				Merge:   20,
-				Tint:    a.glassTint(k.backdrop),
+				Tint:    glassTint(k.dark, k.backdrop),
 				Clarity: k.clarity,
 			})
 			g.Key("toolbar-actions")
@@ -432,19 +415,16 @@ func (a *App) renderToolbarActions(p *ProjectUIState) {
 			return
 		}
 		ui.Row().Key("toolbar-actions").Style(s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			a.styleCapsule(ui.Row().Key("toolbar-actions-repo").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(repoBtns)
-			a.styleCapsule(ui.Row().Key("toolbar-actions-history").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(historyBtns)
+			a.styleCapsule(k, ui.Row().Key("toolbar-actions-repo").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(repoBtns)
+			a.styleCapsule(k, ui.Row().Key("toolbar-actions-history").Style(s.Height(34), s.Padding(0, 6), s.Gap(2), s.Align(s.Center)), barRadius, s.Palette.Surface, false).Children(historyBtns)
 		})
 	})
 }
 
 func (a *App) renderToolbarViews(p *ProjectUIState) {
-	ui.DynamicOn(func() glassPanelKey {
-		cur := a.currentTheme()
-		return glassPanelKey{mode: a.frameBackdrop(), dark: cur.Dark, clarity: cur.GlassClarity}
-	}, func(_ glassPanelKey) {
+	ui.DynamicOn(a.capsuleStyle, func(k capsuleKey) {
 		row := ui.Row().Key("view-switcher").Style(s.Height(34), s.Padding(3, 4), s.Gap(2), s.Align(s.Center), s.NoShrink(true))
-		a.styleCapsule(row, barRadius, s.Palette.Surface, false).Children(func() {
+		a.styleCapsule(k, row, barRadius, s.Palette.Surface, false).Children(func() {
 			a.renderToolbarViewButtons(p)
 		})
 	})

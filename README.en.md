@@ -75,15 +75,16 @@
 
 | Platform | Installation |
 | --- | --- |
-| Linux x86-64 | Requires GTK 3. Install `.deb` or `.rpm` via your package manager, or extract `.tar.gz` to a writable directory and run `./jjgo`. On Arch, extract `PKGBUILD.zip` next to the matching `.tar.gz` and run `makepkg -si`. |
+| Linux x86-64 | Requires GTK 4.14+. Install `.deb` or `.rpm` via your package manager, or extract `.tar.gz` to a writable directory and run `./jjgo`. On Arch, extract `PKGBUILD.zip` next to the matching `.tar.gz` and run `makepkg -si`. |
 | Windows x64 | Run `-setup.exe`, or extract `-portable.zip` and launch `jjgo.exe`. Not yet Authenticode-signed. |
-| macOS Apple Silicon | Open `.dmg` and drag `jjgo.app` to Applications, or extract `.zip`. Uses ad-hoc signing without notarization, so macOS may block first launch. |
+| macOS 13+ Apple Silicon | Open `.dmg` and drag `jjgo.app` to Applications, or extract `.zip`. Uses ad-hoc signing without notarization, so macOS may block first launch. |
 
 Verify downloads against the accompanying `SHA256SUMS`. Linux arm64, Windows arm64, and macOS Intel are currently cross-compile checked only.
 
 ### Requirements
 
 - **Go** `1.27.3+` (source builds only), matching [go.mod](go.mod).
+- **MyGo** `v1.0.0-beta.19` (pinned in `go.mod`); requires **macOS 13+** or **Linux GTK 4.14+** (Windows x64 supported).
 - **Jujutsu** `jj 0.47+` on `PATH` or configured under Preferences -> Jujutsu.
 - **Git** for remotes, plain Git repo detection, and review ref storage.
 
@@ -351,7 +352,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## Architecture and Layout
 
-`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/jj`, `internal/config`, `internal/github`, `internal/preview`, `internal/theme`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
+`jjgo` uses a four-layer unidirectional architecture: `main.go` handles entrypoints, updater wiring, and window assembly; `internal/uiapp` hosts MyGo 1.0 retained signal-driven views and multi-project state; `internal/workspace` and `internal/review` coordinate `--at-op` atomic snapshots, watching, and `refs/jjgo/review`; foundational packages (`internal/jj`, `internal/config`, `internal/github`, `internal/preview`, `internal/theme`, `internal/icons`, `internal/uikit`, `internal/updater`, `internal/i18n`, `resources`) stay acyclic.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full directory tree, dependency graph, core flows, and invariants.
 

@@ -407,6 +407,8 @@ func (a *App) resolveThemeFor(k appThemeKey, systemDark bool, prefs ui.Preferenc
 		MonoFontSize:   k.monoFontSize,
 	}).WithPreferences(prefs)
 	t.WindowBackdrop = t.EffectiveBackdrop(backdropPreference(k.windowBackdrop))
+	cp := t
+	t.UI = *theme.AppKey.With(&t.UI, &cp)
 	return t
 }
 
@@ -687,7 +689,7 @@ func (a *App) installShortcuts() {
 		return
 	}
 	a.installProjectNavShortcuts(p)
-	a.installProjectActionShortcuts(p, p.activeViewValue())
+	a.installProjectActionShortcuts(p, p.ActiveView)
 }
 
 type desktopShortcuts struct {

@@ -635,7 +635,8 @@ func (a *App) renderHistoryPatch(d *historyDetail) {
 		case len(patch.Hunks) == 0:
 			uikit.Text(a.historyPatchLabel(patch)).Style(style.TextColor(style.Palette.TextMuted), pad2)
 		default:
-			d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, a.currentTheme().Editor, a.currentTheme().MonoFont
+			curTheme := ui.Untrack(a.currentTheme)
+			d.diff.Layout, d.diff.Theme, d.diff.Font = editor.DiffUnified, curTheme.Editor, curTheme.MonoFont
 			editor.DiffView(&d.diff).Key("history-patch").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 		}
 	})

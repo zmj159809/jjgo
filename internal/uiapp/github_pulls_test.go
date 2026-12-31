@@ -119,7 +119,9 @@ func TestGitHubPullDialogSelectsChecksAndCreatesFromPushedBranch(t *testing.T) {
 	click("New Pull Request…")
 	click("Select a pushed head branch")
 	click("feature @ fork")
-	a.pullDlg.base, a.pullDlg.title, a.pullDlg.body = "main", "More tests", "Details"
+	a.pullDlg.baseSig.Set("main")
+	a.pullDlg.titleSig.Set("More tests")
+	a.pullDlg.bodySig.Set("Details")
 	tt.Frame()
 	click("Create on GitHub")
 	waitUntil(t, tt, q, "created pull", func() bool { return tt.HasText("Pull request #19 created") })

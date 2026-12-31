@@ -42,17 +42,22 @@ func (a *App) renderWorkingCopyView(p *ProjectUIState) {
 				a.renderWorkingCopyFilesCard(p)
 			})
 		}, func() {
-			ui.DynamicOn(func() string {
-				_ = p.DataRevSig.Get()
+			type wcPreviewKey struct {
+				rev    uint64
+				commit string
+				file   string
+			}
+			ui.DynamicOn(func() wcPreviewKey {
+				rev := p.DataRevSig.Get()
 				if p.WorkingCopy == nil {
-					return ""
+					return wcPreviewKey{rev: rev}
 				}
-				return p.WorkingCopy.CommitID + "\x00" + p.WCSelectedFileSig.Get()
-			}, func(_ string) {
+				return wcPreviewKey{rev: rev, commit: p.WorkingCopy.CommitID, file: p.WCSelectedFileSig.Get()}
+			}, func(k wcPreviewKey) {
 				if p.WorkingCopy == nil {
 					return
 				}
-				a.renderPreviewPane(p, p.parentCommitOf(p.WorkingCopy.CommitID), p.WorkingCopy.CommitID, p.WCSelectedFileSig.Peek(), false)
+				a.renderPreviewPane(p, p.parentCommitOf(p.WorkingCopy.CommitID), p.WorkingCopy.CommitID, k.file, false)
 			})
 		}).Reset(38).Key("wc-main-split").Style(s.Width(s.Fill), s.Height(s.Fill))
 	})

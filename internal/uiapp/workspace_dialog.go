@@ -650,7 +650,7 @@ func (a *App) renderWorkspaceForgetNoticeDialog() {
 							a.pushToast(uikit.ToastError, err.Error())
 						}
 					})
-				uikit.Button(a.tr.T("dialog.close"), uikit.ButtonPrimary).
+				uikit.Button(a.tr.T("dialog.workspace.forget_notice_ok"), uikit.ButtonPrimary).
 					Key("ws-forget-close").
 					AutoFocus().
 					OnClick(func() {

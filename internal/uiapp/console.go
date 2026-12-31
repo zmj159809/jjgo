@@ -33,14 +33,26 @@ func (a *App) renderStatusBar() {
 				return s.Of(s.Padding(0, t.Space(2.5)), s.Gap(t.Space(2.5)))
 			}),
 		).Children(func() {
+			type statusBarKey struct {
+				id  string
+				rev uint64
+			}
+			statusKey := func() statusBarKey {
+				id := a.activeProjectIDSig.Get()
+				var rev uint64
+				if p := a.projects[id]; p != nil {
+					rev = ensureSignal(&p.DataRevSig, 0).Get()
+				}
+				return statusBarKey{id: id, rev: rev}
+			}
 			// 1. 渲染左侧项目路径与状态徽章（工作区、@、冲突与未审核数）。
-			ui.DynamicOn(a.activeProjectIDSig.Get, func(id string) {
-				a.renderStatusBarProjectInfo(a.projects[id])
+			ui.DynamicOn(statusKey, func(k statusBarKey) {
+				a.renderStatusBarProjectInfo(a.projects[k.id])
 			})
 			ui.Spacer()
 			// 2. 渲染右侧加载、错误、同步或就绪提示。
-			ui.DynamicOn(a.activeProjectIDSig.Get, func(id string) {
-				a.renderStatusBarMessage(a.projects[id])
+			ui.DynamicOn(statusKey, func(k statusBarKey) {
+				a.renderStatusBarMessage(a.projects[k.id])
 			})
 			// 3. 渲染控制台抽屉开关按钮。
 			consoleLabel := func() string {

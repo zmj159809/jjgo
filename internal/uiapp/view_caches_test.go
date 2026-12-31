@@ -51,12 +51,12 @@ func TestInitialOpLogLimitSkipsOutsideOperationsView(t *testing.T) {
 	if got := app.initialOpLogLimitForView(p); got != -1 {
 		t.Fatalf("ViewLog opLimit = %d, want -1", got)
 	}
-	p.ActiveView = ViewOperations
+	p.setActiveViewValue(ViewOperations)
 	if got := app.initialOpLogLimitForView(p); got != defaultOpLogLimit {
 		t.Fatalf("ViewOperations opLimit = %d, want %d", got, defaultOpLogLimit)
 	}
 	app.opLogLimit = 3
-	p.ActiveView = ViewLog
+	p.setActiveViewValue(ViewLog)
 	if got := app.initialOpLogLimitForView(p); got != 3 {
 		t.Fatalf("explicit opLogLimit = %d, want 3", got)
 	}

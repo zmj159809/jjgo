@@ -12,7 +12,7 @@ import (
 
 func TestLogDiffReadOnlyAndOpenInWorkingCopy(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	revs := []jj.Revision{
 		{CommitID: "wc111", ChangeID: "kk111", Parents: []string{"hist1"}, CurrentWorkingCopy: true},
 		{CommitID: "hist1", ChangeID: "hh111", Parents: []string{"root0"}},
@@ -33,12 +33,17 @@ func TestLogDiffReadOnlyAndOpenInWorkingCopy(t *testing.T) {
 	p.DiffState.SetSelectedLines(editor.DiffLineRange{Side: editor.DiffNew, Start: 0, End: 0}, true)
 
 	// Historical commit: read-only, no partial buttons, no jump-to-WC button.
-	p.ActiveView = ViewLog
+	p.setActiveViewValue(ViewLog)
 	p.SelectedCommitID = "hist1"
+	ensureSignal(&p.SelectedCommitIDSig, "hist1").Set("hist1")
 	p.SelectedFile = "notes.txt"
+	ensureSignal(&p.SelectedFileSig, "notes.txt").Set("notes.txt")
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "hist1", patch: patches[0]}
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "hist1", filePath: "notes.txt"}
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	if p.DiffState.LineSelection {
 		t.Fatal("Log view should disable LineSelection")
@@ -55,6 +60,7 @@ func TestLogDiffReadOnlyAndOpenInWorkingCopy(t *testing.T) {
 
 	// Working copy commit (@) in Log: still read-only, jump button visible and reuses loaded diff.
 	p.SelectedCommitID = "wc111"
+	ensureSignal(&p.SelectedCommitIDSig, "wc111").Set("wc111")
 	p.DiffAnnotations.source = diffAnnotationSource{opID: "op1", afterRev: "wc111", patch: patches[0]}
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "wc111", filePath: "notes.txt"}
 	tt.Frame()

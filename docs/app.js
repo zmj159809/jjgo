@@ -148,7 +148,7 @@
       "architecture.link": "查看完整 ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "源码运行、桌面打包与无头回归测试",
-      "quickstart.description": "公测支持 Linux x86-64（GTK 3）、Windows x64 和 macOS Apple Silicon。便携版使用程序旁的 data/，安装版使用系统用户目录。重装前请备份旧版 ~/.local/jjgo.app/data/，新版启动时会从这里补齐缺失的配置和评审。",
+      "quickstart.description": "公测支持 Linux x86-64（GTK 4.14+）、Windows x64 和 macOS 13+ Apple Silicon。便携版使用程序旁的 data/，安装版使用系统用户目录。重装前请备份旧版 ~/.local/jjgo.app/data/，新版启动时会从这里补齐缺失的配置和评审。",
       "data.kicker": "DATA & SAFETY",
       "data.title": "评审记录零工作区污染",
       "data.description": "评审数据存储在 refs/jjgo/review 的 Git 对象中，不会检出到工作区，也不会产生代码改动。",
@@ -216,7 +216,7 @@
       "architecture.link": "Read the full ARCHITECTURE.md →",
       "quickstart.kicker": "BUILD & TEST",
       "quickstart.title": "Run from source, package the desktop app, and run headless regressions",
-      "quickstart.description": "The beta targets Linux x86-64 (GTK 3), Windows x64 and Apple silicon Macs. Portable builds use data/ beside the executable. Installed builds use system user directories. Back up ~/.local/jjgo.app/data/ before reinstalling. On launch, jjgo copies missing settings and reviews from there.",
+      "quickstart.description": "The beta targets Linux x86-64 (GTK 4.14+), Windows x64 and Apple silicon Macs (macOS 13+). Portable builds use data/ beside the executable. Installed builds use system user directories. Back up ~/.local/jjgo.app/data/ before reinstalling. On launch, jjgo copies missing settings and reviews from there.",
       "data.kicker": "DATA & SAFETY",
       "data.title": "Zero-pollution review storage",
       "data.description": "Review records live as Git objects under refs/jjgo/review and are never checked out into the working copy.",
@@ -606,6 +606,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
 
   const REQUIREMENTS = [
     { name: "Go", detailZh: "源码构建需要 1.27.3+", detailEn: "1.27.3+ for source builds" },
+    { name: "MyGo", detailZh: "v1.0.0-beta.19（macOS 13+ / Linux GTK 4.14+）", detailEn: "v1.0.0-beta.19 (macOS 13+ / Linux GTK 4.14+)" },
     { name: "Jujutsu", detailZh: "jj 0.47+，自动查找常用安装目录，也可在设置中指定", detailEn: "jj 0.47+ in PATH or common install directories, or set the path in Preferences" },
     { name: "Git", detailZh: "远端操作、Git-only 检测与评审 ref 存储", detailEn: "Remotes, Git-only detection, and review-ref storage" }
   ];
@@ -619,7 +620,7 @@ go test ./internal/uiapp -run "^(TestGenerateDocsAssets|TestCaptureWorkspaceTrac
   const ARCHITECTURE_POINTS = [
     { title: "jj CLI", descZh: "所有写操作都保留真实命令语义、dry-run 与错误输出。", descEn: "All writes preserve real command semantics, dry runs, and error output." },
     { title: "Project isolation", descZh: "每个项目独立持有刷新代次、后台任务、Diff、选择和窗口状态。", descEn: "Each project owns refresh generations, background jobs, diffs, selection, and window state." },
-    { title: "Native UI", descZh: "MyGo GPU 视图与自有组件层，避免 WebView 包裹整个桌面应用。", descEn: "MyGo GPU views and a lightweight in-repo UI kit keep the full desktop app out of a WebView." }
+    { title: "Native UI", descZh: "MyGo 1.0 保留式信号驱动 GPU 视图与自有组件层，避免 WebView 包裹整个桌面应用。", descEn: "MyGo 1.0 retained signal-driven GPU views and an in-repo UI kit keep the desktop app out of a WebView." }
   ];
 
   const state = {

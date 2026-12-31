@@ -58,6 +58,7 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 	for _, themeID := range []string{theme.ThemeLiquidGlassLight, theme.ThemeLiquidGlassDark, theme.ThemeJetBrainsDark} {
 		t.Run(themeID, func(t *testing.T) {
 			t.Parallel()
+			ui.TakeTurn(t)
 			q := &uiQueue{notify: make(chan struct{}, 1)}
 			cfgPath := filepath.Join(t.TempDir(), "config.json")
 			cfg := config.DefaultConfig()
@@ -71,12 +72,14 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 				PostUI:     q.post,
 			})
 			tt := ui.NewTester(app.View, 1280, 820)
+			defer tt.Close()
+			defer assertCleanReactivity(t, tt)
 			tt.SetVibrancy(true)
-			t.Cleanup(func() {
+			defer func() {
 				app.Close()
 				app.WaitIdle()
 				q.drain(tt)
-			})
+			}()
 
 			// Welcome view renders cleanly without a project toolbar.
 			if !tt.HasText("Open a Jujutsu Repository") {
@@ -120,7 +123,7 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 				{"wide", 1280, 820},
 				{"compact", 800, 700},
 			} {
-				tt.SetSize(size.w, size.h)
+				tt.Resize(float32(size.w), float32(size.h))
 				tt.Frame()
 
 				for _, tab := range []struct {
@@ -145,7 +148,7 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 				}
 
 				// Conflict view also renders with an opaque card surface.
-				p.ActiveView = ViewConflict
+				p.setActiveViewValue(ViewConflict)
 				tt.Frame()
 				if !tt.HasText(app.tr.T("conflict.none")) {
 					t.Fatalf("%s (%s): conflict view missing empty notice, texts=%q", themeID, size.name, tt.Texts())
@@ -170,7 +173,7 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 				}
 
 				// Click floating glass Doctor capsule button and close its dialog.
-				p.ActiveView = ViewLog
+				p.setActiveViewValue(ViewLog)
 				tt.Frame()
 				if err := tt.Click(doctorLabel); err != nil {
 					t.Fatalf("%s (%s): click Doctor button %q: %v", themeID, size.name, doctorLabel, err)
@@ -195,6 +198,7 @@ func TestUnifiedRoundedChromeAllViewsAndCompactToolbar(t *testing.T) {
 
 func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	var synced []theme.WindowBackdrop
 	q := &uiQueue{notify: make(chan struct{}, 1)}
@@ -242,11 +246,13 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 	}
 
 	tt := ui.NewTester(shell.View, 1280, 820)
-	t.Cleanup(func() {
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	defer func() {
 		app.Close()
 		app.WaitIdle()
 		q.drain(tt)
-	})
+	}()
 	tt.SetVibrancy(true)
 	tt.SetDark(true)
 
@@ -312,6 +318,7 @@ func TestWindowShellBackdropAndAccessibilityFallbacks(t *testing.T) {
 
 	// Switch to Liquid Glass Dark + Acrylic backdrop.
 	app.cfg.ThemeID = theme.ThemeLiquidGlassDark
+	app.syncThemeConfig()
 	app.cfg.WindowBackdrop = string(theme.BackdropAcrylic)
 	app.SyncWindowBackdrop()
 	tt.Frame()
@@ -402,14 +409,18 @@ func TestDesktopBackdropTintsAndLegacyPreferences(t *testing.T) {
 	t.Parallel()
 	for _, id := range []string{theme.ThemeLiquidGlassDark, theme.ThemeLiquidGlassLight} {
 		t.Run(id, func(t *testing.T) {
+			ui.TakeTurn(t)
 			cfg := config.DefaultConfig()
 			cfg.ThemeID = id
 			app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
 			t.Cleanup(app.Close)
 			tt := ui.NewTester(app.View, 1280, 820)
+			defer tt.Close()
+			defer assertCleanReactivity(t, tt)
 			tt.SetVibrancy(true)
 			sample := func(value string) color.RGBA {
 				app.cfg.WindowBackdrop = value
+				app.syncThemeConfig()
 				tt.Frame()
 				return tt.Image().RGBAAt(640, 2)
 			}
@@ -434,6 +445,7 @@ func TestDesktopBackdropTintsAndLegacyPreferences(t *testing.T) {
 
 func TestInWindowGlassBackdrop(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	if runtime.GOOS == "darwin" {
 		t.Skip("in-window glass fallback is unavailable on this platform")
 	}
@@ -444,6 +456,8 @@ func TestInWindowGlassBackdrop(t *testing.T) {
 	app := NewApp(Options{Config: cfg, Translator: i18n.NewTranslator(i18n.LocaleEn)})
 	t.Cleanup(app.Close)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 1. 自动模式下未检测到桌面模糊：根背景是自绘壁纸渐变，而不是主题纯色。
@@ -478,6 +492,7 @@ func TestInWindowGlassBackdrop(t *testing.T) {
 
 	// 3. WindowBackdrop="none"：关闭玻璃，根背景与侧栏回到不透明主题底色。
 	app.cfg.WindowBackdrop = "none"
+	app.syncThemeConfig()
 	tt.Frame()
 	opaqueImg := tt.Image()
 	if opaqueSidebar := opaqueImg.RGBAAt(40, 300); opaqueSidebar == glassSidebar {
@@ -489,6 +504,7 @@ func TestInWindowGlassBackdrop(t *testing.T) {
 
 	// 4. Reduce Transparency：即使开着窗口内玻璃也必须回退为不透明底色。
 	app.cfg.WindowBackdrop = ""
+	app.syncThemeConfig()
 	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 	tt.Frame()
 	reduceImg := tt.Image()
@@ -502,6 +518,7 @@ func TestInWindowGlassBackdrop(t *testing.T) {
 
 func TestLiquidGlassFollowsSystemAndPreferences(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	type themeSyncCall struct {
 		dark         bool
@@ -528,6 +545,8 @@ func TestLiquidGlassFollowsSystemAndPreferences(t *testing.T) {
 	}
 
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.SetDark(false)
 	if app.theme.Dark {
 		t.Fatal("expected ThemeLiquidGlass to resolve Light palette when system dark=false")
@@ -550,6 +569,7 @@ func TestLiquidGlassFollowsSystemAndPreferences(t *testing.T) {
 
 func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	var synced []theme.WindowBackdrop
 	q := &uiQueue{notify: make(chan struct{}, 1)}
@@ -567,11 +587,13 @@ func TestSettingsAppearanceBackdropPreviewRollbackAndSave(t *testing.T) {
 		},
 	})
 	tt := ui.NewTester(app.View, 1280, 820)
-	t.Cleanup(func() {
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	defer func() {
 		app.Close()
 		app.WaitIdle()
 		q.drain(tt)
-	})
+	}()
 
 	// Open Settings via Ctrl+, and advance past the dialog open animation before inspecting pixels.
 	tt.Key(ui.Cmd, ui.KeyComma)

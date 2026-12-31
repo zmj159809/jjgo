@@ -76,15 +76,16 @@
 
 | 平台 | 安装方式 |
 | --- | --- |
-| Linux x86-64 | 需要 GTK 3。用包管理器安装 `.deb` 或 `.rpm`，也可将 `.tar.gz` 解压到可写目录后运行 `./jjgo`。Arch 用户将 `PKGBUILD.zip` 解压到同版本 `.tar.gz` 所在目录，在 `PKGBUILD` 旁运行 `makepkg -si`。 |
+| Linux x86-64 | 需要 GTK 4.14+。用包管理器安装 `.deb` 或 `.rpm`，也可将 `.tar.gz` 解压到可写目录后运行 `./jjgo`。Arch 用户将 `PKGBUILD.zip` 解压到同版本 `.tar.gz` 所在目录，在 `PKGBUILD` 旁运行 `makepkg -si`。 |
 | Windows x64 | 运行 `-setup.exe` 安装，或解压 `-portable.zip` 后启动 `jjgo.exe`。当前版本尚无 Authenticode 发布者签名。 |
-| macOS Apple Silicon | 打开 `.dmg`，将 `jjgo.app` 拖入“应用程序”，或解压 `.zip`。当前版本使用 ad-hoc 签名，尚未公证，系统可能拦截首次启动。 |
+| macOS 13+ Apple Silicon | 打开 `.dmg`，将 `jjgo.app` 拖入“应用程序”，或解压 `.zip`。当前版本使用 ad-hoc 签名，尚未公证，系统可能拦截首次启动。 |
 
 安装前可使用随版本发布的 `SHA256SUMS` 核对下载文件。Linux arm64、Windows arm64 和 macOS Intel 目前只做交叉编译检查。
 
 ### 环境要求
 
 - **Go** 仅源码构建需要 `1.27.3+`，以 [go.mod](go.mod) 为准。
+- **MyGo** `v1.0.0-beta.19`（由 `go.mod` 固定），运行环境要求 **macOS 13+** 或 **Linux GTK 4.14+**（Windows x64 保持兼容）。
 - **Jujutsu**：`jj 0.47+`，需要位于 `PATH`，或在「偏好设置 → Jujutsu」中指定路径。
 - **Git** 用于远端操作、纯 Git 仓库检测和评审 ref 存储。
 
@@ -357,7 +358,7 @@ git archive refs/jjgo/review | tar -x -C C:\temp\jjgo-reviews
 
 ## 架构与目录
 
-`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo 视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
+`jjgo` 采用四层单向依赖架构。`main.go` 负责双模式入口、自更新插件与原生窗口装配，`internal/uiapp` 承载 MyGo 1.0 保留式信号驱动视图与多项目状态，`internal/workspace` 与 `internal/review` 负责 `--at-op` 原子快照、外部监听和 `refs/jjgo/review` 评审编排，底层由 `internal/jj`、`internal/config`、`internal/github`、`internal/preview`、`internal/theme`、`internal/icons`、`internal/uikit`、`internal/updater`、`internal/i18n` 与 `resources` 提供无循环依赖的基础能力。
 
 完整目录树、模块依赖图、核心数据流与安全不变量已拆分至 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

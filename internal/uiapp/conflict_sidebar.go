@@ -135,7 +135,7 @@ func (s *conflictUIState) ensureConflictSidebarCache() *conflictSidebarCache {
 
 	// 4. 构建文件树、默认展开目录并汇总各目录的冲突/已解决计数。
 	tree := buildFileTree(changed)
-	openAllTreeDirs(ensureSet(&s.fileTreeOpen), tree)
+	s.fileTreeOpen = ui.NewSet(tree.dirs...)
 	dirCounts := countConflictDirStatuses(items, len(tree.dirs))
 
 	// 5. 写入缓存副本并标记侧栏需要重新同步选中行。
@@ -521,7 +521,6 @@ func (a *App) renderConflictFileTree(
 	selSig := ensureSignal(&s.selectedPathSig, selectedPath)
 	if s.sidebarSyncPending {
 		s.fileTreeRow = findConflictOutlineRow(tree, openSet, selectedPath)
-		selSig.Set(selectedPath)
 		s.sidebarSyncPending = false
 	}
 
@@ -603,7 +602,6 @@ func (a *App) renderConflictFileFlat(
 				}
 			}
 		}
-		selSig.Set(selectedPath)
 		s.sidebarSyncPending = false
 	}
 
@@ -726,7 +724,7 @@ func (a *App) renderConflictSidebarFileRow(
 
 func (a *App) renderConflictSidebarBadges(info conflictSidebarItem, noEOL, pendingSave bool) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	prefix := "conflict-sb-badge-" + info.path
 	primaryShown := true
 	switch {

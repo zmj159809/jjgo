@@ -14,6 +14,7 @@ import (
 
 func TestHeaderTerminalButton(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 
 	var (
 		mu     sync.Mutex
@@ -39,11 +40,13 @@ func TestHeaderTerminalButton(t *testing.T) {
 		},
 	})
 	tt := ui.NewTester(app.View, 1280, 820)
-	t.Cleanup(func() {
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
+	defer func() {
 		app.Close()
 		app.WaitIdle()
 		q.drain(tt)
-	})
+	}()
 
 	// 无活动项目：按钮被禁用，点击不会启动终端。
 	_ = tt.Click("Open Terminal in Repository")
@@ -57,14 +60,7 @@ func TestHeaderTerminalButton(t *testing.T) {
 
 	// 添加一个活动项目后再次点击。
 	repoDir := t.TempDir()
-	proj := &ProjectUIState{
-		ID:   "proj-term-1",
-		Name: "repo",
-		Path: repoDir,
-	}
-	app.projects[proj.ID] = proj
-	app.projectOrder = []string{proj.ID}
-	app.activeProjectID = proj.ID
+	attachTestProject(app, "proj-term-1", "repo", repoDir, nil)
 	tt.Frame()
 
 	if err := tt.Click("Open Terminal in Repository"); err != nil {

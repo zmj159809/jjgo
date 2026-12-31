@@ -39,7 +39,7 @@ func TestBookmarkTreeKeepsFullRefIdentity(t *testing.T) {
 
 func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
 	t.Parallel()
-	a, _, _ := newTestApp(t, i18n.LocaleEn)
+	a, _ := newTestModel(t, i18n.LocaleEn)
 	p := &ProjectUIState{}
 	root := buildBookmarkTree([]jj.Bookmark{
 		{Name: "aaa", Present: true},
@@ -47,9 +47,12 @@ func TestBookmarkSidebarPrimaryFirst(t *testing.T) {
 		{Name: "master", Present: true},
 		{Name: "main", Present: true},
 	})
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.renderBookmarkTree(p, "local:", root, 0, false) })
 	}, 320, 240)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	main, okMain := tt.Find("main")
 	master, okMaster := tt.Find("master")
@@ -172,14 +175,14 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing revision row")
 	}
-	tt.RightClickAt(row.X+5, row.Y+row.H/2)
+	tt.RightClickAt(ui.Point{X: row.X+5, Y: row.Y+row.H/2})
 	if err := tt.ChooseMenuItem("Bookmarks and Workspaces", "Create Bookmark"); err != nil {
 		t.Fatalf("click Create Bookmark: %v", err)
 	}
 	if !app.bookmarkDlg.Open {
 		t.Fatal("expected bookmarkDlg open")
 	}
-	app.bookmarkDlg.Name = "feat/m2"
+	app.bookmarkDlg.nameSig.Set("feat/m2")
 	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatalf("save bookmark: %v", err)
@@ -195,12 +198,12 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 	if _, visible := tt.Find("m2"); visible || !p.CollapsedBookmarkFolders["local:feat/"] {
 		t.Fatalf("bookmark folder did not collapse: %v", p.CollapsedBookmarkFolders)
 	}
-	p.RefsSearch = "feat/m2"
+	p.RefsSearchSig.Set("feat/m2")
 	tt.Frame()
 	if _, visible := tt.Find("m2"); !visible {
 		t.Fatal("search did not expand the matching bookmark folder")
 	}
-	p.RefsSearch = ""
+	p.RefsSearchSig.Set("")
 	tt.Frame()
 	if _, visible := tt.Find("m2"); visible {
 		t.Fatal("clearing search did not restore collapsed state")
@@ -214,7 +217,7 @@ func TestBookmarkSidebarQuickSwitchAndDeleteConfirm_Slow(t *testing.T) {
 	if !ok {
 		t.Fatal("bookmark missing from sidebar")
 	}
-	tt.RightClickAt(bm.X+4, bm.Y+bm.H/2)
+	tt.RightClickAt(ui.Point{X: bm.X+4, Y: bm.Y+bm.H/2})
 	if err := tt.ChooseMenuItem("Switch to Bookmark"); err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +299,7 @@ func TestHistoryRewriteOperationsAndSettings_Slow(t *testing.T) {
 
 	// 选择更早的操作（索引 1，非当前）并通过危险确认对话框恢复它。
 	p.OpSelectedRow = 1
-	p.SelectedOpID = p.Operations[1].ID
+	p.SelectedOpIDSig.Set(p.Operations[1].ID)
 	aTargetOp := p.Operations[1].ID
 	aLoadOp := p.OpID
 	app.loadOpShow(p, aLoadOp, aTargetOp)
@@ -438,7 +441,7 @@ func TestBookmarkRenameTrackedKeepsLocalAndRemoteBookmarksVisible_Slow(t *testin
 	p := app.activeProject()
 
 	app.openBookmarkRenameDialog(p, "dev")
-	app.bookmarkDlg.Name = "feature/review"
+	app.bookmarkDlg.nameSig.Set("feature/review")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("dialog.save")); err != nil {
 		t.Fatalf("click Save rename: %v", err)

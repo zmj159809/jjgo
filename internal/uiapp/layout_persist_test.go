@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
@@ -14,6 +15,7 @@ import (
 
 func TestSplitRatiosPersistAndRestore(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := config.DefaultConfig()
 	entry := cfg.UpsertProject(t.TempDir(), time.Now())
@@ -22,11 +24,11 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 
 	proj := &workspace.Project{ID: entry.ID, Name: entry.Name, Path: entry.Path}
 	p := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
-	p.RefsSplitRatio = 24
-	p.FileSplitRatio = 37
-	p.LogSplitRatio = 61
-	p.Preview.SideSplitRatio = 44
-	p.ConflictSplitRatio = 23
+	p.SplitSignals.Refs.Set(24)
+	p.SplitSignals.Files.Set(37)
+	p.SplitSignals.Log.Set(61)
+	p.SplitSignals.PreviewSide.Set(44)
+	p.SplitSignals.Conflict.Set(23)
 
 	app.syncProjectSplitRatios(p)
 	app.flushPendingConfigSave()
@@ -57,6 +59,7 @@ func TestSplitRatiosPersistAndRestore(t *testing.T) {
 
 func TestJumpToRevisionByIDSelectsVisibleCommit(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	app, _, _ := newTestApp(t, i18n.LocaleEn)
 	p := newProjectUIState(&workspace.Project{ID: "p1", Name: "repo", Path: t.TempDir(), Client: jj.NewClient(t.TempDir(), noopTestRunner{})}, nil, editor.DiffSplit, ViewCompare, "default")
 	p.OpID = "op-1"

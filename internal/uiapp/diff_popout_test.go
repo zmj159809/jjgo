@@ -22,7 +22,9 @@ func newDiffPopoutTestProject(t *testing.T, app *App) *ProjectUIState {
 	}
 	p := attachTestProject(app, "proj-1", "demo", t.TempDir(), revs)
 	p.SelectedCommitID = "wc111"
+	ensureSignal(&p.SelectedCommitIDSig, "wc111").Set("wc111")
 	p.SelectedFile = "main.go"
+	ensureSignal(&p.SelectedFileSig, "main.go").Set("main.go")
 	p.DiffResult = &jj.DiffResult{
 		Patch: "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1,1 +1,1 @@\n-old\n+new\n",
 	}
@@ -36,10 +38,13 @@ func newDiffPopoutTestProject(t *testing.T, app *App) *ProjectUIState {
 
 func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := newDiffPopoutTestProject(t, app)
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1200, 800)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 从内联标题栏弹出浮动窗口。
@@ -65,9 +70,9 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 	// 拖动标题栏以移动窗口。
 	dragStartX := app.diffPopout.x + 120
 	dragStartY := app.diffPopout.y + 18
-	tt.Press(dragStartX, dragStartY)
-	tt.Move(dragStartX+40, dragStartY+30)
-	tt.Release(dragStartX+40, dragStartY+30)
+	tt.Press(ui.Point{X: dragStartX, Y: dragStartY}, 0)
+	tt.MoveTo(ui.Point{X: dragStartX+40, Y: dragStartY+30})
+	tt.Release(ui.Point{X: dragStartX+40, Y: dragStartY+30})
 	if !approxEq(app.diffPopout.x, 208) || !approxEq(app.diffPopout.y, 142) {
 		t.Fatalf("expected moved position (208, 142), got (%.2f, %.2f)", app.diffPopout.x, app.diffPopout.y)
 	}
@@ -75,9 +80,9 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 	// 将右下角调整手柄向内拖动超过最小尺寸；原点保持固定，尺寸钳制到 minW/minH。
 	brX := app.diffPopout.x + app.diffPopout.w - 3
 	brY := app.diffPopout.y + app.diffPopout.h - 3
-	tt.Press(brX, brY)
-	tt.Move(brX-600, brY-400)
-	tt.Release(brX-600, brY-400)
+	tt.Press(ui.Point{X: brX, Y: brY}, 0)
+	tt.MoveTo(ui.Point{X: brX-600, Y: brY-400})
+	tt.Release(ui.Point{X: brX-600, Y: brY-400})
 	if !approxEq(app.diffPopout.x, 208) || !approxEq(app.diffPopout.y, 142) {
 		t.Fatalf("expected origin unchanged on BR resize, got (%.2f, %.2f)", app.diffPopout.x, app.diffPopout.y)
 	}
@@ -90,9 +95,9 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 	bottomAnchor := app.diffPopout.y + app.diffPopout.h
 	tlX := app.diffPopout.x + 3
 	tlY := app.diffPopout.y + 3
-	tt.Press(tlX, tlY)
-	tt.Move(tlX-60, tlY-50)
-	tt.Release(tlX-60, tlY-50)
+	tt.Press(ui.Point{X: tlX, Y: tlY}, 0)
+	tt.MoveTo(ui.Point{X: tlX-60, Y: tlY-50})
+	tt.Release(ui.Point{X: tlX-60, Y: tlY-50})
 	if !approxEq(app.diffPopout.x, 148) || !approxEq(app.diffPopout.y, 92) {
 		t.Fatalf("expected TL moved to (148, 92), got (%.2f, %.2f)", app.diffPopout.x, app.diffPopout.y)
 	}
@@ -128,6 +133,8 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 		t.Fatalf("parse patch: err=%v len=%d", err, len(patches))
 	}
 	patch := patches[0]
+	app.ensurePartialDialogSignals()
+	openSig, revSig, msgSig := app.partialDlg.openSig, app.partialDlg.revSig, app.partialDlg.msgSig
 	app.partialDlg = partialDialog{
 		open:      true,
 		projectID: p.ID,
@@ -139,7 +146,12 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 			Selected: make([]bool, len(patch.Hunks)),
 		},
 		excerpts: make([]string, len(patch.Hunks)),
+		openSig:  openSig,
+		revSig:   revSig,
+		msgSig:   msgSig,
 	}
+	app.partialDlg.openSig.Set(true)
+	bumpSignal(&app.partialDlg.revSig)
 	tt.Frame()
 	if !slices.Contains(tt.Texts(), app.tr.T("partial.title")) {
 		t.Fatalf("expected partial dialog title visible above floating diff overlay, got texts=%v", tt.Texts())
@@ -170,30 +182,36 @@ func TestDiffPopoutOverlayLifecycleDragResizeMaximizeAndZOrder(t *testing.T) {
 
 func TestDiffPopoutOverlayFollowsActiveView(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := newDiffPopoutTestProject(t, app)
 	p.SelectedFile = "log_file.go"
+	ensureSignal(&p.SelectedFileSig, "log_file.go").Set("log_file.go")
 	p.WCSelectedFile = "wc_file.go"
+	ensureSignal(&p.WCSelectedFileSig, "wc_file.go").Set("wc_file.go")
 	p.CompareFromRev = "par000"
 	p.CompareToRev = "wc111"
 	p.CompareSelectedFile = "cmp_file.go"
+	ensureSignal(&p.CompareSelectedFileSig, "cmp_file.go").Set("cmp_file.go")
 
 	app.openDiffPopout()
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1200, 800)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 
-	p.ActiveView = ViewLog
+	p.setActiveViewValue(ViewLog)
 	tt.Frame()
 	if !slices.Contains(tt.Texts(), "log_file.go") {
 		t.Fatalf("expected ViewLog file in popout overlay, got %v", tt.Texts())
 	}
 
-	p.ActiveView = ViewWorkingCopy
+	p.setActiveViewValue(ViewWorkingCopy)
 	tt.Frame()
 	if !slices.Contains(tt.Texts(), "wc_file.go") {
 		t.Fatalf("expected ViewWorkingCopy file in popout overlay, got %v", tt.Texts())
 	}
 
-	p.ActiveView = ViewCompare
+	p.setActiveViewValue(ViewCompare)
 	tt.Frame()
 	if !slices.Contains(tt.Texts(), "cmp_file.go") {
 		t.Fatalf("expected ViewCompare file in popout overlay, got %v", tt.Texts())

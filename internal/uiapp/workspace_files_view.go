@@ -123,8 +123,9 @@ func (a *App) renderWorkspaceFilesView(p *ProjectUIState) {
 				return p.FileActivePath
 			}, func(activePath string) {
 				if doc := p.FileDocuments[activePath]; doc != nil {
-					doc.Editor.Theme = a.currentTheme().Editor
-					doc.Editor.Font = a.currentTheme().MonoFont
+					curTheme := ui.Untrack(a.currentTheme)
+					doc.Editor.Theme = curTheme.Editor
+					doc.Editor.Font = curTheme.MonoFont
 					if doc.ReadOnlyNote != "" {
 						uikit.Text(doc.ReadOnlyNote).Style(
 							s.TextColor(s.Palette.Warning),
@@ -166,7 +167,7 @@ func (a *App) renderWorkspaceFileSidebar(p *ProjectUIState) {
 		s.Overflow(s.Clip),
 		s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
 	)
-	a.applyGlassPanel(pane, s.Palette.Surface)
+	a.applyGlassPanel(pane, func() s.Color { return s.Palette.Surface })
 	a.attachWorkspaceFileMenu(pane, p, ".", true)
 	pane.Children(func() {
 		hdr := ui.Row().Style(
@@ -248,13 +249,9 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 			} else {
 				uikit.Icon(icons.FileText()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted))
 			}
-			statusKind := p.BrowserTreeData.statuses[item]
-			statusLabel := ""
-			switch statusKind {
-			case jj.WorkspaceUntracked:
-				statusLabel = a.tr.T("files.untracked")
-			case jj.WorkspaceIgnored:
-				statusLabel = a.tr.T("files.ignored")
+			statusKind := func() jj.WorkspacePathStatus {
+				_ = p.DataRevSig.Get()
+				return p.BrowserTreeData.statuses[item]
 			}
 			uikit.Text(p.BrowserTreeData.baseName(item)).Style(
 				s.SingleLine(true),
@@ -263,7 +260,7 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 				s.MinWidth(0),
 				s.Dynamic(func() s.Attr {
 					t := c.Theme()
-					switch statusKind {
+					switch statusKind() {
 					case jj.WorkspaceUntracked:
 						return s.TextColor(t.Danger.Mix(t.Text, 0.15))
 					case jj.WorkspaceIgnored:
@@ -273,7 +270,17 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 					}
 				}),
 			)
-			if statusLabel != "" {
+			ui.DynamicOn(statusKind, func(kind jj.WorkspacePathStatus) {
+				statusLabel := ""
+				switch kind {
+				case jj.WorkspaceUntracked:
+					statusLabel = a.tr.T("files.untracked")
+				case jj.WorkspaceIgnored:
+					statusLabel = a.tr.T("files.ignored")
+				}
+				if statusLabel == "" {
+					return
+				}
 				uikit.Text(statusLabel).Style(
 					s.SingleLine(true),
 					s.NoShrink(true),
@@ -283,7 +290,7 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 					s.Dynamic(func() s.Attr {
 						t := c.Theme()
 						tone := t.TextMuted
-						if statusKind == jj.WorkspaceUntracked {
+						if kind == jj.WorkspaceUntracked {
 							tone = t.Danger.Mix(t.Text, 0.15)
 						}
 						return s.Of(
@@ -292,7 +299,7 @@ func (a *App) renderWorkspaceFileTree(p *ProjectUIState) {
 						)
 					}),
 				)
-			}
+			})
 		})
 	}).Expanded(ensureSet(&p.BrowserTreeOpen)).
 		Select(p.BrowserSelectedPathSig).

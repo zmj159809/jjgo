@@ -707,7 +707,12 @@ func (a *App) renderLogSelectionBanner(p *ProjectUIState) {
 	}, func(k logSelectionBannerKey) {
 		// 固定对比基线或双行/多行多选操作横幅
 		if k.cmpFromID != "" && k.cmpToID != "" {
-			cmpFrom, cmpTo, ok := p.selectedCompareRevisions()
+			var cmpFrom, cmpTo *jj.Revision
+			var ok bool
+			ui.Untrack(func() int {
+				cmpFrom, cmpTo, ok = p.selectedCompareRevisions()
+				return 0
+			})
 			if !ok {
 				return
 			}
@@ -749,7 +754,7 @@ func (a *App) renderLogSelectionBanner(p *ProjectUIState) {
 			return
 		}
 		if k.multiLen > 2 {
-			chosen := p.selectedRevisionsOldestFirst()
+			chosen := ui.Untrack(p.selectedRevisionsOldestFirst)
 			if len(chosen) <= 2 {
 				return
 			}
@@ -844,13 +849,18 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 		if commitID == "" || commitID == p.SelectedCommitID {
 			return
 		}
-		revs := logData.Peek().revs
-		for i, rev := range revs {
-			if rev.CommitID == commitID {
-				a.onSelectLogRevision(p, i, rev)
+		ui.AfterFrame(func() {
+			if commitID == "" || commitID == p.SelectedCommitID {
 				return
 			}
-		}
+			revs := logData.Peek().revs
+			for i, rev := range revs {
+				if rev.CommitID == commitID {
+					a.onSelectLogRevision(p, i, rev)
+					return
+				}
+			}
+		})
 	})
 
 	hoverSig := p.logDropHoverSig
@@ -872,8 +882,9 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 				})
 			case 1:
 				prefix, rest := graphChangeIDParts(rev)
-				ui.DynamicOn(isSelected, func(selected bool) {
-					prefixClr, restClr, _, _ := a.logRowColors(rev, selected)
+				ui.Dynamic(func() {
+					selected := isSelected()
+					prefixClr, restClr, _, _ := logRowColors(a.currentTheme(), rev, selected)
 					ui.RichText(func() {
 						ui.Text(prefix).Style(s.TextColor(prefixClr), s.FontWeight(s.Bold))
 						ui.Text(rest).Style(s.TextColor(restClr))
@@ -884,8 +895,9 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 					)
 				})
 			case 2:
-				ui.DynamicOn(isSelected, func(selected bool) {
-					_, _, summaryClr, _ := a.logRowColors(rev, selected)
+				ui.Dynamic(func() {
+					selected := isSelected()
+					_, _, summaryClr, _ := logRowColors(a.currentTheme(), rev, selected)
 					a.renderLogSummaryCell(p, rev, selected, summaryClr)
 				})
 			case 3:
@@ -897,7 +909,7 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 					s.SingleLine(true),
 					s.Ellipsis("…"),
 					s.TextColor(func() s.Color {
-						_, _, _, metaClr := a.logRowColors(rev, isSelected())
+						_, _, _, metaClr := logRowColors(a.currentTheme(), rev, isSelected())
 						return metaClr
 					}),
 				)
@@ -906,7 +918,7 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 					s.Font(func() string { return a.currentTheme().MonoFont.Family }),
 					s.SingleLine(true),
 					s.TextColor(func() s.Color {
-						_, _, _, metaClr := a.logRowColors(rev, isSelected())
+						_, _, _, metaClr := logRowColors(a.currentTheme(), rev, isSelected())
 						return metaClr
 					}),
 				)
@@ -922,8 +934,9 @@ func (a *App) renderLogTable(p *ProjectUIState, logData *ui.Memo[logCenterData])
 				hoverSig.Set("")
 			}
 		})
+		ui.Watch(func() bool { return hoverSig.Get() == hoverID }, func(_, _ bool) { cell.Repaint() })
 		cell.Draw(func(painter *ui.Painter, bounds ui.Rect) {
-			if hoverSig.Get() == hoverID {
+			if hoverSig.Peek() == hoverID {
 				painter.Fill(bounds, painter.Theme().Accent.Alpha(0.18), 0)
 			}
 		})
@@ -956,7 +969,11 @@ func (a *App) buildLogRowContextMenu(m *ui.Menu, p *ProjectUIState, r jj.Revisio
 				break
 			}
 		}
-		a.onSelectLogRevision(p, row, r)
+		ui.AfterFrame(func() {
+			if p.SelectedCommitID != r.CommitID {
+				a.onSelectLogRevision(p, row, r)
+			}
+		})
 	}
 	m.Item(a.tr.T("detail.action.new")).Disabled(p.Loading).OnClick(func() {
 		a.execNew(p, r.CommitID)
@@ -1100,8 +1117,7 @@ func (a *App) renderLogPaginationBar(p *ProjectUIState) {
 	})
 }
 
-func (a *App) logRowColors(rev jj.Revision, selected bool) (changePrefix, changeRest, summary, meta s.Color) {
-	th := a.currentTheme()
+func logRowColors(th theme.AppTheme, rev jj.Revision, selected bool) (changePrefix, changeRest, summary, meta s.Color) {
 	t := th.UI
 	if rev.Immutable || rev.Root {
 		if selected {
@@ -1309,13 +1325,26 @@ func (a *App) renderRevisionWorkspaceBadges(p *ProjectUIState, rev jj.Revision) 
 }
 
 func (a *App) renderLogRightPane(p *ProjectUIState) {
-	ui.DynamicOn(func() string {
-		_ = p.DataRevSig.Get()
-		if sel := p.SelectedCommitIDSig.Get(); sel != "" {
-			return sel
+	type detailKey struct {
+		commitID string
+		author   string
+		email    string
+		mine     bool
+	}
+	ui.DynamicOn(func() detailKey {
+		_ = ensureSignal(&p.DataRevSig, 0).Get()
+		sel := p.SelectedCommitIDSig.Get()
+		if sel == "" {
+			sel = p.SelectedCommitID
 		}
-		return p.SelectedCommitID
-	}, func(_ string) {
+		k := detailKey{commitID: sel}
+		if rev := p.selectedRevision(); rev != nil {
+			k.author = rev.AuthorName
+			k.email = rev.AuthorEmail
+			k.mine = rev.Mine
+		}
+		return k
+	}, func(_ detailKey) {
 		rev := p.selectedRevision()
 		if rev == nil {
 			ui.Column().Style(
@@ -1337,11 +1366,17 @@ func (a *App) renderLogRightPane(p *ProjectUIState) {
 		ui.SplitVerticalPercent(p.SplitSignals.Detail, func() {
 			a.renderRevisionDetailTop(p, curRev)
 		}, func() {
-			ui.DynamicOn(func() string {
-				_ = p.DataRevSig.Get()
-				return p.SelectedFileSig.Get()
-			}, func(selFile string) {
-				a.renderPreviewPaneEx(p, p.parentCommitOf(curRev.CommitID), curRev.CommitID, selFile, false, false, true)
+			type previewKey struct {
+				rev  uint64
+				file string
+			}
+			ui.DynamicOn(func() previewKey {
+				return previewKey{
+					rev:  ensureSignal(&p.DataRevSig, 0).Get(),
+					file: p.SelectedFileSig.Get(),
+				}
+			}, func(k previewKey) {
+				a.renderPreviewPaneEx(p, p.parentCommitOf(curRev.CommitID), curRev.CommitID, k.file, false, false, true)
 			})
 		}).Reset(40).Key("log-detail-split").Style(s.Width(s.Fill), s.Height(s.Fill))
 	})
@@ -1761,7 +1796,7 @@ func (a *App) renderChangedFileTreeWithState(
 			return
 		}
 		cf := tree.byPath[item]
-		statusClr := a.statusColor(cf.Status)
+		statusClr := func() s.Color { return a.statusColor(cf.Status) }
 		var st fileTreeCheckState
 		if stateOf != nil {
 			st = stateOf(item)

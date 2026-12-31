@@ -135,7 +135,7 @@ func (a *App) renderRefsSidebar(p *ProjectUIState) {
 		style.Overflow(style.Clip),
 		style.BorderColor(func() style.Color { return a.currentTheme().SubtleBorder }),
 	)
-	a.applyGlassPanel(sidebar, a.currentTheme().SidebarBg)
+	a.applyGlassPanel(sidebar, func() style.Color { return a.currentTheme().SidebarBg })
 	sidebar.Children(func() {
 		// 1. 渲染顶部搜索框与新建书签按钮（留在 DynamicOn 之外以保持焦点）。
 		a.renderRefsSearchBar(p)
@@ -278,7 +278,7 @@ func (a *App) renderRefsTagsSection(p *ProjectUIState, tags []mergedTag) {
 			key:      "refs-push-tags-btn",
 			label:    a.tr.T("refs.tag_push_all"),
 			icon:     icons.CloudUpload(),
-			disabled: p.isLoadingValue() || len(p.localTags()) == 0 || len(p.Remotes) == 0,
+			disabled: func() bool { return p.isLoadingValue() || len(p.localTags()) == 0 || len(p.Remotes) == 0 },
 			onAction: func() {
 				a.openPushTagDialog(p, "")
 			},
@@ -312,7 +312,7 @@ type refHeaderAction struct {
 	key      string
 	label    string
 	icon     *ui.SVG
-	disabled bool
+	disabled func() bool
 	onAction func()
 }
 
@@ -389,7 +389,7 @@ func (a *App) renderRefGroupHeaderWithActions(key, title string, count int, expa
 				Style(style.Width(22), style.Height(22), style.Padding(0), style.Align(style.Center), style.Justify(style.Center), style.Radius(4)).
 				Label(action.label).
 				Tooltip(action.label).
-				Disabled(action.disabled).
+				Disabled(func() bool { return action.disabled != nil && action.disabled() }).
 				Children(func() {
 					uikit.Icon(action.icon).Style(style.Width(12), style.Height(12), style.TextColor(style.Palette.TextMuted))
 				}).

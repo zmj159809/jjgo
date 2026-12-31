@@ -47,13 +47,16 @@ func TestGitHubImportWelcomeBrowseThenOpen(t *testing.T) {
 		if !tt.HasText("Open Local Repository…") {
 			t.Fatal("local repository entry missing from + menu")
 		}
-		click("Import GitHub")
+		if err := tt.Click("Import GitHub"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
 	}
 	openImport()
 	click("Browse / Search")
 	waitUntil(t, tt, q, "browse results", func() bool { return !a.importUI.busy && tt.HasText("octo/private · private") })
 	click("octo/private · private")
-	a.importUI.parent = filepath.Dir(dir)
+	a.importUI.parentSig.Set(filepath.Dir(dir))
 	tt.Frame()
 	click("Clone and open")
 	waitUntil(t, tt, q, "clone error", func() bool { return tt.HasText("offline clone failure") })

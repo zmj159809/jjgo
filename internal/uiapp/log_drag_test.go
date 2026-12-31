@@ -166,11 +166,11 @@ func TestLogDragRebaseAndImmutableGuard_Slow(t *testing.T) {
 	if !okRoot || !okDst {
 		t.Fatalf("missing rows: okRoot=%v okDst=%v", okRoot, okDst)
 	}
-	tt.Press(rootRect.X+rootRect.W/2, rootRect.Y+rootRect.H/2)
-	tt.Move(rootRect.X+rootRect.W/2+10, rootRect.Y+rootRect.H/2)
-	tt.Move(dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2)
+	tt.Press(ui.Point{X: rootRect.X+rootRect.W/2, Y: rootRect.Y+rootRect.H/2}, 0)
+	tt.MoveTo(ui.Point{X: rootRect.X+rootRect.W/2+10, Y: rootRect.Y+rootRect.H/2})
+	tt.MoveTo(ui.Point{X: dstRect.X+dstRect.W/2, Y: dstRect.Y+dstRect.H/2})
 	tt.Frame()
-	tt.Release(dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2)
+	tt.Release(ui.Point{X: dstRect.X+dstRect.W/2, Y: dstRect.Y+dstRect.H/2})
 	tt.Frame()
 	if app.dropDlg.Open {
 		t.Fatal("dragging root row should not open drop dialog")
@@ -184,11 +184,11 @@ func TestLogDragRebaseAndImmutableGuard_Slow(t *testing.T) {
 	}
 	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
 	dx, dy := dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2
-	tt.Press(sx, sy)
-	tt.Move(sx+10, sy)
-	tt.Move(dx, dy)
+	tt.Press(ui.Point{X: sx, Y: sy}, 0)
+	tt.MoveTo(ui.Point{X: sx+10, Y: sy})
+	tt.MoveTo(ui.Point{X: dx, Y: dy})
 	tt.Frame()
-	tt.Release(dx, dy)
+	tt.Release(ui.Point{X: dx, Y: dy})
 	tt.Frame()
 
 	if !app.dropDlg.Open {
@@ -330,9 +330,9 @@ func TestLogDragCancelClearsHover(t *testing.T) {
 
 	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
 	dx, dy := dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2
-	tt.Press(sx, sy)
-	tt.Move(sx+10, sy)
-	tt.Move(dx, dy)
+	tt.Press(ui.Point{X: sx, Y: sy}, 0)
+	tt.MoveTo(ui.Point{X: sx+10, Y: sy})
+	tt.MoveTo(ui.Point{X: dx, Y: dy})
 	tt.Frame()
 	if p.logDropHover != dstID {
 		t.Fatalf("expected hover target %q while dragging over row, got %q", dstID, p.logDropHover)
@@ -340,7 +340,7 @@ func TestLogDragCancelClearsHover(t *testing.T) {
 
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	tt.Release(dx, dy)
+	tt.Release(ui.Point{X: dx, Y: dy})
 	tt.Frame()
 	if p.logDropHover != "" {
 		t.Fatalf("expected hover cleared after Escape, got %q", p.logDropHover)
@@ -420,11 +420,11 @@ func TestDropInsertBeforeTriggersNonSelfReviewGuard_Slow(t *testing.T) {
 	}
 	sx, sy := srcRect.X+srcRect.W/2, srcRect.Y+srcRect.H/2
 	dx, dy := dstRect.X+dstRect.W/2, dstRect.Y+dstRect.H/2
-	tt.Press(sx, sy)
-	tt.Move(sx+10, sy)
-	tt.Move(dx, dy)
+	tt.Press(ui.Point{X: sx, Y: sy}, 0)
+	tt.MoveTo(ui.Point{X: sx+10, Y: sy})
+	tt.MoveTo(ui.Point{X: dx, Y: dy})
 	tt.Frame()
-	tt.Release(dx, dy)
+	tt.Release(ui.Point{X: dx, Y: dy})
 	tt.Frame()
 
 	if !app.dropDlg.Open {

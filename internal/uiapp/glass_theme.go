@@ -115,20 +115,23 @@ type glassPanelKey struct {
 	clarity float32
 }
 
-func (a *App) applyGlassPanel(el ui.Element, opaque s.Color) ui.Element {
-	mode := a.frameBackdrop()
-	switch mode {
-	case theme.BackdropNone:
-		return el.Style(s.Background(opaque))
-	case theme.BackdropInWindow:
-		return el.Style(s.Background(s.Transparent)).Material(glass.Glass{
-			Style:   glass.Regular,
-			Tint:    a.glassTint(false),
-			Clarity: a.currentTheme().GlassClarity,
-		})
-	default:
-		return el
-	}
+func (a *App) applyGlassPanel(el ui.Element, opaque func() s.Color) {
+	el.Style(s.Background(func() s.Color {
+		if a.frameBackdrop() == theme.BackdropNone {
+			return opaque()
+		}
+		return s.Transparent
+	}))
+	ui.Watch(func() glassPanelKey {
+		cur := a.currentTheme()
+		return glassPanelKey{mode: a.frameBackdrop(), dark: cur.Dark, clarity: cur.GlassClarity}
+	}, func(k, _ glassPanelKey) {
+		if k.mode == theme.BackdropInWindow {
+			el.Material(glass.Glass{Style: glass.Regular, Tint: glassTint(k.dark, false), Clarity: k.clarity})
+		} else {
+			el.Material(nil)
+		}
+	})
 }
 
 // paintInWindowGlassWallpaper 在窗口根元素最底层铺一层柔和壁纸，作为窗口内液态玻璃的底。
@@ -210,8 +213,8 @@ func inWindowWallpaperGlows(dark bool) []ui.RadialGradient {
 	}
 }
 
-func (a *App) glassTint(backdropActive bool) s.Color {
-	if a.currentTheme().Dark {
+func glassTint(dark, backdropActive bool) s.Color {
+	if dark {
 		return s.RGBA(56, 56, 60, 0.40)
 	}
 	if backdropActive {
@@ -221,8 +224,20 @@ func (a *App) glassTint(backdropActive bool) s.Color {
 	return s.RGBA(255, 255, 255, 0.32)
 }
 
-func (a *App) styleCapsule(el ui.Element, radius float32, bg s.Color, interactive bool) ui.Element {
-	if a.glassControls() {
+type capsuleKey struct {
+	controls bool
+	backdrop bool
+	dark     bool
+	clarity  float32
+}
+
+func (a *App) capsuleStyle() capsuleKey {
+	cur := a.currentTheme()
+	return capsuleKey{a.glassControls(), a.UsesWindowBackdrop(), cur.Dark, cur.GlassClarity}
+}
+
+func (a *App) styleCapsule(k capsuleKey, el ui.Element, radius float32, bg s.Color, interactive bool) ui.Element {
+	if k.controls {
 		return el.Style(
 			s.Background(s.Transparent),
 			s.BorderWidth(0),
@@ -230,9 +245,9 @@ func (a *App) styleCapsule(el ui.Element, radius float32, bg s.Color, interactiv
 			s.Radius(radius),
 		).Material(glass.Glass{
 			Style:       glass.Regular,
-			Tint:        a.glassTint(a.UsesWindowBackdrop()),
+			Tint:        glassTint(k.dark, k.backdrop),
 			Interactive: interactive,
-			Clarity:     a.currentTheme().GlassClarity,
+			Clarity:     k.clarity,
 		})
 	}
 	attrs := []s.Attr{
@@ -252,6 +267,7 @@ func (a *App) styleCapsule(el ui.Element, radius float32, bg s.Color, interactiv
 
 // SyncWindowBackdrop 强制将当前生效的窗口背景材质同步到原生窗口回调。
 func (a *App) SyncWindowBackdrop() {
+	a.syncThemeConfig()
 	a.backdropSynced = false
 	a.syncWindowBackdrop()
 }

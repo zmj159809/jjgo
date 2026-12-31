@@ -47,7 +47,7 @@ func TestLogSearchToolbar_Slow(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing search controls: %q", tt.Texts())
 		}
-		tt.ClickAt(r.X-35, r.Y+r.H/2)
+		tt.ClickAt(ui.Point{X: r.X-35, Y: r.Y+r.H/2})
 	}
 	focusSearch()
 	tt.Type("INITIAL")
@@ -79,7 +79,7 @@ func TestLogSearchToolbar_Slow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Revset action")
 	}
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2})
 	tt.Frame()
 	if p.RevsetQuery != "" {
 		t.Fatalf("hovering Revset button unexpectedly applied query %q", p.RevsetQuery)
@@ -87,7 +87,7 @@ func TestLogSearchToolbar_Slow(t *testing.T) {
 	click("Revset")
 	waitUntil(t, tt, q, "click applies revset", func() bool { return !p.Loading && p.RevsetQuery == "root()" && len(p.Revisions) == 1 })
 	gen := p.RefreshGen
-	tt.Move(r.X+r.W/2, r.Y+r.H/2)
+	tt.MoveTo(ui.Point{X: r.X+r.W/2, Y: r.Y+r.H/2})
 	tt.Frame()
 	tt.Frame()
 	if p.RefreshGen != gen {

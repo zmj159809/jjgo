@@ -148,16 +148,17 @@ func TestSplitDiffAnchorScrollMappingMonotonic(t *testing.T) {
 
 func TestSplitDiffViewDualSideCheckboxesAndWCTreeSync(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	app, _ := newTestModel(t, i18n.LocaleZhHans)
 	p := attachTestProject(app, "proj-split", "demo", t.TempDir(), []jj.Revision{
 		{CommitID: "wc111", ChangeID: "kk111", Parents: []string{"p0"}, CurrentWorkingCopy: true},
 	})
 	p.OpID = "op1"
-	p.ActiveView = ViewWorkingCopy
+	p.setActiveViewValue(ViewWorkingCopy)
 	p.DiffLayout = editor.DiffSplit
 	p.WCFiles = []jj.ChangedFile{{Path: "demo.go", Status: "M"}}
 	p.WCFileTreeData = buildFileTree(p.WCFiles)
 	p.WCSelectedFile = "demo.go"
+	ensureSignal(&p.WCSelectedFileSig, "demo.go").Set("demo.go")
 
 	oldFull := "a\nold1\nb\nc\nd\ne\nf\ng\nh\nold2\ni\n"
 	newFull := "a\nnew1\nb\nc\nd\ne\nf\ng\nh\nnew2\ni\n"
@@ -187,7 +188,10 @@ func TestSplitDiffViewDualSideCheckboxesAndWCTreeSync(t *testing.T) {
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "wc111", filePath: "demo.go"}
 	p.SplitDiff.setModel(diffmodel.Build("demo.go", patches[0], oldFull, newFull, true, false))
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 1. 单独勾选旧侧第 2 行（-old1）→ 左侧文件树立刻切换为三态并显示部分更改计数。
@@ -233,14 +237,16 @@ func TestSplitDiffViewDualSideCheckboxesAndWCTreeSync(t *testing.T) {
 
 func TestSplitDiffReadOnlyAndFoldExpandControls(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	p := attachTestProject(app, "proj-fold", "demo", t.TempDir(), []jj.Revision{
 		{CommitID: "wc111", ChangeID: "kk111", Parents: []string{"p0"}, CurrentWorkingCopy: true},
 	})
 	p.OpID = "op1"
-	p.ActiveView = ViewLog
+	p.setActiveViewValue(ViewLog)
 	p.SelectedCommitID = "wc111"
+	ensureSignal(&p.SelectedCommitIDSig, "wc111").Set("wc111")
 	p.SelectedFile = "demo.go"
+	ensureSignal(&p.SelectedFileSig, "demo.go").Set("demo.go")
 	p.Files = []jj.ChangedFile{{Path: "demo.go", Status: "M"}}
 	p.FileTreeData = buildFileTree(p.Files)
 
@@ -282,7 +288,10 @@ func TestSplitDiffReadOnlyAndFoldExpandControls(t *testing.T) {
 	p.diffLoadedKey = diffLoadKey{opID: "op1", afterRev: "wc111", filePath: "demo.go"}
 	p.SplitDiff.setModel(diffmodel.Build("demo.go", patches[0], strings.Join(oldLines, "\n")+"\n", strings.Join(newLines, "\n")+"\n", true, false))
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// Log 视图为只读：不得出现行级复选框或 >> 还原按钮。
@@ -431,7 +440,7 @@ func TestSplitDiffRevertChunkConfirmAndSettingsRestore_Slow(t *testing.T) {
 	if !app.applySettings() {
 		t.Fatal("applySettings failed")
 	}
-	app.settingsDlg.Open = false
+	app.closeSettingsDialog()
 	tt.Frame()
 	if app.cfg.SkipChunkRevertConfirm {
 		t.Fatal("expected SkipChunkRevertConfirm=false after restoring in Settings")
@@ -546,20 +555,24 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 	p.WorkingCopy = &jj.Revision{CommitID: strings.Repeat("b", 40), ChangeID: "kxy", CurrentWorkingCopy: true}
 	p.WCFiles = []jj.ChangedFile{{Status: "M", Path: "long.go"}}
 	p.WCFileTreeData = buildFileTree(p.WCFiles)
-	openAllTreeDirs(&p.WCFileTree, p.WCFileTreeData)
+	openAllTreeDirs(ensureSet(&p.WCFileTreeOpen), p.WCFileTreeData)
 	p.syncWCCheckboxes(p.WCFiles)
 	p.WCSelectedFile = "long.go"
+	ensureSignal(&p.WCSelectedFileSig, "long.go").Set("long.go")
 	p.DiffResult = &jj.DiffResult{Path: "long.go", Patch: patchText}
 	p.DiffState.SetPatch(patches[0])
 	p.DiffAnnotations.source = diffAnnotationSource{opID: p.OpID, afterRev: p.WorkingCopy.CommitID, patch: patches[0]}
 	p.SplitDiff.setModel(diffmodel.Build("long.go", patches[0], oldFull, newFull, true, false))
 	app.projects[p.ID] = p
-	app.projectOrder = []string{p.ID}
-	app.activeProjectID = p.ID
+	app.setProjectOrder([]string{p.ID})
+	app.setActiveProjectID(p.ID)
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		app.renderPreviewPane(p, "", p.WorkingCopy.CommitID, "long.go", false)
 	}, 960, 260)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 先勾选第 1 块的新行（第 3 行），模拟用户已局部勾选要提交的代码。
@@ -632,7 +645,7 @@ func TestSplitDiffOptimisticRevertAnchorScrollAndSelectionPreservation(t *testin
 
 func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	app, _ := newTestModel(t, i18n.LocaleZhHans)
 	p := newProjectUIState(&workspace.Project{
 		ID:     "p-sync",
 		Name:   "sync",
@@ -640,8 +653,8 @@ func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 		Client: jj.NewClient(t.TempDir(), noopTestRunner{}),
 	}, nil, editor.DiffSplit, ViewOperations, "default")
 	app.projects[p.ID] = p
-	app.projectOrder = []string{p.ID}
-	app.activeProjectID = p.ID
+	app.setProjectOrder([]string{p.ID})
+	app.setActiveProjectID(p.ID)
 
 	// 1. mergeSyncedOperations 向前拼接新操作时，必须清除旧头节点残留的 Current 徽章。
 	p.Operations = []jj.Operation{
@@ -677,12 +690,15 @@ func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 	// 2. 后台 chunkRevert.syncing 期间不锁 p.Loading，并在状态栏与操作历史标题栏显示非阻塞提示。
 	p.chunkRevert.syncing = true
 	p.ToastMsg = "old toast"
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			app.renderOperationsView(p)
 			app.renderStatusBar()
 		})
 	}, 1280, 760)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	if p.Loading {
 		t.Fatal("background chunk revert syncing must not lock p.Loading")
 	}
@@ -692,6 +708,7 @@ func TestChunkRevertSyncHintAndMergeCurrentBadge(t *testing.T) {
 
 	// 队列有剩余项时显示排队计数。
 	p.chunkRevert.pending = []chunkRevertTask{{}, {}}
+	p.bumpData()
 	tt.Frame()
 	wantQueued := app.tr.Tf("status.syncing_ops_queued", 2)
 	if !tt.HasText(wantQueued) {

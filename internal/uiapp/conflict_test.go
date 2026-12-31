@@ -1,6 +1,7 @@
 package uiapp
 
 import (
+	"github.com/egoist/mygo/ui"
 	"fmt"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/i18n"
@@ -70,7 +71,7 @@ func TestConflictRealThreePaneAndTools_Slow(t *testing.T) {
 	if !ok {
 		t.Fatal("missing change column in log")
 	}
-	tt.RightClickAt(col.X+5, row.Y+row.H/2)
+	tt.RightClickAt(ui.Point{X: col.X+5, Y: row.Y+row.H/2})
 	if err := tt.ChooseMenuItem(a.tr.T("merge.open")); err != nil {
 		t.Fatal(err)
 	}

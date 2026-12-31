@@ -35,6 +35,7 @@ func (a *App) initGitRefBackend(p *ProjectUIState) {
 			if a.projects[id] != p {
 				return
 			}
+			defer p.bumpData()
 			p.ReviewBusy = false
 			if err != nil {
 				p.ReviewStoreErr = err.Error()
@@ -155,6 +156,7 @@ func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*
 	}
 	p.ReviewBusy = true
 	p.StatusErr, p.ToastMsg = "", ""
+	p.bumpData()
 	backend, id, opID := p.GitRefBackend, p.ID, p.OpID
 	var client *jj.Client
 	if p.Project != nil {
@@ -176,6 +178,7 @@ func (a *App) saveRevisionReview(p *ProjectUIState, rev jj.Revision, edit func(*
 			if a.projects[id] != p {
 				return
 			}
+			defer p.bumpData()
 			p.ReviewBusy = false
 			p.mergeFingerprintCache(fetched)
 			if err != nil {
@@ -204,6 +207,7 @@ func (a *App) saveReview(p *ProjectUIState, edit func(*review.Store) error, onSa
 	}
 	p.ReviewBusy = true
 	p.StatusErr, p.ToastMsg = "", ""
+	p.bumpData()
 	backend, id := p.GitRefBackend, p.ID
 	a.goBG(func() {
 		records, err := review.EditGitRecords(context.Background(), backend, edit)
@@ -211,6 +215,7 @@ func (a *App) saveReview(p *ProjectUIState, edit func(*review.Store) error, onSa
 			if a.projects[id] != p {
 				return
 			}
+			defer p.bumpData()
 			p.ReviewBusy = false
 			if err != nil {
 				p.invalidateReviewCheckboxes()
@@ -246,6 +251,7 @@ func (a *App) pushReviewRecords(p *ProjectUIState) {
 	}
 	p.ReviewBusy = true
 	p.StatusErr, p.ToastMsg = "", ""
+	p.bumpData()
 	backend, id, root, reviewsDir := p.GitRefBackend, p.ID, p.Project.Path, a.reviewsDir
 	a.goBG(func() {
 		records, migrationErr, err := pushGitReviews(context.Background(), backend, reviewsDir, root, remote)
@@ -257,11 +263,13 @@ func (a *App) pushReviewRecords(p *ProjectUIState) {
 			a.finishReviewPush(p, records, migrationErr)
 			if err != nil {
 				p.StatusErr = a.tr.Tf("err.review_sync_failed", err)
+				p.bumpData()
 				return
 			}
 			msg := a.tr.T("toast.review_synced")
 			p.ToastMsg = msg
 			a.pushToast(uikit.ToastSuccess, msg)
+			p.bumpData()
 		})
 	})
 }

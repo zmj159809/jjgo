@@ -29,8 +29,8 @@ func TestDoctorMissingIdentityAndRemoteAction_Slow(t *testing.T) {
 		t.Fatal("doctor reported a configured name missing")
 	}
 	p := a.activeProject()
-	p.DoctorUI.Name = "upstream"
-	p.DoctorUI.URL = "https://example.invalid/remote"
+	p.DoctorUI.nameSig.Set("upstream")
+	p.DoctorUI.urlSig.Set("https://example.invalid/remote")
 	tt.Frame()
 	if err := tt.Click(a.tr.T("doctor.add")); err != nil {
 		t.Fatal(err)

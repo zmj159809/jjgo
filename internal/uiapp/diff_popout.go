@@ -247,15 +247,16 @@ func (a *App) renderDiffPopoutOverlay() {
 
 	ui.Watch(d.openSig.Get, func(open, _ bool) {
 		a.diffPopout.open = open
+		if open {
+			size := c.Size().Peek()
+			a.ensureDiffPopoutRectInitialized(ui.Untrack(a.diffPopoutTopMin), size.Width, size.Height)
+		}
 	})
 
 	ui.Show(d.openSig.Get, func() {
 		ui.Overlay(func() {
-			topMin := a.diffPopoutTopMin()
-			initSz := c.Size().Peek()
-			a.ensureDiffPopoutRectInitialized(topMin, initSz.Width, initSz.Height)
-
 			computeRect := func() (float32, float32, float32, float32) {
+				topMin := a.diffPopoutTopMin()
 				sz := c.Size().Get()
 				availH := max(0, sz.Height-topMin)
 				if d.maxSig.Get() {
@@ -286,7 +287,7 @@ func (a *App) renderDiffPopoutOverlay() {
 
 			panel.Children(func() {
 				// 1. 渲染浮窗标题栏（拖拽移动、最大化/还原、停靠回主窗口）。
-				a.renderDiffPopoutTitleBar(topMin)
+				a.renderDiffPopoutTitleBar(ui.Untrack(a.diffPopoutTopMin))
 
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
 
@@ -338,7 +339,7 @@ func (a *App) renderDiffPopoutOverlay() {
 
 			// 3. 非最大化状态下渲染 8 向边缘缩放手柄。
 			ui.Show(func() bool { return !d.maxSig.Get() }, func() {
-				a.renderDiffPopoutResizeHandles(topMin, computeRect)
+				a.renderDiffPopoutResizeHandles(ui.Untrack(a.diffPopoutTopMin), computeRect)
 			})
 		})
 	})

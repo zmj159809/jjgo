@@ -18,8 +18,9 @@ func TestGitHubImportRememberAndForgetFakePAT(t *testing.T) {
 	if err := tt.Click("Import GitHub"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	const secret = "synthetic-no-real-credential"
-	a.importUI.pat = secret
+	a.importUI.patSig.Set(secret)
 	tt.Frame()
 	if err := tt.Click("Remember PAT (Windows)"); err != nil {
 		t.Fatal(err)

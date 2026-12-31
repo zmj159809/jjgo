@@ -60,6 +60,7 @@ func buildSampleConflictSnapshot() string {
 
 func TestConflictMergeLineSelectionFoldAndRibbon(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	snap := buildSampleConflictSnapshot()
 	d, err := parseConflictDocument(snap)
 	if err != nil {
@@ -92,6 +93,8 @@ func TestConflictMergeLineSelectionFoldAndRibbon(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderConflictView(p)
 	}, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	assertNonFlatImage(t, tt.Image(), "conflict merge initial")
 
@@ -111,6 +114,7 @@ func TestConflictMergeLineSelectionFoldAndRibbon(t *testing.T) {
 	d.blocks[0].toggleLine(false, 2)
 	d.blocks[0].toggleLine(true, 3)
 	d.mergeState.highlightsDirty = true
+	p.ConflictUI.bump()
 	tt.Frame()
 
 	if err := tt.Click(a.tr.T("conflict.applyLeft")); err != nil {
@@ -175,6 +179,7 @@ func TestConflictMergeLineSelectionFoldAndRibbon(t *testing.T) {
 
 func TestConflictMergeEmptySidesSafe(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	snap := "top\n<<<<<<< conflict 1 of 1\n+++++++ left\n------- base\n+++++++ right\nadded\n>>>>>>> conflict 1 of 1 ends\nbottom\n"
 	d, err := parseConflictDocument(snap)
 	if err != nil {
@@ -199,6 +204,8 @@ func TestConflictMergeEmptySidesSafe(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderConflictView(p)
 	}, 1280, 720)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	if err := tt.Click(a.tr.T("conflict.acceptright")); err != nil {
 		t.Fatalf("acceptright: %v", err)
@@ -214,6 +221,7 @@ func TestConflictMergeEmptySidesSafe(t *testing.T) {
 
 func TestConflictMergeUndoRedo(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	snap := buildSampleConflictSnapshot()
 	d, err := parseConflictDocument(snap)
 	if err != nil {
@@ -229,8 +237,8 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 	entry := config.ProjectEntry{ID: "u1", Name: "u1", Path: t.TempDir()}
 	p := newProjectUIState(workspace.NewProject(entry, nil), nil, editor.DiffSplit, ViewConflict, "default")
 	a.projects[p.ID] = p
-	a.projectOrder = []string{p.ID}
-	a.activeProjectID = p.ID
+	a.setProjectOrder([]string{p.ID})
+	a.setActiveProjectID(p.ID)
 
 	const commit = "0123456789abcdef0123456789abcdef01234567"
 	p.ConflictUI = conflictUIState{
@@ -247,6 +255,8 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 		a.installShortcuts()
 		a.renderConflictView(p)
 	}, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	initialFull := bufferText(d.mergeState.resultEd.Buffer)
@@ -266,7 +276,7 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected left checkbox for line 12; texts=%q", tt.Texts())
 	}
-	tt.ClickAt(cbLeft.X+cbLeft.W/2, cbLeft.Y+cbLeft.H/2)
+	tt.ClickAt(ui.Point{X: cbLeft.X+cbLeft.W/2, Y: cbLeft.Y+cbLeft.H/2})
 	tt.Frame()
 	if !d.blocks[0].leftSelected[2] {
 		t.Fatal("expected left line index 2 checked")
@@ -369,7 +379,7 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 	if !ok {
 		t.Fatal("expected result editor element")
 	}
-	tt.ClickAt(resEl.X+20, resEl.Y+20)
+	tt.ClickAt(ui.Point{X: resEl.X+20, Y: resEl.Y+20})
 	tt.Frame()
 	tt.Key(ui.Ctrl, ui.KeyZ)
 	tt.Frame()
@@ -384,6 +394,7 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 	b0 := d.blocks[0].result.Buffer
 	prevB0 := bufferText(b0)
 	b0.Edit(editor.Edit{Start: 0, End: b0.Len(), Text: "external\n"})
+	p.ConflictUI.bump()
 	tt.Frame()
 	if !strings.Contains(bufferText(resBuf), "external\n") {
 		t.Fatal("expected external block edit synced into full result editor")
@@ -400,6 +411,7 @@ func TestConflictMergeUndoRedo(t *testing.T) {
 
 func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	snap := buildSampleConflictSnapshot()
 	d, err := parseConflictDocument(snap)
 	if err != nil {
@@ -430,6 +442,8 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderConflictView(p)
 	}, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	// 勾选左侧第 1、3 行后点击装订线 »，应仅合入这两行而不是整块。
@@ -438,7 +452,7 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing left checkbox for line %d", ln)
 		}
-		tt.ClickAt(cb.X+cb.W/2, cb.Y+cb.H/2)
+		tt.ClickAt(ui.Point{X: cb.X+cb.W/2, Y: cb.Y+cb.H/2})
 		tt.Frame()
 	}
 	leftArrowLabel := fmt.Sprintf("%s #1", a.tr.T("conflict.applyLeft"))
@@ -446,7 +460,7 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected gutter left arrow label %q", leftArrowLabel)
 	}
-	tt.ClickAt(leftArrow.X+leftArrow.W/2, leftArrow.Y+leftArrow.H/2)
+	tt.ClickAt(ui.Point{X: leftArrow.X+leftArrow.W/2, Y: leftArrow.Y+leftArrow.H/2})
 	tt.Frame()
 	wantLeft := "\tHost    string\n\tReadTO  time.Duration\n"
 	if got := bufferText(d.blocks[0].result.Buffer); got != wantLeft {
@@ -458,14 +472,14 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing right checkbox for line 13")
 	}
-	tt.ClickAt(cbRight.X+cbRight.W/2, cbRight.Y+cbRight.H/2)
+	tt.ClickAt(ui.Point{X: cbRight.X+cbRight.W/2, Y: cbRight.Y+cbRight.H/2})
 	tt.Frame()
 	rightArrowLabel := fmt.Sprintf("%s #1", a.tr.T("conflict.applyRight"))
 	rightArrow, ok := tt.Find(rightArrowLabel)
 	if !ok {
 		t.Fatalf("expected gutter right arrow label %q", rightArrowLabel)
 	}
-	tt.ClickAt(rightArrow.X+rightArrow.W/2, rightArrow.Y+rightArrow.H/2)
+	tt.ClickAt(ui.Point{X: rightArrow.X+rightArrow.W/2, Y: rightArrow.Y+rightArrow.H/2})
 	tt.Frame()
 	wantCombined := "\tHost    string\n\tReadTO  time.Duration\n\tMaxConns int\n"
 	if got := bufferText(d.blocks[0].result.Buffer); got != wantCombined {
@@ -478,7 +492,7 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected gutter block 2 right arrow label %q", block2RightLabel)
 	}
-	tt.ClickAt(block2Arrow.X+block2Arrow.W/2, block2Arrow.Y+block2Arrow.H/2)
+	tt.ClickAt(ui.Point{X: block2Arrow.X+block2Arrow.W/2, Y: block2Arrow.Y+block2Arrow.H/2})
 	tt.Frame()
 	if got := bufferText(d.blocks[1].result.Buffer); !strings.Contains(got, "WriteTimeout: cfg.WriteTO") {
 		t.Fatalf("expected whole right block accepted for block 2, got %q", got)
@@ -494,6 +508,7 @@ func TestConflictMergeGutterArrowUsesSelectedLines(t *testing.T) {
 
 func TestConflictMergeClickToSelectBlock(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	snap := buildSampleConflictSnapshot()
 	d, err := parseConflictDocument(snap)
 	if err != nil {
@@ -524,6 +539,8 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderConflictView(p)
 	}, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	ms := &d.mergeState
@@ -537,7 +554,7 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 		t.Fatal("missing left editor")
 	}
 	b1LeftY := float32(ms.leftEd.LineTop(ms.leftRanges[1].start)-ms.leftEd.ScrollY()) + 6
-	tt.ClickAt(leftEl.X+30, leftEl.Y+b1LeftY)
+	tt.ClickAt(ui.Point{X: leftEl.X+30, Y: leftEl.Y+b1LeftY})
 	tt.Frame()
 	if p.ConflictUI.block != 1 {
 		t.Fatalf("after clicking left pane block 2: block=%d, want 1", p.ConflictUI.block)
@@ -552,7 +569,7 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 		t.Fatal("missing result editor")
 	}
 	b0ResY := float32(ms.resultEd.LineTop(ms.resultRanges[0].start)-ms.resultEd.ScrollY()) + 6
-	tt.ClickAt(resEl.X+30, resEl.Y+b0ResY)
+	tt.ClickAt(ui.Point{X: resEl.X+30, Y: resEl.Y+b0ResY})
 	tt.Frame()
 	if p.ConflictUI.block != 0 {
 		t.Fatalf("after clicking result pane block 1: block=%d, want 0", p.ConflictUI.block)
@@ -564,7 +581,7 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 		t.Fatal("missing right editor")
 	}
 	b1RightY := float32(ms.rightEd.LineTop(ms.rightRanges[1].start)-ms.rightEd.ScrollY()) + 6
-	tt.ClickAt(rightEl.X+30, rightEl.Y+b1RightY)
+	tt.ClickAt(ui.Point{X: rightEl.X+30, Y: rightEl.Y+b1RightY})
 	tt.Frame()
 	if p.ConflictUI.block != 1 {
 		t.Fatalf("after clicking right pane block 2: block=%d, want 1", p.ConflictUI.block)
@@ -573,7 +590,7 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 	// 点击装订线飘带中属于冲突块 1 的区域，应切回块 1。
 	leftGM := computeConflictGutterMetrics(ms, false)
 	b0GutterY := float32(ms.leftEd.LineTop(ms.leftRanges[0].start)-ms.leftEd.ScrollY()) + 6
-	tt.ClickAt(leftEl.X+leftEl.W+leftGM.ribbonX0+leftGM.ribbonW/2, leftEl.Y+b0GutterY)
+	tt.ClickAt(ui.Point{X: leftEl.X+leftEl.W+leftGM.ribbonX0+leftGM.ribbonW/2, Y: leftEl.Y+b0GutterY})
 	tt.Frame()
 	if p.ConflictUI.block != 0 {
 		t.Fatalf("after clicking left gutter block 1: block=%d, want 0", p.ConflictUI.block)
@@ -581,7 +598,7 @@ func TestConflictMergeClickToSelectBlock(t *testing.T) {
 
 	// 点击空白/未冲突行应保持当前块不变。
 	unchangedY := float32(ms.leftEd.LineTop(0)-ms.leftEd.ScrollY()) + 6
-	tt.ClickAt(leftEl.X+30, leftEl.Y+unchangedY)
+	tt.ClickAt(ui.Point{X: leftEl.X+30, Y: leftEl.Y+unchangedY})
 	tt.Frame()
 	if p.ConflictUI.block != 0 {
 		t.Fatalf("after clicking unchanged line: block=%d, want 0", p.ConflictUI.block)
@@ -626,8 +643,8 @@ func TestCaptureConflictMergePreviews(t *testing.T) {
 		entry := config.ProjectEntry{ID: name, Name: name, Path: t.TempDir()}
 		p := newProjectUIState(workspace.NewProject(entry, nil), nil, editor.DiffSplit, ViewConflict, cfg.ThemeID)
 		a.projects[p.ID] = p
-		a.projectOrder = []string{p.ID}
-		a.activeProjectID = p.ID
+		a.setProjectOrder([]string{p.ID})
+		a.setActiveProjectID(p.ID)
 		const commit = "0123456789abcdef0123456789abcdef01234567"
 		p.ConflictUI = conflictUIState{
 			rev:      jj.Revision{CommitID: commit, ChangeID: "wqwwtmlppkwl"},
@@ -644,7 +661,9 @@ func TestCaptureConflictMergePreviews(t *testing.T) {
 			a.theme = resolved
 			c.SetTheme(&resolved.UI)
 			a.renderConflictView(p)
-		}, w, h)
+		}, float32(w), float32(h))
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		d.blocks[0].toggleLine(false, 2)
 		d.blocks[0].toggleLine(true, 3)

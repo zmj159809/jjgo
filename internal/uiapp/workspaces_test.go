@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 )
@@ -139,7 +140,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected bookmark leaf 'auth' in sidebar, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(bmRect.X+4, bmRect.Y+bmRect.H/2)
+	tt.RightClickAt(ui.Point{X: bmRect.X+4, Y: bmRect.Y+bmRect.H/2})
 	if err := tt.ChooseMenuItem(app.tr.T("refs.workspace_from_bookmark")); err != nil {
 		t.Fatalf("choose New Workspace from Bookmark: %v", err)
 	}
@@ -149,6 +150,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 	}
 	featAuthDest := filepath.Join(shortTempDir(t, "jjgo-ws-"), "feat-auth")
 	app.wsCreateDlg.Dest = featAuthDest
+	app.wsCreateDlg.destSig.Set(featAuthDest)
 	app.wsCreateDlg.DestDirty = true
 	tt.Frame()
 
@@ -172,7 +174,7 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
+	tt.RightClickAt(ui.Point{X: rowRect.X+10, Y: rowRect.Y+rowRect.H/2})
 	if err := tt.ChooseMenuItem(app.tr.T("log.menu.bookmarks"), app.tr.T("refs.workspace_from_change")); err != nil {
 		t.Fatalf("choose New Workspace from Change: %v", err)
 	}
@@ -181,10 +183,12 @@ func TestWorkspaceCreateFromBookmarkAndChangeAndDelete_Slow(t *testing.T) {
 		t.Fatalf("expected wsCreateDlg open from change context menu")
 	}
 	wsChangeDest := filepath.Join(shortTempDir(t, "jjgo-ws-"), "ws-change")
-	app.wsCreateDlg.Name = "ws-change"
+	app.wsCreateDlg.nameSig.Set("ws-change")
 	app.wsCreateDlg.Dest = wsChangeDest
+	app.wsCreateDlg.destSig.Set(wsChangeDest)
 	app.wsCreateDlg.DestDirty = true
 	app.wsCreateDlg.OpenAfter = false
+	app.wsCreateDlg.openAfterSig.Set(false)
 	tt.Frame()
 
 	if err := tt.Click(app.tr.T("dialog.workspace.confirm_create")); err != nil {

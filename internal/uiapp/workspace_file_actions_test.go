@@ -110,13 +110,19 @@ func TestWorkspaceFileMenuActions(t *testing.T) {
 	if err := os.WriteFile(file, []byte("copy me"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	a, _, q := newTestApp(t, i18n.LocaleEn)
+	a, q := newTestModel(t, i18n.LocaleEn)
 	tree, err := listWorkspaceFiles(root, ".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &ProjectUIState{Path: root, BrowserTreeData: tree, BrowserSelectedRow: -1, FileTreeGen: 1, FileSplitRatio: 25}
+	p := newTestProject("", "actions", root)
+	p.BrowserTreeData = tree
+	p.FileTreeGen = 1
+	p.SplitSignals.Files.Set(25)
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() { a.renderWorkspaceFilesView(p) }, 1280, 800)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {

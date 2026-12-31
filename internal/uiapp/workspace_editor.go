@@ -51,6 +51,7 @@ func (a *App) loadWorkspaceFileTree(p *ProjectUIState, force bool) {
 			p.BrowserTreeData = tree
 			p.BrowserSelectedRow = -1
 			p.bumpData()
+			a.loadWorkspaceFolder(p)
 		})
 	})
 }
@@ -135,7 +136,7 @@ func (a *App) openWorkspaceFile(p *ProjectUIState, rel string) {
 	a.goBG(func() {
 		text, readOnlyNote, err := readWorkspaceTextFile(root, rel)
 		a.postUI(func() {
-			if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+			if p.Path != root || (id != "" && p.Project != nil && a.projects[id] != p) {
 				return
 			}
 			if gen != p.FileEditorGen {
@@ -230,7 +231,7 @@ func (a *App) saveWorkspaceFile(p *ProjectUIState, rel string, onSaved func()) {
 	a.goBG(func() {
 		err := writeWorkspaceTextFile(root, rel, text, expectedOriginal)
 		a.postUI(func() {
-			if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+			if p.Path != root || (id != "" && p.Project != nil && a.projects[id] != p) {
 				return
 			}
 			p.FileEditorBusy = false
@@ -353,7 +354,7 @@ func (a *App) resolveWorkspaceFilePrompt(p *ProjectUIState, action string) {
 			a.goBG(func() {
 				text, readOnlyNote, err := readWorkspaceTextFile(root, target)
 				a.postUI(func() {
-					if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+					if p.Path != root || (id != "" && p.Project != nil && a.projects[id] != p) {
 						return
 					}
 					p.FileEditorBusy = false

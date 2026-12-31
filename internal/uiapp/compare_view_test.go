@@ -247,7 +247,7 @@ func TestLogMenuCompareWithWorkingCopy(t *testing.T) {
 	}
 	p := attachTestProject(app, "proj-cmp-menu", "demo", t.TempDir(), []jj.Revision{wc, feat, root})
 	p.OpID = "op1"
-	p.ActiveView = ViewLog
+	p.setActiveViewValue(ViewLog)
 	tt.Frame()
 
 	// 旧菜单项应已移除。
@@ -295,7 +295,7 @@ func TestLogMenuCompareWithWorkingCopy(t *testing.T) {
 			wcRect.H = badgeRect.H
 		}
 	}
-	tt.RightClickAt(wcRect.X+10, wcRect.Y+wcRect.H/2)
+	tt.RightClickAt(ui.Point{X: wcRect.X+10, Y: wcRect.Y+wcRect.H/2})
 	if len(tt.Menu()) == 0 {
 		t.Fatal("expected context menu open on @")
 	}

@@ -13,6 +13,7 @@ import (
 
 func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{
 		Config:         config.DefaultConfig(),
@@ -25,8 +26,8 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 	proj := workspace.NewProject(entry, nil)
 	p := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
 	a.projects[p.ID] = p
-	a.projectOrder = []string{p.ID}
-	a.activeProjectID = p.ID
+	a.setProjectOrder([]string{p.ID})
+	a.setActiveProjectID(p.ID)
 
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -39,13 +40,15 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 			})
 		})
 	}, 1280, 800)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	tt.Key(ui.Cmd, ui.KeyComma)
 	if !a.settingsDlg.Open {
 		t.Fatalf("Ctrl+, did not open settings when focus is empty inside nested shell layout")
 	}
-	a.settingsDlg.Open = false
+	a.closeSettingsDialog()
 	tt.Frame()
 
 	tt.Key(ui.Alt, ui.Key2)
@@ -74,10 +77,13 @@ func TestGlobalShortcutsWorkInsideNestedShellLayout(t *testing.T) {
 
 func TestHeaderShortcutAccountsForWindowControlsAndScale(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	ui.TakeTurn(t)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	tt := ui.NewTester(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.ViewHeaderActions() })
 	}, 1024, 80)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	hint := "Ctrl+Shift+A"
 	if ui.Cmd == ui.Super {
 		hint = "Cmd+Shift+A"

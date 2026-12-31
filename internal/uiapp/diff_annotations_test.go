@@ -93,20 +93,28 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 		t.Fatalf("after revision = %#v, %v", after, err)
 	}
 
-	app, _, queue := newTestApp(t, i18n.LocaleEn)
+	app, queue := newTestModel(t, i18n.LocaleEn)
 	p := newProjectUIState(&workspace.Project{Client: client}, nil, editor.DiffSplit, ViewLog, "")
 	p.OpID = op
 	curFile := "file.txt"
+	ensureSignal(&p.DataRevSig, 0)
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { app.renderPreviewPane(p, before[0].CommitID, after[0].CommitID, curFile, false) })
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.DynamicOn(p.DataRevSig.Get, func(_ uint64) {
+				app.renderPreviewPane(p, before[0].CommitID, after[0].CommitID, curFile, false)
+			})
+		})
 	}, 1100, 540)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	choose := func(targetKey, action string) {
 		t.Helper()
 		row, ok := tt.Find(app.tr.T(targetKey))
 		if !ok {
 			t.Fatalf("menu target %s not found: %q", targetKey, tt.Texts())
 		}
-		tt.RightClickAt(row.X+row.W/2, row.Y+row.H/2)
+		tt.RightClickAt(ui.Point{X: row.X+row.W/2, Y: row.Y+row.H/2})
 		if err := tt.ChooseMenuItem(app.tr.T(action)); err != nil {
 			t.Fatalf("choose %s: %v (menu %q)", action, err, tt.Menu())
 		}
@@ -130,6 +138,7 @@ func TestDiffAnnotationContextMenu_Slow(t *testing.T) {
 		t.Fatalf("split annotations = %d", count)
 	}
 	p.DiffLayout = editor.DiffUnified
+	p.bumpData()
 	tt.Frame()
 	assertBoth()
 	if count := len(p.DiffState.Annotations); count != 0 {

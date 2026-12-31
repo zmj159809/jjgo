@@ -111,7 +111,6 @@ func (a *App) renderBookmarkDialog() {
 	ui.Watch(backSig.Get, func(v, _ bool) { a.bookmarkDlg.AllowBackwards = v })
 
 	titleFn := func() string {
-		_ = revSig.Get()
 		switch a.bookmarkDlg.Mode {
 		case bookmarkModeSet:
 			return a.tr.T("dialog.bookmark.set_title")

@@ -3,12 +3,40 @@
 package uiapp
 
 import (
+	"sync"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
 	"jjgo/internal/theme"
 )
+
+var (
+	waylandLibOnce sync.Once
+	waylandLib     uintptr
+)
+
+func openWaylandLib() uintptr {
+	waylandLibOnce.Do(func() {
+		if h, err := purego.Dlopen("libwayland-client.so.0", purego.RTLD_NOW|purego.RTLD_LOCAL); err == nil {
+			waylandLib = h
+		}
+	})
+	return waylandLib
+}
+
+func waylandSymbolAddr(lib uintptr, name string) uintptr {
+	if lib != 0 {
+		if addr, err := purego.Dlsym(lib, name); err == nil && addr != 0 {
+			return addr
+		}
+	}
+	addr, err := purego.Dlsym(purego.RTLD_DEFAULT, name)
+	if err != nil {
+		return 0
+	}
+	return addr
+}
 
 // libwayland-client 的 wl_interface / wl_message ABI。协议描述符和监听表必须
 // 在所有代理的整个生命周期内有效。wl_argument 在 64 位平台占一个机器字。
@@ -78,27 +106,28 @@ type waylandBlur struct {
 	regionInterface               uintptr
 }
 
-func newWaylandBlur(display, window uintptr, refresh func()) desktopBlur {
+func newWaylandBlur(display, surface uintptr, refresh func()) desktopBlur {
+	libWL := openWaylandLib()
 	w := &waylandBlur{refresh: refresh}
 	var getDisplay, getCompositor, getSurface func(uintptr) uintptr
 	if !bindDesktopSymbol("gdk_wayland_display_get_wl_display", &getDisplay) ||
 		!bindDesktopSymbol("gdk_wayland_display_get_wl_compositor", &getCompositor) ||
-		!bindDesktopSymbol("gdk_wayland_window_get_wl_surface", &getSurface) ||
-		!bindDesktopSymbol("wl_proxy_marshal_array_flags", &w.marshal) ||
-		!bindDesktopSymbol("wl_proxy_add_listener", &w.listen) ||
-		!bindDesktopSymbol("wl_proxy_destroy", &w.destroyProxy) {
+		!bindDesktopSymbol("gdk_wayland_surface_get_wl_surface", &getSurface) ||
+		!bindLibSymbol(libWL, "wl_proxy_marshal_array_flags", &w.marshal) ||
+		!bindLibSymbol(libWL, "wl_proxy_add_listener", &w.listen) ||
+		!bindLibSymbol(libWL, "wl_proxy_destroy", &w.destroyProxy) {
 		return nil
 	}
 	wlDisplay := getDisplay(display)
-	w.compositor, w.surface = getCompositor(display), getSurface(window)
-	registryInterface, _ := purego.Dlsym(purego.RTLD_DEFAULT, "wl_registry_interface")
+	w.compositor, w.surface = getCompositor(display), getSurface(surface)
+	registryInterface := waylandSymbolAddr(libWL, "wl_registry_interface")
 	if effectTypes[1] == 0 {
-		surface, _ := purego.Dlsym(purego.RTLD_DEFAULT, "wl_surface_interface")
-		region, _ := purego.Dlsym(purego.RTLD_DEFAULT, "wl_region_interface")
-		if surface == 0 || region == 0 {
+		wlSurfaceIface := waylandSymbolAddr(libWL, "wl_surface_interface")
+		wlRegionIface := waylandSymbolAddr(libWL, "wl_region_interface")
+		if wlSurfaceIface == 0 || wlRegionIface == 0 {
 			return nil
 		}
-		effectTypes = [4]uintptr{0, uintptr(unsafe.Pointer(&effectInterface)), surface, region}
+		effectTypes = [4]uintptr{0, uintptr(unsafe.Pointer(&effectInterface)), wlSurfaceIface, wlRegionIface}
 	}
 	w.regionInterface = effectTypes[3]
 	if w.surface == 0 || w.compositor == 0 || registryInterface == 0 || wlDisplay == 0 {

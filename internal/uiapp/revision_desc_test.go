@@ -58,7 +58,7 @@ func TestRevisionDetailDescriptionExpand(t *testing.T) {
 	otherLongDesc := "feat(ui): 另一个长提交标题\n\n第二条正文不应自动展开。"
 	shortDesc := "fix(jj): 在命令报错中保留退出码和原始错误 / preserve exit code and cause in resultError"
 
-	app, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	app, _ := newTestModel(t, i18n.LocaleZhHans)
 	app.cfg.SelfEmailAliases = []string{"zmj@example.com"}
 	revs := []jj.Revision{
 		{
@@ -93,20 +93,30 @@ func TestRevisionDetailDescriptionExpand(t *testing.T) {
 		{Path: "internal/jj/graph.go", Status: "M"},
 	}
 	p.FileTreeData = buildFileTree(p.Files)
-	p.SelectedCommitID = "long111"
+	p.syncLogSignals()
+	selectRevision := func(id string) {
+		p.SelectedCommitID = id
+		p.SelectedCommitIDSig.Set(id)
+	}
+	selectRevision("long111")
 
 	const width, height = 600, 560
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		t := c.Theme()
-		rev := p.selectedRevision()
-		// TODO(mygo 1.0): .Padding(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(t.Space(2)), s.Background(s.Palette.Background)).Children(func() {
-			if rev != nil {
-				app.renderRevisionDetailTop(p, *rev)
-			}
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background),
+			s.Dynamic(func() s.Attr { return s.Padding(c.Theme().Space(2)) }),
+		).Children(func() {
+			ui.DynamicOn(p.SelectedCommitIDSig.Get, func(_ string) {
+				if rev := p.selectedRevision(); rev != nil {
+					app.renderRevisionDetailTop(p, *rev)
+				}
+			})
 		})
 	}, width, height)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.SetZoom(1.5)
 	tt.Frame()
 
@@ -179,14 +189,14 @@ func TestRevisionDetailDescriptionExpand(t *testing.T) {
 	}
 
 	// Switching to another long revision starts collapsed.
-	p.SelectedCommitID = "long333"
+	selectRevision("long333")
 	tt.Frame()
 	if !tt.HasText("展开全文") || tt.HasText("第二条正文不应自动展开。") {
 		t.Fatalf("expected other long revision collapsed, got texts: %v", tt.Texts())
 	}
 
 	// Switching to a short revision hides toggle controls.
-	p.SelectedCommitID = "short222"
+	selectRevision("short222")
 	tt.Frame()
 	if tt.HasText("展开全文") || tt.HasText("收起") || tt.HasText("复制说明") {
 		t.Fatalf("expected no expand/collapse controls for short desc, got texts: %v", tt.Texts())
@@ -201,7 +211,7 @@ func TestRevisionDetailDescriptionExpand(t *testing.T) {
 	}
 
 	// Collapse manually on original revision.
-	p.SelectedCommitID = "long111"
+	selectRevision("long111")
 	tt.Frame()
 	if err := tt.Click("收起"); err != nil {
 		t.Fatalf("click collapse: %v", err)

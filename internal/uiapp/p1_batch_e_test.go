@@ -17,6 +17,7 @@ import (
 
 func TestCloseProjectCancelsContextClosesDialogsAndBlocksCrossRepoFallback(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
@@ -25,8 +26,8 @@ func TestCloseProjectCancelsContextClosesDialogsAndBlocksCrossRepoFallback(t *te
 	pB := newProjectUIState(workspace.NewProject(config.ProjectEntry{ID: "proj-b", Name: "repo-b", Path: t.TempDir()}, nil), nil, editor.DiffSplit, ViewLog, "default")
 	a.projects[pA.ID] = pA
 	a.projects[pB.ID] = pB
-	a.projectOrder = []string{pA.ID, pB.ID}
-	a.activeProjectID = pA.ID
+	a.setProjectOrder([]string{pA.ID, pB.ID})
+	a.setActiveProjectID(pA.ID)
 
 	ctxA := pA.bgContext()
 	a.dropDlg = DropActionDialogState{Open: true, ProjectID: pA.ID}
@@ -51,6 +52,7 @@ func TestCloseProjectCancelsContextClosesDialogsAndBlocksCrossRepoFallback(t *te
 
 func TestCloseOtherTabForWorkspaceRootRefusesDirtyTab(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
@@ -68,8 +70,8 @@ func TestCloseOtherTabForWorkspaceRootRefusesDirtyTab(t *testing.T) {
 
 	a.projects[pA.ID] = pA
 	a.projects[pB.ID] = pB
-	a.projectOrder = []string{pA.ID, pB.ID}
-	a.activeProjectID = pA.ID
+	a.setProjectOrder([]string{pA.ID, pB.ID})
+	a.setActiveProjectID(pA.ID)
 
 	if a.closeOtherTabForWorkspaceRoot(rootB, pA.ID) {
 		t.Fatal("expected closeOtherTabForWorkspaceRoot to return false when target workspace has unsaved edits")
@@ -136,6 +138,7 @@ func (r *gateRunner) releaseNow() { r.once.Do(func() { close(r.release) }) }
 
 func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
@@ -147,7 +150,7 @@ func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 	p := newProjectUIState(workspace.NewProject(config.ProjectEntry{ID: "push-p", Name: "push-p", Path: dir}, runner), nil, editor.DiffSplit, ViewLog, "default")
 	p.Remotes = []jj.Remote{{Name: "origin", URL: "https://example.com/repo.git"}}
 	a.projects[p.ID] = p
-	a.activeProjectID = p.ID
+	a.setActiveProjectID(p.ID)
 
 	a.openPushDialogWith(p, "", "", false, false)
 	firstGen := a.pushDlg.DryRunGen
@@ -171,6 +174,8 @@ func TestPushDialogMonotonicDryRunGenAndDisabledWhileLoading(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderPushDialog()
 	}, 1280, 800)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	_ = tt.Click(a.tr.T("dialog.push.confirm"))
 	if !a.pushDlg.Open {
@@ -224,6 +229,7 @@ func TestDraftGuardAndFailedWritePreservesWCDescDirty(t *testing.T) {
 
 func TestComparePickerItemsCacheReuseAndInvalidation(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)

@@ -33,7 +33,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 	}
 
 	// 拒绝包含内嵌凭据的 URL。
-	app.remotesDlg.URL = "https://user:secret@example.invalid/repo.git"
+	app.remotesDlg.urlSig.Set("https://user:secret@example.invalid/repo.git")
 	tt.Frame()
 	if !tt.HasText(app.tr.T("remotes.err_unsafe_url")) {
 		t.Fatalf("expected unsafe URL warning, texts=%q", tt.Texts())
@@ -45,7 +45,7 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 	}
 
 	// 添加干净的 origin 远端。
-	app.remotesDlg.URL = "https://example.invalid/origin.git"
+	app.remotesDlg.urlSig.Set("https://example.invalid/origin.git")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("remotes.add_submit")); err != nil {
 		t.Fatalf("click Add Remote: %v", err)
@@ -76,15 +76,15 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 	if !app.remotesDlg.AddingNew {
 		t.Fatal("expected AddingNew mode")
 	}
-	app.remotesDlg.Name = "origin"
-	app.remotesDlg.URL = "https://example.invalid/dup.git"
+	app.remotesDlg.nameSig.Set("origin")
+	app.remotesDlg.urlSig.Set("https://example.invalid/dup.git")
 	tt.Frame()
 	if !tt.HasText(app.tr.T("remotes.err_duplicate")) {
 		t.Fatalf("expected duplicate remote error, texts=%q", tt.Texts())
 	}
 
-	app.remotesDlg.Name = "backup"
-	app.remotesDlg.URL = "https://example.invalid/backup.git"
+	app.remotesDlg.nameSig.Set("backup")
+	app.remotesDlg.urlSig.Set("https://example.invalid/backup.git")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("remotes.add_submit")); err != nil {
 		t.Fatalf("click Add Remote for backup: %v", err)
@@ -101,8 +101,8 @@ func TestRemotesDialogCRUDCopyAndValidation_Slow(t *testing.T) {
 	if app.remotesDlg.Selected != "origin" || app.remotesDlg.AddingNew {
 		t.Fatalf("expected origin selected, state=%+v", app.remotesDlg)
 	}
-	app.remotesDlg.Name = "upstream"
-	app.remotesDlg.URL = "https://example.invalid/upstream.git"
+	app.remotesDlg.nameSig.Set("upstream")
+	app.remotesDlg.urlSig.Set("https://example.invalid/upstream.git")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("remotes.save")); err != nil {
 		t.Fatalf("click Save Changes: %v", err)

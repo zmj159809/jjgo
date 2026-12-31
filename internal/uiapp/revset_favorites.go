@@ -109,6 +109,8 @@ func (a *App) renderSavedRevsetMenu(p *ProjectUIState) {
 		})
 	})
 	uikit.MenuButton(button, func(m *uikit.Menu) {
+		favorites := a.revsetFavoritesForProject(p)
+		query := strings.TrimSpace(p.RevsetQuery)
 		m.Group(a.tr.T("log.saved.group"), func(m *uikit.Menu) {
 			if len(favorites) == 0 {
 				m.Item(a.tr.T("log.saved.empty_menu")).Disabled(true)

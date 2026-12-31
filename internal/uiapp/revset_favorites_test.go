@@ -15,7 +15,7 @@ func clickAccessibleButton(t *testing.T, tt *ui.Tester, name string) {
 	if !ok {
 		t.Fatalf("missing accessible button %q in %+v", name, tt.AccessAll())
 	}
-	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: info.Bounds.X+info.Bounds.W/2, Y: info.Bounds.Y+info.Bounds.H/2})
 	tt.Frame()
 }
 
@@ -45,7 +45,7 @@ func TestRevsetFavoriteSaveEditReuseAndDelete(t *testing.T) {
 	}}
 	p.OpID = "op"
 	p.RevsetQuery = "mine()"
-	p.LogSearchText = "mine()"
+	p.LogSearchTextSig.Set("mine()")
 	tt.Frame()
 
 	if err := tt.Click(app.tr.T("log.saved.menu")); err != nil {
@@ -59,7 +59,7 @@ func TestRevsetFavoriteSaveEditReuseAndDelete(t *testing.T) {
 	if !app.revsetFavDlg.Open || app.revsetFavDlg.Expression != "mine()" {
 		t.Fatalf("unexpected save dialog state: %+v", app.revsetFavDlg)
 	}
-	app.revsetFavDlg.Name = "Mine only"
+	app.revsetFavDlg.nameSig.Set("Mine only")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("log.saved.dialog.save")); err != nil {
 		t.Fatalf("save favorite: %v", err)
@@ -76,7 +76,7 @@ func TestRevsetFavoriteSaveEditReuseAndDelete(t *testing.T) {
 		t.Fatal("Escape did not close saved Revset dialog")
 	}
 	p.RevsetQuery = ""
-	p.LogSearchText = ""
+	p.LogSearchTextSig.Set("")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("log.saved.menu")); err != nil {
 		t.Fatalf("reopen saved menu: %v", err)
@@ -102,8 +102,8 @@ func TestRevsetFavoriteSaveEditReuseAndDelete(t *testing.T) {
 	if app.revsetFavDlg.SelectedName != "Mine only" {
 		t.Fatalf("edit did not select favorite: %+v", app.revsetFavDlg)
 	}
-	app.revsetFavDlg.Name = "Root only"
-	app.revsetFavDlg.Expression = "root()"
+	app.revsetFavDlg.nameSig.Set("Root only")
+	app.revsetFavDlg.exprSig.Set("root()")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("log.saved.dialog.save")); err != nil {
 		t.Fatalf("update favorite: %v", err)

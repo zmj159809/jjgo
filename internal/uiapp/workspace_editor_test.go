@@ -21,7 +21,8 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	put("first.txt", "initial\r\n")
 	put("next.txt", "next")
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
-	p := &ProjectUIState{Path: dir, FileSplitRatio: 30, BrowserSelectedRow: -1, FileTreeGen: 1}
+	p := newTestProject("", "editor", dir)
+	p.FileTreeGen = 1
 	drain := func() {
 		t.Helper()
 		a.WaitIdle()
@@ -52,6 +53,8 @@ func TestWorkspaceFilePromptNavigation(t *testing.T) {
 	a.requestWorkspaceFile(p, "first.txt")
 	doc.Editor.Insert("more")
 	filesTT := ui.NewTester(func() { a.renderWorkspaceFilesView(p) }, 1280, 820)
+	defer filesTT.Close()
+	defer assertCleanReactivity(t, filesTT)
 	if err := filesTT.Click("next.txt"); err != nil {
 		t.Fatal(err)
 	}

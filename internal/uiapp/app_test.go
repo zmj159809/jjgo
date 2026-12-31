@@ -101,24 +101,68 @@ func createRealTestRepo(t *testing.T) string {
 	return cachedRealTestRepo(t)
 }
 
+func assertCleanReactivity(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked signal/theme reads: %v", u)
+	}
+	if w := tt.OwnedWrites(); len(w) > 0 {
+		t.Errorf("owned writes outside handlers: %v", w)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Errorf("static effects: %v", se)
+	}
+	if sw := tt.StoreWrites(); len(sw) > 0 {
+		t.Errorf("store writes outside handlers: %v", sw)
+	}
+	if dm := tt.DisposedMemos(); len(dm) > 0 {
+		t.Errorf("disposed memos: %v", dm)
+	}
+}
+
 func newTestApp(t *testing.T, locale string) (*App, *ui.Tester, *uiQueue) {
 	return newTestAppWithWatcher(t, locale, nil)
 }
 
 func newTestAppWithWatcher(t *testing.T, locale string, factory workspace.WatcherFactory) (*App, *ui.Tester, *uiQueue) {
 	t.Helper()
+	return newTestAppWithOptions(t, locale, func(opts *Options) { opts.WatcherFactory = factory })
+}
+
+func newTestModel(t *testing.T, locale string) (*App, *uiQueue) {
+	t.Helper()
+	app, q := makeTestApp(t, locale, nil)
+	t.Cleanup(func() {
+		app.Close()
+		app.WaitIdle()
+	})
+	return app, q
+}
+
+func makeTestApp(t *testing.T, locale string, configure func(*Options)) (*App, *uiQueue) {
+	t.Helper()
+	ui.TakeTurn(t)
 	q := &uiQueue{notify: make(chan struct{}, 1)}
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
 	cfg := config.DefaultConfig()
 	cfg.Locale = locale
-	app := NewApp(Options{
-		ConfigPath:     cfgPath,
-		Config:         cfg,
-		Translator:     i18n.NewTranslator(locale),
-		WatcherFactory: factory,
-		PostUI:         q.post,
-	})
+	opts := Options{
+		ConfigPath: filepath.Join(t.TempDir(), "config.json"),
+		Config:     cfg,
+		Translator: i18n.NewTranslator(locale),
+		PostUI:     q.post,
+	}
+	if configure != nil {
+		configure(&opts)
+	}
+	return NewApp(opts), q
+}
+
+func newTestAppWithOptions(t *testing.T, locale string, configure func(*Options)) (*App, *ui.Tester, *uiQueue) {
+	t.Helper()
+	app, q := makeTestApp(t, locale, configure)
 	tt := ui.NewTester(app.View, 1280, 820)
+	t.Cleanup(tt.Close)
+	t.Cleanup(func() { assertCleanReactivity(t, tt) })
 	t.Cleanup(func() {
 		app.Close()
 		app.WaitIdle()
@@ -213,7 +257,7 @@ func TestWorkingCopyDescribeAndConsole_Slow(t *testing.T) {
 	}
 
 	p := app.activeProject()
-	p.WCDescText = "feat: updated from working copy"
+	p.WCDescTextSig.Set("feat: updated from working copy")
 	p.WCDescDirty = true
 	tt.Frame()
 
@@ -407,7 +451,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected (root) row in log, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rootRect.X+10, rootRect.Y+rootRect.H+80)
+	tt.RightClickAt(ui.Point{X: rootRect.X+10, Y: rootRect.Y+rootRect.H+80})
 	if m := tt.Menu(); m != nil {
 		t.Fatalf("expected no context menu in empty table space, got %q", m)
 	}
@@ -417,7 +461,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected feat: initial file row, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
+	tt.RightClickAt(ui.Point{X: rowRect.X+10, Y: rowRect.Y+rowRect.H/2})
 	if m := tt.Menu(); len(m) == 0 || m[0] != "New Here" {
 		t.Fatalf("expected revision context menu, got %q", m)
 	}
@@ -449,7 +493,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 
 	// Rebase 使用所点击的节点作为目标，即使是不可变历史。
 	for _, key := range []string{"node.rebase"} {
-		tt.RightClickAt(rootRect.X+10, rootRect.Y+rootRect.H/2)
+		tt.RightClickAt(ui.Point{X: rootRect.X+10, Y: rootRect.Y+rootRect.H/2})
 		if err := tt.ChooseMenuItem(app.tr.T(key)); err != nil {
 			t.Fatal(err)
 		}
@@ -469,7 +513,7 @@ func TestContextMenuTargetAccuracyAndLeftClickDismiss(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected bookmark 'main' in sidebar, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(bmRect.X+4, bmRect.Y+bmRect.H/2)
+	tt.RightClickAt(ui.Point{X: bmRect.X+4, Y: bmRect.Y+bmRect.H/2})
 	if m := tt.Menu(); len(m) == 0 || m[0] != "Switch to Bookmark" {
 		t.Fatalf("expected bookmark context menu, got %q", m)
 	}

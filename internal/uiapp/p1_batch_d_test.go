@@ -17,6 +17,7 @@ import (
 
 func TestClosingFirstTabAmongThreeDoesNotSkipOrDuplicateKeys(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
@@ -26,13 +27,15 @@ func TestClosingFirstTabAmongThreeDoesNotSkipOrDuplicateKeys(t *testing.T) {
 		proj := workspace.NewProject(entry, nil)
 		p := newProjectUIState(proj, nil, editor.DiffSplit, ViewLog, "default")
 		a.projects[p.ID] = p
-		a.projectOrder = append(a.projectOrder, p.ID)
+		a.setProjectOrder(append(a.projectOrder, p.ID))
 	}
-	a.activeProjectID = "tab-a"
+	a.setActiveProjectID("tab-a")
 
 	tt := ui.NewTester(func() {
 		a.renderProjectTabsInline()
 	}, 1280, 120)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 
 	if err := tt.Click(a.tr.T("toolbar.tab_close") + " tab-a"); err != nil {
@@ -187,6 +190,7 @@ func TestConflictManualVerifyFailureAllowsRetryAndReconcilesWorkingCopy_Slow(t *
 
 func TestConflictBusyCancelUnblocksResolution(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	tr := i18n.NewTranslator(i18n.LocaleEn)
 	a := NewApp(Options{Config: config.DefaultConfig(), Translator: tr})
 	t.Cleanup(a.Close)
@@ -202,6 +206,8 @@ func TestConflictBusyCancelUnblocksResolution(t *testing.T) {
 	tt := ui.NewTester(func() {
 		a.renderConflictView(p)
 	}, 1280, 720)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.Frame()
 	if err := tt.Click(a.tr.T("conflict.cancel")); err != nil {
 		t.Fatalf("click cancel during busy conflict resolution: %v", err)

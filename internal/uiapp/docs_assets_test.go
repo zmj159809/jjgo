@@ -71,13 +71,16 @@ func TestCaptureWorkspaceTracking(t *testing.T) {
 	}
 	git("add", "-f", "--", ".gitignore", "README.md", "src/main.go", "src/server.go")
 	app, _, queue := newTestApp(t, i18n.LocaleZhHans)
-	project := &ProjectUIState{Path: root, BrowserSelectedRow: -1}
-	project.BrowserTree.Open.Add("src")
+	project := newTestProject("", "tracking", root)
+	ensureSet(&project.BrowserTreeOpen).Add("src")
 	const width, height = 480, 546
+	ui.TakeTurn(t)
 	tester := ui.NewTester(func() {
 		app.loadWorkspaceFileTree(project, false)
 		app.renderWorkspaceFileSidebar(project)
 	}, width, height)
+	defer tester.Close()
+	defer assertCleanReactivity(t, tester)
 	tester.SetZoom(1.5)
 	waitUntil(t, tester, queue, "expanded workspace tree", func() bool { return tester.HasText("main.go") })
 	if !tester.HasText("已忽略") || !tester.HasText("未跟踪") {
@@ -225,7 +228,7 @@ func docsClickAccessible(t *testing.T, tt *ui.Tester, label string) (float32, fl
 		t.Fatalf("docs capture: missing accessible button %q", label)
 	}
 	x, y := info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2
-	tt.ClickAt(x, y)
+	tt.ClickAt(ui.Point{X: x, Y: y})
 	tt.Frame()
 	return x, y
 }
@@ -292,9 +295,9 @@ func waitDocsLoaded(t *testing.T, app *App, tt *ui.Tester, queue *uiQueue) *Proj
 	t.Helper()
 	waitUntil(t, tt, queue, "docs repository loaded", func() bool {
 		p := app.activeProject()
-		return p != nil && !p.Loading && len(p.Revisions) >= 4
+		return p != nil && !p.Loading && !p.ReviewBusy && len(p.Revisions) >= 4
 	})
-	tt.SetSize(1440, 900)
+	tt.Resize(1440, 900)
 	tt.Frame()
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
@@ -357,6 +360,7 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	repo := prepareDocsRepo(t)
 	app, tt, queue := newTestApp(t, v.locale)
 	app.cfg.ThemeID = v.themeID
+	app.syncThemeConfig()
 	app.theme = theme.Resolve(v.themeID, v.dark)
 	tt.SetDark(v.dark)
 	app.OpenDirectory(repo)
@@ -365,7 +369,7 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 		if rev.Summary() == "docs: refresh onboarding" {
 			app.onSelectLogRevision(p, i, rev)
 			waitUntil(t, tt, queue, "docs hero revision files", func() bool {
-				return p.SelectedCommitID == rev.CommitID && !p.DiffLoading && len(p.Files) > 0
+				return p.SelectedCommitID == rev.CommitID && p.FilesLoadedCommitID == rev.CommitID && len(p.Files) > 0 && p.SelectedFile != "" && !p.DiffLoading && p.DiffResult != nil
 			})
 			break
 		}
@@ -406,14 +410,16 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 		p.GraphRows = jj.BuildGraph(p.Revisions)
 		app.onSelectLogRevision(p, i, rev)
 		waitUntil(t, tt, queue, "docs review files loaded", func() bool {
-			return p.SelectedCommitID == rev.CommitID && !p.DiffLoading && len(p.Files) > 0
+			return p.SelectedCommitID == rev.CommitID && p.FilesLoadedCommitID == rev.CommitID && len(p.Files) > 0 && p.SelectedFile != "" && !p.DiffLoading && p.DiffResult != nil
 		})
 		if p.ReviewStore != nil {
 			_ = p.ReviewStore.SetStatus(rev, review.StatusPending, "tester@example.com")
 			_ = p.ReviewStore.SetNote(rev, reviewNote, "tester@example.com")
 			_ = p.ReviewStore.SetFileReviewed(rev, p.Files[0].Path, "tester@example.com", true)
+			p.reviewGraph = reviewGraphCache{}
 		}
 		p.syncReviewNoteFromStore(&rev)
+		p.bumpData()
 		tt.Frame()
 		tt.Advance(220 * time.Millisecond)
 		tt.Frame()
@@ -438,7 +444,7 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 		entry.RevsetFavorites = favs
 	})
 	p.RevsetQuery = "root()"
-	p.LogSearchText = "root()"
+	p.LogSearchTextSig.Set("root()")
 	tt.Frame()
 	favoritesCapture := docsCapture{}
 	favoritesCapture.add(tt, 1200*time.Millisecond)
@@ -450,7 +456,7 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	favoritesCapture.addMarked(tt, 2400*time.Millisecond, x, y)
 	docsSaveVariantGIF(t, v.name, "demo-revset-favorites.gif", favoritesCapture)
 	docsSaveVariantPNG(t, v.name, "dialog-revset-favorites.png", tt.Image())
-	app.revsetFavDlg.Open = false
+	app.closeRevsetFavoriteDialog()
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
@@ -496,18 +502,18 @@ func generateDocsAssetsForVariant(t *testing.T, v docsVariant) {
 	paletteCapture.add(tt, 2000*time.Millisecond)
 	docsSaveVariantPNG(t, v.name, "dialog-command-palette.png", tt.Image())
 	docsSaveVariantGIF(t, v.name, "demo-command-palette.gif", paletteCapture)
-	app.cmdPaletteOpen = false
+	app.setCmdPaletteOpen(false)
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	if !app.closeProject(p.ID) {
-		t.Fatal("docs capture: close demo project")
-	}
 	app.cfg.Projects = []config.ProjectEntry{
 		{ID: "demo", Name: "jjgo-demo", Path: repo},
 		{ID: "widgets", Name: "desktop-widget", Path: filepath.Join(filepath.Dir(repo), "desktop-widget")},
 		{ID: "musicfree", Name: "musicfree-plugin", Path: filepath.Join(filepath.Dir(repo), "musicfree-plugin")},
+	}
+	if !app.closeProject(p.ID) {
+		t.Fatal("docs capture: close demo project")
 	}
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
@@ -685,6 +691,7 @@ func captureDocsConflictViewForVariant(t *testing.T, v docsVariant) {
 	repo := prepareDocsConflictRepo(t)
 	app, tt, queue := newTestApp(t, v.locale)
 	app.cfg.ThemeID = v.themeID
+	app.syncThemeConfig()
 	app.theme = theme.Resolve(v.themeID, v.dark)
 	tt.SetDark(v.dark)
 	app.OpenDirectory(repo)

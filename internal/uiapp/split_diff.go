@@ -171,7 +171,7 @@ func (s *splitDiffState) updateModelPreservingView(m diffmodel.Model, keepExpand
 		return
 	}
 
-	oldScroll := s.oldEd.ScrollY()
+	oldScroll := ui.Untrack(s.oldEd.ScrollY)
 	vh := max(1.0, max(s.oldEd.ViewportHeight(), s.newEd.ViewportHeight()))
 	firstVis, lastVis := splitVisibleLineRange(&s.oldEd, s.model.OldLineCount, oldScroll, vh)
 	anchor := splitScrollAnchor{
@@ -288,8 +288,8 @@ func (s *splitDiffState) scrollFromOld(targetOld float64) {
 	targetNew := diffmodel.MapAnchorScrollY(s.buildAnchors(), clampedOld, vh, maxOld, maxNew, true)
 	s.oldEd.SetScrollY(clampedOld)
 	s.newEd.SetScrollY(targetNew)
-	s.lastOldScrollY = s.oldEd.ScrollY()
-	s.lastNewScrollY = s.newEd.ScrollY()
+	s.lastOldScrollY = ui.Untrack(s.oldEd.ScrollY)
+	s.lastNewScrollY = ui.Untrack(s.newEd.ScrollY)
 	s.bumpScrollTick()
 }
 
@@ -304,8 +304,8 @@ func (s *splitDiffState) scrollFromNew(targetNew float64) {
 	targetOld := diffmodel.MapAnchorScrollY(s.buildAnchors(), clampedNew, vh, maxNew, maxOld, false)
 	s.newEd.SetScrollY(clampedNew)
 	s.oldEd.SetScrollY(targetOld)
-	s.lastOldScrollY = s.oldEd.ScrollY()
-	s.lastNewScrollY = s.newEd.ScrollY()
+	s.lastOldScrollY = ui.Untrack(s.oldEd.ScrollY)
+	s.lastNewScrollY = ui.Untrack(s.newEd.ScrollY)
 	s.bumpScrollTick()
 }
 
@@ -313,8 +313,8 @@ func (s *splitDiffState) syncScrolls() {
 	if !s.ready() {
 		return
 	}
-	curOld := s.oldEd.ScrollY()
-	curNew := s.newEd.ScrollY()
+	curOld := ui.Untrack(s.oldEd.ScrollY)
+	curNew := ui.Untrack(s.newEd.ScrollY)
 	oldMoved := math.Abs(curOld-s.lastOldScrollY) > 0.25
 	newMoved := math.Abs(curNew-s.lastNewScrollY) > 0.25
 	switch {
@@ -398,8 +398,8 @@ func blendOverBG(bg, fg style.Color, t float32) style.Color {
 
 func (a *App) buildSplitDiffPalette() splitDiffPalette {
 	c := ui.Current()
-	t := c.Theme()
-	th := a.currentTheme()
+	t := ui.Untrack(c.Theme)
+	th := ui.Untrack(a.currentTheme)
 	bg := t.Surface
 	if th.Editor != nil && th.Editor.Background.A > 0 {
 		bg = th.Editor.Background
@@ -754,7 +754,6 @@ func computeSplitGutterMetrics(m diffmodel.Model, canPartial bool) splitGutterMe
 func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile string, partialEnabled bool) {
 	c := ui.Current()
 	s := &p.SplitDiff
-	s.ensureSignals()
 	// 兜底：若调用方直接设置了 DiffAnnotations.source.patch（如单测），惰性构建紧凑模型。
 	if !s.ready() && len(p.DiffAnnotations.source.patch.Hunks) > 0 {
 		path := selectedFile
@@ -778,9 +777,16 @@ func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile stri
 		return
 	}
 
-	ui.DynamicOn(s.modelGenSig.Get, func(_ uint64) {
-		t := c.Theme()
-		th := a.currentTheme()
+	s.ensureSignals()
+	type editorKey struct {
+		generation uint64
+		theme      *ui.Theme
+	}
+	ui.DynamicOn(func() editorKey {
+		return editorKey{s.modelGenSig.Get(), c.Theme()}
+	}, func(key editorKey) {
+		t := key.theme
+		th := ui.Untrack(a.currentTheme)
 		pal := a.buildSplitDiffPalette()
 		s.oldEd.Theme = th.Editor
 		s.newEd.Theme = th.Editor
@@ -788,8 +794,10 @@ func (a *App) renderSplitDiffView(p *ProjectUIState, afterRev, selectedFile stri
 		s.newEd.Font = th.MonoFont
 		s.syncHighlights(pal, t.Dark)
 		a.syncSplitDiffFolds(s)
-		s.applyPendingAnchor()
-		s.syncScrolls()
+		ui.Watch(s.modelGenSig.Get, func(_, _ uint64) {
+			s.applyPendingAnchor()
+			s.syncScrolls()
+		})
 
 		s.oldEd.OnInput = func(ev editor.InputEvent) bool {
 			if ev.Kind == editor.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
@@ -859,8 +867,8 @@ func (a *App) renderSplitCenterGutter(p *ProjectUIState, s *splitDiffState, pal 
 	})
 
 	// 2. 绘制左右分割线、行号区域底色与中央三次贝塞尔连接带。
+	ui.Watch(s.scrollTick.Get, func(_, _ uint64) { gutter.Repaint() })
 	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
-		_ = s.scrollTick.Get()
 		drawSplitCenterGutter(pt, r, s, &pal, gm)
 	})
 
@@ -886,8 +894,8 @@ func drawSplitCenterGutter(pt *ui.Painter, r ui.Rect, s *splitDiffState, pal *sp
 	pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
 	pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
 
-	oldScroll := s.oldEd.ScrollY()
-	newScroll := s.newEd.ScrollY()
+	oldScroll := ui.Untrack(s.oldEd.ScrollY)
+	newScroll := ui.Untrack(s.newEd.ScrollY)
 	x0 := r.X + gm.ribbonX0
 	x1 := r.X + gm.ribbonX1
 	dx := (x1 - x0) * 0.55
@@ -944,7 +952,7 @@ func (a *App) renderSplitGutterLineNumbers(s *splitDiffState, side string, ed *e
 	}
 
 	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
-	scrollY := ed.ScrollY()
+	scrollY := ui.Untrack(ed.ScrollY)
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
 	for i := first; i <= last; i++ {
 		top := ed.LineTop(i)
@@ -983,8 +991,8 @@ func (a *App) renderSplitGutterPartialControls(
 	vh float32,
 ) {
 	m := s.model
-	oldScroll := s.oldEd.ScrollY()
-	newScroll := s.newEd.ScrollY()
+	oldScroll := ui.Untrack(s.oldEd.ScrollY)
+	newScroll := ui.Untrack(s.newEd.ScrollY)
 	splitLocked := p.writing || p.guardOps > 0
 
 	for _, ch := range m.Chunks {
@@ -1079,7 +1087,7 @@ func (a *App) renderSplitChunkCheckboxes(
 	splitLocked bool,
 ) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	for k, patchLineIdx := range patchLines {
 		bufLine := bufStart + k
 		top := ed.LineTop(bufLine)
@@ -1184,8 +1192,8 @@ func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 		style.Background(pal.gutterBg),
 		style.Cursor(style.CursorPointer),
 	)
+	ui.Watch(s.scrollTick.Get, func(_, _ uint64) { bar.Repaint() })
 	bar.Draw(func(pt *ui.Painter, r ui.Rect) {
-		_ = s.scrollTick.Get()
 		s.overviewHeight = r.H
 		pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
 		totalLines := max(1, max(s.model.NewLineCount, s.model.OldLineCount))
@@ -1203,7 +1211,7 @@ func (a *App) renderSplitOverviewBar(s *splitDiffState, pal splitDiffPalette) {
 		}
 		_, newH, vh := s.docHeights()
 		if newH > vh && vh > 0 {
-			thumbY := r.Y + r.H*float32(s.newEd.ScrollY()/newH)
+			thumbY := r.Y + r.H*float32(ui.Untrack(s.newEd.ScrollY)/newH)
 			thumbH := max(float32(16), r.H*float32(vh/newH))
 			pt.Fill(ui.Rect{X: r.X + 1, Y: thumbY, W: r.W - 2, H: thumbH}, pt.Theme().Text.Alpha(0.14), 2)
 		}

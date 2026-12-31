@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 )
@@ -47,7 +48,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 	if !app.tagDlg.Open || app.tagDlg.TargetCommitID != wcRev.CommitID {
 		t.Fatalf("unexpected tagDlg state: %+v", app.tagDlg)
 	}
-	app.tagDlg.Name = "v1.0.0"
+	app.tagDlg.nameSig.Set("v1.0.0")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("dialog.save")); err != nil {
 		t.Fatalf("click Save tag: %v", err)
@@ -61,7 +62,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 
 	// 2. 重名守卫在不带 --allow-move 时发出警告，随后带 --allow-move 移动标签。
 	app.openTagCreateDialog(p, parentRev.CommitID)
-	app.tagDlg.Name = "v1.0.0"
+	app.tagDlg.nameSig.Set("v1.0.0")
 	tt.Frame()
 	if !tt.HasText(app.tr.T("dialog.tag.exists_hint")) {
 		t.Fatalf("expected duplicate tag warning, texts=%q", tt.Texts())
@@ -106,7 +107,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected 'feat: initial file' row in log, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
+	tt.RightClickAt(ui.Point{X: rowRect.X+10, Y: rowRect.Y+rowRect.H/2})
 	if err := tt.ChooseMenuItem(app.tr.T("refs.tags"), app.tr.T("refs.tag_create")); err != nil {
 		t.Fatalf("choose Create Tag from log context menu: %v", err)
 	}
@@ -114,7 +115,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 	if !app.tagDlg.Open || app.tagDlg.TargetCommitID != parentRev.CommitID {
 		t.Fatalf("unexpected tagDlg from log context menu: %+v", app.tagDlg)
 	}
-	app.tagDlg.Name = "v2.0.0"
+	app.tagDlg.nameSig.Set("v2.0.0")
 	tt.Frame()
 	if err := tt.Click(app.tr.T("dialog.save")); err != nil {
 		t.Fatalf("save v2.0.0 tag: %v", err)
@@ -127,7 +128,7 @@ func TestTagCreateAndDeleteFromLogAndSidebar_Slow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected 'feat: initial file' row after tagging, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(rowRect.X+10, rowRect.Y+rowRect.H/2)
+	tt.RightClickAt(ui.Point{X: rowRect.X+10, Y: rowRect.Y+rowRect.H/2})
 	if err := tt.ChooseMenuItem(app.tr.T("refs.tags"), app.tr.Tf("refs.tag_delete_named", "v2.0.0")); err != nil {
 		t.Fatalf("choose Delete Tag from log context menu: %v", err)
 	}
@@ -408,7 +409,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 	}
 
 	// 按远端名称搜索会过滤掉仅本地的 v1.1.0，同时保留远端/双向标签。
-	p.RefsSearch = "origin"
+	p.RefsSearchSig.Set("origin")
 	tt.Frame()
 	if tt.HasText("v1.1.0") {
 		t.Fatalf("expected local-only v1.1.0 filtered out when searching 'origin', texts=%q", tt.Texts())
@@ -418,7 +419,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 			t.Fatalf("expected %q kept when searching 'origin', texts=%q", keep, tt.Texts())
 		}
 	}
-	p.RefsSearch = ""
+	p.RefsSearchSig.Set("")
 	tt.Frame()
 
 	// 右键点击仅远端标签 v1.2.0 并从合并后的右键菜单跟踪它。
@@ -426,7 +427,7 @@ func TestMergedTagsDisplayLocalRemoteAndBoth_Slow(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected v1.2.0 row in sidebar, texts=%q", tt.Texts())
 	}
-	tt.RightClickAt(tagRect.X+4, tagRect.Y+tagRect.H/2)
+	tt.RightClickAt(ui.Point{X: tagRect.X+4, Y: tagRect.Y+tagRect.H/2})
 	if err := tt.ChooseMenuItem(app.tr.Tf("refs.tag_track_remote", "origin")); err != nil {
 		t.Fatalf("choose Track Remote Tag (origin): %v", err)
 	}

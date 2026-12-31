@@ -12,6 +12,7 @@ import (
 
 func TestPreviewOpenExternalRejectsUnsafePathsAndUsesEditLauncher(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	root := t.TempDir()
 	outside := t.TempDir()
 
@@ -33,7 +34,7 @@ func TestPreviewOpenExternalRejectsUnsafePathsAndUsesEditLauncher(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	a, _, q := newTestApp(t, i18n.LocaleEn)
+	a, q := newTestModel(t, i18n.LocaleEn)
 	type launchCall struct {
 		absolute  string
 		directory bool
@@ -48,13 +49,15 @@ func TestPreviewOpenExternalRejectsUnsafePathsAndUsesEditLauncher(t *testing.T) 
 		return nil
 	}
 
-	p := &ProjectUIState{Path: root}
+	p := newTestProject("", "preview", root)
 	clickExternal := func(selected string) {
 		t.Helper()
 		p.StatusErr = ""
 		tt := ui.NewTester(func() {
 			a.renderPreviewHeader(p, "", "", selected, PreviewDiff, false)
 		}, 1280, 120)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		if err := tt.Click(a.tr.T("preview.open_external")); err != nil {
 			t.Fatalf("click open external for %q: %v", selected, err)
 		}

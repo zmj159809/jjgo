@@ -12,37 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 )
 
 const captureUpdateUIEnv = "JJGO_CAPTURE_UPDATE_UI"
-
-func newUpdateTestApp(t *testing.T, locale string, optsMut func(*Options)) (*App, *ui.Tester, *uiQueue) {
-	t.Helper()
-	q := &uiQueue{notify: make(chan struct{}, 1)}
-	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	cfg := config.DefaultConfig()
-	cfg.Locale = locale
-	opts := Options{
-		ConfigPath: cfgPath,
-		Config:     cfg,
-		Translator: i18n.NewTranslator(locale),
-		PostUI:     q.post,
-	}
-	if optsMut != nil {
-		optsMut(&opts)
-	}
-	app := NewApp(opts)
-	tt := ui.NewTester(app.View, 1280, 820)
-	t.Cleanup(func() {
-		app.Close()
-		app.WaitIdle()
-		q.drain(tt)
-	})
-	return app, tt, q
-}
 
 func TestUpdateCardStatesProbeValidationAndCallbacks(t *testing.T) {
 	t.Parallel()
@@ -52,7 +26,7 @@ func TestUpdateCardStatesProbeValidationAndCallbacks(t *testing.T) {
 	var syncedAutoCheck, syncedAutoDownload bool
 	var prefsSyncCalls atomic.Int32
 
-	app, tt, q := newUpdateTestApp(t, i18n.LocaleZhHans, func(o *Options) {
+	app, tt, q := newTestAppWithOptions(t, i18n.LocaleZhHans, func(o *Options) {
 		o.OnCheckForUpdates = func() {
 			checkCalls.Add(1)
 		}
@@ -161,7 +135,7 @@ func TestUpdateCardStatesProbeValidationAndCallbacks(t *testing.T) {
 	}
 
 	// 验证命令面板包含检查更新项。
-	app.settingsDlg.Open = false
+	app.closeSettingsDialog()
 	app.openCommandPalette()
 	tt.Frame()
 	if !tt.HasText("Check for Updates…") {
@@ -172,7 +146,7 @@ func TestUpdateCardStatesProbeValidationAndCallbacks(t *testing.T) {
 func TestUpdateCardDevBuildAndMenuEntry(t *testing.T) {
 	t.Parallel()
 	var checked atomic.Int32
-	app, tt, _ := newUpdateTestApp(t, i18n.LocaleZhHans, func(o *Options) {
+	app, tt, _ := newTestAppWithOptions(t, i18n.LocaleZhHans, func(o *Options) {
 		o.OnCheckForUpdates = func() { checked.Add(1) }
 	})
 	app.SetUpdateStatus(UpdateStatus{
@@ -220,7 +194,7 @@ func TestCaptureUpdateUIPreviews(t *testing.T) {
 
 	capturePair := func(name string, status UpdateStatus, mirrorErr string, customMirror string) {
 		t.Helper()
-		app, tt, _ := newUpdateTestApp(t, i18n.LocaleZhHans, func(o *Options) {
+		app, tt, _ := newTestAppWithOptions(t, i18n.LocaleZhHans, func(o *Options) {
 			o.OnCheckForUpdates = func() {}
 			o.OnProbeUpdateMirrors = func(ctx context.Context) (string, []UpdateMirrorProbe) {
 				return status.ActiveMirror, status.ProbeResults
@@ -274,7 +248,7 @@ func TestCaptureUpdateUIPreviews(t *testing.T) {
 	}, "镜像地址必须使用 HTTPS 协议（例如 https://ghfast.top/）。", "http://bad.example.com/")
 
 	// 导出左上角应用菜单入口（含新版本提示）。
-	appMenu, ttMenu, _ := newUpdateTestApp(t, i18n.LocaleZhHans, func(o *Options) {
+	appMenu, ttMenu, _ := newTestAppWithOptions(t, i18n.LocaleZhHans, func(o *Options) {
 		o.OnCheckForUpdates = func() {}
 	})
 	appMenu.SetUpdateStatus(UpdateStatus{Enabled: true, AvailableVersion: "0.5.2"})

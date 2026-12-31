@@ -15,7 +15,7 @@ import (
 
 func TestDuplicateDialogDefaultsAndPreview(t *testing.T) {
 	t.Parallel()
-	a, _, _ := newTestApp(t, i18n.LocaleZhHans)
+	a, _ := newTestModel(t, i18n.LocaleZhHans)
 	a.theme = theme.Resolve(theme.ThemeJetBrainsDark, true)
 	rev := jj.Revision{
 		ChangeID:    "kpxmzqvr",
@@ -45,14 +45,16 @@ func TestDuplicateDialogDefaultsAndPreview(t *testing.T) {
 		t.Fatalf("default DestRev = %q, want %q", a.duplicateDlg.DestRev, "@-")
 	}
 
+	ui.TakeTurn(t)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(&a.theme.UI)
-		// TODO(mygo 1.0): .Background(a.theme.UI.Background) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(a.theme.UI.Background)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 			a.renderDuplicateDialog()
 		})
 	}, 720, 520)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 
 	if outDir := os.Getenv("JJGO_RENDER_DUPLICATE_DIR"); outDir != "" {
 		saveTesterPNG(t, tt, filepath.Join(outDir, "duplicate_dialog_default.png"))
@@ -67,8 +69,8 @@ func TestDuplicateDialogDefaultsAndPreview(t *testing.T) {
 	}
 
 	// 留空目标修订后，命令预览应回退为无 -o/-A/-B 形式并可正常渲染。
-	a.duplicateDlg.DestRev = ""
-	tt.Image()
+	a.duplicateDlg.destRevSig.Set("")
+	tt.Frame()
 	if outDir := os.Getenv("JJGO_RENDER_DUPLICATE_DIR"); outDir != "" {
 		saveTesterPNG(t, tt, filepath.Join(outDir, "duplicate_dialog_empty.png"))
 	}

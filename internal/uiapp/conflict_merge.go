@@ -74,6 +74,7 @@ type conflictMergeState struct {
 	modelGen           uint64
 	modelGenSig        *ui.Signal[uint64]
 	scrollTick         *ui.Signal[uint64]
+	hoverTick          *ui.Signal[uint64]
 	leftEd             editor.State
 	resultEd           editor.State
 	rightEd            editor.State
@@ -109,6 +110,7 @@ type conflictMergeState struct {
 func (ms *conflictMergeState) ensureSignals() {
 	ensureSignal(&ms.modelGenSig, ms.modelGen)
 	ensureSignal(&ms.scrollTick, 0)
+	ensureSignal(&ms.hoverTick, 0)
 }
 
 func (ms *conflictMergeState) bumpModelGen() {
@@ -122,6 +124,12 @@ func (ms *conflictMergeState) bumpModelGen() {
 func (ms *conflictMergeState) bumpScrollTick() {
 	if ms.scrollTick != nil {
 		ms.scrollTick.Set(ms.scrollTick.Peek() + 1)
+	}
+}
+
+func (ms *conflictMergeState) bumpHoverTick() {
+	if ms.hoverTick != nil {
+		ms.hoverTick.Set(ms.hoverTick.Peek() + 1)
 	}
 }
 
@@ -188,8 +196,8 @@ func computeConflictGutterMetrics(ms *conflictMergeState, isRight bool) conflict
 
 func (a *App) buildConflictMergePalette() conflictMergePalette {
 	c := ui.Current()
-	t := c.Theme()
-	th := a.currentTheme()
+	t := ui.Untrack(c.Theme)
+	th := ui.Untrack(a.currentTheme)
 	bg := t.Surface
 	if th.Editor != nil && th.Editor.Background.A > 0 {
 		bg = th.Editor.Background
@@ -909,6 +917,55 @@ func (a *App) syncConflictFolds(ms *conflictMergeState) {
 	ms.rightEd.SetBlocks(rightBlocks)
 }
 
+func conflictGutterLayoutSig(ms *conflictMergeState) uint64 {
+	h := uint64(14695981039346656037)
+	mix := func(v uint64) {
+		h ^= v
+		h *= 1099511628211
+	}
+	mixF := func(v float64) { mix(math.Float64bits(v)) }
+	return ui.Untrack(func() uint64 {
+		mixF(ms.leftEd.ViewportHeight())
+		mixF(ms.resultEd.ViewportHeight())
+		mixF(ms.rightEd.ViewportHeight())
+		if ms.leftEd.Buffer != nil {
+			mixF(ms.leftEd.LineTop(ms.leftEd.Buffer.LineCount()))
+		}
+		if ms.resultEd.Buffer != nil {
+			mixF(ms.resultEd.LineTop(ms.resultEd.Buffer.LineCount()))
+		}
+		if ms.rightEd.Buffer != nil {
+			mixF(ms.rightEd.LineTop(ms.rightEd.Buffer.LineCount()))
+		}
+		for _, r := range ms.leftRanges {
+			mixF(ms.leftEd.LineTop(r.start))
+			mixF(ms.leftEd.LineTop(r.end))
+		}
+		for _, r := range ms.resultRanges {
+			mixF(ms.resultEd.LineTop(r.start))
+			mixF(ms.resultEd.LineTop(r.end))
+		}
+		for _, r := range ms.rightRanges {
+			mixF(ms.rightEd.LineTop(r.start))
+			mixF(ms.rightEd.LineTop(r.end))
+		}
+		for _, g := range ms.gaps {
+			if g.expanded {
+				mix(1)
+			} else {
+				mix(0)
+			}
+			mixF(ms.leftEd.LineTop(g.left.start))
+			mixF(ms.leftEd.LineTop(g.left.end))
+			mixF(ms.resultEd.LineTop(g.result.start))
+			mixF(ms.resultEd.LineTop(g.result.end))
+			mixF(ms.rightEd.LineTop(g.right.start))
+			mixF(ms.rightEd.LineTop(g.right.end))
+		}
+		return h
+	})
+}
+
 func (ms *conflictMergeState) docHeights() (leftH, resH, rightH, viewH float64) {
 	if ms.leftEd.Buffer != nil {
 		leftH = ms.leftEd.LineTop(ms.leftEd.Buffer.LineCount())
@@ -962,9 +1019,9 @@ func (ms *conflictMergeState) scrollFromResult(targetRes float64) {
 	ms.resultEd.SetScrollY(clampedRes)
 	ms.leftEd.SetScrollY(targetLeft)
 	ms.rightEd.SetScrollY(targetRight)
-	ms.lastLeftScrollY = ms.leftEd.ScrollY()
-	ms.lastResultScrollY = ms.resultEd.ScrollY()
-	ms.lastRightScrollY = ms.rightEd.ScrollY()
+	ms.lastLeftScrollY = ui.Untrack(ms.leftEd.ScrollY)
+	ms.lastResultScrollY = ui.Untrack(ms.resultEd.ScrollY)
+	ms.lastRightScrollY = ui.Untrack(ms.rightEd.ScrollY)
 	ms.bumpScrollTick()
 }
 
@@ -987,9 +1044,9 @@ func (ms *conflictMergeState) scrollFromRight(targetRight float64) {
 }
 
 func (ms *conflictMergeState) syncScrolls() {
-	curLeft := ms.leftEd.ScrollY()
-	curRes := ms.resultEd.ScrollY()
-	curRight := ms.rightEd.ScrollY()
+	curLeft := ui.Untrack(ms.leftEd.ScrollY)
+	curRes := ui.Untrack(ms.resultEd.ScrollY)
+	curRight := ui.Untrack(ms.rightEd.ScrollY)
 	leftMoved := math.Abs(curLeft-ms.lastLeftScrollY) > 0.25
 	resMoved := math.Abs(curRes-ms.lastResultScrollY) > 0.25
 	rightMoved := math.Abs(curRight-ms.lastRightScrollY) > 0.25
@@ -1024,7 +1081,7 @@ func conflictBlockAtY(ed *editor.State, ranges []conflictLineRange, y float32) i
 	if ed == nil || ed.Buffer == nil {
 		return -1
 	}
-	scrollY := ed.ScrollY()
+	scrollY := ui.Untrack(ed.ScrollY)
 	// 优先命中非空冲突块，再命中空侧（删除/纯新增）2px 锚点。
 	for _, allowEmpty := range []bool{false, true} {
 		for i, rng := range ranges {
@@ -1053,8 +1110,8 @@ func conflictBlockAtGutter(ms *conflictMergeState, gm conflictGutterMetrics, isR
 		sideEd = &ms.rightEd
 		sideRanges = ms.rightRanges
 	}
-	sideScroll := sideEd.ScrollY()
-	resScroll := ms.resultEd.ScrollY()
+	sideScroll := ui.Untrack(sideEd.ScrollY)
+	resScroll := ui.Untrack(ms.resultEd.ScrollY)
 	for i := range ms.resultRanges {
 		sr := sideRanges[i]
 		rr := ms.resultRanges[i]
@@ -1106,7 +1163,7 @@ func paintActiveConflictBlockFrame(pt *ui.Painter, r ui.Rect, ed *editor.State, 
 	if ed == nil || ed.Buffer == nil {
 		return
 	}
-	scrollY := ed.ScrollY()
+	scrollY := ui.Untrack(ed.ScrollY)
 	y0 := float32(ed.LineTop(rng.start) - scrollY)
 	y1 := float32(ed.LineTop(rng.end) - scrollY)
 	if rng.end == rng.start {
@@ -1167,7 +1224,7 @@ func (a *App) renderConflictRibbonGutter(
 		style.Overflow(style.Clip),
 		style.Background(pal.gutterBg),
 		style.Dynamic(func() style.Attr {
-			_ = ms.scrollTick.Get()
+			_ = ms.hoverTick.Get()
 			if ms.hoveredGutter == gutterTag && ms.hoveredBlock >= 0 {
 				return style.Cursor(style.CursorPointer)
 			}
@@ -1178,14 +1235,15 @@ func (a *App) renderConflictRibbonGutter(
 		if !in && ms.hoveredGutter == gutterTag {
 			ms.hoveredBlock = -1
 			ms.hoveredGutter = 0
-			ms.bumpScrollTick()
+			ms.bumpHoverTick()
 		}
 	})
 	attachConflictGutterInput(gutter, s, ms, gm, gutterTag, isRight)
 
 	// 2. 绘制左右分割线、行号底色带、激活块外框与三次贝塞尔飘带。
+	ui.Watch(ms.scrollTick.Get, func(_, _ uint64) { gutter.Repaint() })
+	ui.Watch(ms.hoverTick.Get, func(_, _ uint64) { gutter.Repaint() })
 	gutter.Draw(func(pt *ui.Painter, r ui.Rect) {
-		_ = ms.scrollTick.Get()
 		drawConflictRibbonGutter(pt, r, d, ms, &pal, gm, s.block, gutterTag, isRight)
 	})
 
@@ -1220,7 +1278,7 @@ func attachConflictGutterInput(gutter ui.Element, s *conflictUIState, ms *confli
 		ms.hoveredGutter = gutterTag
 		ms.hoveredBlock = conflictBlockAtGutter(ms, gm, isRight, x, y)
 		if prevTag != ms.hoveredGutter || prevBlk != ms.hoveredBlock {
-			ms.bumpScrollTick()
+			ms.bumpHoverTick()
 		}
 	})
 	gutter.OnPointer(func(ev ui.PointerEvent) {
@@ -1248,14 +1306,14 @@ func drawConflictRibbonGutter(
 	pt.Line(r.X+0.5, r.Y, r.X+0.5, r.Y+r.H, 1, pal.border)
 	pt.Line(r.X+r.W-0.5, r.Y, r.X+r.W-0.5, r.Y+r.H, 1, pal.border)
 
-	resScroll := ms.resultEd.ScrollY()
+	resScroll := ui.Untrack(ms.resultEd.ScrollY)
 	sideEd := &ms.leftEd
 	sideRanges := ms.leftRanges
 	if isRight {
 		sideEd = &ms.rightEd
 		sideRanges = ms.rightRanges
 	}
-	sideScroll := sideEd.ScrollY()
+	sideScroll := ui.Untrack(sideEd.ScrollY)
 	x0 := r.X + gm.ribbonX0
 	x1 := r.X + gm.ribbonX1
 	dx := (x1 - x0) * 0.55
@@ -1382,7 +1440,7 @@ func (a *App) renderConflictGutterLineNums(ms *conflictMergeState, tag string, e
 
 	numFontSize := max(float32(10.5), a.theme.MonoFont.Size-1)
 	lineCount := ed.Buffer.LineCount()
-	scrollY := ed.ScrollY()
+	scrollY := ui.Untrack(ed.ScrollY)
 	first, last := splitVisibleLineRange(ed, lineCount, scrollY, float64(vh))
 	for i := first; i <= last; i++ {
 		if conflictLineInCollapsedGap(ms.gaps, tag, i) {
@@ -1441,7 +1499,7 @@ func (a *App) renderConflictGutterControls(
 	isRight bool,
 ) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	s := &p.ConflictUI
 	sideEd := &ms.leftEd
 	sideRanges := ms.leftRanges
@@ -1463,8 +1521,8 @@ func (a *App) renderConflictGutterControls(
 		btnIcon = icons.ChevronsLeft()
 		accentCol = pal.rightMark
 	}
-	sideScroll := sideEd.ScrollY()
-	resScroll := ms.resultEd.ScrollY()
+	sideScroll := ui.Untrack(sideEd.ScrollY)
+	resScroll := ui.Untrack(ms.resultEd.ScrollY)
 	locked := s.busy || p.writing || p.guardOps > 0
 
 	for i := range d.blocks {

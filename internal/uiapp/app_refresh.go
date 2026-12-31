@@ -449,6 +449,7 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 	p.OpsPagination.FailedKind = query.OpsLoadNone
 	p.OpsPagination.FailedIntent = query.OpsLoadIntentNone
 	p.OpsPagination.LoadErr = ""
+	p.bumpData()
 
 	a.goBG(func() {
 		ops, err := client.OpLog(ctx, opID, limit+1)
@@ -462,6 +463,7 @@ func (a *App) loadMoreOperations(p *ProjectUIState, intent query.OpsLoadIntent) 
 				p.OpsPagination.LoadErr = err.Error()
 				p.OpsPagination.FailedKind = query.OpsLoadMore
 				p.OpsPagination.FailedIntent = intent
+				p.bumpData()
 				return
 			}
 			hasMore := len(ops) > limit

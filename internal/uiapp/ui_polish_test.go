@@ -49,13 +49,15 @@ func TestProjectTabsTruncateWithoutOverlapAtMinWidth(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			app, _, _ := newTestApp(t, i18n.LocaleEn)
+			app, _ := newTestModel(t, i18n.LocaleEn)
 			for i, name := range tc.names {
 				attachTestProject(app, fmt.Sprintf("p%d", i+1), name, t.TempDir(), []jj.Revision{
 					{CommitID: "wc111", ChangeID: "kk111", CurrentWorkingCopy: true},
 				})
 			}
 			tt := ui.NewTester(app.View, 960, 640)
+			defer tt.Close()
+			defer assertCleanReactivity(t, tt)
 			tt.Frame()
 
 			addRect, ok := tt.Find(app.tr.T("toolbar.tab_add"))
@@ -86,10 +88,12 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 
 	t.Run("standalone_doctor_clickable", func(t *testing.T) {
 		t.Parallel()
-		app, _, _ := newTestApp(t, i18n.LocaleEn)
+		app, _ := newTestModel(t, i18n.LocaleEn)
 		newDiffPopoutTestProject(t, app)
 		app.pushToast(uikit.ToastInfo, "Background status notification message")
 		tt := ui.NewTester(app.View, 1280, 820)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		if err := tt.Click(app.tr.T("doctor.title")); err != nil {
 			t.Fatalf("toast blocked standalone Doctor button: %v", err)
@@ -107,9 +111,10 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 			{"960x640_1.25x", 960, 640, 1.25},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				app, _, _ := newTestApp(t, i18n.LocaleEn)
+				app, _ := newTestModel(t, i18n.LocaleEn)
 				app.inShell = true
 				app.cfg.UIZoom = tc.zoom
+				app.syncThemeConfig()
 				newDiffPopoutTestProject(t, app)
 				app.pushToast(uikit.ToastInfo, "Background status notification message")
 				shell := newWindowShell(WindowShellOptions{
@@ -126,7 +131,9 @@ func TestToastsClearToolbarInStandaloneAndShellCompact(t *testing.T) {
 					ToastInset:      app.ViewToastInset,
 				})
 				shell.host = &stubWindowShellHost{title: "jjgo"}
-				tt := ui.NewTester(shell.View, tc.w, tc.h)
+				tt := ui.NewTester(shell.View, float32(tc.w), float32(tc.h))
+				defer tt.Close()
+				defer assertCleanReactivity(t, tt)
 				tt.Frame()
 				if err := tt.Click(app.tr.T("toolbar.view.files")); err != nil {
 					t.Fatalf("toast blocked Files tab: %v", err)
@@ -150,11 +157,14 @@ func TestToolbarWarningFitsAt860AndZoom110(t *testing.T) {
 		{"960x640_1.10x", 960, 640, 1.10},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			app, _, _ := newTestApp(t, i18n.LocaleEn)
+			app, _ := newTestModel(t, i18n.LocaleEn)
 			app.cfg.UIZoom = tc.zoom
+			app.syncThemeConfig()
 			p := newDiffPopoutTestProject(t, app)
 			p.DoctorUI.Identity = &jj.IdentityReport{}
-			tt := ui.NewTester(app.View, tc.w, tc.h)
+			tt := ui.NewTester(app.View, float32(tc.w), float32(tc.h))
+			defer tt.Close()
+			defer assertCleanReactivity(t, tt)
 			tt.Frame()
 
 			logRect, okLog := tt.Find(app.tr.T("toolbar.view.log"))
@@ -178,10 +188,13 @@ func TestGlassGroupAndStyleCapsuleStates(t *testing.T) {
 	t.Run("glass_group_reduce_transparency_opaque_capsules", func(t *testing.T) {
 		t.Parallel()
 		for _, id := range []string{theme.ThemeLiquidGlassLight, theme.ThemeLiquidGlassDark} {
-			app, _, _ := newTestApp(t, i18n.LocaleEn)
+			app, _ := newTestModel(t, i18n.LocaleEn)
 			app.cfg.ThemeID = id
+			app.syncThemeConfig()
 			newDiffPopoutTestProject(t, app)
 			tt := ui.NewTester(app.View, 1280, 820)
+			defer tt.Close()
+			defer assertCleanReactivity(t, tt)
 			tt.SetVibrancy(true)
 			tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 			tt.Frame()
@@ -210,23 +223,26 @@ func TestGlassGroupAndStyleCapsuleStates(t *testing.T) {
 				targets = append(targets, tr.T("toolbar.commands"), tr.T("doctor.title"))
 			}
 			for _, label := range targets {
-				app, _, _ := newTestApp(t, i18n.LocaleEn)
+				app, _ := newTestModel(t, i18n.LocaleEn)
 				app.cfg.ThemeID = id
+				app.syncThemeConfig()
 				newDiffPopoutTestProject(t, app)
 				tt := ui.NewTester(app.View, 1280, 820)
+				defer tt.Close()
+				defer assertCleanReactivity(t, tt)
 				tt.Frame()
 				rect, ok := tt.Find(label)
 				if !ok {
 					t.Fatalf("%s: missing button %q", id, label)
 				}
 				cx, cy := rect.X+rect.W/2, rect.Y+rect.H/2
-				tt.Move(0, 0)
+				tt.MoveTo(ui.Point{X: 0, Y: 0})
 				idle := tt.Image()
-				tt.Move(cx, cy)
+				tt.MoveTo(ui.Point{X: cx, Y: cy})
 				hover := tt.Image()
-				tt.Press(cx, cy)
+				tt.Press(ui.Point{X: cx, Y: cy}, 0)
 				press := tt.Image()
-				tt.Release(cx, cy)
+				tt.Release(ui.Point{X: cx, Y: cy})
 				if rectDiffPixels(idle, hover, rect) == 0 || rectDiffPixels(hover, press, rect) == 0 {
 					t.Fatalf("%s button %q lost hover/pressed feedback (hoverDiff=%d pressDiff=%d)",
 						id, label, rectDiffPixels(idle, hover, rect), rectDiffPixels(hover, press, rect))
@@ -241,19 +257,21 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 
 	t.Run("handles_clear_titlebar_x_and_scrollbar", func(t *testing.T) {
 		t.Parallel()
-		app, _, _ := newTestApp(t, i18n.LocaleEn)
+		app, _ := newTestModel(t, i18n.LocaleEn)
 		newDiffPopoutTestProject(t, app)
 		app.openDiffPopout()
 		tt := ui.NewTester(app.View, 1200, 800)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 
 		// Titlebar top padding + X top edge (y+7) must not drag panel vertically.
 		origY := app.diffPopout.y
 		tx := app.diffPopout.x + app.diffPopout.w - 20
 		ty := origY + 7
-		tt.Press(tx, ty)
-		tt.Move(tx, ty+30)
-		tt.Release(tx, ty+30)
+		tt.Press(ui.Point{X: tx, Y: ty}, 0)
+		tt.MoveTo(ui.Point{X: tx, Y: ty+30})
+		tt.Release(ui.Point{X: tx, Y: ty+30})
 		if !approxEq(app.diffPopout.y, origY) {
 			t.Fatalf("top resize handle stole titlebar X drag: y %.1f -> %.1f", origY, app.diffPopout.y)
 		}
@@ -262,9 +280,9 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 		origW := app.diffPopout.w
 		sx := app.diffPopout.x + app.diffPopout.w - 5
 		sy := app.diffPopout.y + 200
-		tt.Press(sx, sy)
-		tt.Move(sx+30, sy)
-		tt.Release(sx+30, sy)
+		tt.Press(ui.Point{X: sx, Y: sy}, 0)
+		tt.MoveTo(ui.Point{X: sx+30, Y: sy})
+		tt.Release(ui.Point{X: sx+30, Y: sy})
 		if !approxEq(app.diffPopout.w, origW) {
 			t.Fatalf("right resize handle stole scrollbar drag: w %.1f -> %.1f", origW, app.diffPopout.w)
 		}
@@ -275,7 +293,7 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 		if runtime.GOOS != "windows" {
 			t.Skip("Windows caption buttons only")
 		}
-		app, _, _ := newTestApp(t, i18n.LocaleEn)
+		app, _ := newTestModel(t, i18n.LocaleEn)
 		app.inShell = true
 		newDiffPopoutTestProject(t, app)
 		app.openDiffPopout()
@@ -294,6 +312,8 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 		})
 		shell.host = &stubWindowShellHost{title: "jjgo"}
 		tt := ui.NewTester(shell.View, 1280, 820)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		app.diffPopout.x = 358
 		app.diffPopout.y = 0
@@ -309,25 +329,27 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 
 	t.Run("bounds_preserved_and_closed_on_non_diff_views", func(t *testing.T) {
 		t.Parallel()
-		app, _, _ := newTestApp(t, i18n.LocaleEn)
+		app, _ := newTestModel(t, i18n.LocaleEn)
 		p := newDiffPopoutTestProject(t, app)
 		app.openDiffPopout()
 		tt := ui.NewTester(app.View, 1200, 800)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		wantX, wantY, wantW, wantH := app.diffPopout.x, app.diffPopout.y, app.diffPopout.w, app.diffPopout.h
 
-		tt.SetSize(0, 0)
+		tt.Resize(0, 0)
 		tt.Frame()
-		tt.SetSize(1200, 800)
+		tt.Resize(1200, 800)
 		tt.Frame()
 		if app.diffPopout.x != wantX || app.diffPopout.y != wantY || app.diffPopout.w != wantW || app.diffPopout.h != wantH {
 			t.Fatalf("minimize clobbered bounds: got (%.1f,%.1f,%.1f,%.1f) want (%.1f,%.1f,%.1f,%.1f)",
 				app.diffPopout.x, app.diffPopout.y, app.diffPopout.w, app.diffPopout.h, wantX, wantY, wantW, wantH)
 		}
 
-		tt.SetSize(300, 200)
+		tt.Resize(300, 200)
 		tt.Frame()
-		tt.SetSize(1200, 800)
+		tt.Resize(1200, 800)
 		tt.Frame()
 		if app.diffPopout.w != wantW || app.diffPopout.h != wantH {
 			t.Fatalf("small resize clobbered bounds: got (%.1f,%.1f) want (%.1f,%.1f)", app.diffPopout.w, app.diffPopout.h, wantW, wantH)
@@ -355,6 +377,7 @@ func TestDiffPopoutHandlesHeaderProtectionAndLifecycle(t *testing.T) {
 
 func TestReduceTransparencySyncsNativeBackdrop(t *testing.T) {
 	t.Parallel()
+	ui.TakeTurn(t)
 	var synced []theme.WindowBackdrop
 	cfg := config.DefaultConfig()
 	cfg.ThemeID = theme.ThemeLiquidGlassDark
@@ -369,6 +392,8 @@ func TestReduceTransparencySyncsNativeBackdrop(t *testing.T) {
 	})
 	t.Cleanup(app.Close)
 	tt := ui.NewTester(app.View, 1000, 700)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.SetVibrancy(true)
 	tt.SetPreferences(ui.Preferences{ReduceTransparency: true})
 	if len(synced) == 0 || synced[len(synced)-1] != theme.BackdropNone {
@@ -382,10 +407,13 @@ func TestReduceTransparencySyncsNativeBackdrop(t *testing.T) {
 
 func TestScrollEdgeDoesNotWashOutStaticCardBorder(t *testing.T) {
 	t.Parallel()
-	app, _, _ := newTestApp(t, i18n.LocaleEn)
+	app, _ := newTestModel(t, i18n.LocaleEn)
 	app.cfg.ThemeID = theme.ThemeLiquidGlassLight
+	app.syncThemeConfig()
 	newDiffPopoutTestProject(t, app)
 	tt := ui.NewTester(app.View, 1280, 820)
+	defer tt.Close()
+	defer assertCleanReactivity(t, tt)
 	tt.SetVibrancy(false)
 	tt.Frame()
 
@@ -413,10 +441,13 @@ func TestSettingsDefaultFontAndReadOnlySaveRollback(t *testing.T) {
 
 	t.Run("default_stack_preserves_glass_font", func(t *testing.T) {
 		t.Parallel()
-		app, _, _ := newTestApp(t, i18n.LocaleEn)
+		app, _ := newTestModel(t, i18n.LocaleEn)
 		app.cfg.ThemeID = theme.ThemeLiquidGlassLight
+		app.syncThemeConfig()
 		app.openSettingsDialog(SettingsTabFonts)
 		tt := ui.NewTester(app.View, 1200, 800)
+		defer tt.Close()
+		defer assertCleanReactivity(t, tt)
 		tt.Frame()
 		if err := tt.Click("Default Stack"); err != nil {
 			t.Fatalf("click Default Stack: %v", err)
@@ -429,6 +460,7 @@ func TestSettingsDefaultFontAndReadOnlySaveRollback(t *testing.T) {
 
 	t.Run("readonly_and_save_error_do_not_mutate_or_close", func(t *testing.T) {
 		t.Parallel()
+		ui.TakeTurn(t)
 		roCfg := config.DefaultConfig()
 		roCfg.Locale = i18n.LocaleEn
 		roApp := NewApp(Options{

@@ -15,6 +15,13 @@ import (
 )
 
 func (a *App) renderConflictView(p *ProjectUIState) {
+	// The merge editors and gutter palettes share a theme snapshot.
+	ui.DynamicOn(ui.Current().Theme, func(_ *ui.Theme) {
+		a.renderConflictContent(p)
+	})
+}
+
+func (a *App) renderConflictContent(p *ProjectUIState) {
 	c := ui.Current()
 	if p == nil {
 		return
@@ -40,13 +47,7 @@ func (a *App) renderConflictView(p *ProjectUIState) {
 
 		// 3. 按侧栏状态渲染冲突文件侧栏与整文件三栏合并主卡片。
 		ui.Show(showSidebar, func() {
-			if p.ConflictSplitRatio < 5 || p.ConflictSplitRatio > 95 {
-				p.ConflictSplitRatio = 20
-				if p.SplitSignals.Conflict != nil {
-					p.SplitSignals.Conflict.Set(20)
-				}
-			}
-			ui.SplitPercent(p.SplitSignals.Conflict, func() {
+			ui.SplitPercent(ensureSignal(&p.SplitSignals.Conflict, 20), func() {
 				a.renderConflictSidebar(p)
 			}, func() {
 				a.renderConflictMainCard(p)
@@ -161,6 +162,20 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 			)
 		}),
 	).Children(func() {
+		ui.Watch(s.revSig.Get, func(_, _ uint64) {
+			d := s.doc
+			if d == nil || !s.loaded || s.selected < 0 || s.selected >= len(s.files) {
+				return
+			}
+			if s.block < 0 || s.block >= len(d.blocks) {
+				s.block = 0
+			}
+			ms := &d.mergeState
+			ms.ensureInit(d, s.block)
+			ms.ensureSignals()
+			ms.syncExternalBlockEdits(d, s.block)
+			ms.syncFromResultEditor(d, s.block)
+		})
 		ui.DynamicOn(s.revSig.Get, func(_ uint64) {
 			if s.busy && (!s.fileLoading || s.doc == nil) {
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -196,13 +211,6 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 			d := s.doc
 			dirty := d.dirty()
 			loading := s.fileLoading
-			if d != nil {
-				if s.block < 0 || s.block >= len(d.blocks) {
-					s.block = 0
-				}
-				d.mergeState.ensureSignals()
-				d.mergeState.ensureInit(d, s.block)
-			}
 
 			a.renderConflictFileToolbar(p, i, f, d, dirty, loading, button)
 			if d == nil {
@@ -221,9 +229,6 @@ func (a *App) renderConflictMainCard(p *ProjectUIState) {
 			}
 
 			ms := &d.mergeState
-			ms.syncExternalBlockEdits(d, s.block)
-			ms.syncFromResultEditor(d, s.block)
-
 			if d.isMultiSided() && len(d.blocks) > 0 {
 				a.renderConflictMultiSideSelectors(p, d, ms, loading)
 			}
@@ -259,7 +264,7 @@ func conflictShortSideLabel(tr *i18n.Translator, labels []string, idx int) strin
 
 func (a *App) renderConflictDocBadges(f jj.ConflictEntry, d *conflictDocument) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	switch {
 	case !f.Manual || f.Kind == jj.ConflictUnsupported:
 		renderConflictTagPill("conflict-doc-unsup", a.tr.T("conflict.badgeUnsupported"), t.Danger, t.Danger.Alpha(0.14), t.Danger.Alpha(0.4))
@@ -470,8 +475,8 @@ func (a *App) renderConflictMultiSideSelectors(
 	loading bool,
 ) {
 	c := ui.Current()
-	t := c.Theme()
-	th := a.currentTheme()
+	t := ui.Untrack(c.Theme)
+	th := ui.Untrack(a.currentTheme)
 	s := &p.ConflictUI
 	b := &d.blocks[s.block]
 	sideCount := len(b.addedSides)
@@ -571,7 +576,7 @@ func (a *App) renderConflictFileToolbar(
 	button func(key string, off bool, fn func()),
 ) {
 	c := ui.Current()
-	t := c.Theme()
+	t := ui.Untrack(c.Theme)
 	s := &p.ConflictUI
 	showModDelCard := d != nil && d.isModifyDelete() && !d.modifyDeleteShowMerge
 	ui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
@@ -747,7 +752,7 @@ func (a *App) renderConflictBlockToolbar(
 			s.bump()
 		})
 		if d.isMultiSided() {
-			multiCol := a.conflictMultiSidedColor(c.Theme())
+			multiCol := a.conflictMultiSidedColor(ui.Untrack(c.Theme))
 			button("acceptCurrentLeft", loading, func() {
 				ms.recordUndo(d, n)
 				b.acceptSide(b.leftSideIdx)
@@ -825,8 +830,8 @@ func (a *App) renderConflictMergeEditors(
 ) {
 	ms.ensureSignals()
 	c := ui.Current()
-	t := c.Theme()
-	th := a.currentTheme()
+	t := ui.Untrack(c.Theme)
+	th := ui.Untrack(a.currentTheme)
 	s := &p.ConflictUI
 	pal := a.buildConflictMergePalette()
 	ms.leftEd.Theme = th.Editor
@@ -837,8 +842,24 @@ func (a *App) renderConflictMergeEditors(
 	ms.rightEd.Font = th.MonoFont
 	ms.syncHighlights(d, pal, t.Dark, s.block)
 	a.syncConflictFolds(ms)
-	ms.applyPendingScroll()
-	ms.syncScrolls()
+	lastLayoutSig := conflictGutterLayoutSig(ms)
+	ui.AfterFrame(func() {
+		if cur := conflictGutterLayoutSig(ms); cur != lastLayoutSig {
+			lastLayoutSig = cur
+			ms.bumpScrollTick()
+		}
+	})
+	ui.Watch(ms.modelGenSig.Get, func(_, _ uint64) {
+		ms.applyPendingScroll()
+		ms.syncScrolls()
+	})
+	ui.Watch(ms.resultEd.Version, func(_, _ uint64) {
+		prev := ms.lastResultVersion
+		ms.syncFromResultEditor(d, s.block)
+		if ms.lastResultVersion != prev {
+			s.bump()
+		}
+	})
 
 	a.attachConflictEditorInput(p, ms)
 

@@ -74,6 +74,9 @@ func (s *conflictUIState) bump() {
 	if s == nil {
 		return
 	}
+	if s.sidebarSyncPending && s.selectedPathSig != nil {
+		s.selectedPathSig.Set(s.selectedConflictPath())
+	}
 	bumpSignal(&s.revSig)
 }
 

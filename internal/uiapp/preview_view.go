@@ -395,7 +395,11 @@ func (a *App) renderPreviewHeaderEx(p *ProjectUIState, beforeRev, afterRev, sele
 
 		// 3. Diff 模式下渲染增删统计、块导航、归属开关、折叠开关与部分暂存入口。
 		if mode == PreviewDiff && p.DiffResult != nil && selectedFile != "" && !p.DiffResult.Truncated && !p.DiffResult.Binary && p.DiffResult.Patch != "" {
-			a.renderPreviewDiffMetaControls(p, afterRev, selectedFile, isRange, readOnly)
+			ensureSignal(&p.DataRevSig, 0)
+			ui.Dynamic(func() {
+				_ = p.DataRevSig.Get()
+				a.renderPreviewDiffMetaControls(p, afterRev, selectedFile, isRange, readOnly)
+			})
 		}
 
 		// 4. Diff 模式下渲染忽略空白与双栏/统一布局切换。
@@ -671,6 +675,7 @@ func (a *App) renderPreviewExternalControls(p *ProjectUIState, beforeRev, afterR
 			OnClick(func() { a.openPreviewFileExternal(p, selectedFile) })
 	}
 
+	a.ensureDiffPopoutSignals()
 	ui.Show(func() bool {
 		return !a.diffPopout.openSig.Get() && !inPopout
 	}, func() {
@@ -744,7 +749,7 @@ func (a *App) openPreviewFileExternal(p *ProjectUIState, rel string) {
 		}
 		if err != nil {
 			a.postUI(func() {
-				if p.Path != root || (p.Project != nil && a.projects[id] != p) {
+				if p.Path != root || (id != "" && p.Project != nil && a.projects[id] != p) {
 					return
 				}
 				p.StatusErr = err.Error()
@@ -1125,13 +1130,15 @@ func (a *App) renderDiffBodyEx(p *ProjectUIState, beforeRev, afterRev, selectedF
 		return
 	}
 
-	th := a.currentTheme()
 	p.DiffState.Layout = p.DiffLayout
-	p.DiffState.Theme = th.Editor
-	p.DiffState.Font = th.MonoFont
 	partialEnabled := !readOnly && !isRange && partialRevision(p, afterRev, selectedFile) != nil
 	p.DiffState.LineSelection = partialEnabled
-	p.DiffState.Refresh()
+	ui.Watch(c.Theme, func(_, _ *ui.Theme) {
+		th := a.currentTheme()
+		p.DiffState.Theme = th.Editor
+		p.DiffState.Font = th.MonoFont
+		p.DiffState.Refresh()
+	})
 	a.renderDiffAnnotations(p)
 	a.renderAnnotatedDiffEx(p, afterRev, selectedFile, partialEnabled)
 }

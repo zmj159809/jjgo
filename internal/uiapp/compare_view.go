@@ -266,7 +266,6 @@ func (p *ProjectUIState) filteredCompareFileTree() (fileTreeData, int) {
 		filtered = append(filtered, f)
 	}
 	tree := buildFileTree(filtered)
-	openAllTreeDirs(ensureSet(&p.CompareFileTreeOpen), tree)
 	p.CompareFilteredTree = tree
 	*ck = compareFilterCacheKey{
 		valid:   true,
@@ -444,11 +443,21 @@ func (a *App) renderCompareView(p *ProjectUIState) {
 			ui.SplitPercent(p.SplitSignals.Compare, func() {
 				a.renderCompareFilesPane(p)
 			}, func() {
-				ui.DynamicOn(func() string {
-					_ = p.DataRevSig.Get()
-					return p.CompareFromRev + "\x00" + p.CompareToRev + "\x00" + p.CompareSelectedFileSig.Get()
-				}, func(_ string) {
-					a.renderPreviewPane(p, p.CompareFromRev, p.CompareToRev, p.CompareSelectedFileSig.Peek(), true)
+				type comparePreviewKey struct {
+					rev  uint64
+					from string
+					to   string
+					file string
+				}
+				ui.DynamicOn(func() comparePreviewKey {
+					return comparePreviewKey{
+						rev:  ensureSignal(&p.DataRevSig, 0).Get(),
+						from: p.CompareFromRev,
+						to:   p.CompareToRev,
+						file: p.CompareSelectedFileSig.Get(),
+					}
+				}, func(k comparePreviewKey) {
+					a.renderPreviewPane(p, k.from, k.to, k.file, true)
 				})
 			}).Reset(34).Key("compare-main-split").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))
 		})
@@ -622,6 +631,7 @@ func (a *App) renderCompareFilesPane(p *ProjectUIState) {
 			p.CompareFileFilter = k.filter
 			p.CompareFileStatus = k.status
 			treeData, matchCount := p.filteredCompareFileTree()
+			ui.AfterFrame(func() { openAllTreeDirs(ensureSet(&p.CompareFileTreeOpen), treeData) })
 			switch {
 			case p.CompareLoading:
 				ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -667,7 +677,7 @@ func (a *App) renderCompareRevisionBar(fromExpr, toExpr string, fromMeta, toMeta
 			return s.Of(
 				s.Padding(t.Space(1.25), t.Space(2)),
 				s.Gap(t.Space(2)),
-				s.BorderColor(a.currentTheme().SubtleBorder),
+				s.BorderColor(func() s.Color { return a.currentTheme().SubtleBorder }),
 			)
 		}),
 	).Children(func() {

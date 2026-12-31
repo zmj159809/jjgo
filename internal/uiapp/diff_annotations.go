@@ -510,7 +510,7 @@ func (a *App) renderSplitDiffAnnotationColumn(p *ProjectUIState, side editor.Dif
 				vh = 480
 			}
 			const labelHeight = 16
-			scroll := ed.ScrollY()
+			scroll := ui.Untrack(ed.ScrollY)
 
 			var byLine map[int]jj.FileAnnotation
 			var compactLines []diffAnnotationLine
@@ -684,7 +684,7 @@ func (a *App) renderDiffAnnotationColumn(p *ProjectUIState, width float32, lines
 				return
 			}
 			const labelHeight = 16
-			scroll := d.ScrollY()
+			scroll := ui.Untrack(d.ScrollY)
 			first := sort.Search(len(lines), func(i int) bool {
 				line := lines[i]
 				return d.LineTop(line.Side, line.Line) >= scroll-labelHeight
