@@ -183,9 +183,15 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 
 ### 5. AI 提交说明草稿、预览、取消与凭据链路
 
+- **局域网端点。** `parseValidatedEndpoint` 对 HTTP 仅接受严格回环主机和 RFC 1918 / IPv6 ULA 私网 IP 字面量。私网 HTTP 必须提供凭据，`Client.buildHTTPClient` 使用直连传输以避免把明文凭据和补丁转交给代理。免鉴权仅限严格回环主机。
+
+- **设置与提交校验。** `internal/uiapp/ai_models.go` 的 `loadAIModels` 与连接测试共用 `aiFormClientConfig`。编辑凭据时防抖 450 ms，自动读取使用 `secret.InteractionNone`。更换目标、凭据或关闭表单会取消请求并清空列表。工作副本提交与保存描述通过 `withReviewedDraft` 检查过期草稿，确认时核对项目、操作号、精确提交、选区版本和编辑器文本版本。
+
+- **模型发现。** `internal/ai.ListModels` 从规范化端点替换生成路径后缀，向同一网关发送无正文的 GET 请求。两种协议与生成共用 `Client.requestJSON` 的鉴权、代理、取消、超时、重定向限制和响应体上限。Anthropic 分页限定在原端点，列表只返回经过校验的模型 ID。
+
 - **严格单源凭据解析与目标绑定。** `internal/uiapp/ai_describe.go` 中的 `resolveAICredential` 严格按 `config.AIConfig.CredentialSource`（`AICredentialSourceNone` / `AICredentialSourceSession` / `AICredentialSourceEnv` / `AICredentialSourceStore`）单源解析凭据，缺失、格式非法或目标不匹配时在本地立即阻断，绝不跨源或回退。`aiSessionCredential` 仅在内存中保存会话级 API Key 并绑定 `Protocol`/`CanonicalURL`/`TargetDigest`，`onAIConfigChanged` 在目标变化时立即清空；`store` 模式读取前校验 `CredentialTarget`、后端可用性与平台兼容性，读取后立即 `clear(raw)`。
 - **只读快照采集与入口范围隔离。** `prepareAIDescription` 在当前 `--at-op` 快照上经 `jj.Client.NewChangeCollector`（`BuildChangeContext`、`BuildSelectedPartialPatch`、`DiffSingleFileGitPrefix`、`ReadDiffFileSide`）执行严格只读采集（不触发工作副本快照），并交由 `ai.Prepare` 完成隐私核查、敏感脱敏与有界裁剪。工作副本入口（`aiTargetWorkingCopy`）受 `WCSelectionVersion` 与 `aiScopeSummaryKey` 约束；提交说明弹窗入口（`aiTargetDescribeDialog`）固定以 `jj.ChangeScopeAll` 采集，二者范围完全隔离。
-- **草稿/预览状态机、代次取消与还原点。** `aiDraftState` 通过 `ActiveGen` 与项目级 `context.CancelFunc` 管理 `aiPhaseIdle` / `aiPhasePreparing` / `aiPhasePreview` / `aiPhaseGenerating`。直接生成经 `startAIGenerate` -> `enterAIGeneratePhase` 在 UI 线程校验后以 `nil` cancel 参数复用原上下文，避免自取消；预览模式（`openAIPreview` -> `finishAIPreviewReady`）经 `ai_preview_dialog.go`（`renderAIPreviewDialog`、`renderAIInlineActionButtons`、`renderAIDraftMetaStrip`）展示脱敏后的待发送快照，并在弹窗关闭（`closeAIPreview`）或确认发送（`confirmAIPreviewSend`）时调用 `aiPreviewState.clear()` 立即清除正文与 `apiKeyFrozen`。连续重生成同一编辑目标时，`completeGenerate` 保留首次生成前的还原点（`PreviousText` / `HadPrevious` / `OriginalDirty`）。
+- **草稿/预览状态机、代次取消与还原点。** `aiDraftState` 通过 `ActiveGen` 与项目级 `context.CancelFunc` 管理 `aiPhaseIdle` / `aiPhasePreparing` / `aiPhasePreview` / `aiPhaseGenerating`。直接生成经 `startAIGenerate` -> `enterAIGeneratePhase` 在 UI 线程校验后以 `nil` cancel 参数复用原上下文，避免自取消；预览模式（`openAIPreview` -> `finishAIPreviewReady`）经 `ai_preview_dialog.go`（`renderAIPreviewDialog`、`renderAIInlineActionButtons`、`renderAIDraftMetaStrip`）展示脱敏后的待发送快照，并在弹窗关闭（`closeAIPreview`）或确认发送（`confirmAIPreviewSend`）时调用 `aiPreviewState.clear()` 清除正文。预览状态只持有安全请求与目标元数据。确认发送时重新执行 `resolveAICredential`，`Client.GenerateDescription` 使用当前凭据校验预览文本。连续重生成同一编辑目标时，`completeGenerate` 保留首次生成前的还原点（`PreviousText` / `HadPrevious` / `OriginalDirty`）。
 - **失效保护与安全错误映射。** 配置变更（`onAIConfigChanged` 比对 `aiConfigVersion`）、加载/写锁忙态、快照/范围漂移、切换/关闭提交说明弹窗（`beginDescribeDialogInstance` / `clearDescribeDialogAI`）或关闭项目标签（`closeProjectDialogs`）时，统一由 `validateAIJobCurrent` 与 `confirmAIPreviewSend` 取消在途任务或将预览标为过期。`aiErrorMessage` 仅输出分类 i18n 文案，不暴露原始响应体、凭据或传输层细节。
 
 ## 架构不变量

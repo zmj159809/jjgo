@@ -54,6 +54,18 @@ func TestCanonicalizeEndpointValid(t *testing.T) {
 		loopback bool
 	}{
 		{
+			name:     "private IPv4 gateway",
+			protocol: ProtocolOpenAICompat,
+			raw:      "http://192.168.3.127:3425/v1",
+			want:     "http://192.168.3.127:3425/v1/chat/completions",
+		},
+		{
+			name:     "private IPv6 gateway",
+			protocol: ProtocolAnthropic,
+			raw:      "http://[fd00::1]:8080/v1",
+			want:     "http://[fd00::1]:8080/v1/messages",
+		},
+		{
 			name:     "openai default base",
 			protocol: ProtocolOpenAICompat,
 			raw:      "https://api.openai.com/v1",
@@ -163,6 +175,11 @@ func TestCanonicalizeEndpointReject(t *testing.T) {
 		{name: "empty url", protocol: ProtocolOpenAICompat, raw: ""},
 		{name: "unknown protocol", protocol: "unknown", raw: "https://api.openai.com/v1"},
 		{name: "remote http", protocol: ProtocolOpenAICompat, raw: "http://api.openai.com/v1"},
+		{name: "public IPv4", protocol: ProtocolOpenAICompat, raw: "http://172.32.0.1/v1"},
+		{name: "metadata address", protocol: ProtocolOpenAICompat, raw: "http://169.254.169.254/v1"},
+		{name: "private prefix hostname", protocol: ProtocolOpenAICompat, raw: "http://192.168.3.127.example.org/v1"},
+		{name: "IPv6 zone", protocol: ProtocolOpenAICompat, raw: "http://[fd00::1%25eth0]/v1"},
+		{name: "mapped IPv4", protocol: ProtocolOpenAICompat, raw: "http://[::ffff:192.168.1.2]/v1"},
 		{name: "http 127.0.0.2 rejected", protocol: ProtocolOpenAICompat, raw: "http://127.0.0.2:8080/v1"},
 		{name: "http 0.0.0.0 rejected", protocol: ProtocolOpenAICompat, raw: "http://0.0.0.0:11434/v1"},
 		{name: "http expanded ipv6 rejected", protocol: ProtocolOpenAICompat, raw: "http://[0:0:0:0:0:0:0:1]:11434/v1"},

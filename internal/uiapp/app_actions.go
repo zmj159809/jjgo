@@ -115,11 +115,14 @@ func (a *App) execDescribeFromWorkingCopy(p *ProjectUIState, commitID, msg strin
 	if p == nil || commitID == "" {
 		return
 	}
-	a.execDescribeScoped(p, commitID, msg, describeCommitGuard{
+	guard := describeCommitGuard{
 		source:         describeSourceWorkingCopy,
 		expectedCommit: commitID,
 		expectedText:   msg,
 		expectedVer:    p.WCDescTextVersion,
+	}
+	a.withReviewedDraft(p, msg, "ai.review.save", func() {
+		a.execDescribeScoped(p, commitID, msg, guard)
 	})
 }
 
@@ -168,6 +171,51 @@ func (a *App) execDescribeScoped(p *ProjectUIState, commitID, msg string, guard 
 	})
 }
 
+// A confirmation applies only to the exact draft, snapshot and selection shown.
+func (a *App) withReviewedDraft(p *ProjectUIState, msg, label string, write func()) {
+	draft := p.WCAIDraft.Draft
+	if draft == nil || draft.Text != msg || (!draft.Stale && !draft.ScopeChanged) {
+		write()
+		return
+	}
+	if p.WorkingCopy == nil || p.WCSelectionMode == WCSelectionInvalidated {
+		p.StatusErr = a.tr.T("ai.review.invalid")
+		p.bumpData()
+		return
+	}
+	commit, op := p.WorkingCopy.CommitID, p.OpID
+	selection, version := p.WCSelectionVersion, p.WCDescTextVersion
+	summary, _, _ := strings.Cut(msg, "\n")
+	scope, _, _, _ := a.formatWCAIScopeLabel(p)
+	dlg := ConfirmDialogState{
+		Open:         true,
+		ProjectID:    p.ID,
+		Title:        a.tr.T("ai.review.title") + " · " + scope,
+		DraftSummary: summary,
+		Message:      a.tr.T("ai.review.message"),
+		ConfirmLabel: a.tr.T(label),
+		OnConfirm: func() {
+			if a.isProjectClosed(p) {
+				return
+			}
+			if p.OpID != op || p.WCSelectionVersion != selection || p.WCAIDraft.Draft != draft || !p.matchesWCDescFrozen(commit, msg, version) || p.chunkRevert.active {
+				p.StatusErr = a.tr.T("ai.review.changed")
+				p.bumpData()
+				return
+			}
+			write()
+		},
+	}
+	if a.cfg.AI.Enabled {
+		dlg.OnRegenerate = func() {
+			if !a.isProjectClosed(p) {
+				a.startWCAIGenerate(p)
+			}
+		}
+	}
+	a.openConfirmDialog(dlg)
+}
+
 func (a *App) execCommit(p *ProjectUIState, msg string) {
 	if p == nil {
 		return
@@ -177,6 +225,10 @@ func (a *App) execCommit(p *ProjectUIState, msg string) {
 	}) {
 		return
 	}
+	a.withReviewedDraft(p, msg, "ai.review.commit", func() { a.commitReviewedSelection(p, msg) })
+}
+
+func (a *App) commitReviewedSelection(p *ProjectUIState, msg string) {
 	frozenCommit := ""
 	if p.WorkingCopy != nil {
 		frozenCommit = p.WorkingCopy.CommitID
@@ -900,24 +952,24 @@ func (a *App) revertDescribeAIDraft() bool {
 }
 
 type aiJobSnapshot struct {
-	targetKind    aiTargetKind
-	projectID     string
-	opID          string
-	commitID      string
-	changeID      string
-	wcSelVer      uint64
-	scope         jj.ChangeScope
-	scopeKey      string
-	cfgAI         config.AIConfig
-	cfgVer        uint64
-	describeInst  uint64
-	sessionSnap   aiSessionCredential
-	store         secret.Store
-	collector     *jj.ChangeCollector
-	lang          string
-	httpClient    *http.Client
-	parentCtx     context.Context
-	previewOnly   bool
+	targetKind   aiTargetKind
+	projectID    string
+	opID         string
+	commitID     string
+	changeID     string
+	wcSelVer     uint64
+	scope        jj.ChangeScope
+	scopeKey     string
+	cfgAI        config.AIConfig
+	cfgVer       uint64
+	describeInst uint64
+	sessionSnap  aiSessionCredential
+	store        secret.Store
+	collector    *jj.ChangeCollector
+	lang         string
+	httpClient   *http.Client
+	parentCtx    context.Context
+	previewOnly  bool
 }
 
 func (a *App) draftStateFor(p *ProjectUIState, target aiTargetKind) *aiDraftState {
@@ -1058,8 +1110,10 @@ func (a *App) startAIGenerate(p *ProjectUIState, target aiTargetKind, previewOnl
 			return
 		}
 		if job.previewOnly {
+			cred.APIKey = ""
+			job.sessionSnap.clear()
 			a.postUI(func() {
-				a.finishAIPreviewReady(p, job, gen, cred, prep)
+				a.finishAIPreviewReady(p, job, gen, prep)
 			})
 			return
 		}
@@ -1150,7 +1204,7 @@ func (a *App) enterAIGeneratePhase(p *ProjectUIState, job aiJobSnapshot, gen uin
 	return true
 }
 
-func (a *App) finishAIPreviewReady(p *ProjectUIState, job aiJobSnapshot, gen uint64, cred aiResolvedCredential, prep aiPrepareResult) {
+func (a *App) finishAIPreviewReady(p *ProjectUIState, job aiJobSnapshot, gen uint64, prep aiPrepareResult) {
 	if !a.validateAIJobCurrent(p, job, gen) {
 		return
 	}
@@ -1176,7 +1230,6 @@ func (a *App) finishAIPreviewReady(p *ProjectUIState, job aiJobSnapshot, gen uin
 		TargetDigest:       prep.Target.TargetDigest,
 		MaxDiffBytes:       job.cfgAI.MaxDiffBytes,
 		Request:            prep.Request,
-		apiKeyFrozen:       cred.APIKey,
 	})
 	a.bumpDraftUI(p, job.targetKind)
 }
@@ -1221,26 +1274,15 @@ func (a *App) confirmAIPreviewSend() {
 		describeInst = a.describeDlgInstID
 	}
 
-	frozenKey := snap.apiKeyFrozen
 	req := snap.Request
-	// 关闭并立即清除预览正文与冻结 API Key。
 	a.aiPreview.clear()
 
 	cfgAI := cloneAIConfig(a.cfg.AI)
-	cred := aiResolvedCredential{
-		Source:       cfgAI.CredentialSource,
-		Protocol:     snap.Protocol,
-		CanonicalURL: snap.Endpoint,
-		EndpointHost: snap.EndpointHost,
-		TargetDigest: snap.TargetDigest,
-		APIKey:       frozenKey,
-		AllowKeyless: cfgAI.CredentialSource == config.AICredentialSourceNone,
-	}
 	jobCtx, cancel := context.WithCancel(p.bgContext())
 	gen := snap.Gen
 	if !st.isCurrent(gen) || !st.beginGenerate(gen, time.Now(), cancel) {
-		gen = st.beginPrepare(snap.ConfigVersion, time.Now(), cancel)
-		st.beginGenerate(gen, time.Now(), nil)
+		cancel()
+		return
 	}
 	a.bumpDraftUI(p, snap.TargetKind)
 
@@ -1274,19 +1316,12 @@ func (a *App) confirmAIPreviewSend() {
 	}
 
 	a.goBG(func() {
-		defer func() { cred.APIKey = "" }()
-		if cred.APIKey == "" && !cred.AllowKeyless {
-			resolved, err := resolveAICredential(job.parentCtx, job.cfgAI, &job.sessionSnap, job.store, aiCredentialResolveOptions{
-				Policy: secret.InteractionAllow,
-			})
-			if err != nil {
-				a.postUI(func() {
-					a.finishAIGenerateError(p, job, gen, err)
-				})
-				return
-			}
-			cred = resolved
+		cred, err := resolveAICredential(job.parentCtx, job.cfgAI, &job.sessionSnap, job.store, aiCredentialResolveOptions{Policy: secret.InteractionAllow})
+		if err != nil {
+			a.postUI(func() { a.finishAIGenerateError(p, job, gen, err) })
+			return
 		}
+		defer func() { cred.APIKey = "" }()
 		client, err := newAIClientFromConfig(job.cfgAI, cred, job.httpClient)
 		if err != nil {
 			a.postUI(func() {

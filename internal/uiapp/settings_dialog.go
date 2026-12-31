@@ -125,17 +125,19 @@ type SettingsDialogState struct {
 	GHSecretLoaded bool
 
 	// AI 提交描述设置与凭据状态（绝不回显已保存的 API Key）。
-	AIEnabled               bool
-	AIPresetID              string
-	AIProtocol              string
-	AIBaseURL               string
-	AIModel                 string
-	AICredentialSource      string
-	AICredentialTarget      string
-	AIAPIKeyEnvVar          string
-	AIAPIKeyInput           string
-	AIAPIKeyReveal          bool
-	AIClearStoredKey        bool
+	AIEnabled          bool
+	AIPresetID         string
+	AIProtocol         string
+	AIBaseURL          string
+	AIModel            string
+	AICredentialSource string
+	AICredentialTarget string
+	AIAPIKeyEnvVar     string
+	AIAPIKeyInput      string
+	AIAPIKeyReveal     bool
+	AIClearStoredKey   bool
+	// Kept only for the current form's plaintext checks after Remember clears the input.
+	aiRememberedGuard       []byte
 	AITargetChanged         bool
 	AIAdvancedOpen          bool
 	AIMaxDiffBytes          int
@@ -153,6 +155,7 @@ type SettingsDialogState struct {
 	AITestResultMsg         string
 	AITestGen               uint64
 	aiTestCancel            context.CancelFunc
+	modelList               aiModelList
 	aiLastTargetKey         string
 	AISecretState           secretCredentialState
 	AISecretLoaded          bool
@@ -298,6 +301,7 @@ func (d *SettingsDialogState) syncSignalsFromFields() {
 }
 
 func (a *App) closeSettingsDialog() {
+	a.settingsDlg.modelList.reset()
 	if a.settingsDiagCancel != nil {
 		a.settingsDiagCancel()
 		a.settingsDiagCancel = nil
@@ -305,6 +309,8 @@ func (a *App) closeSettingsDialog() {
 	a.cancelAITestConnection()
 	a.settingsDlg.ensureSignals()
 	a.clearSettingsTempAPIKey()
+	clear(a.settingsDlg.aiRememberedGuard)
+	a.settingsDlg.aiRememberedGuard = nil
 	a.settingsDlg.Open = false
 	a.settingsDlg.WasOpen = false
 	a.settingsDlg.openSig.Set(false)
@@ -335,6 +341,7 @@ func (a *App) openSettingsDialog(tabs ...SettingsTab) {
 	d := &a.settingsDlg
 	d.ensureSignals()
 	prev := *d
+	d.modelList.reset()
 	if prev.aiTestCancel != nil {
 		prev.aiTestCancel()
 	}
@@ -642,6 +649,9 @@ func (a *App) revertSettingsPreview() {
 }
 
 func (a *App) applySettings() bool {
+	if a.settingsDlg.AIBusy {
+		return false
+	}
 	if a.configLoadError != "" {
 		a.revertSettingsPreview()
 		a.pushToast(uikit.ToastError, a.tr.Tf("status.config_load_failed", a.configLoadError))
@@ -671,6 +681,7 @@ func (a *App) applySettings() bool {
 				return nil
 			},
 			Apply: func(latest *config.Config) (bool, error) {
+				oldAI := latest.AI
 				applySettingsFields(latest, next)
 				if clearPAT {
 					if latest.GitHubPATRef != nil {
@@ -687,13 +698,13 @@ func (a *App) applySettings() bool {
 					latest.GitHubPATRef = nil
 				}
 				if clearAIKey {
-					if latest.AI.CredentialRef != nil {
-						if digest := aiStoredTargetDigest(latest.AI); digest != "" {
+					if oldAI.CredentialRef != nil {
+						if digest := aiStoredTargetDigest(oldAI); digest != "" {
 							old := config.PendingSecretCleanup{
-								Backend: latest.AI.CredentialRef.Backend,
+								Backend: oldAI.CredentialRef.Backend,
 								Purpose: config.SecretPurposeAI,
 								Target:  digest,
-								ID:      latest.AI.CredentialRef.ID,
+								ID:      oldAI.CredentialRef.ID,
 							}
 							oldAIRefPending = &old
 							latest.AddPendingCleanup(old)
@@ -701,10 +712,6 @@ func (a *App) applySettings() bool {
 					}
 					latest.AI.EncryptedAPIKey = ""
 					latest.AI.CredentialRef = nil
-					latest.AI.CredentialTarget = ""
-					if latest.AI.CredentialSource == config.AICredentialSourceStore {
-						latest.AI.CredentialSource = ""
-					}
 				}
 				return true, nil
 			},
@@ -1243,6 +1250,9 @@ func (a *App) watchSettingsFieldSignals() {
 	ui.Watch(d.openSig.Get, func(open, prev bool) {
 		d.Open = open
 		if prev && !open {
+			d.modelList.reset()
+			clear(d.aiRememberedGuard)
+			d.aiRememberedGuard = nil
 			a.cancelAITestConnection()
 			a.clearSettingsTempAPIKey()
 			if !d.Saved {
@@ -1279,9 +1289,13 @@ func (a *App) watchSettingsFieldSignals() {
 	ui.Watch(d.updateAutoCheckSig.Get, func(v, _ bool) { d.UpdateAutoCheck = v })
 	ui.Watch(d.updateAutoDownloadSig.Get, func(v, _ bool) { d.UpdateAutoDownload = v })
 	ui.Watch(d.aiEnabledSig.Get, func(v, prev bool) {
+		edited := v != d.AIEnabled
 		d.AIEnabled = v
 		if d.Open && v != prev {
 			a.onAIFormEdited()
+			if edited {
+				a.loadAIModels(false)
+			}
 		}
 	})
 	ui.Watch(d.aiPresetSig.Get, func(v, _ string) {
@@ -1310,26 +1324,37 @@ func (a *App) watchSettingsFieldSignals() {
 		}
 	})
 	ui.Watch(d.aiCredSourceSig.Get, func(v, prev string) {
+		edited := v != d.AICredentialSource
 		d.AICredentialSource = v
 		if d.Open && v != prev {
 			if v != config.AICredentialSourceSession && v != config.AICredentialSourceStore {
 				a.clearSettingsTempAPIKey()
 			}
 			a.onAIFormEdited()
+			if edited {
+				a.loadAIModels(false)
+			}
 			bumpSignal(&d.revSig)
 		}
 	})
 	ui.Watch(d.aiAPIKeySig.Get, func(v, prev string) {
+		edited := v != d.AIAPIKeyInput
 		d.AIAPIKeyInput = v
-		if d.Open && v != prev {
+		// Clearing the password field after Remember must preserve the save result.
+		if d.Open && v != prev && edited {
 			a.onAIFormEdited()
+			a.loadAIModels(false)
 		}
 	})
 	ui.Watch(d.aiAPIKeyRevealSig.Get, func(v, _ bool) { d.AIAPIKeyReveal = v })
 	ui.Watch(d.aiEnvVarSig.Get, func(v, prev string) {
+		edited := v != d.AIAPIKeyEnvVar
 		d.AIAPIKeyEnvVar = v
 		if d.Open && v != prev {
 			a.onAIFormEdited()
+			if edited {
+				a.loadAIModels(false)
+			}
 		}
 	})
 	ui.Watch(d.aiTimeoutSecSig.Get, func(v, prev string) {
@@ -1583,8 +1608,8 @@ func (a *App) renderSettingsTabHeader(tab SettingsTab) {
 			s.MinWidth(0),
 			s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.25)) }),
 		).Children(func() {
-			uikit.Text(a.tr.T("settings.tab." + key)).Style(s.FontWeight(s.Bold), s.FontSize(15), s.SingleLine(true))
-			uikit.Text(a.tr.T("settings.tab." + key + "_desc")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
+			uikit.Text(a.tr.T("settings.tab."+key)).Style(s.FontWeight(s.Bold), s.FontSize(15), s.SingleLine(true))
+			uikit.Text(a.tr.T("settings.tab."+key+"_desc")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"))
 		})
 	})
 }
@@ -2570,6 +2595,7 @@ func (a *App) onAIFormEdited() {
 
 func (a *App) resetAICredentialSelectionForTargetChange() {
 	d := &a.settingsDlg
+	d.modelList.reset()
 	d.AICredentialSource = ""
 	d.AICredentialTarget = ""
 	d.AIAPIKeyEnvVar = ""
@@ -2618,6 +2644,9 @@ func (a *App) applyAIPreset(presetID string) {
 
 func (a *App) collectActiveAISecretValues() []string {
 	var out []string
+	if len(a.settingsDlg.aiRememberedGuard) > 0 {
+		out = append(out, string(a.settingsDlg.aiRememberedGuard))
+	}
 	if a.settingsDlg.aiAPIKeySig != nil {
 		if k := a.settingsDlg.aiAPIKeySig.Peek(); k != "" {
 			out = append(out, k)
@@ -2803,6 +2832,12 @@ func (a *App) rememberAISecret() {
 		bumpSignal(&d.revSig)
 		return
 	}
+	if strings.Contains(d.aiInstructionsSig.Peek(), apiKey) || strings.Contains(d.aiModelSig.Peek(), apiKey) || strings.Contains(baseURL, apiKey) {
+		d.AIErrorText = a.tr.T("ai.err.privacy_blocked")
+		bumpSignal(&d.revSig)
+		return
+	}
+	formGen := d.LoadGen
 	expectedCipher := a.cfg.AI.EncryptedAPIKey
 	expectedRef := a.cfg.AI.CredentialRef.Clone()
 	d.AIBusy = true
@@ -2865,6 +2900,10 @@ func (a *App) rememberAISecret() {
 			d.AICredentialTarget = target.Target
 			d.aiCredSourceSig.Set(config.AICredentialSourceStore)
 			d.aiLastTargetKey = target.Target
+			if d.Open && d.LoadGen == formGen {
+				clear(d.aiRememberedGuard)
+				d.aiRememberedGuard = []byte(apiKey)
+			}
 			a.clearSettingsTempAPIKey()
 			a.clearAISessionKey()
 			a.onAIConfigChanged()
@@ -2881,91 +2920,42 @@ func (a *App) rememberAISecret() {
 
 func (a *App) clearAISecret() {
 	d := &a.settingsDlg
-	if d.AIBusy {
+	if d.AIBusy || (a.cfg.AI.EncryptedAPIKey == "" && a.cfg.AI.CredentialRef == nil) {
 		return
 	}
-	expectedCipher := a.cfg.AI.EncryptedAPIKey
-	expectedRef := a.cfg.AI.CredentialRef.Clone()
-	if expectedCipher == "" && expectedRef == nil {
-		return
+	// applySettings removes the reference and registers cleanup atomically.
+	d.AIClearStoredKey = true
+	d.modelList.reset()
+	if d.aiCredSourceSig.Peek() == config.AICredentialSourceStore {
+		d.AICredentialSource = ""
+		d.AICredentialTarget = ""
+		d.aiCredSourceSig.Set("")
+		d.AIEnabled = false
+		d.aiEnabledSig.Set(false)
 	}
-	targetDigest := aiStoredTargetDigest(a.cfg.AI)
-	if targetDigest == "" {
-		d.AIErrorText = a.tr.T("ai.err.cred_corrupted")
-		bumpSignal(&d.revSig)
-		return
-	}
-	d.AIBusy = true
-	d.AIErrorText = ""
-	d.AIStatusMsg = ""
-	bumpSignal(&d.revSig)
-
-	a.goBG(func() {
-		ctx, cancel := withAICredentialTimeout(context.Background(), secret.InteractionAllow)
-		defer cancel()
-		res := a.clearSecret(ctx, clearSecretRequest{
-			Purpose:        secret.PurposeAIKey,
-			Target:         targetDigest,
-			ExpectedCipher: expectedCipher,
-			ExpectedRef:    expectedRef,
-			Policy:         secret.InteractionAllow,
-			ExtraAIApply: func(cfg *config.Config) {
-				cfg.AI.CredentialTarget = ""
-				if cfg.AI.CredentialSource == config.AICredentialSourceStore {
-					cfg.AI.CredentialSource = ""
-				}
-			},
-		})
-		a.postUI(func() {
-			d.AIBusy = false
-			if res.Status != config.PublishPublished {
-				switch {
-				case errors.Is(res.Err, config.ErrPublishUnknown):
-					d.AIErrorText = a.tr.T("secret.status.config_unknown")
-				case errors.Is(res.Err, config.ErrConfigConflict):
-					d.AIErrorText = a.tr.T("ai.err.config_conflict")
-				default:
-					d.AIErrorText = aiErrorMessage(a.tr, res.Err)
-				}
-				bumpSignal(&d.revSig)
-				return
-			}
-			a.cfg.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
-			a.cfg.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
-			a.cfg.AI.CredentialTarget = res.Config.AI.CredentialTarget
-			a.cfg.AI.CredentialSource = res.Config.AI.CredentialSource
-			a.cfg.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
-			a.cfg.Revision = res.Revision
-			d.OrigConfig.AI.EncryptedAPIKey = res.Config.AI.EncryptedAPIKey
-			d.OrigConfig.AI.CredentialRef = res.Config.AI.CredentialRef.Clone()
-			d.OrigConfig.AI.CredentialTarget = res.Config.AI.CredentialTarget
-			d.OrigConfig.AI.CredentialSource = res.Config.AI.CredentialSource
-			d.OrigConfig.PendingSecretCleanup = slices.Clone(res.Config.PendingSecretCleanup)
-
-			d.AIClearStoredKey = false
-			if d.AICredentialSource == config.AICredentialSourceStore {
-				d.AICredentialSource = ""
-				d.AICredentialTarget = ""
-				d.aiCredSourceSig.Set("")
-			}
-			a.clearSettingsTempAPIKey()
-			a.onAIConfigChanged()
-			if res.CleanupPending {
-				d.AIStatusMsg = a.tr.T("secret.status.cleanup_pending")
-			} else {
-				d.AIStatusMsg = a.tr.T("secret.status.cleanup_done")
-			}
-			a.refreshSettingsSecretStates()
-			bumpSignal(&d.revSig)
-		})
-	})
+	a.clearSettingsTempAPIKey()
+	a.onAIFormEdited()
 }
 
 func (a *App) startAITestConnection() {
 	d := &a.settingsDlg
 	a.cancelAITestConnection()
 	d.clearAITestResult()
+	cfgSnap, sessionForTest, err := a.aiFormClientConfig()
+	if err != nil || cfgSnap.Model == "" {
+		msg := a.tr.T("settings.ai.err_model_required")
+		if err != nil {
+			msg = aiErrorMessage(a.tr, err)
+		}
+		d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", msg)
+		bumpSignal(&d.revSig)
+		return
+	}
+	a.runAIFormProbe(cfgSnap, sessionForTest)
+}
 
+func (a *App) aiFormClientConfig() (config.AIConfig, *aiSessionCredential, error) {
+	d := &a.settingsDlg
 	protocol := strings.TrimSpace(d.aiProtocolSig.Peek())
 	if protocol == "" {
 		protocol = config.AIProtocolOpenAICompat
@@ -2982,14 +2972,7 @@ func (a *App) startAITestConnection() {
 
 	target, err := resolveAITarget(protocol, baseURL)
 	if err != nil {
-		d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", a.tr.T("settings.ai.err_base_url_invalid"))
-		bumpSignal(&d.revSig)
-		return
-	}
-	if model == "" {
-		d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", a.tr.T("settings.ai.err_model_required"))
-		bumpSignal(&d.revSig)
-		return
+		return config.AIConfig{}, nil, err
 	}
 
 	// 仅使用当前表单快照构造测试请求，不读取仓库/附加指令，也不保存配置。
@@ -3007,14 +2990,15 @@ func (a *App) startAITestConnection() {
 		cfgSnap.CredentialRef = a.cfg.AI.CredentialRef.Clone()
 		cfgSnap.CredentialTarget = a.cfg.AI.CredentialTarget
 	}
+	if source == config.AICredentialSourceEnv && (envVar != a.cfg.AI.APIKeyEnvVar || source != a.cfg.AI.CredentialSource || d.AITargetChanged) {
+		cfgSnap.CredentialTarget = target.Target
+	}
 
 	var sessionForTest *aiSessionCredential
 	if typedKey != "" && (source == config.AICredentialSourceSession || source == config.AICredentialSourceStore) {
 		tmp := &aiSessionCredential{}
 		if err := tmp.set(protocol, baseURL, typedKey); err != nil {
-			d.AITestResultMsg = a.tr.Tf("settings.ai.test_failed", aiErrorMessage(a.tr, err))
-			bumpSignal(&d.revSig)
-			return
+			return config.AIConfig{}, nil, err
 		}
 		cfgSnap.CredentialSource = config.AICredentialSourceSession
 		cfgSnap.CredentialTarget = target.Target
@@ -3023,7 +3007,11 @@ func (a *App) startAITestConnection() {
 		cp := a.aiSession
 		sessionForTest = &cp
 	}
+	return cfgSnap, sessionForTest, nil
+}
 
+func (a *App) runAIFormProbe(cfgSnap config.AIConfig, sessionForTest *aiSessionCredential) {
+	d := &a.settingsDlg
 	ctx, cancel := context.WithCancel(context.Background())
 	d.aiTestCancel = cancel
 	gen := d.AITestGen
@@ -3176,20 +3164,11 @@ func (a *App) renderSettingsAICard() {
 					uikit.Text(a.tr.Tf("settings.ai.target_host", target.EndpointHost)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
 				}
 			})
-			ui.Show(func() bool { _ = d.revSig.Get(); return d.AITargetChanged }, func() {
+			ui.Show(func() bool { _ = d.revSig.Get(); return d.AITargetChanged && d.aiCredSourceSig.Get() == "" }, func() {
 				ui.Row().Style(s.Align(s.Center), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(1)) })).Children(func() {
 					uikit.Icon(icons.TriangleAlert()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Warning))
 					uikit.Text(a.tr.T("settings.ai.target_changed_hint")).Style(s.FontSize(11), s.TextColor(s.Palette.Warning))
 				})
-			})
-		})
-
-		// 模型名称
-		ui.Column().Style(s.Width(s.Fill), s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(0.75)) })).Children(func() {
-			uikit.Text(a.tr.T("settings.ai.model")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-			ui.DynamicOn(d.aiPresetSig.Get, func(presetID string) {
-				uikit.TextInput(d.aiModelSig).Key("settings-ai-model").
-					Placeholder(presetModelPlaceholder(presetID)).Style(s.Width(s.Fill))
 			})
 		})
 
@@ -3365,6 +3344,8 @@ func (a *App) renderSettingsAICard() {
 				})
 			}
 		})
+
+		a.renderAIModelPicker(presetModelPlaceholder)
 
 		// 若存在待清理 AI 系统凭据条目，无论当前选择何种来源都提供恢复重试入口
 		ui.DynamicOn(d.revSig.Get, func(_ uint64) {
@@ -3776,7 +3757,7 @@ func (a *App) renderSettingsUpdateMirrorsSection() {
 					variant = uikit.ButtonPrimary
 				}
 				uikit.Button(label, variant).
-					Key("update-preset-"+key).
+					Key("update-preset-" + key).
 					Style(s.Dynamic(func() s.Attr {
 						t := c.Theme()
 						return s.Padding(t.Space(0.5), t.Space(1.5))

@@ -502,6 +502,8 @@ func (a *App) SetUpdateStatus(status UpdateStatus) {
 
 // Close 释放所有后台仓库监听器并取消在途项目任务。
 func (a *App) Close() {
+	a.settingsDlg.modelList.reset()
+	clear(a.settingsDlg.aiRememberedGuard)
 	a.flushPendingConfigSave()
 	if a.updateProbeCancel != nil {
 		a.updateProbeCancel()

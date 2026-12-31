@@ -459,7 +459,7 @@ func resolveAICredential(
 		return base, nil
 
 	case config.AICredentialSourceSession:
-		if cfg.CredentialTarget != "" && !ai.MatchesCredentialTarget(cfg.CredentialTarget, cfg.Protocol, cfg.BaseURL) {
+		if !ai.MatchesCredentialTarget(cfg.CredentialTarget, cfg.Protocol, cfg.BaseURL) {
 			return aiResolvedCredential{}, ai.NewError(ai.ErrTargetMismatch, "credential", "configured credential target does not match endpoint")
 		}
 		key, err := session.match(cfg.Protocol, cfg.BaseURL)
@@ -470,7 +470,7 @@ func resolveAICredential(
 		return base, nil
 
 	case config.AICredentialSourceEnv:
-		if cfg.CredentialTarget != "" && !ai.MatchesCredentialTarget(cfg.CredentialTarget, cfg.Protocol, cfg.BaseURL) {
+		if !ai.MatchesCredentialTarget(cfg.CredentialTarget, cfg.Protocol, cfg.BaseURL) {
 			return aiResolvedCredential{}, ai.NewError(ai.ErrTargetMismatch, "credential", "configured credential target does not match endpoint")
 		}
 		envName := strings.TrimSpace(cfg.APIKeyEnvVar)
@@ -1126,7 +1126,6 @@ type aiPreviewState struct {
 	Stale              bool
 	StaleReason        string
 	ErrorText          string
-	apiKeyFrozen       string
 }
 
 func (p *aiPreviewState) openPreview(next aiPreviewState) {
@@ -1156,16 +1155,7 @@ func (p *aiPreviewState) canSend() bool {
 	return p.Open && !p.Stale && p.ErrorText == "" && strings.TrimSpace(p.Request.User) != ""
 }
 
-func (p *aiPreviewState) hasFrozenKey() bool {
-	return p.apiKeyFrozen != ""
-}
-
-func (p *aiPreviewState) clearFrozenKey() {
-	p.apiKeyFrozen = ""
-}
-
 func (p *aiPreviewState) clear() {
-	p.apiKeyFrozen = ""
 	*p = aiPreviewState{}
 }
 

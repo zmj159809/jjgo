@@ -50,6 +50,9 @@ type ConfirmDialogState struct {
 	DontAskLabel     string
 	DontAskChecked   bool
 	OnConfirm        func()
+	ConfirmLabel     string
+	DraftSummary     string
+	OnRegenerate     func()
 	OnConfirmOpt     func(optionChecked bool)
 	openSig          *ui.Signal[bool]
 	optionCheckedSig *ui.Signal[bool]
@@ -78,6 +81,7 @@ func (a *App) closeConfirmDialog() {
 	a.confirmDlg.Open = false
 	a.confirmDlg.ProjectID = ""
 	a.confirmDlg.OnConfirm = nil
+	a.confirmDlg.OnRegenerate = nil
 	a.confirmDlg.OnConfirmOpt = nil
 	openSig.Set(false)
 }
@@ -185,6 +189,9 @@ func (a *App) renderDangerConfirmDialog() {
 		},
 	}, func(panel ui.Element) {
 		panel.Key("danger-confirm-dialog")
+		if a.confirmDlg.ConfirmLabel != "" {
+			panel.Style(s.Width(480))
+		}
 		ui.DynamicOn(revSig.Get, func(_ uint64) {
 			dlg := a.confirmDlg
 			mono := func() string { return a.currentTheme().MonoFont.Family }
@@ -199,9 +206,16 @@ func (a *App) renderDangerConfirmDialog() {
 				s.Align(s.Center),
 				s.Dynamic(func() s.Attr { return s.Gap(c.Theme().Space(2)) }),
 			).Children(func() {
-				uikit.Icon(icons.TriangleAlert()).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Danger))
+				tone := s.Palette.Danger
+				if dlg.ConfirmLabel != "" {
+					tone = s.Palette.Warning
+				}
+				uikit.Icon(icons.TriangleAlert()).Style(s.Width(18), s.Height(18), s.TextColor(tone))
 				uikit.Text(dlg.Title).Style(s.FontWeight(s.Bold), s.FontSize(15))
 			})
+			if dlg.DraftSummary != "" {
+				uikit.Text(dlg.DraftSummary).Style(s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"), s.FontSize(13), s.Padding(10), s.Background(s.Palette.Background), s.Radius(6))
+			}
 			if dlg.Message != "" {
 				uikit.Text(dlg.Message).Style(s.TextColor(s.Palette.TextMuted))
 			}
@@ -297,9 +311,21 @@ func (a *App) renderDangerConfirmDialog() {
 				uikit.Button(a.tr.T("dialog.cancel"), uikit.ButtonSecondary).AutoFocus().OnClick(func() {
 					a.closeConfirmDialog()
 				})
-				uikit.Button(a.tr.T("dialog.confirm"), uikit.ButtonPrimary).
-					Style(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText)).
-					Disabled(blocked).
+				if dlg.OnRegenerate != nil {
+					uikit.Button(a.tr.T("ai.action.regenerate"), uikit.ButtonSecondary).Disabled(blocked).OnClick(func() {
+						a.closeConfirmDialog()
+						dlg.OnRegenerate()
+					})
+				}
+				label := dlg.ConfirmLabel
+				if label == "" {
+					label = a.tr.T("dialog.confirm")
+				}
+				confirm := uikit.Button(label, uikit.ButtonPrimary)
+				if dlg.ConfirmLabel == "" {
+					confirm.Style(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText))
+				}
+				confirm.Disabled(blocked).
 					OnClick(func() {
 						if blocked() {
 							return

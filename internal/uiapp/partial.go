@@ -567,6 +567,10 @@ func remapPartialSelectionAfterRevert(saved, revertChange jj.PartialChange, rema
 				continue
 			}
 			if partialLineSelected(revertChange, hi, li) {
+				if partialLineSelected(saved, hi, li) {
+					// Losing even one selected line invalidates the original scope.
+					return jj.PartialChange{}, false
+				}
 				continue
 			}
 			survivingSelected = append(survivingSelected, partialLineSelected(saved, hi, li))
@@ -1120,7 +1124,7 @@ func (a *App) tryOptimisticRevertSplitChunk(p *ProjectUIState, change jj.Partial
 					a.deletePartialSelection(p.ID, path)
 					a.clearWCUnverified(p, path)
 					*p.wcCheckPtr(path) = false
-					a.recomputeWCSelectionAfterUserChange(p, false)
+					a.invalidateWCSelection(p)
 					a.onWCSelectionChanged(p)
 				case total > 0 && sel == total:
 					a.deletePartialSelection(p.ID, path)

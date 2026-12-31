@@ -1479,9 +1479,7 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 	}
 	lostPartial := false
 	if len(prev.partialPaths) > 0 {
-		if prev.opID != "" && prev.opID != snap.OpID {
-			lostPartial = true
-		} else if prev.commitID != "" && newCommitID != "" && prev.commitID != newCommitID {
+		if prev.commitID == "" || prev.commitID != newCommitID || snap.OpID == "" {
 			lostPartial = true
 		} else {
 			for _, path := range prev.partialPaths {
@@ -1496,7 +1494,11 @@ func (p *ProjectUIState) applySnapshot(snap workspace.Snapshot, a *App) {
 		(prev.mode == WCSelectionSubset || len(prev.checkedPaths) > 0 || len(prev.partialPaths) > 0)
 
 	if p.OpID != "" && p.OpID != snap.OpID {
-		if a != nil {
+		if a != nil && !lostPartial && len(prev.partialPaths) > 0 {
+			// A JJ commit identifies an immutable tree and parents. Keep the
+			// original patch and bitmap only for the exact same commit and path.
+			a.rebindPartialSelectionsFrom(p, prev.opID, prev.commitID, snap.OpID, newCommitID, snap.WCFiles, true, nil)
+		} else if a != nil {
 			a.clearPartialSelectionsForProject(p)
 		} else {
 			p.wcPartialUnverified = nil

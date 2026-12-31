@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"image/png"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -52,11 +53,17 @@ func TestRenderAIPreviewPNGs(t *testing.T) {
 	}{
 		{name: "light", themeID: theme.ThemeJetBrainsLight, dark: false},
 		{name: "dark", themeID: theme.ThemeJetBrainsDark, dark: true},
+		{name: "en-light", themeID: theme.ThemeJetBrainsLight},
+		{name: "en-dark", themeID: theme.ThemeJetBrainsDark, dark: true},
 	}
 
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {
-			a, tt, q := newTestApp(t, i18n.LocaleZhHans)
+			locale := i18n.LocaleZhHans
+			if v.name == "en-light" || v.name == "en-dark" {
+				locale = i18n.LocaleEn
+			}
+			a, tt, q := newTestApp(t, locale)
 			a.cfg.ThemeID = v.themeID
 			a.syncThemeConfig()
 			a.theme = theme.Resolve(v.themeID, v.dark)
@@ -99,6 +106,12 @@ func TestRenderAIPreviewPNGs(t *testing.T) {
 			a.setActiveView(p, ViewWorkingCopy)
 			tt.Frame()
 			saveAIRenderPNG(t, outDir, "ai-wc-row-"+v.name+".png", tt)
+			p.WCAIDraft.Draft.ScopeChanged = true
+			p.bumpData()
+			a.execCommit(p, p.WCAIDraft.Draft.Text)
+			tt.Frame()
+			saveAIRenderPNG(t, outDir, "ai-confirm-"+v.name+".png", tt)
+			a.closeConfirmDialog()
 
 			// Describe dialog
 			a.openDescribeDialog(p, jj.Revision{CommitID: "h1234567890", ChangeID: "yzxwvuts", Description: "fix: align status badge"})
@@ -151,6 +164,26 @@ func TestRenderAIPreviewPNGs(t *testing.T) {
 			})
 			tt.Frame()
 			saveAIRenderPNG(t, outDir, "ai-settings-cards-"+v.name+".png", tt)
+			srv := newFakeAIServer(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"id":"gpt-4.1"},{"id":"gpt-4.1-mini"},{"id":"gpt-4o"}]}`))
+			})
+			d := &a.settingsDlg
+			d.aiBaseURLSig.Set(srv.URL + "/v1")
+			tt.Frame()
+			d.aiCredSourceSig.Set(config.AICredentialSourceSession)
+			tt.Frame()
+			d.aiAPIKeySig.Set(aiTestSyntheticKey)
+			tt.Frame()
+			waitUntil(t, tt, q, "model discovery", func() bool { return len(d.modelList.items) > 0 })
+			d.Scroll.ScrollTo(0, 310)
+			tt.Frame()
+			saveAIRenderPNG(t, outDir, "ai-model-"+v.name+".png", tt)
+			if err := tt.Click(a.tr.T("settings.ai.models_pick")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			saveAIRenderPNG(t, outDir, "ai-picker-"+v.name+".png", tt)
 			a.closeSettingsDialog()
 		})
 	}

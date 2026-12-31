@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -192,7 +193,7 @@ func TestAIScopeModesAndDescribeDialogIndependence(t *testing.T) {
 	a.setAllWCChecked(p, false)
 	a.setWCFileChecked(p, "a.go", true)
 	label, isSubset, isInvalid, isEmpty = a.formatWCAIScopeLabel(p)
-	if !isSubset || isInvalid || isEmpty || label != a.tr.Tf("ai.scope.files", 1) {
+	if !isSubset || isInvalid || isEmpty || label != a.tr.Tf("ai.scope.files.one", 1) {
 		t.Fatalf("subset scope = (%q, subset=%v, invalid=%v, empty=%v)", label, isSubset, isInvalid, isEmpty)
 	}
 
@@ -302,6 +303,44 @@ func TestAIZeroRequestLocalBlocks(t *testing.T) {
 	}
 }
 
+func TestAIPreviewRechecksEnvCredential(t *testing.T) {
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	var hits atomic.Int32
+	srv := newFakeAIServer(t, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+	configureSessionAI(t, a, srv.URL+"/v1", "test-model")
+	cfg := &a.cfg.AI
+	cfg.CredentialSource = config.AICredentialSourceEnv
+	cfg.APIKeyEnvVar = "JJGO_TEST_PREVIEW_CREDENTIAL"
+	t.Setenv(cfg.APIKeyEnvVar, aiTestSyntheticKey)
+	unbound := *cfg
+	unbound.CredentialTarget = ""
+	_, err := resolveAICredential(context.Background(), unbound, nil, nil, aiCredentialResolveOptions{
+		LookupEnv: func(string) (string, bool) {
+			t.Fatal("read an unbound credential")
+			return "", false
+		},
+	})
+	if !errors.Is(err, ai.ErrTargetMismatch) {
+		t.Fatalf("missing target: %v", err)
+	}
+	diff := "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n"
+	runner := newFakeAIRunner(map[string]string{"main.go": "new\n"}, "M main.go\n", diff)
+	p := attachTestWCProject(t, a, "op1", "c1", "chg1", "", []string{"main.go"}, runner)
+	a.setActiveView(p, ViewWorkingCopy)
+	tt.Frame()
+	a.openWCAIPreview(p)
+	waitUntil(t, tt, q, "preview", func() bool { return a.aiPreview.Open })
+	t.Setenv(cfg.APIKeyEnvVar, "")
+	a.confirmAIPreviewSend()
+	waitUntil(t, tt, q, "credential recheck", func() bool { return !p.WCAIDraft.isBusy() })
+	if hits.Load() != 0 || !errors.Is(p.WCAIDraft.ErrorKind, ai.ErrMissingAPIKey) {
+		t.Fatalf("requests=%d error=%v", hits.Load(), p.WCAIDraft.ErrorKind)
+	}
+}
+
 func TestAIPreviewNoTimerInvalidationAndKeyClearing(t *testing.T) {
 	t.Parallel()
 	a, tt, q := newTestApp(t, i18n.LocaleEn)
@@ -325,8 +364,8 @@ func TestAIPreviewNoTimerInvalidationAndKeyClearing(t *testing.T) {
 	// 打开预览并停留（无计时器自动过期）
 	a.openWCAIPreview(p)
 	waitUntil(t, tt, q, "preview ready", func() bool { return a.aiPreview.Open })
-	if !a.aiPreview.hasFrozenKey() || !a.aiPreview.canSend() {
-		t.Fatal("expected preview open with frozen key and sendable state")
+	if !a.aiPreview.canSend() {
+		t.Fatal("expected sendable preview")
 	}
 	if p.WCAIDraft.Cancel != nil || p.WCAIDraft.Phase != aiPhasePreview {
 		t.Fatalf("preview must not hold active background cancel context (phase=%v)", p.WCAIDraft.Phase)
@@ -337,10 +376,10 @@ func TestAIPreviewNoTimerInvalidationAndKeyClearing(t *testing.T) {
 		t.Fatalf("preview stay must not time out or trigger requests (open=%v stale=%v hits=%d)", a.aiPreview.Open, a.aiPreview.Stale, hits.Load())
 	}
 
-	// 关闭预览立即清空冻结 Key 与请求正文
+	// 关闭预览立即清空请求正文
 	a.closeAIPreview()
-	if a.aiPreview.Open || a.aiPreview.hasFrozenKey() || a.aiPreview.Request.User != "" {
-		t.Fatal("closing preview must clear frozen key and request body")
+	if a.aiPreview.Open || a.aiPreview.Request.User != "" {
+		t.Fatal("closing preview must clear request body")
 	}
 
 	// 选择变化使预览失效且禁止发送
@@ -371,7 +410,7 @@ func TestAIPreviewNoTimerInvalidationAndKeyClearing(t *testing.T) {
 	}
 	a.closeAIPreview()
 
-	// 确认发送在 HTTP 返回前清空预览快照和冻结 Key
+	// 确认发送在 HTTP 返回前清空预览快照
 	a.cfg.AI.Model = "gpt-test"
 	a.cfgStateMu.Lock()
 	a.aiConfigVersion++
@@ -380,8 +419,8 @@ func TestAIPreviewNoTimerInvalidationAndKeyClearing(t *testing.T) {
 	a.openWCAIPreview(p)
 	waitUntil(t, tt, q, "preview reopened for send test", func() bool { return a.aiPreview.Open })
 	a.confirmAIPreviewSend()
-	if a.aiPreview.Open || a.aiPreview.hasFrozenKey() || a.aiPreview.Request.User != "" {
-		t.Fatal("confirmAIPreviewSend must clear preview and frozen key immediately before HTTP returns")
+	if a.aiPreview.Open || a.aiPreview.Request.User != "" {
+		t.Fatal("confirmAIPreviewSend must clear preview immediately before HTTP returns")
 	}
 	close(gate)
 	waitUntil(t, tt, q, "preview send completed", func() bool {
@@ -671,6 +710,12 @@ func TestAIMixedCommitSplitOKSquashFails(t *testing.T) {
 	a.setWCFileChecked(p, "b.go", true)
 
 	a.execCommit(p, "mixed commit draft")
+	if !a.confirmDlg.Open || p.writing {
+		t.Fatal("scope change must pause the write for review")
+	}
+	confirm := a.confirmDlg.OnConfirm
+	a.closeConfirmDialog()
+	confirm()
 	a.WaitIdle()
 	drainUIQueue(q)
 
@@ -927,6 +972,213 @@ func TestAISecretFiveStatesInSettings(t *testing.T) {
 		t.Fatal("expected AI pending-cleanup badge and retry button")
 	}
 	a.closeSettingsDialog()
+}
+
+func TestAIModelRefreshFallbackAndCancellation(t *testing.T) {
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	var hits atomic.Int32
+	var waiting atomic.Bool
+	srv := newFakeAIServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" || r.Method != http.MethodGet {
+			t.Error("unexpected endpoint")
+		}
+		switch hits.Add(1) {
+		case 1:
+			w.WriteHeader(http.StatusNotFound)
+		case 2:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"remote-model"}]}`)
+		default:
+			waiting.Store(true)
+			select {
+			case <-r.Context().Done():
+			case <-time.After(4 * time.Second):
+				t.Error("model request not canceled")
+			}
+		}
+	})
+	configureSessionAI(t, a, srv.URL+"/v1", "manual-model")
+	a.openSettingsDialog(SettingsTabIntegrations)
+	d := &a.settingsDlg
+	waitUntil(t, tt, q, "settings ready", func() bool { return d.AISecretLoaded })
+	if d.modelList.cancel != nil || hits.Load() != 0 {
+		t.Fatal("opening settings triggered discovery")
+	}
+	d.Scroll.ScrollTo(0, 400)
+	tt.Frame()
+	refresh := func() {
+		t.Helper()
+		if err := tt.Click(a.tr.T("settings.ai.models_refresh")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	refresh()
+	waitUntil(t, tt, q, "manual fallback", func() bool { return d.modelList.message != "" })
+	if d.aiModelSig.Peek() != "manual-model" || d.modelList.message != a.tr.T("settings.ai.models_unsupported") {
+		t.Fatal("manual fallback failed")
+	}
+	d.aiModelSig.Set("new-manual-model")
+	tt.Frame()
+	refresh()
+	waitUntil(t, tt, q, "refresh successful", func() bool { return len(d.modelList.items) == 1 })
+	if d.aiModelSig.Peek() != "new-manual-model" {
+		t.Fatal("refresh replaced manual input")
+	}
+	refresh()
+	waitUntil(t, tt, q, "pending request", waiting.Load)
+	d.aiBaseURLSig.Set(srv.URL + "/new/v1")
+	tt.Frame()
+	a.WaitIdle()
+	q.drain(tt)
+	if d.modelList.cancel != nil || len(d.modelList.items) != 0 || d.modelList.message != "" || hits.Load() != 3 {
+		t.Fatal("old endpoint retained model state")
+	}
+}
+
+func TestAIMixedSelectionRealJJ_Slow(t *testing.T) {
+	markSlowTest(t)
+	src := createRealTestRepo(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	copyTestDir(t, src, repo)
+	for name, body := range map[string]string{
+		"hello.txt":    "NEW_SELECTED\nNEW_EXCLUDED\n",
+		"whole.txt":    "WHOLE_INCLUDED\n",
+		"excluded.txt": "FILE_EXCLUDED\n",
+	} {
+		if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, tt, q := newTestApp(t, i18n.LocaleEn)
+	var hits atomic.Int32
+	var lists atomic.Int32
+	srv := newFakeAIServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+aiTestSyntheticKey {
+			t.Error("missing credential")
+		}
+		if r.Method == http.MethodGet {
+			if r.URL.Path != "/gateway/v1/models" || r.ContentLength != 0 {
+				t.Error("invalid model discovery request")
+			}
+			lists.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"data":[{"id":"fast-model"},{"id":"selected-model"}]}`)
+			return
+		}
+		hits.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if r.URL.Path != "/gateway/v1/chat/completions" || !strings.Contains(string(body), "selected-model") {
+			t.Error("wrong generation endpoint or model")
+		}
+		if err != nil || strings.Contains(string(body), "EXCLUDED") || !strings.Contains(string(body), "NEW_SELECTED") || !strings.Contains(string(body), "WHOLE_INCLUDED") {
+			t.Error("incorrect HTTP scope")
+		}
+		assertTextFreeOfSecrets(t, "real JJ AI request", string(body), aiTestSyntheticKey, repo)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(openAIResponseJSON("fix: update hello line")))
+	})
+	a.openSettingsDialog(SettingsTabIntegrations)
+	d := &a.settingsDlg
+	waitUntil(t, tt, q, "settings", func() bool { return d.AISecretLoaded })
+	d.aiEnabledSig.Set(true)
+	d.aiBaseURLSig.Set(srv.URL + "/gateway/v1")
+	tt.Frame()
+	d.aiCredSourceSig.Set(config.AICredentialSourceSession)
+	tt.Frame()
+	d.aiAPIKeySig.Set(aiTestSyntheticKey)
+	tt.Frame()
+	waitUntil(t, tt, q, "automatic models", func() bool { return len(d.modelList.items) == 2 })
+	if lists.Load() != 1 || hits.Load() != 0 {
+		t.Fatal("unexpected automatic requests")
+	}
+	d.Scroll.ScrollTo(0, 500)
+	tt.Frame()
+	if err := tt.Click(a.tr.T("settings.ai.models_pick")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Type("selected")
+	tt.Frame()
+	if tt.HasText("fast-model") {
+		t.Fatal("model search failed to filter")
+	}
+	if err := tt.Click("selected-model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if err := tt.Click(a.tr.T("dialog.save")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	loaded, err := config.Load(a.cfgPath)
+	if err != nil || d.Open || loaded.AI.Model != "selected-model" {
+		t.Fatalf("failed to persist selected model: %v %s", err, d.AIErrorText)
+	}
+
+	a.OpenDirectory(repo)
+	waitUntil(t, tt, q, "real repo loaded", func() bool {
+		p := a.activeProject()
+		return p != nil && !p.Loading && p.WorkingCopy != nil
+	})
+	p := a.activeProject()
+	a.setActiveView(p, ViewWorkingCopy)
+	tt.Frame()
+	diff, err := p.Project.Client.DiffSingleFileGit(context.Background(), p.OpID, p.WorkingCopy.CommitID, "hello.txt", 65536)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches, err := editor.ParsePatch(diff.Patch)
+	if err != nil || len(patches) != 1 || len(patches[0].Hunks) != 1 || len(patches[0].Hunks[0].Lines) < 2 {
+		t.Fatal(diff.Patch, err)
+	}
+	mask := make([]bool, len(patches[0].Hunks[0].Lines))
+	mask[len(mask)-2] = true
+	a.rememberPartialChange(p, jj.PartialChange{OpID: p.OpID, CommitID: p.WorkingCopy.CommitID, Path: "hello.txt", Patch: patches[0], SelectedLines: [][]bool{mask}})
+	a.setWCFileChecked(p, "whole.txt", true)
+	a.openWCAIPreview(p)
+	waitUntil(t, tt, q, "preview", func() bool { return a.aiPreview.Open || p.WCAIDraft.ErrorKind != nil })
+	if !a.aiPreview.Open {
+		t.Fatal(p.WCAIDraft.ErrorKind)
+	}
+	user := a.aiPreview.Request.User
+	if !strings.Contains(user, "NEW_SELECTED") || !strings.Contains(user, "WHOLE_INCLUDED") || strings.Contains(user, "EXCLUDED") {
+		t.Error("incorrect prompt scope")
+	}
+	a.confirmAIPreviewSend()
+	waitUntil(t, tt, q, "generate", func() bool { return !p.WCAIDraft.isBusy() })
+	if hits.Load() != 1 || p.currentWCDescText() != "fix: update hello line" {
+		t.Fatal(p.currentWCDescText(), p.WCAIDraft.ErrorKind)
+	}
+	a.setWCFileChecked(p, "whole.txt", false)
+	a.execCommit(p, p.currentWCDescText())
+	tt.Frame()
+	if !a.confirmDlg.Open || p.writing {
+		t.Fatal("stale draft was not blocked")
+	}
+	if err := tt.Click(a.tr.T("dialog.cancel")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.confirmDlg.Open || p.writing || p.currentWCDescText() != "fix: update hello line" {
+		t.Fatal("cancel lost draft")
+	}
+	a.setWCFileChecked(p, "whole.txt", true)
+	a.execCommit(p, p.currentWCDescText())
+	tt.Frame()
+	if err := tt.Click(a.tr.T("ai.review.commit")); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, tt, q, "commit", func() bool { return !p.writing && !p.Loading })
+	cmd := exec.Command("jj", "show", "-r", "@-", "--git")
+	cmd.Dir = repo
+	body, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(string(body), err)
+	}
+	if !strings.Contains(string(body), "fix: update hello line") || !strings.Contains(string(body), "NEW_SELECTED") || !strings.Contains(string(body), "WHOLE_INCLUDED") || strings.Contains(string(body), "EXCLUDED") {
+		t.Fatal("incorrect commit")
+	}
 }
 
 func TestAIEndToEndRealJJ_Slow(t *testing.T) {

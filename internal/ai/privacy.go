@@ -31,7 +31,7 @@ var (
 	urlCredsRe   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://[^/\s:@]+:)([^/\s@]+)(@)`)
 
 	// Credential assignments in code, config, env, YAML, or JSON.
-	credentialAssignRe = regexp.MustCompile(`(?i)((?:^|[^A-Za-z0-9_])(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret|session[_-]?secret|aws_secret_access_key|database_url|password|passwd|pwd|secret|token)["']?\s*(:=|=|:)\s*)("[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s"',;\x60)}\]]{4,})`)
+	credentialAssignRe = regexp.MustCompile(`(?i)((?:^|[^A-Za-z0-9_])(?:[a-z0-9]+[_-])*(?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token|private[_-]?key|client[_-]?secret|session[_-]?secret|aws_secret_access_key|database_url|password|passwd|pwd|secret|token)["']?\s*(:=|=|:)\s*)("(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\x60[^\x60\r\n]*\x60|[^\s"',;\x60)}\]]{4,})`)
 
 	hunkHeaderRe = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
@@ -86,8 +86,7 @@ func RedactText(text string) (string, int) {
 
 			// Skip comparisons (==, !=, <=, >=) and unquoted Go short declarations (:=).
 			if op == ":=" {
-				isQuoted := len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\''))
-				if !isQuoted {
+				if !quotedCredential(val) {
 					continue
 				}
 			}
@@ -143,11 +142,15 @@ func replaceSubmatchGroup(re *regexp.Regexp, s string, group int, count *int) st
 	return b.String()
 }
 
+func quotedCredential(val string) bool {
+	return len(val) >= 2 && val[0] == val[len(val)-1] && strings.ContainsRune("\"'`", rune(val[0]))
+}
+
 func redactAssignmentValue(val string) (string, bool) {
 	if strings.Contains(val, RedactedSecretMarker) {
 		return "", false
 	}
-	if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+	if quotedCredential(val) {
 		quote := val[:1]
 		inner := val[1 : len(val)-1]
 		if strings.TrimSpace(inner) == "" || len(inner) < 4 {
@@ -907,7 +910,7 @@ func sanitizePatch(
 					res.privateKeyLinesRemoved++
 					continue
 				}
-				if ContainsPrivateKeyMarker(content) || opensshKeyMagicRe.MatchString(content) || suspiciousMetaRe.MatchString(strings.TrimSpace(content)) {
+				if ContainsPrivateKeyMarker(content) || isSuspiciousKeyFragment(content) {
 					res.degraded = true
 					return res, nil
 				}

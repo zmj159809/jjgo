@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -95,7 +96,7 @@ func ProtocolEndpointSuffix(protocol string) (string, error) {
 
 // CanonicalizeEndpoint validates and normalizes rawURL according to section 4.4:
 //   - Rejects empty input, whitespace, control characters, userinfo, query, and fragment.
-//   - Allows only https, or http strictly targeting localhost, 127.0.0.1, or [::1].
+//   - Allows HTTP for strict loopback hosts and literal private LAN addresses.
 //   - Lowercases scheme and host, removes default ports and trailing slashes,
 //     and preserves gateway path prefixes and their case.
 //   - Appends the protocol suffix (/chat/completions or /messages) without
@@ -110,6 +111,11 @@ func CanonicalizeEndpoint(protocol, rawURL string) (string, error) {
 		return "", err
 	}
 	path := strings.TrimRight(parsed.escapedPath, "/")
+	// Official host roots are shorthand for the versioned API. Custom
+	// gateways may deliberately serve an unversioned protocol at their root.
+	if path == "" && (parsed.hostPort == "api.openai.com" || parsed.hostPort == "api.anthropic.com") {
+		path = "/v1"
+	}
 	if !strings.HasSuffix(path, suffix) {
 		path += suffix
 	}
@@ -279,14 +285,19 @@ func parseValidatedEndpoint(rawURL string) (parsedEndpoint, error) {
 	}
 
 	loopback := isStrictLoopbackHost(hostLower)
-	if scheme == "http" && !loopback {
-		return parsedEndpoint{}, NewError(ErrInvalidConfig, "endpoint", "http is only allowed for localhost, 127.0.0.1, or [::1]")
-	}
 
 	// Normalize numeric host without brackets for net.JoinHostPort.
 	bareHost := hostLower
 	if strings.HasPrefix(bareHost, "[") && strings.HasSuffix(bareHost, "]") {
 		bareHost = bareHost[1 : len(bareHost)-1]
+	}
+	if scheme == "http" && !loopback {
+		// Classify the literal only. DNS names, link-local addresses and mapped
+		// addresses cannot opt into cleartext transport via resolution.
+		ip, err := netip.ParseAddr(bareHost)
+		if err != nil || !ip.IsPrivate() || ip.Is4In6() || ip.Zone() != "" || ip.Is6() != (bareHost != hostLower) {
+			return parsedEndpoint{}, NewError(ErrInvalidConfig, "endpoint", "HTTP requires loopback or a private LAN IP address")
+		}
 	}
 
 	normPort := ""

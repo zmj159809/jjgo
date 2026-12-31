@@ -218,6 +218,7 @@ func Prepare(ctx context.Context, in PrepareInput) (GenerateRequest, error) {
 	verifier := newSourceVerifier(in.SourceReader)
 	patches := make([]patchEntry, 0, MaxPatchFiles)
 	attempted := 0
+	privateOnly := 0
 	budgetExhausted := false
 
 	for i := range plans {
@@ -269,6 +270,9 @@ func Prepare(ctx context.Context, in PrepareInput) (GenerateRequest, error) {
 			continue
 		}
 		if sanitized.degraded {
+			if sanitized.privateKeyLinesRemoved > 0 && len(sanitized.hunks) == 0 {
+				privateOnly++
+			}
 			stats.DegradedPrivacyFiles++
 			includedSummaries[sumIdx].note = "skipped: " + SkipReasonPrivacyDegraded
 			continue
@@ -302,6 +306,9 @@ func Prepare(ctx context.Context, in PrepareInput) (GenerateRequest, error) {
 		}
 	}
 
+	if privateOnly == len(includedSummaries) {
+		return GenerateRequest{}, NewError(ErrOnlySensitive, "prepare", "only private key material remains")
+	}
 	// Enforce MaxFileSummaryBytes after status notes (skipped/truncated) are appended.
 	enforceSummaryBudget(&stats, &includedSummaries, &patches, includedSummaryPlanIdx)
 

@@ -47,18 +47,28 @@ var _ Provider = (*Client)(nil)
 // NewClient validates cfg and returns a reusable Client bound to a single
 // canonicalized endpoint and credential snapshot.
 func NewClient(cfg ClientConfig) (*Client, error) {
-	canonical, err := CanonicalizeEndpoint(cfg.Protocol, cfg.BaseURL)
+	c, err := newEndpointClient(cfg)
 	if err != nil {
 		return nil, err
 	}
-	model, err := validateModel(cfg.Model)
+	c.model, err = validateModel(cfg.Model)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.validateCredentials("init"); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newEndpointClient(cfg ClientConfig) (*Client, error) {
+	canonical, err := CanonicalizeEndpoint(cfg.Protocol, cfg.BaseURL)
 	if err != nil {
 		return nil, err
 	}
 	c := &Client{
 		protocol:     cfg.Protocol,
 		endpoint:     canonical,
-		model:        model,
 		apiKey:       cfg.APIKey,
 		allowKeyless: cfg.AllowKeyless,
 		timeout:      normalizeTimeout(cfg.TimeoutSec),
@@ -66,9 +76,6 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if cfg.HTTPClient != nil {
 		cp := *cfg.HTTPClient
 		c.customClient = &cp
-	}
-	if err := c.validateCredentials("init"); err != nil {
-		return nil, err
 	}
 	return c, nil
 }
@@ -359,7 +366,12 @@ func (c *Client) buildHTTPClient() *http.Client {
 	if c.customClient != nil {
 		client = *c.customClient
 	} else {
-		client.Transport = netproxy.Transport().Clone()
+		transport := netproxy.Transport().Clone()
+		// Keep LAN credentials and prompts off any configured outbound proxy.
+		if strings.HasPrefix(c.endpoint, "http://") && !IsLoopback(c.endpoint) {
+			transport.Proxy = nil
+		}
+		client.Transport = transport
 	}
 	// Request deadline is enforced via context.WithTimeout so TimeoutSec covers
 	// dial through full response body read and cancel/timeout stay distinct.
@@ -371,14 +383,20 @@ func (c *Client) buildHTTPClient() *http.Client {
 }
 
 func (c *Client) doJSON(ctx context.Context, payload []byte, op string) ([]byte, error) {
+	return c.requestJSON(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload), op)
+}
+
+func (c *Client) requestJSON(ctx context.Context, method, endpoint string, bodyReader io.Reader, op string) ([]byte, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
-	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	httpReq, err := http.NewRequestWithContext(reqCtx, method, endpoint, bodyReader)
 	if err != nil {
 		return nil, WrapError(ErrInvalidConfig, op, "failed to construct HTTP request", err)
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	if bodyReader != nil {
+		httpReq.Header.Set("Content-Type", "application/json")
+	}
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("User-Agent", clientUserAgent)
 

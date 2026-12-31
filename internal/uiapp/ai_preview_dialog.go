@@ -77,19 +77,19 @@ func (a *App) formatWCAIScopeLabel(p *ProjectUIState) (label string, isSubset, i
 	}
 	sel := a.wcSelectionSummary(p)
 	if p.WCSelectionMode == WCSelectionAll || len(sel.fullPaths)+len(sel.partialChanges) == 0 {
-		return a.tr.Tf("ai.scope.all", len(p.WCFiles)), false, false, false
+		return a.tr.TfCount("ai.scope.all", len(p.WCFiles)), false, false, false
 	}
 	if len(sel.fullPaths) > 0 && len(sel.partialChanges) > 0 {
 		return a.tr.Tf("ai.scope.mixed", len(sel.fullPaths), len(sel.partialChanges)), true, false, false
 	}
 	if len(sel.fullPaths) > 0 {
-		return a.tr.Tf("ai.scope.files", len(sel.fullPaths)), true, false, false
+		return a.tr.TfCount("ai.scope.files", len(sel.fullPaths)), true, false, false
 	}
 	selHunks, selLines, hasLineLevel := countPartialSelection(sel.partialChanges)
 	if hasLineLevel && selLines > 0 {
-		return a.tr.Tf("ai.scope.lines", selLines), true, false, false
+		return a.tr.TfCount("ai.scope.lines", selLines), true, false, false
 	}
-	return a.tr.Tf("ai.scope.hunks", selHunks), true, false, false
+	return a.tr.TfCount("ai.scope.hunks", selHunks), true, false, false
 }
 
 func (a *App) aiStaleBannerText(reason string) string {
@@ -135,9 +135,9 @@ func (a *App) aiPreviewScopeText(snap aiPreviewState) string {
 		}
 	}
 	if snap.ScopeMode == jj.ChangeScopeSubset {
-		return a.tr.Tf("ai.scope.files", snap.Request.Stats.TotalFiles)
+		return a.tr.TfCount("ai.scope.files", snap.Request.Stats.TotalFiles)
 	}
-	return a.tr.Tf("ai.scope.all", snap.Request.Stats.TotalFiles)
+	return a.tr.TfCount("ai.scope.all", snap.Request.Stats.TotalFiles)
 }
 
 func (a *App) aiOmitReasonText(reason string) string {

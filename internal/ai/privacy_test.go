@@ -8,6 +8,49 @@ import (
 	"testing"
 )
 
+func TestRedactCredentialSyntax(t *testing.T) {
+	for _, input := range []string{
+		"password := `synthetic42`",
+		"DB_PASSWORD=synthetic42",
+		`{"password":"prefix9\"synthetic42"}`,
+	} {
+		out, n := RedactText(input)
+		if n != 1 || strings.Contains(out, "synthetic42") || !strings.Contains(out, RedactedSecretMarker) {
+			t.Error("credential assignment not fully redacted")
+		}
+	}
+}
+
+func TestPreparePrivateMaterialWithSource(t *testing.T) {
+	const fragment = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCnewKeyLine002"
+	for _, redact := range []bool{true, false} {
+		for _, pem := range []bool{true, false} {
+			source := fragment
+			if pem {
+				source = "-----BEGIN PRIVATE KEY-----\n" + fragment + "\n-----END PRIVATE KEY-----"
+			}
+			lines := strings.Count(source, "\n") + 1
+			req, err := Prepare(context.Background(), PrepareInput{
+				Scope: ScopeAll, RedactSecrets: redact, MaxDiffBytes: DefaultMaxDiffBytes,
+				Files: []FileInput{{Path: "server.conf", Status: FileStatusAdded, Added: lines, StatKnown: true}},
+				PatchReader: func(_ context.Context, f FileInput, _ int64) (PatchData, error) {
+					patch := fmt.Sprintf("@@ -0,0 +1,%d @@\n+%s\n", lines, strings.ReplaceAll(source, "\n", "\n+"))
+					return PatchData{Path: f.Path, Patch: patch}, nil
+				},
+				SourceReader: func(_ context.Context, f FileInput, _ FileSide) (SourceSideData, error) {
+					return SourceSideData{Path: f.Path, Data: []byte(source + "\n"), SizeBytes: len(source) + 1}, nil
+				},
+			})
+			if pem && !errors.Is(err, ErrOnlySensitive) {
+				t.Errorf("private-only input: %v", err)
+			}
+			if !pem && (err != nil || !req.Stats.SummaryOnly || strings.Contains(req.User, fragment)) {
+				t.Errorf("unsafe fragment handling: %v", err)
+			}
+		}
+	}
+}
+
 func TestPlanFilesSensitiveFiltering(t *testing.T) {
 	sensitiveCases := []FileInput{
 		{Path: ".env", Status: FileStatusModified},
@@ -340,12 +383,12 @@ func TestSourceSideVerificationFailClosedDegradation(t *testing.T) {
 	goodNew := "new line\n"
 
 	cases := []struct {
-		name      string
-		file      FileInput
-		patch     PatchData
-		oldSide   SourceSideData
-		newSide   SourceSideData
-		noReader  bool
+		name     string
+		file     FileInput
+		patch    PatchData
+		oldSide  SourceSideData
+		newSide  SourceSideData
+		noReader bool
 	}{
 		{
 			name:    "orphan END in source",

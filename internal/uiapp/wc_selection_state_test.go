@@ -140,14 +140,19 @@ func TestWCSelectionInvalidationAcrossOpAndDeletion(t *testing.T) {
 	app, p := testWCProject(t, "op1", "c1", []string{"a.go", "b.go"})
 	patchA := testPatch(t, "a.go")
 
-	// Partial selection + opID change -> Invalidated and stays Invalidated across refreshes/empty maps.
+	// An operation-only update retains the exact commit's selection.
 	app.rememberPartialChange(p, jj.PartialChange{
 		OpID: "op1", CommitID: "c1", Path: "a.go", Patch: patchA,
 		SelectedLines: [][]bool{{false, true}},
 	})
 	p.applySnapshot(makeSnapshot("op2", "c1", []string{"a.go", "b.go"}), app)
+	scope, mode, err := app.wcAISelectionScope(p)
+	if err != nil || mode != WCSelectionSubset || len(scope.PartialChanges) != 1 || scope.PartialChanges[0].OpID != "op2" || !scope.PartialChanges[0].SelectedLines[0][1] {
+		t.Fatalf("operation-only refresh lost selection: %v, %v", mode, err)
+	}
+	p.applySnapshot(makeSnapshot("op3", "c2", []string{"a.go", "b.go"}), app)
 	if p.WCSelectionMode != WCSelectionInvalidated {
-		t.Fatalf("op change with active WC partial = %v, want Invalidated", p.WCSelectionMode)
+		t.Fatalf("commit change with active WC partial = %v, want Invalidated", p.WCSelectionMode)
 	}
 	if _, _, err := app.wcAISelectionScope(p); !errors.Is(err, jj.ErrSelectionStale) {
 		t.Fatalf("wcAISelectionScope on Invalidated = %v, want ErrSelectionStale", err)
