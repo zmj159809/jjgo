@@ -124,8 +124,8 @@ func (a *App) renderAIProfileDialog() {
 		return d.dirty(a.aiProfileName(d.base))
 	}
 	ui.Watch(dirty, func(edited, _ bool) {
-		if edited && (d.testing || d.testMessage != "") {
-			a.cancelAIProfileTest()
+		if edited && d.open.Peek() && d.test.open != nil && d.test.open.Peek() {
+			a.closeAIProfileTest()
 		}
 	})
 	uikit.Dialog(d.open, uikit.DialogOptions{Label: a.tr.T("settings.ai.profile_manage_title"), DisableBackdropClose: true}, func(panel ui.Element) {
@@ -171,7 +171,7 @@ func (a *App) renderAIProfileDialog() {
 		ui.Row().Style(s.Width(s.Fill), s.Padding(12, 20), s.Gap(8), s.Align(s.Center), s.Wrap(true)).Children(func() {
 			ui.Show(func() bool { _ = d.revision.Get(); return d.exists }, func() {
 				uikit.Button(a.tr.T("settings.ai.profile_delete"), uikit.ButtonSecondary).Key("ai-profile-delete").Style(s.TextColor(s.Palette.Danger)).Disabled(busy).OnClick(a.confirmDeleteAIProfile)
-				uikit.Button(a.tr.T("settings.ai.test_btn"), uikit.ButtonSecondary).Key("ai-profile-test").Tooltip(a.tr.T("settings.ai.test_billing_hint")).Disabled(func() bool { return dirty() || busy() || d.testing }).OnClick(a.testSavedAIProfile)
+				uikit.Button(a.tr.T("settings.ai.test_btn"), uikit.ButtonSecondary).Key("ai-profile-test").Disabled(func() bool { return dirty() || busy() }).OnClick(a.openAIProfileTest)
 			})
 			ui.Show(func() bool {
 				_ = d.revision.Get()
@@ -302,16 +302,5 @@ func (a *App) renderAIProfileEditor(busy func() bool) {
 			}
 			return ui.Current().Theme().Danger
 		}))
-	})
-	ui.DynamicOn(d.revision.Get, func(uint64) {
-		if d.testing {
-			uikit.Text(a.tr.T("settings.ai.testing")).Style(s.TextColor(s.Palette.TextMuted))
-		} else if d.testMessage != "" {
-			tone := uikit.BadgeDanger
-			if d.testOK {
-				tone = uikit.BadgeSuccess
-			}
-			uikit.Badge(d.testMessage, uikit.BadgeOptions{Tone: tone})
-		}
 	})
 }

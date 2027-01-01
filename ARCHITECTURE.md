@@ -186,7 +186,7 @@ go list -e -buildvcs=false -tags mygo_nowebview -f '{{.ImportPath}} -> {{join .I
 - **局域网端点。** `parseValidatedEndpoint` 对 HTTP 仅接受严格回环主机和 RFC 1918 / IPv6 ULA 私网 IP 字面量。私网 HTTP 必须提供凭据，`Client.buildHTTPClient` 使用直连传输以避免把明文凭据和补丁转交给代理。免鉴权仅限严格回环主机。
 
 - **配置迁移与凭据生命周期。** 启动时 `MigrateSavedAIProfiles` 经 `config.CoordinatorForPath` 将旧单项连接配置移入 `ai_profiles`，原样保留密文或系统引用、规范目标与模型，按旧启用状态设置 `ai_profile_id`。`ai_profiles_migrated` 标记迁移完成。`Config.AI` 保存全局生成偏好，`EffectiveAI` 与被选中的 `AIProfile` 合成运行快照。`ai_profiles.go` 按配置 ID 维护会话凭据并复用 `saveSecret` 发布独立系统条目。删除时原子移除配置、清除活动配置 ID，并为外部引用登记待清理记录。`IsActiveSecretEntry` 在清理前检查所有配置引用。无原始绑定的迁移引用保留给用户核对，保持不可读状态。
-- **模型发现与提交校验。** `internal/uiapp/ai_models.go` 的 `loadAIModels` 经 `aiFormClientConfig` 读取所选配置。切换时防抖 450 ms 并使用 `secret.InteractionNone`。用户主动刷新可请求系统授权。切换配置、更换凭据或关闭表单会取消旧请求。配置管理中的连接测试使用保存的连接配置和已选模型调用 `runAITestConnection`。工作副本提交与保存描述通过 `withReviewedDraft` 检查过期草稿，确认时核对项目、操作号、精确提交、选区版本和编辑器文本版本。
+- **模型发现与提交校验。** `internal/uiapp/ai_models.go` 的 `loadAIModels` 经 `aiFormClientConfig` 读取所选配置。切换时防抖 450 ms 并使用 `secret.InteractionNone`。用户主动刷新可请求系统授权。切换配置、更换凭据或关闭表单会取消旧请求。`ai_profile_connection.go` 使用独立的模型输入和列表，基于已保存连接配置调用 `requestAIModels` 和 `runAITestConnection`。探测只在请求快照中替换模型，关闭后取消请求并丢弃临时值。工作副本提交与保存描述通过 `withReviewedDraft` 检查过期草稿，确认时核对项目、操作号、精确提交、选区版本和编辑器文本版本。
 
 - **模型发现。** `internal/ai.ListModels` 从规范化端点替换生成路径后缀，向同一网关发送无正文的 GET 请求。两种协议与生成共用 `Client.requestJSON` 的鉴权、代理、取消、超时、重定向限制和响应体上限。Anthropic 分页限定在原端点，列表只返回经过校验的模型 ID。
 

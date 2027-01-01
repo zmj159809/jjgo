@@ -162,6 +162,7 @@ func (a *App) renderDialogs() {
 	a.renderDropActionDialog()
 	a.renderSettingsDialog()
 	a.renderAIProfileDialog()
+	a.renderAIProfileTestDialog()
 	a.renderWorkspaceCreateDialog()
 	a.renderPartialDialog()
 	a.renderHistoryDialog()

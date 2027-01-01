@@ -2,6 +2,7 @@ package uiapp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -11,12 +12,14 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"jjgo/internal/config"
 	"jjgo/internal/i18n"
 	"jjgo/internal/jj"
 	"jjgo/internal/secret"
 	"jjgo/internal/theme"
+	"jjgo/internal/uikit/command"
 )
 
 func TestAIProfilesEndToEnd_Slow(t *testing.T) {
@@ -26,6 +29,8 @@ func TestAIProfilesEndToEnd_Slow(t *testing.T) {
 	const instructions = "Use a concise Chinese subject."
 	const sensitiveFileMarker = "PROFILE_TEST_ENV_VALUE"
 	const patchToken = "sk-profile-test-placeholder-01234567890123456789"
+	const listedTestModel = "test-from-list"
+	const typedTestModel = "test-typed-manually"
 	var listCalls, generationCalls, probeCalls atomic.Int32
 	srv := newFakeAIServer(t, func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
@@ -45,12 +50,16 @@ func TestAIProfilesEndToEnd_Slow(t *testing.T) {
 			if r.ContentLength != 0 {
 				t.Error("model discovery sent a body")
 			}
-			_, _ = io.WriteString(w, `{"data":[{"id":"`+model+`"}]}`)
+			_, _ = io.WriteString(w, `{"data":[{"id":"`+model+`"},{"id":"`+listedTestModel+`"}]}`)
 		case "POST /v1/chat/completions":
 			body, err := io.ReadAll(r.Body)
 			if strings.Contains(string(body), "Reply with OK.") {
-				probeCalls.Add(1)
-				if err != nil || !strings.Contains(string(body), model) || strings.Contains(string(body), instructions) {
+				wantModel := listedTestModel
+				if probeCalls.Add(1) == 2 {
+					wantModel = typedTestModel
+				}
+				var payload struct{ Model string }
+				if err != nil || json.Unmarshal(body, &payload) != nil || payload.Model != wantModel || auth != "Bearer "+personalKey || strings.Contains(string(body), instructions) {
 					t.Error("connection probe did not use only the selected account and model")
 				}
 				_, _ = io.WriteString(w, openAIResponseJSON("OK"))
@@ -125,7 +134,7 @@ func TestAIProfilesEndToEnd_Slow(t *testing.T) {
 			t.Fatal("profile selector did not change the form")
 		}
 		waitUntil(t, tt, q, "model discovery", func() bool { return d.modelList.cancel == nil })
-		if len(d.modelList.items) != 1 || d.modelList.items[0].ID != want {
+		if len(d.modelList.items) != 2 || d.modelList.items[0].ID != want {
 			t.Fatalf("wrong model list for profile: %s", d.modelList.message)
 		}
 		d.aiModelSig.Set(want)
@@ -140,13 +149,6 @@ func TestAIProfilesEndToEnd_Slow(t *testing.T) {
 	}
 	a.openAIProfileDialog()
 	tt.Frame()
-	if err := tt.Click(a.tr.T("settings.ai.test_btn")); err != nil {
-		t.Fatal(err)
-	}
-	waitUntil(t, tt, q, "connection test", func() bool { return !mgr.testing })
-	if !mgr.testOK || probeCalls.Load() != 1 {
-		t.Fatalf("connection test failed: %s", mgr.testMessage)
-	}
 	mgr.name.Set("Team draft name")
 	tt.Frame()
 	if err := tt.Click(a.tr.T("dialog.cancel")); err != nil {
@@ -180,6 +182,62 @@ func TestAIProfilesEndToEnd_Slow(t *testing.T) {
 	}
 	assertTextFreeOfSecrets(t, "profile config", string(raw), teamKey, personalKey)
 	reloaded, tt2, q2 := newTestAppWithOptions(t, i18n.LocaleEn, func(opts *Options) { opts.Config = saved; opts.SecretStore = store })
+	click := func(label string) {
+		t.Helper()
+		if err := tt2.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		tt2.Frame()
+	}
+	reloaded.openSettingsDialog(SettingsTabIntegrations)
+	reloaded.openAIProfileDialog()
+	reloaded.editAIProfile(personal)
+	tt2.Frame()
+	click(reloaded.tr.T("settings.ai.test_btn"))
+	connection := &reloaded.aiProfileDlg.test
+	if !connection.open.Peek() || connection.model.Peek() != "personal-model" || probeCalls.Load() != 0 {
+		t.Fatal("test dialog must prefill the saved model without starting a probe")
+	}
+	click(reloaded.tr.T("settings.ai.models_pick"))
+	waitUntil(t, tt2, q2, "test model discovery", func() bool { return len(connection.list.items) == 2 })
+	tt2.Type("from-list")
+	tt2.Frame()
+	click(listedTestModel)
+	click(reloaded.tr.T("settings.ai.profile_test_start"))
+	waitUntil(t, tt2, q2, "listed model probe", func() bool { return connection.cancel == nil })
+	if !connection.ok || probeCalls.Load() != 1 {
+		t.Fatalf("listed model test failed: %s", connection.message)
+	}
+	if err := tt2.Focus(reloaded.tr.T("settings.ai.profile_test_model_input")); err != nil {
+		t.Fatal(err)
+	}
+	tt2.Key(0, ui.KeyEnd)
+	for range len(listedTestModel) {
+		tt2.Key(0, ui.KeyBackspace)
+	}
+	tt2.Type(typedTestModel)
+	tt2.Frame()
+	if connection.model.Peek() != typedTestModel {
+		t.Fatalf("test model field did not accept manual input: %q", connection.model.Peek())
+	}
+	click(reloaded.tr.T("settings.ai.profile_test_start"))
+	waitUntil(t, tt2, q2, "manually entered model probe", func() bool { return connection.cancel == nil })
+	if !connection.ok || probeCalls.Load() != 2 {
+		t.Fatalf("manual model test failed: %s", connection.message)
+	}
+	click(reloaded.tr.T("dialog.cancel"))
+	if connection.open.Peek() || !reloaded.aiProfileDlg.open.Peek() {
+		t.Fatal("closing the test should return to profile management")
+	}
+	click(reloaded.tr.T("settings.ai.test_btn"))
+	if connection.model.Peek() != "personal-model" {
+		t.Fatal("the temporary test model survived reopening the dialog")
+	}
+	reloaded.closeSettingsDialog()
+	afterProbe, err := config.Load(reloaded.cfgPath)
+	if err != nil || afterProbe.AIProfileID != team || afterProbe.AIProfiles[personal].Model != "personal-model" || afterProbe.AIProfiles[team].Model != "team-model" {
+		t.Fatalf("test changed the stored profile or model: %v", err)
+	}
 	repo := filepath.Join(t.TempDir(), "repo")
 	copyTestDir(t, createRealTestRepo(t), repo)
 	for name, content := range map[string]string{
@@ -315,6 +373,26 @@ func TestRenderAIProfilePNGs(t *testing.T) {
 			a.openAIProfileDialog()
 			waitUntil(t, tt, q, "credential badge", func() bool { return a.aiProfileDlg.statusLoaded })
 			saveAIRenderPNG(t, out, "ai-profile-manager-"+variant.name+".png", tt)
+			a.openAIProfileTest()
+			connection := &a.aiProfileDlg.test
+			connection.list.items = []command.Item{{ID: "local-fast", Title: "local-fast"}, {ID: "local-quality", Title: "local-quality"}}
+			bumpSignal(&connection.revision)
+			tt.Frame()
+			if err := tt.Click(a.tr.T("settings.ai.models_pick")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			saveAIRenderPNG(t, out, "ai-profile-test-models-"+variant.name+".png", tt)
+			if err := tt.Click("local-quality"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			connection.message = a.tr.Tf("settings.ai.test_ok_ms", 428)
+			connection.ok = true
+			bumpSignal(&connection.revision)
+			tt.Frame()
+			saveAIRenderPNG(t, out, "ai-profile-test-result-"+variant.name+".png", tt)
+			a.closeAIProfileTest()
 			a.confirmDeleteAIProfile()
 			tt.Frame()
 			saveAIRenderPNG(t, out, "ai-profile-delete-"+variant.name+".png", tt)

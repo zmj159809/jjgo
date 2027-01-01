@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -29,11 +28,7 @@ type aiProfileDialog struct {
 	cancel                                    context.CancelFunc
 	status                                    secretCredentialState
 	statusLoaded                              bool
-	testing                                   bool
-	testContext                               context.Context
-	testCancel                                context.CancelFunc
-	testMessage                               string
-	testOK                                    bool
+	test                                      aiProfileConnectionTest
 }
 
 func (d *aiProfileDialog) ensureSignals() {
@@ -197,7 +192,7 @@ func (a *App) closeAIProfileDialog() {
 		d.cancel()
 		d.cancel = nil
 	}
-	a.cancelAIProfileTest()
+	a.closeAIProfileTest()
 	d.key.Set("")
 	d.open.Set(false)
 }
@@ -207,7 +202,7 @@ func (a *App) editAIProfile(id string) {
 	if d.busy {
 		return
 	}
-	a.cancelAIProfileTest()
+	a.closeAIProfileTest()
 	if d.cancel != nil {
 		d.cancel()
 		d.cancel = nil
@@ -279,66 +274,6 @@ func (d *aiProfileDialog) dirty(baseName string) bool {
 func (a *App) profileSettingsError(message string) {
 	a.aiProfileDlg.message = message
 	bumpSignal(&a.aiProfileDlg.revision)
-}
-
-func (a *App) cancelAIProfileTest() {
-	d := &a.aiProfileDlg
-	if d.testCancel != nil {
-		d.testCancel()
-		d.testContext, d.testCancel = nil, nil
-	}
-	d.testing = false
-	d.testMessage = ""
-	if d.revision != nil {
-		bumpSignal(&d.revision)
-	}
-}
-
-func (a *App) testSavedAIProfile() {
-	d := &a.aiProfileDlg
-	if !d.exists || d.busy || d.testing || d.dirty(a.aiProfileName(d.base)) {
-		return
-	}
-	if a.isConfigUnknown() {
-		a.profileSettingsError(a.tr.T("secret.status.config_unknown"))
-		return
-	}
-	snap := d.base.WithPreferences(a.cfg.AI)
-	if model := strings.TrimSpace(a.settingsDlg.aiProfileModels[d.id]); model != "" {
-		snap.Model = model
-	}
-	if strings.TrimSpace(snap.Model) == "" {
-		a.profileSettingsError(a.tr.T("settings.ai.profile_test_select_model"))
-		return
-	}
-	session := a.sessionForAIProfile(d.id)
-	store, httpClient := a.configStore(), a.aiHTTPClient
-	ctx, cancel := context.WithCancel(context.Background())
-	d.testContext, d.testCancel = ctx, cancel
-	d.testing, d.testMessage, d.message = true, "", ""
-	bumpSignal(&d.revision)
-	a.goBG(func() {
-		defer cancel()
-		start := time.Now()
-		cred, err := resolveAICredential(ctx, snap, &session, store, aiCredentialResolveOptions{Policy: secret.InteractionAllow})
-		if err == nil {
-			_, err = runAITestConnection(ctx, snap, cred, httpClient)
-		}
-		elapsed := time.Since(start).Milliseconds()
-		a.postUI(func() {
-			if !d.open.Peek() || d.testContext != ctx {
-				return
-			}
-			d.testContext, d.testCancel = nil, nil
-			d.testing, d.testOK = false, err == nil
-			if err == nil {
-				d.testMessage = a.tr.Tf("settings.ai.test_ok_ms", elapsed)
-			} else {
-				d.testMessage = a.tr.Tf("settings.ai.test_failed", aiErrorMessage(a.tr, err))
-			}
-			bumpSignal(&d.revision)
-		})
-	})
 }
 
 func (a *App) saveAIProfile() {
@@ -478,7 +413,7 @@ func (a *App) confirmDeleteAIProfile() {
 
 func (a *App) publishAIProfile(id string, expected config.AIProfile, exists bool, next *config.AIProfile, key string, session aiSessionCredential, oldDigest string, sensitive []string) {
 	d := &a.aiProfileDlg
-	a.cancelAIProfileTest()
+	a.closeAIProfileTest()
 	if d.cancel != nil {
 		d.cancel()
 	}
